@@ -2,6 +2,9 @@
 
 import { assertSafeFilename, isSafeFilename } from './fileUtils.js';
 
+// The reader of `fittedScoreFilename` lives with the join, where the editor can import it without `fileUtils`.
+export { fittedScoreName } from './musicFitJoin.js';
+
 
 export const MUSIC_AUDIO_DEMUXERS = Object.freeze({
   '.mp3': 'mp3', '.wav': 'wav', '.m4a': 'mov', '.ogg': 'ogg', '.flac': 'flac',
@@ -37,19 +40,10 @@ export const isFollowShotsFile = (filename) => typeof filename === 'string' && f
 /** Names the voice line stems Film renders. They stay ordinary library files. */
 export const FILM_DIALOGUE_FILE_PREFIX = 'film-dialogue-';
 
-const FITTED_NAME_RE = /^music-fit-(?:(.+)-)?(\d+)-[0-9a-f]{16}\.wav$/;
-
 /** The library file of a score fitted to a cut. No record names it, so its name carries the score's title and its own length. */
 export function fittedScoreFilename(title, durationSec, hash) {
   const words = (title ?? '').normalize('NFC').split(/[^\p{L}\p{N}]+/u).filter(Boolean).join('-');
   // 40 characters stay under a 255-byte file name in any script.
   const slug = Array.from(words).slice(0, 40).join('').replace(/-$/, '');
   return `music-fit-${slug && `${slug}-`}${Math.round(durationSec * 1000)}-${hash.slice(0, 16)}.wav`;
-}
-
-/** `{ title, durationSec }` read back from a fitted score's file name, or null for any other file. */
-export function fittedScoreName(filename) {
-  const match = FITTED_NAME_RE.exec(filename);
-  if (!match) return null;
-  return { title: `${match[1]?.replaceAll('-', ' ') ?? 'Score'} · fitted`, durationSec: Number(match[2]) / 1000 };
 }

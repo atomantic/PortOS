@@ -49,8 +49,10 @@ const withLaneEntries = (lanes, lane, next) => {
 };
 
 // The page's lanes of a saved project. One from before placement ids gets them here, so that every undo step has the
-// same ones. The first save keeps them.
+// same ones. The first save keeps them. `finishing` (the Film Look) travels with the lanes, so one undo entry and one
+// save hold both; it is sent only when it differs from the saved one.
 const lanesOf = (project) => withPlacementIds({
+  finishing: project.finishing ?? null,
   segments: withKeys(project.segments, 'seg'),
   overlays: withKeys(project.overlays, 'ov'),
   audio: {
@@ -140,6 +142,8 @@ export function useTimelineProjectData(projectId) {
   const updatedAtRef = useRef(null);
   // True while the saved cut is known to be newer than this page's, so the next save would be refused.
   const outdatedRef = useRef(false);
+  // The saved Film Look, as the very object the lanes hold while it is unchanged.
+  const savedFinishingRef = useRef(null);
 
   // Each instance owns one project; cleanup also invalidates reads during
   // StrictMode's setup/cleanup cycle and any late conflict-triggered reload.
@@ -185,6 +189,7 @@ export function useTimelineProjectData(projectId) {
       setProject(proj);
       updatedAtRef.current = proj.updatedAt;
       outdatedRef.current = false;
+      savedFinishingRef.current = nextLanes.finishing;
       showLanes(nextLanes);
       clearUndo();
       // Re-derive selection from its lane + prior position so a refresh — e.g. a
@@ -246,12 +251,16 @@ export function useTimelineProjectData(projectId) {
     };
   }, [refresh]);
 
-  // Sync the rename draft to the canonical name when the project (re)loads
-  // or is renamed elsewhere. Local edits (onChange) take over until the
-  // user blurs.
+  // Sync the rename draft to the saved name when the project (re)loads or is renamed elsewhere. A name the user has
+  // typed and not saved stays.
+  const savedNameRef = useRef(null);
   useEffect(() => {
-    if (project?.name) setNameDraft(project.name);
+    if (!project?.name) return;
+    const previous = savedNameRef.current;
+    savedNameRef.current = project.name;
+    setNameDraft((draft) => (previous == null || draft === previous ? project.name : draft));
   }, [project?.id, project?.name]);
+  const nameUnsaved = !!project?.name && !!nameDraft.trim() && nameDraft.trim() !== project.name;
 
   // Clip lookups are shared by the playback, lanes and inspector.
   const metaFor = useCallback((clipId) => clipMetadata.get(clipId), [clipMetadata]);
@@ -339,7 +348,11 @@ export function useTimelineProjectData(projectId) {
     setSavePending(true);
     setSaveError(null);
     setConflict(null);
-    const updated = await writeProject(timelinePatch(next)).catch((err) => {
+    // Compared inside the queue, after the write before this one has recorded what it saved.
+    const look = next.finishing;
+    const updated = await writeProject({
+      ...timelinePatch(next), ...(look !== savedFinishingRef.current && { finishing: look }),
+    }).catch((err) => {
       if (err.code === 'CONFLICT') {
         if (pendingLanesRef.current) {
           setSaveError('Project was modified elsewhere. Your edits are retained. Keep my version overwrites the other changes with yours; Load saved version discards your unsaved edits.');
@@ -356,6 +369,7 @@ export function useTimelineProjectData(projectId) {
     });
     setSavePending(false);
     if (!updated) return false;
+    savedFinishingRef.current = look;
     setProject((p) => ({ ...p, updatedAt: updated.updatedAt, cutEditedAt: updated.updatedAt }));
     return true;
   }).then((saved) => {
@@ -382,7 +396,7 @@ export function useTimelineProjectData(projectId) {
 
   // Both router navigation and tab close remain guarded until the latest
   // snapshot succeeds. A failure must not turn an in-memory edit into "saved".
-  const routeGuard = useUnsavedChangesGuard(pendingLanes !== null);
+  const routeGuard = useUnsavedChangesGuard(pendingLanes !== null || nameUnsaved);
   const retrySave = () => {
     clearTimeout(saveTimerRef.current);
     saveTimerRef.current = null;
@@ -629,34 +643,24 @@ export function useTimelineProjectData(projectId) {
       // expectedUpdatedAt read has to happen INSIDE the queued fn, or
       // it captures a value the preceding write has already replaced.
       await queueWrite(async () => {
+        // The unsaved-changes question waits for a name that is being saved.
+        setSavePending(true);
         const updated = await writeProject({ name: trimmed }).catch((err) => {
           toast.error(`Rename failed: ${err.message}`);
-          setNameDraft(project.name);
+          // The typed name stays. A reload gets the newer revision, so that saving it again can succeed.
+          if (err.code === 'CONFLICT' && !pendingLanesRef.current) refresh();
           return null;
         });
+        setSavePending(false);
         if (updated) {
           setProject((p) => ({ ...p, name: updated.name, updatedAt: updated.updatedAt }));
-          setNameDraft(updated.name);
+          setNameDraft((draft) => (draft.trim() === trimmed ? updated.name : draft));
         }
       });
   }, (name) => name.trim());
 
-  // The Film cut's look (Writers Room → Prepare cut). `null` removes it from this
-  // timeline only; undo writes the removed finishing back. Same tail as every save.
-  const writeFinishing = (finishing) => queueWrite(async () => {
-    const updated = await writeProject({ finishing }).catch((err) => {
-      toast.error(`Couldn't update the film look: ${err.message}`);
-      return null;
-    });
-    if (!updated) return false;
-    setProject((p) => ({ ...p, finishing: updated.finishing ?? null, updatedAt: updated.updatedAt, cutEditedAt: updated.updatedAt }));
-    return true;
-  });
-  const removeFinishing = async () => {
-    const removed = project?.finishing;
-    if (!removed || !await writeFinishing(null)) return;
-    showBoardUndoToast('Film Look removed', () => writeFinishing(removed));
-  };
+  // The Film cut's look (Writers Room → Prepare cut), removed from this timeline only. An edit like any other.
+  const removeFinishing = () => commitLanes((prev) => ({ ...prev, finishing: null }), 'removal of the Film Look');
 
   const flushForRender = () => {
     clearTimeout(saveTimerRef.current);
@@ -685,7 +689,9 @@ export function useTimelineProjectData(projectId) {
     updatedAtRef.current = saved.updatedAt;
     setProject((p) => ({ ...p, updatedAt: saved.updatedAt, cutEditedAt: saved.updatedAt }));
     // All lanes: the save also moved the overlays and sounds attached to an edited clip.
-    showLanes(lanesOf(saved));
+    const savedLanes = lanesOf(saved);
+    savedFinishingRef.current = savedLanes.finishing;
+    showLanes(savedLanes);
     setSelection(null);
     const id = recordUndo('suggested edits', { lanes: before });
     showBoardUndoToast('Suggested edits applied', () => undoFromToast(id));
