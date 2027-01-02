@@ -19,7 +19,8 @@ import { join } from 'node:path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { viewImages } from '../../lib/catalog/catalogSurfaceMaps.js';
 import {
-  DEFAULT_CAMERA, DEFAULT_ROOM, WORLD_SCENE_FPS, WORLD_SCENE_SCHEMA, WORLD_SCENE_SECONDS, anchorsSchema, autoPlace, catalogSize, checkAnchors, checkSceneLayout, worldSceneSchema,
+  DEFAULT_CAMERA, DEFAULT_ROOM, WORLD_SCENE_FPS, WORLD_SCENE_SCHEMA, WORLD_SCENE_SECONDS, anchorsSchema, autoPlace, catalogSize, checkAnchors, checkSceneLayout,
+  heldByHand, placeByHand, upright, worldSceneSchema,
 } from '../../lib/worldBuilder/sceneLayout.js';
 import { beatsSchema, hurriedBeats, planBeats } from '../../lib/worldBuilder/sceneBeats.js';
 import { sceneShots } from '../../lib/worldBuilder/sceneCut.js';
@@ -156,13 +157,15 @@ async function worldData(project, copies, previous, { dropRemoved = false } = {}
   const kept = [...earlier, ...assets];
   const room = previous ? reconcileRoom(previous, kept) : await roomFor(copies.map((c) => c.built), project, shell);
   const anchors = previous?.anchors || [];
+  // What a person took out of the scene stays out, unless it is the room itself now.
+  const takenOut = ({ slug }) => slug !== room.shell && previous?.assets.some((a) => a.slug === slug) && !previous.placements.some((p) => p.slug === slug);
   return {
     schema: WORLD_SCENE_SCHEMA,
     title: `${project.name} scene`.slice(0, 200),
     room,
     assets: kept,
     // A newly chosen shell stands at the center, wherever it stood as an ordinary asset.
-    placements: autoPlace(room, kept, (previous?.placements || []).filter((p) => p.slug !== room.shell || room.shell === previous.room.shell)),
+    placements: autoPlace(room, kept.filter((a) => !takenOut(a)), (previous?.placements || []).filter((p) => p.slug !== room.shell || room.shell === previous.room.shell)),
     anchors,
     // What the cast does and how the scene is shot and lit stay through model changes; the checks flag what they lose.
     ...(previous?.beats ? { beats: previous.beats } : {}),
@@ -487,6 +490,15 @@ export async function editWorldBeats(projectId, beats, { expectedRevision } = {}
   return answerEdit(projectId, await saveWorldBeats(projectId, beats, { expectedRevision }));
 }
 
+/**
+ * The person's edit of where things stand (#28677), saved onto the world.json `expectedRevision` they read. An asset
+ * that `placements` leaves out is not placed. What is wrong with a place they chose is a finding, not a refusal.
+ */
+export async function editWorldPlacements(projectId, placements, { expectedRevision } = {}) {
+  const { data, revision } = await readWorldScene(projectId);
+  return answerEdit(projectId, await applyWorldLayout(projectId, placeByHand(data, placements), { expectedRevision: expectedRevision ?? revision, byHand: true }));
+}
+
 /** Set whether the scene is outdoors (world.json's `room.outdoors`); answers the scene. */
 export const setWorldSceneOutdoors = (projectId, outdoors) => queueSceneWrite(projectId, async () => {
   const { owner, data } = await readWorldScene(projectId);
@@ -589,39 +601,63 @@ export async function readWorldScene(projectId) {
   return { project, owner, data, revision };
 }
 
+// What no film can be made from. Any other place is a person's to choose, and the Scene page says what is wrong with it.
+const UNBUILDABLE = new Set(['UNKNOWN_ASSET', 'PLACED_TWICE', 'SHELL_MOVED']);
+const unbuildable = ({ shell }) => ({ code, target }) => UNBUILDABLE.has(code) || (code === 'NOT_PLACED' && target === shell);
+
+/**
+ * Whether a finding was in the scene before it is arranged again and is not the assembler's to fix: it is about something
+ * a person `held` there by hand or about its anchor, or about the beats or the shots.
+ */
+function leftAsItWas(data, held) {
+  const nameOf = ({ code, target }) => `${code} ${target}`;
+  const before = new Set(checkSceneLayout(data).map(nameOf));
+  const about = (target) => [...target.split('+'), data.anchors.find(({ id }) => id === target)?.slug];
+  return (finding) => before.has(nameOf(finding)) && (/^(BEAT|DIRECTION)_/.test(finding.code) || about(finding.target).some((slug) => held.has(slug)));
+}
+
 /**
  * Lay the scene out as the assembler answered: its placements and anchors, and
  * the wide camera, whether it is outdoors, and the doors, windows and ceiling
- * when it gave them. The room's size, shell and assets stay.
+ * when it gave them. The room's size, shell and assets stay, and so does what a
+ * person placed or took out by hand, but for the slugs in `layout.moved`.
+ * `byHand` is such a person's own layout: saved as they gave it, whatever the
+ * checks find, unless no film could be made from it.
  * Saved only when world.json is still at `expectedRevision` (the one the
  * answer was made from) and the layout passes every check. Returns
  * `{ saved, changed, findings, revision }`: `changed` when the file moved on
  * (an edit, or models added) and nothing was written. A stopped run (`signal`)
- * writes nothing, even after waiting behind another scene change.
+ * writes nothing, even after waiting behind another scene change. The film gets
+ * longer when somebody has farther to walk than before.
  */
-export const applyWorldLayout = (projectId, layout, { expectedRevision, signal }) => queueSceneWrite(projectId, async () => {
+export const applyWorldLayout = (projectId, layout, { expectedRevision, signal, byHand = false }) => queueSceneWrite(projectId, async () => {
   signal?.throwIfAborted();
-  const { owner, data, revision } = await readWorldScene(projectId);
+  const { project, owner, data, revision } = await readWorldScene(projectId);
   if (revision !== expectedRevision) return { saved: false, changed: true, findings: [], revision };
+  const held = byHand ? new Set() : heldByHand(data);
+  for (const slug of layout.moved || []) held.delete(slug);
   const parsed = worldSceneSchema.safeParse({
     ...data,
     room: {
       ...data.room, ...(layout.camera || {}), ...(layout.outdoors !== undefined ? { outdoors: layout.outdoors } : {}),
       ...(layout.openings ? { openings: layout.openings } : {}), ...(layout.ceiling !== undefined ? { ceiling: layout.ceiling } : {}),
     },
-    // What stands upright has no tip, however the answer says so.
-    placements: layout.placements.map(({ tip, ...placement }) => (tip?.deg ? { ...placement, tip } : placement)),
+    placements: [...layout.placements.filter((p) => !held.has(p.slug)).map(upright), ...data.placements.filter((p) => held.has(p.slug))],
     anchors: layout.anchors,
   });
   if (!parsed.success) {
     return { saved: false, changed: false, revision, findings: [{ severity: 'error', code: 'LAYOUT_INVALID', target: 'layout', message: 'The layout is not in world.json\'s shape.' }] };
   }
-  const findings = checkSceneLayout(parsed.data);
-  if (findings.some((f) => f.severity === 'error')) return { saved: false, changed: false, findings, revision };
+  const left = byHand ? () => false : leftAsItWas(data, held);
+  const findings = checkSceneLayout(parsed.data).filter((f) => !left(f));
+  if (findings.some(byHand ? unbuildable(data.room) : (f) => f.severity === 'error')) return { saved: false, changed: false, findings, revision };
   signal?.throwIfAborted();
   // Nothing but the write itself lies between the revision read above and the new file. A film
   // Files-tab edit is not queued here, so it can only race those few milliseconds.
-  return { saved: true, changed: false, findings, revision: await writeWorldData(owner, parsed.data) };
+  const written = await writeWorldData(owner, parsed.data);
+  const { end } = planBeats(parsed.data);
+  if (end > planBeats(data).end) await (await fitSceneTimeline(project, Math.ceil(end + 1))).grow();
+  return { saved: true, changed: false, findings, revision: written };
 });
 
 /**

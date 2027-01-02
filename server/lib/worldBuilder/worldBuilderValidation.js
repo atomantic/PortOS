@@ -13,6 +13,7 @@ import { STARTABLE_RUN_KINDS, WORLD_CONCEPT_TYPES, sizeEstimateSchema } from './
 import { WORLD_ROLES } from './worldRoles.js';
 import { beatsSchema } from './sceneBeats.js';
 import { directionSchema } from './sceneDirection.js';
+import { MAX_SCENE_PLACEMENTS, placementSchema } from './sceneLayout.js';
 
 export { WORLD_CONCEPT_TYPES };
 
@@ -220,6 +221,8 @@ export const buildAllWorldConceptsSchema = z.object({ kind: z.literal('prepare')
 const sceneRevision = z.string().trim().min(1).max(128);
 /** How the scene is shot and lit (#25623): the whole direction, or null to clear it. */
 export const putWorldDirectionSchema = z.object({ direction: directionSchema.nullable(), revision: sceneRevision.optional() }).strict();
+/** Where everything in the scene stands (#28677), as the scene answers it: every model that is placed, and the others are not. */
+export const putWorldPlacementsSchema = z.object({ placements: z.array(placementSchema).max(MAX_SCENE_PLACEMENTS), revision: sceneRevision.optional() }).strict();
 /** What happens in the scene (#25622): every beat, or none. */
 export const putWorldBeatsSchema = z.object({ beats: beatsSchema, revision: sceneRevision.optional() }).strict();
 

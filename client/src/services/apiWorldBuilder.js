@@ -84,6 +84,10 @@ export const updateWorldSceneModel = (id, slug, options) =>
 /** Say whether the scene is outdoors; answers the scene. */
 export const setWorldSceneOutdoors = (id, outdoors, options) => request(`${scenePath(id)}/room`, { ...json('PATCH', { outdoors }), ...options });
 
+/** Save where everything in the scene stands (a model left out is not placed) onto the world.json `revision` read; answers `{ saved, findings, scene }`. */
+export const saveWorldPlacements = (id, placements, revision, options) =>
+  request(`${scenePath(id)}/placements`, { ...json('PUT', { placements, ...(revision ? { revision } : {}) }), ...options });
+
 /** Save what happens in the scene, every beat of it, onto the world.json `revision` read; answers `{ saved, findings, scene }`. */
 export const saveWorldBeats = (id, beats, revision, options) =>
   request(`${scenePath(id)}/beats`, { ...json('PUT', { beats, ...(revision ? { revision } : {}) }), ...options });

@@ -41,6 +41,16 @@ field for the next try. **Change times or remove parts** edits what happens by
 hand and at once, to put a movement on a beat of the music. A script does the
 same with `PUT /api/world-builder/projects/:id/scene/beats`.
 
+**Move things by hand** changes where the models stand without any AI: drag them
+on a map seen from above, step them with the arrow keys, or type the numbers. A
+spot that belongs to a model, such as the seat of a chair, moves with it. What
+is wrong with a place, such as two things passing through each other, shows
+beside the model and does not stop you from saving it. What you placed or took
+out by hand stays that way when PortOS arranges the scene again or brings new
+models in, unless your words ask to change it. A script sends every placed model
+(`slug`, `position`, `rotationDeg` and an optional `tip`) to
+`PUT /api/world-builder/projects/:id/scene/placements`; one left out is not placed.
+
 A scene is a room, or it is **Outdoors**: open sky, and land that carries on the
 edge of the place model out to the horizon. The first arrangement decides from
 your pictures, and you can switch it. In both, everything stands on the floor
