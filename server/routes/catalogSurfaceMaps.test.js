@@ -87,7 +87,13 @@ describe('catalog surface maps boundary', () => {
     state.estimate.mockResolvedValue({ ok: true });
     state.check.mockResolvedValue({ ok: false, reasons: ['Too flat.'] });
     const res = await request(app).post('/ingredients/prop/media/maps').send({ ...input, type: 'depth', mode: 'local-depth' });
-    expect(res.body).toEqual({ started: true, local: true });
+    expect(res.body).toEqual({
+      started: true,
+      local: true,
+      runId: expect.any(String),
+      revision: expect.any(Number),
+      startedAt: expect.any(Number),
+    });
     await vi.waitFor(() => expect(state.emit).toHaveBeenCalledWith('primitive-changed', { ingredientId: 'prop' }));
     // A map is saved hidden, so it stays out of Media History and the pickers.
     expect(state.save).toHaveBeenCalledWith(null, expect.any(String), null, expect.objectContaining({ hidden: true }));
@@ -103,12 +109,26 @@ describe('catalog surface maps boundary', () => {
     state.check.mockResolvedValue({ ok: true, reasons: [] });
 
     const start = await request(app).post('/ingredients/prop/media/maps').send({ ...input, type: 'depth', mode: 'local-depth' });
-    expect(start.body).toEqual({ started: true, local: true });
+    expect(start.body).toEqual({
+      started: true,
+      local: true,
+      runId: expect.any(String),
+      revision: expect.any(Number),
+      startedAt: expect.any(Number),
+    });
 
     const active = await request(app).get('/ingredients/prop/media/maps/local-depth');
     expect(active.status).toBe(200);
+    expect(active.body.revision).toBe(start.body.revision);
     expect(active.body.runs).toEqual([
-      expect.objectContaining({ ingredientId: 'prop', mediaKey: 'front.png', status: 'running', startedAt: expect.any(Number) }),
+      expect.objectContaining({
+        runId: start.body.runId,
+        revision: start.body.revision,
+        ingredientId: 'prop',
+        mediaKey: 'front.png',
+        status: 'running',
+        startedAt: start.body.startedAt,
+      }),
     ]);
 
     finishEstimate({ ok: true });
@@ -116,8 +136,11 @@ describe('catalog surface maps boundary', () => {
 
     const settled = await request(app).get('/ingredients/prop/media/maps/local-depth');
     expect(settled.status).toBe(200);
+    expect(settled.body.revision).toBeGreaterThan(start.body.revision);
     expect(settled.body.runs).toEqual([
       expect.objectContaining({
+        runId: start.body.runId,
+        revision: settled.body.revision,
         ingredientId: 'prop',
         mediaKey: 'front.png',
         status: 'completed',

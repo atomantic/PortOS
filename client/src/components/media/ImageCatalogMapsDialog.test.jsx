@@ -173,4 +173,49 @@ describe('image menu catalog and 3D maps', () => {
     await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Make depth map' })).toBeDisabled());
     expect(within(dialog).getByText('Estimating depth on this machine…')).toBeInTheDocument();
   });
+
+  it('keeps failure alert visible when fast socket failure arrives before POST resolves, and allows retry', async () => {
+    let resolveFirstPost;
+    generateCatalogSurfaceMap
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveFirstPost = resolve; }))
+      .mockResolvedValueOnce({ started: true, local: true, runId: 'run-2', revision: 3, startedAt: 200 });
+
+    const dialog = await openFromMenu('Create depth map…');
+    await within(dialog).findByRole('link', { name: 'Example figure' });
+    const submit = within(dialog).getByRole('button', { name: 'Make depth map' });
+    fireEvent.click(submit);
+    await waitFor(() => expect(generateCatalogSurfaceMap).toHaveBeenCalledTimes(1));
+
+    act(() => {
+      emitLocalDepth({
+        runId: 'run-1',
+        revision: 1,
+        ingredientId: 'cat-1',
+        mediaKey: 'front.png',
+        status: 'running',
+        startedAt: 100,
+      });
+      emitLocalDepth({
+        runId: 'run-1',
+        revision: 2,
+        ingredientId: 'cat-1',
+        mediaKey: 'front.png',
+        status: 'failed',
+        startedAt: 100,
+        error: 'Fast sidecar error',
+      });
+    });
+
+    await act(async () => {
+      resolveFirstPost({ started: true, local: true, runId: 'run-1', revision: 1, startedAt: 100 });
+    });
+
+    const alert = await within(dialog).findByRole('alert');
+    expect(alert).toHaveTextContent('Local depth failed: Fast sidecar error');
+    expect(submit).toBeEnabled();
+
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(generateCatalogSurfaceMap).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(submit).toBeDisabled());
+  });
 });

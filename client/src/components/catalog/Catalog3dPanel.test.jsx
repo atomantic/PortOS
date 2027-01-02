@@ -536,6 +536,88 @@ describe('Catalog3dPanel', () => {
     await mountReady();
     expect(await screen.findByRole('alert')).toHaveTextContent('Local depth failed: Out of memory');
   });
+
+  it('keeps Local enabled when a deferred status GET resolves after socket completion', async () => {
+    let resolveSnapshot;
+    getCatalogLocalDepthStatus.mockImplementationOnce(() => new Promise((resolve) => { resolveSnapshot = resolve; }));
+    const onChanged = vi.fn();
+    await mountReady({ onChanged });
+
+    act(() => {
+      emitLocalDepth({
+        runId: 'run-1',
+        revision: 1,
+        ingredientId: 'prop',
+        mediaKey: 'front.png',
+        status: 'running',
+        startedAt: 100,
+      });
+      emitLocalDepth({
+        runId: 'run-1',
+        revision: 2,
+        ingredientId: 'prop',
+        mediaKey: 'front.png',
+        status: 'completed',
+        startedAt: 100,
+        filename: 'done-depth.png',
+        check: { ok: true, reasons: [] },
+      });
+    });
+
+    await act(async () => {
+      resolveSnapshot({
+        revision: 1,
+        runs: [{ runId: 'run-1', revision: 1, ingredientId: 'prop', mediaKey: 'front.png', status: 'running', startedAt: 100 }],
+      });
+    });
+
+    expect(screen.getByRole('button', { name: 'Local' })).toBeEnabled();
+    expect(screen.queryByText('Estimating depth on this machine…')).toBeNull();
+    expect(onChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps failure alert and Retry visible when fast socket failure arrives before POST resolves, and allows retry', async () => {
+    let resolveFirstPost;
+    generateCatalogSurfaceMap
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveFirstPost = resolve; }))
+      .mockResolvedValueOnce({ started: true, local: true, runId: 'run-2', revision: 3, startedAt: 200 });
+
+    await mountReady();
+    fireEvent.click(screen.getByRole('button', { name: 'Local' }));
+    await waitFor(() => expect(generateCatalogSurfaceMap).toHaveBeenCalledTimes(1));
+
+    act(() => {
+      emitLocalDepth({
+        runId: 'run-1',
+        revision: 1,
+        ingredientId: 'prop',
+        mediaKey: 'front.png',
+        status: 'running',
+        startedAt: 100,
+      });
+      emitLocalDepth({
+        runId: 'run-1',
+        revision: 2,
+        ingredientId: 'prop',
+        mediaKey: 'front.png',
+        status: 'failed',
+        startedAt: 100,
+        error: 'Sidecar failed immediately',
+      });
+    });
+
+    await act(async () => {
+      resolveFirstPost({ started: true, local: true, runId: 'run-1', revision: 1, startedAt: 100 });
+    });
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Local depth failed: Sidecar failed immediately');
+    expect(screen.getByRole('button', { name: 'Local' })).toBeEnabled();
+
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(generateCatalogSurfaceMap).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Local' })).toBeDisabled());
+  });
 });
 
 describe('Cast MetaHuman build', () => {

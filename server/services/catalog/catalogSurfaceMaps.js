@@ -139,7 +139,7 @@ export async function generateCatalogSurfaceMap(id, { mediaKey, kind, type, mode
     if (type !== 'depth') throw new ServerError('The local model makes depth maps only', { status: 400 });
     if (preview) return { local: true, model: DEPTH_MAP_MODEL.name, prompt: null, promptAdditions: [] };
     signal?.throwIfAborted();
-    const done = startLocalDepth(item, source);
+    const { promise: done, meta } = startLocalDepth(item, source);
     // The catalog may be sharing this estimate with another caller. Only stop our wait.
     if (waitLocal && signal) {
       return new Promise((resolve, reject) => {
@@ -149,7 +149,7 @@ export async function generateCatalogSurfaceMap(id, { mediaKey, kind, type, mode
       });
     }
     if (waitLocal) return done;
-    return { started: true, local: true };
+    return { started: true, local: true, runId: meta.runId, revision: meta.revision, startedAt: meta.startedAt };
   }
   const dimensions = await readEditSourceDimensions(source.mediaKey, { oriented: true });
   const target = await resolveImageTargetLimits(await getSettings(), RENDER_TARGET.UNIVERSE_CHARACTER_SHEET, { mode },
@@ -325,6 +325,7 @@ const LOCAL_DEPTH_RECENT_TTL_MS = 10 * 60 * 1000;
 const localRuns = new Map();
 const localRunMeta = new Map();
 let recentLocalRuns = [];
+let localDepthRevision = 0;
 const queueLocalDepth = createFileWriteQueue();
 
 function pruneRecentLocalRuns(now = Date.now()) {
@@ -350,27 +351,39 @@ export function listLocalDepthRuns(ingredientId, now = Date.now()) {
   const recent = recentLocalRuns
     .filter((entry) => entry.ingredientId === ingredientId)
     .map((entry) => ({ ...entry }));
-  return { runs: [...active, ...recent] };
+  return { runs: [...active, ...recent], revision: localDepthRevision };
 }
 
 function startLocalDepth(item, source) {
   const key = `${item.id}:${source.mediaKey}`;
-  if (localRuns.has(key)) return localRuns.get(key);
+  if (localRuns.has(key)) {
+    return { promise: localRuns.get(key), meta: { ...localRunMeta.get(key) } };
+  }
+  const runId = randomUUID();
   const startedAt = Date.now();
+  const startRevision = ++localDepthRevision;
   // Drop any stale terminal outcome for this image once a new attempt begins.
   recentLocalRuns = recentLocalRuns.filter((entry) => !(entry.ingredientId === item.id && entry.mediaKey === source.mediaKey));
-  localRunMeta.set(key, {
+  const meta = {
+    runId,
+    revision: startRevision,
     ingredientId: item.id,
     mediaKey: source.mediaKey,
     status: 'running',
     startedAt,
-  });
+  };
+  localRunMeta.set(key, meta);
   const run = queueLocalDepth(() => runLocalDepth(item, source))
     .then(({ filename, check }) => {
-      localRuns.delete(key);
-      localRunMeta.delete(key);
+      if (localRuns.get(key) === run) {
+        localRuns.delete(key);
+        localRunMeta.delete(key);
+      }
+      const revision = ++localDepthRevision;
       const checkSummary = check ? { ok: check.ok, reasons: check.reasons } : null;
       recordRecentLocalRun({
+        runId,
+        revision,
         ingredientId: item.id,
         mediaKey: source.mediaKey,
         status: 'completed',
@@ -380,18 +393,26 @@ function startLocalDepth(item, source) {
       });
       catalogEvents.emit('primitive-changed', { ingredientId: item.id });
       catalogEvents.emit('local-depth', {
+        runId,
+        revision,
         ingredientId: item.id,
         mediaKey: source.mediaKey,
         status: 'completed',
+        startedAt,
         filename,
         check: checkSummary,
       });
       return { filename };
     })
     .catch((error) => {
-      localRuns.delete(key);
-      localRunMeta.delete(key);
+      if (localRuns.get(key) === run) {
+        localRuns.delete(key);
+        localRunMeta.delete(key);
+      }
+      const revision = ++localDepthRevision;
       recordRecentLocalRun({
+        runId,
+        revision,
         ingredientId: item.id,
         mediaKey: source.mediaKey,
         status: 'failed',
@@ -402,25 +423,25 @@ function startLocalDepth(item, source) {
       console.log(`⚠️ local depth map for ${item.id.slice(0, 12)} failed: ${error.message}`);
       emitErrorEvent(null, new ServerError(`Local depth map for ${item.name} failed: ${error.message}`, { status: 500, code: 'DEPTH_MAP_FAILED' }));
       catalogEvents.emit('local-depth', {
+        runId,
+        revision,
         ingredientId: item.id,
         mediaKey: source.mediaKey,
         status: 'failed',
+        startedAt,
         error: error.message,
       });
       return { error: error.message };
     })
     .finally(() => {
-      localRuns.delete(key);
-      localRunMeta.delete(key);
+      if (localRuns.get(key) === run) {
+        localRuns.delete(key);
+        localRunMeta.delete(key);
+      }
     });
   localRuns.set(key, run);
-  catalogEvents.emit('local-depth', {
-    ingredientId: item.id,
-    mediaKey: source.mediaKey,
-    status: 'running',
-    startedAt,
-  });
-  return run;
+  catalogEvents.emit('local-depth', { ...meta });
+  return { promise: run, meta: { ...meta } };
 }
 
 async function runLocalDepth(item, source) {
@@ -455,5 +476,6 @@ export const __testing = {
     localRuns.clear();
     localRunMeta.clear();
     recentLocalRuns = [];
+    localDepthRevision = 0;
   },
 };

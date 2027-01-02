@@ -127,7 +127,15 @@ const finished = () => Promise.all([...__testing.localRuns.values()]);
 describe('generateCatalogSurfaceMap local depth', () => {
   it('runs ten images one depth process at a time and files a map for each', async () => {
     const started = await Promise.all(KEYS.map(requestDepth));
-    expect(started).toEqual(KEYS.map(() => ({ started: true, local: true })));
+    expect(started).toEqual(KEYS.map(() => expect.objectContaining({
+      started: true,
+      local: true,
+      runId: expect.any(String),
+      revision: expect.any(Number),
+      startedAt: expect.any(Number),
+    })));
+    expect(new Set(started.map((s) => s.runId)).size).toBe(KEYS.length);
+    expect(started.map((s) => s.revision)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
     await finished();
     expect(world.sidecarCalls).toBe(10);
     expect(world.sidecarMaxActive).toBe(1);
@@ -164,7 +172,10 @@ describe('generateCatalogSurfaceMap local depth', () => {
   });
 
   it('runs a repeated request for the same image once, including while it waits in the queue', async () => {
-    await Promise.all([requestDepth(KEYS[0]), requestDepth(KEYS[0]), requestDepth(KEYS[1])]);
+    const [first, duplicate, other] = await Promise.all([requestDepth(KEYS[0]), requestDepth(KEYS[0]), requestDepth(KEYS[1])]);
+    expect(duplicate).toEqual(first);
+    expect(other.runId).not.toBe(first.runId);
+    expect(other.revision).toBeGreaterThan(first.revision);
     await finished();
     expect(world.sidecarCalls).toBe(2);
     expect(world.attached.map((a) => a.row.library.derivedFrom.mediaKey)).toEqual([KEYS[0], KEYS[1]]);
@@ -177,22 +188,28 @@ describe('generateCatalogSurfaceMap local depth', () => {
     catalogEvents.on('local-depth', listener);
     try {
       world.failCall = 2;
-      await Promise.all([requestDepth(KEYS[0]), requestDepth(KEYS[1])]);
+      const [firstAck, secondAck] = await Promise.all([requestDepth(KEYS[0]), requestDepth(KEYS[1])]);
       await finished();
       expect(events).toEqual([
         expect.objectContaining({
+          runId: firstAck.runId,
+          revision: firstAck.revision,
           ingredientId: ID,
           mediaKey: KEYS[0],
           status: 'running',
           startedAt: expect.any(Number),
         }),
         expect.objectContaining({
+          runId: secondAck.runId,
+          revision: secondAck.revision,
           ingredientId: ID,
           mediaKey: KEYS[1],
           status: 'running',
           startedAt: expect.any(Number),
         }),
         expect.objectContaining({
+          runId: firstAck.runId,
+          revision: expect.any(Number),
           ingredientId: ID,
           mediaKey: KEYS[0],
           status: 'completed',
@@ -200,12 +217,16 @@ describe('generateCatalogSurfaceMap local depth', () => {
           check: { ok: true, reasons: [] },
         }),
         expect.objectContaining({
+          runId: secondAck.runId,
+          revision: expect.any(Number),
           ingredientId: ID,
           mediaKey: KEYS[1],
           status: 'failed',
           error: expect.stringContaining('the runner refused the image'),
         }),
       ]);
+      expect(events[2].revision).toBeGreaterThan(firstAck.revision);
+      expect(events[3].revision).toBeGreaterThan(secondAck.revision);
     } finally {
       catalogEvents.off('local-depth', listener);
     }

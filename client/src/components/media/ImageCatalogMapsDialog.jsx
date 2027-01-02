@@ -132,12 +132,13 @@ export default function ImageCatalogMapsDialog({ item, focus = 'catalog', onClos
     const requestBody = overrideBody || body;
     if (!record || !requestBody) return;
     const isLocalRequest = requestBody.mode === LOCAL_SURFACE_MAP_MODE;
+    const attempt = isLocalRequest ? localDepth.beginRequest(requestBody.mediaKey) : null;
     setBusy('map');
     const result = await generateCatalogSurfaceMap(record.ingredientId, requestBody).catch(() => null);
     setBusy(null);
     if (!result) return;
     if (isLocalRequest && result.started && result.local) {
-      localDepth.markRunning(requestBody.mediaKey);
+      localDepth.markRunning(requestBody.mediaKey, { ...result, attempt });
     }
     toast.success(isLocalRequest ? `Making the depth map on this machine. It appears on ${record.name} when done.`
       : `${SURFACE_MAP_LABELS[requestBody.type]} queued. It appears on ${record.name} when rendered.`);

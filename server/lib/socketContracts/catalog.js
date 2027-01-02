@@ -49,8 +49,10 @@ export const CATALOG_SOCKET_CONTRACTS = {
     summary: 'Local Depth Anything estimation for a catalog record’s image started, completed, or failed.',
     payloadSchema: {
       type: 'object',
-      required: ['ingredientId', 'mediaKey', 'status'],
+      required: ['ingredientId', 'mediaKey', 'status', 'runId', 'revision'],
       properties: {
+        runId: { type: 'string' },
+        revision: { type: 'number' },
         ingredientId: { type: 'string' },
         mediaKey: { type: 'string' },
         status: { type: 'string', enum: ['running', 'completed', 'failed'] },

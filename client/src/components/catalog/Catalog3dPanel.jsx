@@ -216,6 +216,8 @@ export default function Catalog3dPanel({ record, media, missingMedia, readOnly, 
   const preview = useModelInputPreview(fetchPreview, pendingBody, { enabled: Boolean(pendingBody) && pending?.mode !== LOCAL_SURFACE_MAP_MODE });
 
   const send = async (body) => {
+    const isLocalRequest = !body.slot && body.mode === LOCAL_SURFACE_MAP_MODE;
+    const attempt = isLocalRequest ? localDepth.beginRequest(body.mediaKey) : null;
     setBusy(body.slot ? `make-view:${body.slot}` : `map:${body.mediaKey}:${body.type}`);
     const result = await (body.slot ? generateCatalogView : generateCatalogSurfaceMap)(record.id, body).catch(() => null);
     setBusy(null);
@@ -228,8 +230,8 @@ export default function Catalog3dPanel({ record, media, missingMedia, readOnly, 
         : `${SURFACE_MAP_LABELS[body.type]} made on this machine.${result.check?.ok === false ? ` It failed the check: ${result.check.reasons.join(' ')}` : ''}`);
       return;
     }
-    if (body.mode === LOCAL_SURFACE_MAP_MODE && result.started && result.local) {
-      localDepth.markRunning(body.mediaKey);
+    if (isLocalRequest && result.started && result.local) {
+      localDepth.markRunning(body.mediaKey, { ...result, attempt });
     }
     toast.success(body.slot ? `${SLOT_LABELS[body.slot]} queued. It fills the slot when rendered, if the slot is still empty.`
       : body.mode === LOCAL_SURFACE_MAP_MODE ? 'Making the depth map on this machine. It appears here when done.'
