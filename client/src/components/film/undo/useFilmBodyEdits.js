@@ -11,13 +11,14 @@
 // the last one. Such an entry does not look at the script: typing does not block it, and Save keeps it. It is gone when its
 // version is left, which changes `visit`; "Keep both" takes the list along to the new version. `finishingRefused` and
 // `blockingRefused` remove it when its settings were replaced from elsewhere.
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import toast from '../../ui/Toast';
 import { showBoardUndoToast } from '../../ui/BoardUndoToast.jsx';
 import useBoardUndoShortcut from '../../../hooks/useBoardUndoShortcut.js';
 import useUndoStack from '../../../hooks/useUndoStack.js';
+import { filmScript } from '../../../lib/filmScript.js';
 import useUnsavedSettings from './useUnsavedSettings.js';
-import { joinBlockingChanges, restoreBlocking } from './blockingChanges.js';
+import { canRestoreBlocking, joinBlockingChanges } from './blockingChanges.js';
 import { cutStep } from './cutChanges.js';
 import { joinChanges, swapChanges } from './settingChanges.js';
 import { settingLabel } from './settingLabels.js';
@@ -90,8 +91,10 @@ export default function useFilmBodyEdits({ draft, workId, activeDraftVersionId, 
   // A change of shots that all left the script shows nowhere, so its Undo would say it did something nobody can see.
   const isOutOfFilm = ({ finishing: shots = {}, film, previz: blocking }) => !film && !blocking?.after.cast
     && !Object.keys(blocking?.after.shots ?? shots).some((id) => scenes.some(({ sceneId }) => sceneId === id));
+  // Blocking goes with the saved script, whatever the one on screen says.
+  const savedScenes = useMemo(() => filmScript(savedBody).scenes, [savedBody]);
   const canRestore = ({ previz: blocking, ...settings }, direction) => (blocking
-    ? blockingWaits() || restoreBlocking(previz.previz, blocking, direction) !== previz.previz
+    ? blockingWaits() || canRestoreBlocking(previz.previz, blocking, direction, savedScenes)
     : finishing.canRestore(settings, direction));
   // Typing after an edit would be lost by restoring the text from before it, so an edit is undone only from the text it
   // left, and redone only from the text the undo left. A redo of an edit that waited for Save waits for it again. While
@@ -143,6 +146,8 @@ export default function useFilmBodyEdits({ draft, workId, activeDraftVersionId, 
    * what the toast names.
    */
   const recordSettings = ({ announce = false, label: given, ...settings }) => {
+    // Without the takes of those shots, as dropDeletedTake() forgets a change that names the file.
+    if (settings.previz) settings.previz = { ...settings.previz, scenes: savedScenes.map(({ sceneId, startSec, endSec }) => ({ sceneId, startSec, endSec })) };
     const label = given ?? settingLabel(settings, scenes);
     if (announce) {
       joinable.current = null;

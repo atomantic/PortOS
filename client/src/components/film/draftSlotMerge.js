@@ -4,7 +4,7 @@
 // Only what the edit changed goes onto the newer slot. Two changes clash when they give one field different values, or
 // fields that count on each other. Then no merge keeps both, and the answer is null.
 
-import { isCastComplete } from './undo/blockingChanges.js';
+import { BLOCKING_FIELDS, isCastComplete } from './undo/blockingChanges.js';
 import { fieldChanges, same } from './undo/settingChanges.js';
 import { effectiveShotCamera } from '../../../../server/lib/film/camera/filmCameraSetups.js';
 import { normalizeFrame } from '../../../../server/lib/film/filmFrame.js';
@@ -17,8 +17,6 @@ const CUT_FIELDS = [['transitionIn', 'transitionInPlacement', 'wipeIn'], ['trans
 // A cue's offset counts from its anchor shot, and a sound that follows shots has no anchor. The take fields describe one audio
 // file, and `fullEndSec` is the length that was set while a short take holds `endSec` below it.
 const TRACK_FIELDS = [['anchorShotId', 'offsetSec', 'followShots'], [...TAKE_FIELDS, 'takes'], ['endSec', 'fullEndSec']];
-// Positions count on the set they are in, and only one of the framing fields draws the picture.
-const BLOCKING_FIELDS = [['set', 'viewShotId', 'holderId', 'camera'], ['set', 'blocking']];
 
 /** A version's stored finishing as its edits take it. */
 export const finishingState = (stored) => ({

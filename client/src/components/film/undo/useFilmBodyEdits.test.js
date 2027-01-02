@@ -202,6 +202,14 @@ describe('useFilmBodyEdits with changes of settings alone (#28323)', () => {
     expect(page().lastEdit).toBeNull();
     expect(page().body).toBe(longer);
   });
+
+  it('keeps a change of 3D blocking when a take of the film is deleted (#28671)', () => {
+    const room = (id) => ({ cast: [], shots: { a: { set: { kind: 'builtin', id } } } });
+    const { page, run } = mount({ previz: { available: true, previz: room('plaza'), commit: vi.fn() }, scenes: [{ sceneId: 'a' }] });
+    run((p) => p.recordSettings({ previz: { before: room('floor'), after: room('plaza') }, label: 'Change set' }));
+    run((p) => p.dropDeletedTake(script.replace('\n[[TAKE two.mp4 | Two]]', ''), 'two.mp4'));
+    expect(page().lastEdit?.label).toBe('Change set');
+  });
 });
 
 describe('useFilmBodyEdits redo', () => {

@@ -477,7 +477,7 @@ describe('retimeFilmPreviz keeps marks and camera keys at their film time (#2866
     a: shot([key(0, 0), key(1, 8)]), b: shot([key(0, 0), key(0.5, 4), key(1, 6)], [lens(0, 0), lens(0.5, 4), lens(1, 6)]), c: shot([key(0.5, 1)]),
   } };
   const scenesOf = (script) => filmScript(script).scenes;
-  const moved = (script, options) => retimeFilmPreviz(previz, blockingRetimes(scenesOf(SCRIPT), scenesOf(script), options));
+  const moved = (script) => retimeFilmPreviz(previz, blockingRetimes(scenesOf(SCRIPT), scenesOf(script)));
   const place = (script) => (id) => scenesOf(script).find(({ sceneId }) => sceneId === id);
   // Where Ana and the camera are at film second `sec`, in the shot `id` of `script`.
   const at = (state, script, id, sec) => {
@@ -503,12 +503,12 @@ describe('retimeFilmPreviz keeps marks and camera keys at their film time (#2866
 
   it('with the end moved, and a shortened shot holds where they were at that moment', () => {
     const shorter = setFilmShotLength(SCRIPT, 'b', 3);
-    const cut = moved(shorter, { whole: true });
+    const cut = moved(shorter);
     expect(timesOf(cut, 'b')).toEqual([[0, 0.667, 1], [0, 0.667, 1]]);
     expect(at(cut, shorter, 'b', 7)).toEqual([5, 5]);
     near(at(cut, shorter, 'b', 6), [4, 4]);
     const longer = setFilmShotLength(SCRIPT, 'b', 8);
-    const grown = moved(longer, { whole: true });
+    const grown = moved(longer);
     expect(timesOf(grown, 'b')).toEqual([[0, 0.25, 0.5], [0, 0.25, 0.5]]);
     expect(at(grown, longer, 'b', 12)).toEqual([6, 6]);
     // The shots after it moved whole.
@@ -518,6 +518,18 @@ describe('retimeFilmPreviz keeps marks and camera keys at their film time (#2866
   it('with both ends moved by the same second', () => {
     const script = moveFilmShotCut(moveFilmShotCut(SCRIPT, 'b', 'start', 5), 'c', 'start', 9);
     near(at(moved(script), script, 'b', 6), [4, 4]);
+  });
+
+  it.each([
+    ['one shot got longer and a cut after it moved', moveFilmShotCut(setFilmShotLength(SCRIPT, 'a', 7), 'c', 'start', 10), { a: [0, 4, 7], b: [0, 4, 3], c: [-1, 4, 5] }],
+    ['a cut moved and a shot after it got longer', setFilmShotLength(moveFilmShotCut(SCRIPT, 'b', 'start', 5), 'c', 7), { a: [0, 4, 5], b: [1, 4, 3], c: [0, 4, 7] }],
+    ['two shots got longer', setFilmShotLength(setFilmShotLength(SCRIPT, 'a', 6), 'b', 5), { a: [0, 4, 6], b: [0, 4, 5] }],
+    ['the shots before it left the script', '[[SHOT c 4s]]\nThree.', {}],
+    ['a shot was added before it', SCRIPT.replace('[[SHOT b', '[[SHOT new 2s]]\nNew.\n\n[[SHOT b'), {}],
+    ['two shots changed places', '[[SHOT b 4s]]\nTwo.\n\n[[SHOT a 4s]]\nOne.\n\n[[SHOT c 4s]]\nThree.', {}],
+  ])('knows a cut that moved from a shot that moved whole when %s', (_name, script, expected) => {
+    expect(Object.fromEntries(blockingRetimes(scenesOf(SCRIPT), scenesOf(script))
+      .map(({ shotId, startDelta, oldLengthSec, newLengthSec }) => [shotId, [startDelta, oldLengthSec, newLengthSec]]))).toEqual(expected);
   });
 
   it('leaves one key that holds when all marks fall outside, and a track with a single key alone', () => {

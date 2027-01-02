@@ -147,7 +147,8 @@ has the same times. **Redo** gives back what you had before **Undo**.
 
 The 3D marks and camera keys of both shots keep their time in the film too, also
 with **Shot length**; those that fall outside a shot become one at its edge,
-which holds the position at that moment.
+which holds the position at that moment. A length typed in the Script panel or
+set by the credits card stretches them with the shot.
 
 A sound cue placed at the later shot also keeps its time in the film. When the
 cut moves past the cue, the cue is then listed under the shot that now plays at
@@ -920,7 +921,8 @@ still or take. It only reads and calls no model.
   and typing blocks them. Changes of settings stay until you open another version
   or another page changes the settings while yours are saving. Undo leaves a
   setting alone when something else changed it since, and steps over changes of
-  shots that are no longer in the script.
+  shots that are no longer in the script. The 3D blocking of a shot comes back
+  whole or not at all, at its time in the film when a cut moved since.
 - In the Video Timeline, Undo and Redo go back and forth over 30 edits of the
   cut, saved ones too, including removal of the **Film Look** and a change of its
   size or frame rate. **Update cut** in

@@ -45,18 +45,17 @@ export default function useFilmShotEdits({
   };
 
   // The 3D blocking keeps its film time too. It follows once the script is saved (undo/useUnsavedSettings.js).
-  const retimedBlocking = (from, to, options) => {
+  // These are all the `settings` of a script edit that gave one shot another length.
+  const lengthSettings = (from, to) => {
     if (!previz.available || !Object.keys(previz.previz.shots).length) return undefined;
-    const retimes = blockingRetimes(filmScript(from).scenes, filmScript(to).scenes, options);
+    const retimes = blockingRetimes(filmScript(from).scenes, filmScript(to).scenes);
     return retimes.length ? { blocking: { retimes } } : undefined;
   };
-  // The `settings` of the script edit that gave one shot another length, so that the film changed length from `from` to `to`.
-  const lengthSettings = (from, to) => retimedBlocking(from, to, { whole: true });
   // `from` and `to` are the script around an edit that only moves cuts. The pictures, text, glitches, cues and 3D blocking of the
   // shots beside them stay where they are in film time. Returns the `settings` of the script edit (undo/useFilmBodyEdits.js).
   // `clipStarts` are the clip starts the edit sets next, by shot, so nothing is lost where those clips cannot keep their place.
   function rollCuts(from, to, clipStarts = {}) {
-    const blocking = retimedBlocking(from, to);
+    const blocking = lengthSettings(from, to);
     if (!finishing.available) return blocking;
     const { scenes } = filmScript(to);
     const cuts = rolledCuts(filmScript(from).scenes, scenes, takeSeconds);

@@ -368,8 +368,8 @@ export function splitFilmPrevizShot(previz, fromId, toId, fraction) {
   return { ...previz, shots: { ...previz.shots, [fromId]: cut('first'), [toId]: cut('second') } };
 }
 
-// Two samples that draw the same: numbers within the rounding a split leaves behind.
-const sameSample = (a, b) => (typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) <= 0.002
+/** Whether two samples, or two lists of keys, draw the same: numbers within the rounding that a split or a moved cut leaves behind. */
+export const sameSample = (a, b) => (typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) <= 0.002
   : a && b && typeof a === 'object' ? Object.keys({ ...a, ...b }).every((key) => sameSample(a[key], b[key])) : a === b);
 
 // The finest step between two key times: a split scales times up, so keys this far apart stay distinct through it.

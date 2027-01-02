@@ -32,7 +32,7 @@ const scriptOnly = (body) => (body === null ? null : { body });
 const EDITS = {
   length: (version, { shotId, seconds }, { scenes }) => {
     const body = setFilmShotLength(version.body, shotId, seconds);
-    return body === null ? null : { body, previz: retimeFilmPreviz(version.previz, blockingRetimes(scenes, filmScript(body).scenes, { whole: true })) };
+    return body === null ? null : { body, previz: retimeFilmPreviz(version.previz, blockingRetimes(scenes, filmScript(body).scenes)) };
   },
 
   'move-cut': (version, { shotId, edge, atSec }, { scenes }, { takeSeconds }) => {

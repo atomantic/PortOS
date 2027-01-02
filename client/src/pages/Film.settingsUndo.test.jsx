@@ -6,6 +6,7 @@ import { activeVersion, closeShotEditor, draft, editShot, errorAlert, kodakTile,
 import { getWritersRoomWork, saveWritersRoomDraft, setWritersRoomActiveDraft } from '../services/apiWritersRoom.js';
 import { saveWritersRoomFinishing, saveWritersRoomPreviz } from '../services/apiFilm.js';
 import { filmLookPreset } from '../lib/filmLook.js';
+import { applyFilmShotEdits } from '../../../server/lib/film/shotEdits.js';
 import toast, { Toaster } from '../components/ui/Toast';
 
 const timeline = vi.hoisted(() => ({ props: null }));
@@ -600,6 +601,76 @@ describe('Film undo of shot settings (#28323)', () => {
         await waitFor(() => expect(blocking()).toEqual(all));
         expect(toast.error).not.toHaveBeenCalled();
       });
+    });
+
+    describe('after the length of the shot changed', () => {
+      // The marks of `pier` at 0, 1 and 2 s and its camera key at 0 s, in a shot of 3 s. At 3 s Ana is at 3.5, and the camera at 3.
+      const PIER_IN_3S = { ana: [[0, 0], [0.333, 1], [0.667, 3], [1, expect.closeTo(3.5, 1)]], camera: [[0, 0], [1, 3]] };
+      const places = () => ({ ana: ana(stored.previz.shots.pier), camera: timesOf(stored.previz.shots.pier.camera) });
+
+      it.each([['Reset shot'], ['Clear camera keys'], ['Remove Ana']])('takes back %s at the film time of the marks', async (button) => {
+        await openBlocking();
+        await click(button);
+        await moveCut(3);
+        const without = structuredClone(blocking());
+        await typeAndSave();
+        await undo();
+        expect(places()).toEqual(PIER_IN_3S);
+        // `cabin` starts a second earlier now, so Ana walks from its second 1 to its end.
+        expect(ana(stored.previz.shots.cabin)).toEqual([[0.143, 5], [1, 6]]);
+        await redo();
+        expect(blocking()).toEqual(without);
+      });
+
+      it('takes it back at the film time after an agent moved the cut', async () => {
+        await openBlocking();
+        await click('Reset shot');
+        await saveElsewhere((work) => {
+          const { version } = applyFilmShotEdits({ body: work.body, shots: {}, tracks: [], previz: blocking() }, [{ op: 'move-cut', shotId: 'pier', edge: 'end', atSec: 3 }]);
+          Object.assign(work, { body: version.body, hash: 'agent', previz: version.previz });
+        }, 'all');
+        await undo();
+        expect(places()).toEqual(PIER_IN_3S);
+      });
+
+      it('takes back a mark after the cut moved twice', async () => {
+        await openBlocking();
+        later();
+        await enter('#film-person-ana-pos-x', 2.5);
+        await moveCut(3.3);
+        await moveCut(2.3);
+        await typeAndSave();
+        await undo();
+        // The marks were made for 0, 1 and 2 s.
+        expect(ana(stored.previz.shots.pier)).toEqual([[0, 0], [expect.closeTo(1 / 2.3, 2), 1], [expect.closeTo(2 / 2.3, 2), 3], [1, expect.closeTo(3.15, 1)]]);
+      });
+
+      it('takes back a mark after its shot moved whole, and after Script stretched it', async () => {
+        await openBlocking();
+        later();
+        await enter('#film-person-ana-pos-x', 2.5);
+        await saveElsewhere((work) => Object.assign(work, { body: work.body.replace('[[SHOT pier 4s', '[[SHOT pier 8s'), hash: 'typed' }), 'all');
+        await undo();
+        expect(blocking()).toEqual(before);
+      });
+    });
+
+    const viewFromCabin = (work) => {
+      work.previz = structuredClone(work.previz);
+      work.previz.shots.pier.viewShotId = 'cabin';
+    };
+    it.each([
+      ['Reset shot', 'a split', splitPier],
+      ['Reset shot', 'an agent that turned someone', () => saveElsewhere(turnBo)],
+      ['Clear camera keys', 'an agent that chose the view of another shot', () => saveElsewhere(viewFromCabin)],
+    ])('does not bring back a part of what %s took from a shot after %s', async (button, _name, change) => {
+      await openBlocking();
+      await click(button);
+      await change();
+      await typeAndSave();
+      const left = structuredClone(blocking());
+      await undo();
+      expect(blocking()).toEqual(left);
     });
 
     describe('of a cut, when another tab turned someone in the shot since', () => {
