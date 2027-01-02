@@ -202,7 +202,7 @@ function Cues({ soundtrack, shots, shotId, missing, library, loadLibrary, finish
     <section aria-labelledby="film-cues" className="space-y-1.5 rounded border border-port-border/80 bg-port-bg/40 p-2">
       <h4 id="film-cues" className="text-xs font-semibold text-port-text">Cues</h4>
       <p className="text-[11px] text-port-text-muted">
-        Place music, an effect or a spoken line at a shot. A cue starts at its shot and moves with it when the script is retimed. Set a length to stop it early with a short fade.
+        Place music, an effect or a spoken line at a shot. A cue starts at its shot and moves with it when the shot moves in the film. When only the cut before the shot moves, the cue keeps its time. Set a length to stop it early with a short fade.
       </p>
       {groups.map((group) => (
         <div key={group || 'film'} className="space-y-1.5">

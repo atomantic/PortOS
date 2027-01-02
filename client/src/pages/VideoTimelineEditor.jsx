@@ -61,13 +61,18 @@ function TimelineProjectEditor({ projectId, workId }) {
   const filmWorkId = project?.source?.kind === 'film' ? project.source.workId : null;
   const [filmOwner, setFilmOwner] = useState(null);
   const filmTitle = filmOwner?.id === filmWorkId ? filmOwner.title : '';
+  const [ownerAttempt, setOwnerAttempt] = useState(0);
+  const retryOwner = () => { setFilmOwner(null); setOwnerAttempt((n) => n + 1); };
   useEffect(() => {
     if (!filmWorkId) return undefined;
     const controller = new AbortController();
     getWritersRoomWork(filmWorkId, { signal: controller.signal, silent: true })
-      .then(work => { if (!controller.signal.aborted) setFilmOwner({ id: filmWorkId, title: work?.title || '', adopted: work?.timelineImport?.projectId === projectId }); }, () => { if (!controller.signal.aborted) setFilmOwner({ id: filmWorkId, adopted: false }); });
+      .then(work => { if (!controller.signal.aborted) setFilmOwner({ id: filmWorkId, title: work?.title || '', adopted: work?.timelineImport?.projectId === projectId }); }, (error) => {
+        // Only a 404 says the owner is gone. Anything else can be tried again.
+        if (!controller.signal.aborted) setFilmOwner({ id: filmWorkId, adopted: false, error: error?.status === 404 ? null : error });
+      });
     return () => controller.abort();
-  }, [filmWorkId, projectId]);
+  }, [filmWorkId, projectId, ownerAttempt]);
   const { saveError, hasConflict, unsaved, savePending, routeGuard, retrySave, keepMyVersion, loadSavedVersion, discardAndExit, flushForRender } = save;
   const nameChanged = nameDraft !== project?.name;
   const { segments, overlays, audio } = lanes;
@@ -183,10 +188,13 @@ function TimelineProjectEditor({ projectId, workId }) {
     return <LoadFailedState title="This cut does not belong to this Film." />;
   }
   if (ready && workId && filmOwner?.id !== workId) return <p role="status">Checking Film owner…</p>;
+  if (ready && workId && filmOwner.error) {
+    return <LoadFailedState title="Could not check the Film owner." hint={filmOwner.error.message} onRetry={retryOwner} />;
+  }
   if (ready && workId && !filmOwner.adopted) {
     return <div className="space-y-2"><LoadFailedState title="The Film owner is unavailable." /><Link to={`/media/timeline/${encodeURIComponent(projectId)}`} className="port-btn port-btn-secondary">Open original timeline</Link></div>;
   }
-  if (ready && !workId && project.source?.adoptedTimeline && filmOwner?.id === filmWorkId && filmOwner.adopted && !unsaved && !savePending) {
+  if (ready && !workId && project.source?.adoptedTimeline && filmOwner?.id === filmWorkId && filmOwner.adopted && !unsaved && !savePending && !nameChanged) {
     return <Navigate replace to={`/film/${encodeURIComponent(project.source.workId)}/cut/${encodeURIComponent(projectId)}`} />;
   }
 
@@ -223,7 +231,7 @@ function TimelineProjectEditor({ projectId, workId }) {
         </div>
         {ready && (
           <>
-            {(saveError || routeGuard.blocked) && (
+            {(saveError || (routeGuard.blocked && unsaved)) && (
               <div role="status" aria-label="Timeline save status" className="flex items-center gap-2 text-sm text-port-warning">
                 <span>{saveError || 'Saving timeline changes before leaving…'}</span>
                 {hasConflict ? (
@@ -272,14 +280,14 @@ function TimelineProjectEditor({ projectId, workId }) {
                 <span className="text-xs text-port-text-muted hidden sm:inline truncate">
                   {plural(segments.length, 'clip')} · {plural(overlays.length, 'overlay')} · {plural(audio.tracks.length, 'audio track')} · {formatTimecode(total)}
                 </span>
-                {(project.source?.kind === 'film' || project.finishing) && (
+                {(project.source?.kind === 'film' || lanes.finishing) && (
                   <div className="flex flex-wrap items-center gap-2 basis-full sm:basis-auto">
                     {project.source?.kind === 'film' && !project.source.adoptedTimeline && (
                       <Link className="sm:shrink-0 text-xs text-port-accent hover:underline" to={`/film/${encodeURIComponent(project.source.workId)}`}>
                         From film: {filmTitle || 'Film'}
                       </Link>
                     )}
-                    {project.finishing && (
+                    {lanes.finishing && (
                       <span
                         className="inline-flex shrink-0 items-center gap-1 rounded-full border border-port-border px-2 py-0.5 text-xs text-port-text-muted"
                         title="The render grades this cut with the film's look. Remove leaves the shots' own looks. Clear those on each clip."
@@ -434,7 +442,7 @@ function TimelineProjectEditor({ projectId, workId }) {
             bedName={bedName}
             bedDurationFor={(track) => bedDurations[bedAssetId(track)]}
             imageFor={imageFor}
-            finishing={project?.finishing}
+            finishing={lanes.finishing}
             onMatchFrame={matchFrameInSource}
           />
 
@@ -488,7 +496,7 @@ function TimelineProjectEditor({ projectId, workId }) {
           project={project}
           save={save}
           selectedIndex={clipIndex}
-          preview={{ lanes, resolveLanes, canvas: project.canvas, finishing: project.finishing, metaFor, imageFor, isSegmentMissing, reportBedDuration }}
+          preview={{ lanes, resolveLanes, canvas: project.canvas, finishing: lanes.finishing, metaFor, imageFor, isSegmentMissing, reportBedDuration }}
         />
       )}
     </>

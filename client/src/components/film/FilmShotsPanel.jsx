@@ -6,8 +6,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { formatCount, formatDurationSec, plural } from '../../lib/formatters.js';
 import { downloadBlob } from '../../lib/downloadBlob.js';
 import useContainerWidth from '../../hooks/useContainerWidth';
-import { shotEffectCount } from '../../lib/musicVideoShotEffects.js';
-import { Aperture, Box, Clapperboard, Film as FilmIcon, Loader2, Zap } from '../icons';
+import { Aperture, Box, Clapperboard, Copy, Film as FilmIcon, Loader2, Zap } from '../icons';
 import MediaImage from '../MediaImage.jsx';
 import { videoFramePosterFallbackSrc } from '../../lib/imageThumbnailSrc.js';
 import HouseRulesLine from '../media/HouseRulesLine.jsx';
@@ -19,10 +18,11 @@ import FilmClipsBatch from './FilmClipsBatch.jsx';
 import FilmShotTests from './shotTest/FilmShotTests.jsx';
 import FilmStillsBatch from './FilmStillsBatch.jsx';
 import FilmStartCheck from './FilmStartCheck.jsx';
+import { FilmShotFilter, useFilmShotFilter } from './FilmShotFilter.jsx';
 import { filmShotActions } from './filmShotActions.js';
 import FilmChecklist from './checklist/FilmChecklist.jsx';
 import { filmChecklist } from '../../lib/filmChecklist.js';
-import { FILM_SHOT_STATUSES, filmShotStatus, filmShotStatusLabel } from '../../lib/filmScript.js';
+import { filmShotStatusLabel } from '../../lib/filmScript.js';
 
 const time = formatDurationSec;
 // 17rem: below this "Scene Study" moves into the "…" menu so the button row does not wrap.
@@ -84,8 +84,9 @@ function areFilmShotsPanelPropsEqual(prev, next) {
   return true;
 }
 
-function FilmShotsPanelInner({ plan, scenes, shot, position = null, atStart = null, canRestart = null, select, keys = false, lines, subtitles = null, recording, setRecording, preview, read, blockedShots, posters, onEdit, onAdd = null, onAddCredits = null, onMerge = null, onRemove = null, textEffect = null, onText = null, onOpenEditor, onOpenEffects = null, onStudy, rendering = NO_SHOTS, stills = null, clips = null, checklist = null, startCheck = null }) {
-  const [filter, setFilter] = useState('all');
+function FilmShotsPanelInner({ plan, scenes, shot, position = null, atStart = null, canRestart = null, select, keys = false, lines, subtitles = null, recording, setRecording, preview, read, blockedShots, posters, onEdit, onAdd = null, onAddCredits = null, onMerge = null, onRemove = null, textEffect = null, onText = null, onApplySettings = null, onOpenEditor, onOpenEffects = null, onStudy, rendering = NO_SHOTS, stills = null, clips = null, checklist = null, startCheck = null }) {
+  const filter = useFilmShotFilter(scenes);
+  const { matches, statuses, effectCounts, hasEstimated } = filter;
   const current = useRef(null);
   const renderScenes = useMemo(() => scenes.filter(item => !item.creditsCard), [scenes]);
   useEffect(() => {
@@ -96,35 +97,7 @@ function FilmShotsPanelInner({ plan, scenes, shot, position = null, atStart = nu
     const item = row.getBoundingClientRect();
     if (item.top < bounds.top) list.scrollTop += item.top - bounds.top;
     else if (item.bottom > bounds.bottom) list.scrollTop += item.bottom - bounds.bottom;
-  }, [shot.sceneId, filter]);
-  // Status counts saved takes only, so the filter, the chip and the library bar agree. Local auditions never count.
-  const { statuses, statusCounts, effectCounts, withEffects, notedCount, hasEstimated } = useMemo(() => {
-    const nextStatuses = new Map();
-    const nextStatusCounts = new Map();
-    const nextEffectCounts = new Map();
-    let nextWithEffects = 0;
-    let nextNotedCount = 0;
-    let nextHasEstimated = false;
-    for (const item of scenes) {
-      const status = filmShotStatus(item);
-      nextStatuses.set(item.sceneId, status);
-      nextStatusCounts.set(status, (nextStatusCounts.get(status) ?? 0) + 1);
-      const fx = shotEffectCount(item);
-      nextEffectCounts.set(item.sceneId, fx);
-      if (fx > 0) nextWithEffects += 1;
-      if (item.notes.length > 0) nextNotedCount += 1;
-      if (item.estimated) nextHasEstimated = true;
-    }
-    return {
-      statuses: nextStatuses,
-      statusCounts: nextStatusCounts,
-      effectCounts: nextEffectCounts,
-      withEffects: nextWithEffects,
-      notedCount: nextNotedCount,
-      hasEstimated: nextHasEstimated,
-    };
-  }, [scenes]);
-  const statusCount = (id) => statusCounts.get(id) ?? 0;
+  }, [shot.sceneId, filter.value]);
   const failedStills = useMemo(() => failedStillShots(scenes, rendering, stills?.failed ?? NO_FAILED_STILLS), [scenes, rendering, stills?.failed]);
   const failedClips = useMemo(() => failedClipShots(scenes, clips?.rendering ?? NO_SHOTS, clips?.failed ?? NO_FAILED_CLIPS), [scenes, clips?.rendering, clips?.failed]);
   const hasChecklist = Boolean(checklist);
@@ -143,14 +116,6 @@ function FilmShotsPanelInner({ plan, scenes, shot, position = null, atStart = nu
       if (target) select(target);
     } else if (action.anchor) checklist?.onOpenPanel?.(action.anchor);
   };
-  const matches = useMemo(() => (filter === 'all' ? scenes : scenes.filter(item => {
-    const status = statuses.get(item.sceneId);
-    if (filter === 'picture') return status !== 'none';
-    if (filter === 'effects') return effectCounts.get(item.sceneId) > 0;
-    if (filter === 'notes') return item.notes.length > 0;
-    if (filter === 'voice') return item.narration.length || item.dialogue.length;
-    return filter === status;
-  })), [scenes, filter, statuses, effectCounts]);
   const onStepperSeek = useCallback((t) => {
     const next = scenes.findLast((scene) => scene.startSec <= t);
     if (next) select(next);
@@ -166,6 +131,13 @@ function FilmShotsPanelInner({ plan, scenes, shot, position = null, atStart = nu
       icon: Clapperboard,
       title: 'Append a timed credits card shot to this film.',
       onSelect: onAddCredits,
+    },
+    onApplySettings && {
+      id: 'apply-settings',
+      label: 'Apply settings to other shots…',
+      icon: Copy,
+      title: `Shot ${shot.sceneId}: Copy its look, crop, speed, sound, transitions or text style to the shots you pick.`,
+      onSelect: () => onApplySettings(shot.sceneId),
     },
     ...filmShotActions({ scenes, shot, onMerge, onRemove, textEffect, onText }),
   ].filter(Boolean);
@@ -185,14 +157,7 @@ function FilmShotsPanelInner({ plan, scenes, shot, position = null, atStart = nu
             keys={keys}
             onSeek={onStepperSeek}
           />
-          <select aria-label="Filter shots" className="min-h-7 min-w-0 flex-1 basis-24 rounded border border-port-border bg-port-bg px-1 text-xs pointer-coarse:min-h-11" value={filter} onChange={event => setFilter(event.target.value)}>
-            <option value="all">All shots ({scenes.length})</option>
-            <option value="picture">With picture ({scenes.length - statusCount('none')})</option>
-            {FILM_SHOT_STATUSES.map(({ id, label }) => <option key={id} value={id}>{label} ({statusCount(id)})</option>)}
-            <option value="voice">Voice</option>
-            <option value="effects">With active effects ({withEffects})</option>
-            <option value="notes">With notes ({notedCount})</option>
-          </select>
+          <FilmShotFilter filter={filter} />
         </div>
       </div>
 
@@ -210,7 +175,7 @@ function FilmShotsPanelInner({ plan, scenes, shot, position = null, atStart = nu
         {onAdd && (
           <button type="button" className="port-studio-btn" onClick={() => onAdd(shot.sceneId)} aria-label="Add shot" title="Insert a new 5s shot after this one and open it for editing">Add</button>
         )}
-        <OverflowMenu label="More shot actions" width={200} triggerClassName="port-studio-btn" items={shotActions} />
+        <OverflowMenu label="More shot actions" width={232} triggerClassName="port-studio-btn" items={shotActions} />
       </div>
       <FilmChecklist items={checklistItems} onAction={onChecklistAction} />
       {(stills || clips || startCheck) && (

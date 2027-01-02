@@ -5,6 +5,15 @@ export const MUSIC_FIT_FADE = Object.freeze({ min: 0.02, max: 1, default: 0.06 }
 // A fit never plays past the cut by more than a frame of film, and may end up to half a second before it.
 export const MUSIC_FIT_LATE_SEC = 1 / 24;
 export const MUSIC_FIT_EARLY_SEC = 0.5;
+const FITTED_NAME_RE = /^music-fit-(?:(.+)-)?(\d+)-[0-9a-f]{16}\.wav$/;
+
+/** `{ title, durationSec }` read back from a fitted score's file name (`fittedScoreFilename`), or null for any other file. */
+export function fittedScoreName(filename) {
+  const match = FITTED_NAME_RE.exec(filename);
+  if (!match) return null;
+  return { title: `${match[1]?.replaceAll('-', ' ') ?? 'Score'} · fitted`, durationSec: Number(match[2]) / 1000 };
+}
+
 /** How much of the score an audition of the join plays on each side of it. */
 export const MUSIC_FIT_AUDITION_SEC = 3;
 

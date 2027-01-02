@@ -4,6 +4,7 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import useDraftSlotSave from './useDraftSlotSave.js';
 import { finishingState } from './draftSlotMerge.js';
 import { fieldChanges, restoreChanges } from './undo/settingChanges.js';
+import { restoreShots, shotChanges } from './undo/cutChanges.js';
 import { isFilmLookNeutral, normalizeFilmLook } from '../../lib/filmLook.js';
 import { mergeShotEffects, splitShotEffects } from '../../../../server/lib/film/shotText.js';
 import { applyShotPatch, pruneShotFinishing } from '../../../../server/lib/film/shotFinishing.js';
@@ -39,23 +40,24 @@ const withoutCamera = ({ before: { camera: _before, ...before }, after: { camera
 /**
  * `state` with the recorded fields put back or made again; the same object when none of them has the recorded value.
  * A step that changed the camera setups and the shots' cameras is one change: when the setups were changed since, the
- * shots' cameras stay too, or a shot would point to a setup that is not there.
+ * shots' cameras stay too, or a shot would point to a setup that is not there. `step` is for restoreShots().
  */
-function restoreSlot(state, { finishing = {}, film }, direction) {
+function restoreSlot(state, { finishing = {}, film }, direction, step) {
   const current = { film: { filmLook: state.filmLook, frame: state.frame, cameras: state.cameras } };
   const restored = film ? restoreChanges(current, { film }, direction) : current;
   const wanted = film?.[direction === 'redo' ? 'after' : 'before'];
   const setupsKept = wanted && 'cameras' in wanted && restored.film.cameras !== wanted.cameras;
-  const shots = restoreChanges(state.shots, setupsKept
+  const shots = restoreShots(state.shots, setupsKept
     ? Object.fromEntries(Object.entries(finishing).map(([id, change]) => [id, withoutCamera(change)]))
-    : finishing, direction);
+    : finishing, direction, step);
   if (shots === state.shots && restored === current) return state;
   return { ...state, ...restored.film, shots, ...(restored.film.frame === state.frame ? {} : { frameEdited: true }) };
 }
 
 /**
- * `onRecord({ finishing, film })` runs once for each edit by hand that changed a setting, for the page's undo list. `onPrune(ids)`
- * runs when the settings of shots that left the script are dropped for good.
+ * `onRecord({ finishing, film })` runs once for each edit by hand that changed a setting, for the page's undo list. An edit that
+ * is to show its own Undo has `announce: true` with them. `onPrune(ids)` runs when the settings of shots that left the script are
+ * dropped for good.
  */
 export default function useFilmFinishing({ work, onChange, ownSave, onConflict, onRecord, onPrune }) {
   const draftId = work.activeDraftVersionId;
@@ -83,14 +85,14 @@ export default function useFilmFinishing({ work, onChange, ownSave, onConflict, 
   };
 
   // An edit by hand: one commit, and one undo step when it changed something.
-  const commitStep = (transform) => {
+  const commitStep = (transform, { announce = false } = {}) => {
     let changes = {};
     commit((state) => {
       const next = transform(state);
       if (next !== state) changes = undoableChanges(state, next);
       return next;
     });
-    if (changes.finishing || changes.film) onRecord?.(changes);
+    if (changes.finishing || changes.film) onRecord?.(announce ? { ...changes, announce } : changes);
   };
 
   const setFilmLookLocal = useCallback((nextLook) => {
@@ -140,9 +142,16 @@ export default function useFilmFinishing({ work, onChange, ownSave, onConflict, 
   const patchShotWithScript = useCallback((sceneId, patch) => editShots((shots) => applyShotPatch(shots, sceneId, patch)), [commit]);
 
   // Puts the fields an edit changed back ('undo') or makes them again ('redo') in one save, and keeps a later change by hand.
-  // `film` is the same for the film's own settings: `{ before, after }`.
-  const restoreFields = useCallback((finishing, direction, film) => {
-    commit((state) => restoreSlot(state, { finishing, film }, direction));
+  // `film` is the same for the film's own settings: `{ before, after }`. `step` says which cuts the edit moved (undo/cutChanges.js).
+  // Returns the shot fields that changed.
+  const restoreFields = useCallback((finishing, direction, film, step) => {
+    let changes = {};
+    commit((state) => {
+      const next = restoreSlot(state, { finishing, film }, direction, step);
+      changes = shotChanges(state.shots, next.shots, step?.cuts);
+      return next;
+    });
+    return changes;
   }, [commit]);
 
   // One camera edit (filmCameraEdits.js) on `{ cameras, shots }`, saved with the rest of the slot so grade, frame and other shot settings stay as they are.
@@ -160,6 +169,12 @@ export default function useFilmFinishing({ work, onChange, ownSave, onConflict, 
     commitStep((state) => ({ ...state, shots: ids.reduce((shots, id) => applyShotPatch(shots, id, { holdLastFrame: true }), state.shots) }));
     return true;
   }, [commit, pending, serverShots]);
+
+  // Changes several shots in one save and one undo step, which offers its Undo at once. `patches` is `{ [sceneId]: patch }`, as what
+  // one shot can take differs from the next (apply/shotSettingGroups.js).
+  const applyToShots = useCallback((patches) => {
+    commitStep(withShots((shots) => applyShotPatches(shots, patches)), { announce: true });
+  }, [commit]);
 
   // Splitting a shot at `firstSec` moves what belonged to its end onto `toId` and copies what belonged to the whole shot.
   // A video take's source window is `[clipStartSec, clipStartSec + lengthSec × rate]`, read backwards when reversed,
@@ -187,16 +202,21 @@ export default function useFilmFinishing({ work, onChange, ownSave, onConflict, 
     })
   ), [commit]);
 
-  // The cut into `shotId` moves `delta` seconds and both pictures stay where they are in film time. `previous` is the
-  // shot before the cut. Returns the changed fields, for the undo entry of the script edit, and what could not be kept.
-  const rollShotStart = useCallback((shotId, delta, { previous, ...later } = {}) => {
+  // Each of `cuts` moves and both pictures stay where they are in film time. A cut is `{ shotId, delta, video, takeSec, previous }`:
+  // shot `shotId` starts `delta` seconds later and plays a clip of `takeSec` seconds if `video`, and `previous` is the same for
+  // the shot before it. Returns the changed fields, for the undo entry of the script edit, and what could not be kept.
+  const rollCuts = useCallback((cuts) => {
     let lost = [];
-    const changes = editShots((current) => {
-      const sides = [{ shotId, ...rolledStartPatch(current[shotId], delta, later) }];
-      if (previous) sides.push({ shotId: previous.shotId, ...rolledEndPatch(current[previous.shotId], delta, previous) });
+    let changes = {};
+    editShots((current) => {
+      const sides = cuts.flatMap(({ previous, ...later }) => [
+        { shotId: later.shotId, ...rolledStartPatch(current[later.shotId], later.delta, later) },
+        { shotId: previous.shotId, ...rolledEndPatch(current[previous.shotId], later.delta, previous) },
+      ]);
       lost = sides.flatMap((side) => side.lost.map((kind) => ({ shotId: side.shotId, kind })));
       const shots = sides.reduce((next, side) => applyShotPatch(next, side.shotId, side.patch), current);
-      return Object.keys(fieldChanges(current, shots)).length ? shots : current;
+      changes = shotChanges(current, shots, cuts);
+      return shots;
     });
     return { changes, lost };
   }, [commit]);
@@ -292,8 +312,9 @@ export default function useFilmFinishing({ work, onChange, ownSave, onConflict, 
     canRestore,
     editCameras,
     holdShots,
+    applyToShots,
     splitShot,
-    rollShotStart,
+    rollCuts,
     mergeShot,
     pruneShots,
     previewShot,

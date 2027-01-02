@@ -71,9 +71,9 @@ function mergeFinishing(before, mine, stored) {
 
 function mergeSoundtrack(before, mine, stored) {
   const from = keyed(before?.tracks, soundtrackTrackKey);
-  // Any edit stamps every cue with the second its shot starts at. That counts only with a move to another shot.
+  // Any edit stamps every cue with the second its shot starts at. That counts only when the cue itself moved.
   const counted = (tracks) => Object.fromEntries(Object.entries(tracks).map(([key, track]) => [key,
-    from[key] && from[key].anchorShotId === track.anchorShotId ? { ...track, anchorAtSec: from[key].anchorAtSec } : track]));
+    from[key] && ['anchorShotId', 'offsetSec'].every((field) => from[key][field] === track[field]) ? { ...track, anchorAtSec: from[key].anchorAtSec } : track]));
   const tracks = mergeEntries(from, keyed(mine.tracks, soundtrackTrackKey), keyed(stored?.tracks, soundtrackTrackKey), { together: TRACK_FIELDS, whole: true, counted });
   // A body has voices only once they were edited.
   const speakers = (voices) => ({ speakers: voices ?? {} });

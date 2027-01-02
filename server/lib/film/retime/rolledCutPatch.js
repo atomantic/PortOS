@@ -1,9 +1,10 @@
-// The finishing changes that keep two Film shots' pictures, text and glitches where they are in film time when the cut between them moves (#28326).
+// The one rule for what keeps its place in film time when the cut between two Film shots moves: their pictures, text and glitches (#28326), and the sound cues placed at them (#28563).
 
 import { MUSIC_VIDEO_TRANSITION_STYLES } from '../../musicVideo/musicVideoTransitions.js';
 import { clipSpeedRate } from '../../musicVideo/musicVideoLayers.js';
 import { isWholeShotSignal } from '../../musicVideo/signalTuning.js';
 import { round3 } from '../../primitives/roundNumber.js';
+import { stableFilmShotIds } from '../filmScript.js';
 import { SHOT_TEXT_LIMITS } from '../shotText.js';
 
 // The cut refuses a held clip that starts within 0.05 s of its take's end. One millisecond more keeps rounding off that edge.
@@ -23,7 +24,7 @@ function movedClipStart({ clipStartSec = 0, speedFps, holdLastFrame }, shotSec, 
 // The glitch `delta` seconds earlier in its shot, or null when all of it falls before the shot's new start. Repeats that
 // start before it are dropped while a later one remains, so the ones left keep their own times. A last one that the new
 // start cuts into is shortened, so it still ends when it did.
-function earlierGlitch(glitch, delta) {
+export function earlierGlitch(glitch, delta) {
   if (isWholeShotSignal(glitch)) return glitch;
   const every = glitch.count > 1 && glitch.everySec > 0 ? glitch.everySec : 0;
   const count = every ? glitch.count : 1;
@@ -41,7 +42,7 @@ function earlierGlitch(glitch, delta) {
 
 // Text keeps its start and end in film time. Without a start time it shows from the shot's start, so only its end moves.
 // Text with less than its shortest window left is hidden, which keeps its words.
-function earlierText(effect, delta) {
+export function earlierText(effect, delta) {
   const timedStart = effect.startSec > 0;
   const timedEnd = effect.endSec != null;
   if (!timedStart && !timedEnd) return effect;
@@ -79,3 +80,44 @@ export function rolledStartPatch(entry = {}, delta, { video = false, takeSec } =
 export const rolledEndPatch = (entry = {}, delta, { video = false, takeSec } = {}) => (
   video && entry.reverse ? movedClipStart(entry, -delta, takeSec) : { patch: {}, lost: [] }
 );
+
+/**
+ * The cuts that moved between `before` and `after`, one script's shots around an edit that only moves cuts:
+ * `{ shotId, delta, previousId }` for each shot that now starts `delta` seconds later.
+ */
+export const movedCuts = (before, after) => after.flatMap(({ sceneId, startSec }, index) => {
+  const delta = round3(startSec - before[index].startSec);
+  return delta ? [{ shotId: sceneId, delta, previousId: after[index - 1].sceneId }] : [];
+});
+
+/** `cuts` moved back where they were. */
+export const reversedCuts = (cuts) => cuts.map((cut) => ({ ...cut, delta: -cut.delta }));
+
+// Where a cue is placed to start at film second `atSec` of `scenes`, or null when no shot that a cue can name covers it.
+function cuePlaceAt(scenes, atSec) {
+  const shot = scenes.find(({ startSec, endSec }) => startSec <= atSec && atSec < endSec);
+  if (!shot || !stableFilmShotIds(scenes).has(shot.sceneId)) return null;
+  return { anchorShotId: shot.sceneId, offsetSec: round3(atSec - shot.startSec), anchorAtSec: shot.startSec };
+}
+
+/**
+ * The place of a cue that would start `offsetSec` after shot `shotId` of `scenes`. An offset cannot be negative, so a cue
+ * due before that shot is placed at the shot that covers its time, or else starts with the shot (`lost`).
+ */
+export function cuePlaceFrom(scenes, shotId, offsetSec) {
+  const shot = scenes.find(({ sceneId }) => sceneId === shotId);
+  const atShot = (sec) => ({ anchorShotId: shotId, offsetSec: sec, ...(shot ? { anchorAtSec: shot.startSec } : {}) });
+  const wanted = round3(offsetSec) || 0; // never -0
+  if (wanted >= 0) return { place: atShot(wanted), lost: false };
+  const place = shot ? cuePlaceAt(scenes, round3(shot.startSec + wanted)) : null;
+  return { place: place ?? atShot(0), lost: !place };
+}
+
+/** Soundtrack track `cue` after `cuts` moved in the script that now has the shots `scenes`. It is heard at the same film second unless `lost`. */
+export function rolledCue(cue, cuts, scenes) {
+  const cut = cue.anchorShotId && cuts.find(({ shotId }) => shotId === cue.anchorShotId);
+  // Two shots with one ID leave it open which of them the cue counts from.
+  if (!cut || !stableFilmShotIds(scenes).has(cue.anchorShotId)) return { cue, lost: false };
+  const { place, lost } = cuePlaceFrom(scenes, cue.anchorShotId, cue.offsetSec - cut.delta);
+  return { cue: { ...cue, ...place }, lost };
+}
