@@ -37,7 +37,8 @@ const speaker = /^(?!(?:THE END|FADE IN|FADE OUT|CUT TO BLACK|TITLE CARD)\.?\s*(
 const voiceOver = /\(V\.?\s*O\.?\)/i;
 // `(at +1.5s)` under a speaker: the line starts that many seconds from its shot's start. It is written as a wryly, not as
 // a new `[[...]]` note, because an older PortOS that syncs the script already keeps those out of the spoken text.
-const lineStartNote = /^\(at\s+([+-]?)(\d{1,4}(?:\.\d{1,3})?)\s*s\)$/i;
+// A decimal comma, a leading point and the minus or en dash a word processor types are read too, but never written.
+const lineStartNote = /^\(at\s+([+\-\u2212\u2013]?)(\d{1,4}(?:[.,]\d{1,3})?|[.,]\d{1,3})\s*s\)$/i;
 const serializeLineStart = sec => `(at ${sec < 0 ? '-' : '+'}${Math.abs(sec)}s)`;
 
 const serializeCreditsCard = (card) => `[[CREDITS ${encodeURIComponent(JSON.stringify(card))}]]`;
@@ -58,6 +59,7 @@ function readCreditsCard(line) {
 
 // `lines` are `{ text, raw, start }`: the text left of the source line `raw` at offset `start`. A spoken block also says where
 // its name line ends and, with a start note, its seconds and span. That note is timing: it never reaches a reader as text.
+// The first one counts; `others` are further ones under the same name.
 function readBlocks(lines) {
   const action = [], narration = [], dialogue = [], blocks = [];
   const paragraphs = [];
@@ -72,8 +74,8 @@ function readBlocks(lines) {
     if (speech.length && speaker.test(first.text)) {
       const line = { name: first.text, text: textOf(speech.filter(({ text }) => !lineStartNote.test(text))) };
       (voiceOver.test(line.name) ? narration : dialogue).push(line);
-      const note = speech.find(({ text }) => lineStartNote.test(text));
-      blocks.push({ ...line, nameEnd: first.start + first.raw.replace(/\r$/, '').length, ...(note ? { startNote: readLineStart(note) } : {}) });
+      const [note, ...others] = speech.filter(({ text }) => lineStartNote.test(text)).map(readLineStart);
+      blocks.push({ ...line, nameEnd: first.start + first.raw.replace(/\r$/, '').length, ...(note ? { startNote: { ...note, others } } : {}) });
     } else {
       const text = textOf([first, ...speech]);
       action.push(text);
@@ -87,7 +89,7 @@ function readLineStart({ text, raw, start }) {
   const [, sign, sec] = text.match(lineStartNote);
   // A director's note on the same line can hold brackets of its own.
   const own = raw.replace(NOTE_SPAN, span => ' '.repeat(span.length));
-  return { text, sec: Number(sec) * (sign === '-' ? -1 : 1), start: start + own.indexOf('('), end: start + own.indexOf(')') + 1 };
+  return { text, sec: Number(sec.replace(',', '.')) * (!sign || sign === '+' ? 1 : -1), start: start + own.indexOf('('), end: start + own.indexOf(')') + 1 };
 }
 
 // A script without shot notes gets one provisional shot per scene. Never infer
@@ -261,7 +263,7 @@ export const FILM_LINE_MIN_SEC = 0.9;
 
 /**
  * `filmSpokenLines` in runs for an estimate of their times: a run opens at each line that starts somewhere of its own and
- * lasts until the next one in its shot, or else to the shot's end. `kept` is whether that start is not just the shot's.
+ * lasts to its shot's end, or until another run starts, in whichever shot. `kept` is whether its start is not just the shot's.
  */
 export function filmLineRuns(spoken) {
   const runs = [];
@@ -270,10 +272,11 @@ export function filmLineRuns(spoken) {
     if (line.atSec === null) before.lines.push(line);
     else runs.push({ shot: line.shot, startSec: line.atSec, kept: before?.shot === line.shot || line.offsetSec !== 0, lines: [line] });
   }
-  return runs.map((run, index) => {
-    const next = runs[index + 1]?.shot === run.shot ? runs[index + 1].startSec : null;
-    const endSec = next > run.startSec ? next : run.shot.endSec;
-    return { ...run, endSec: run.kept || next !== null ? Math.max(endSec, run.startSec + run.lines.length * FILM_LINE_MIN_SEC) : endSec };
+  const starts = runs.map((run) => run.startSec).sort((left, right) => left - right);
+  return runs.map((run) => {
+    const next = starts.find((sec) => sec > run.startSec) ?? Infinity;
+    const endSec = Math.min(next, run.shot.endSec);
+    return { ...run, endSec: run.kept || next < run.shot.endSec ? Math.max(endSec, run.startSec + run.lines.length * FILM_LINE_MIN_SEC) : endSec };
   });
 }
 
@@ -495,9 +498,9 @@ const validFilmShotLength = (sec) => Number.isFinite(sec) && sec >= FILM_MIN_SHO
 // Rewrite the length in a shot's own SHOT note. Callers apply edits last-to-first so earlier offsets stay valid.
 const withShotLength = (shot, seconds) => shot.markerText.replace(/(\[\[SHOT\s+[\w-]+\s+)\d+(?:\.\d{1,3})?s/i, `$1${seconds}s`);
 
-// Write the start of one spoken block as its note, or remove the note (and its line) when `sec` is null.
+// Write the start of one spoken block as its note, or remove every start note it has (and their lines) when `sec` is null.
 function writeLineStart(body, { startNote, nameEnd }, sec) {
-  if (sec === null) return startNote ? dropSpan(body, startNote) : body;
+  if (sec === null) return startNote ? [startNote, ...startNote.others].reduceRight((text, note) => dropSpan(text, note), body) : body;
   const note = serializeLineStart(sec);
   if (startNote) return body.slice(0, startNote.start) + note + body.slice(startNote.end);
   return body.slice(0, nameEnd) + (body[nameEnd] === '\r' ? '\r\n' : '\n') + lineIndent(body, nameEnd) + note + body.slice(nameEnd);
@@ -505,13 +508,13 @@ function writeLineStart(body, { startNote, nameEnd }, sec) {
 
 // Keep a shot's spoken lines at their film time when what they count from, their shot's start, moves `bySec` later. Lines
 // without a start of their own follow the line before. `first` is whether the shot's first line stays the first one of its
-// shot: only there can a start of 0 go without a note.
+// shot: only there can a start of 0 go without a note, unless a second note under the name would then count.
 function keepLineStarts(body, shot, bySec, first = true) {
   if (!bySec) return body;
   return spokenBlocks(shot).map((line, index) => ({ ...line, leads: first && index === 0 })).filter(({ offsetSec }) => offsetSec !== null)
     .reduceRight((text, { block, offsetSec, leads }) => {
       const sec = roundMs(offsetSec - bySec);
-      return writeLineStart(text, block, leads && sec === 0 ? null : sec);
+      return writeLineStart(text, block, leads && sec === 0 && !block.startNote?.others.length ? null : sec);
     }, body);
 }
 

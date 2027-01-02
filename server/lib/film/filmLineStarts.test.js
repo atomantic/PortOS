@@ -56,6 +56,15 @@ describe('a spoken line keeps its film time', () => {
     expect(starts(mergeFilmShot(body, 'a', 'next').body)).toEqual(starts(body));
   });
 
+  it('keeps a first note that comes to 0 while a second one stands under the same name, which would count instead', () => {
+    const two = FILM.replace('ANNA\n', 'ANNA\n(at +1s)\n(at +3s)\n');
+    const moved = moveFilmShotCut(two, 'close', 'start', 9);
+    expect(moved).toContain('ANNA\n(at +0s)\n(at +3s)\nIt is time.');
+    expect(starts(moved)).toEqual(starts(two));
+    expect(moveFilmShotCut(moved, 'close', 'start', 8)).toBe(two);
+    expect(setFilmLineStart(two, 'close', 0, null)).toBe(FILM);
+  });
+
   it('holds a line that would start before the film at 0, and finds its place again when the cut moves back', () => {
     const early = FILM.replace('ANNA\n', 'ANNA\n(at -9s)\n');
     expect(starts(early)[0]).toEqual(['ANNA', 0]);
@@ -108,6 +117,19 @@ describe('the start note', () => {
     expect(studyExcerpt([shot])).toContain('(at the door)');
   });
 
+  it.each([['(at +1,5s)', 1.5], ['(at .5s)', 0.5], ['(at -,25 s)', -0.25], ['(at \u22121.5s)', -1.5], ['(at \u20130.5s)', -0.5], ['(AT 2S)', 2]])('reads %s and writes the normal form when it changes', (note, sec) => {
+    const body = FILM.replace('ANNA\n', `ANNA\n${note}\n`);
+    expect(starts(body)[0]).toEqual(['ANNA', 8 + sec]);
+    expect(scenes(body)[1].dialogue[0].text).toBe('It is time.');
+    expect(setFilmLineStart(body, 'close', 0, sec)).toBe(FILM.replace('ANNA\n', `ANNA\n(at ${sec < 0 ? '-' : '+'}${Math.abs(sec)}s)\n`));
+  });
+
+  it.each(['(at 1.5)', '(at + 1s)', '(at 1.2345s)', '(at 1.s)', '(at 1:05s)', '(at \u20141s)', 'at +1s'])('leaves %s as a direction or words, not a start', (note) => {
+    const body = FILM.replace('ANNA\n', `ANNA\n${note}\n`);
+    expect(starts(body)[0]).toEqual(['ANNA', 8]);
+    expect(scenes(body)[1].dialogue[0].text).toBe(`${note}\nIt is time.`);
+  });
+
   it('is read beside a director\'s note on its line, and stays an action line without a speaker', () => {
     const body = '[[SHOT a 9s]]\n(at +2s)\nRain.\n\nANNA\n(at +1s) [[NOTE (slower)]]\nHello.\n';
     expect(scenes(body)[0].action).toBe('(at +2s)\nRain.');
@@ -130,6 +152,39 @@ describe('subtitles of a line with a start of its own', () => {
     expect(text).toContain('00:00:00,000 --> 00:00:04,000\nANNA: One two.');
     expect(text).toContain('00:00:04,000 --> 00:00:10,000\nBEN: Three four.');
     expect(estimated).toBe(2);
+  });
+
+  it('ends an estimated line where a line of the next shot starts, after the cut moved later', () => {
+    const body = '[[SHOT wide 8s]]\nBEN\nWe waited here all night.\n\n[[SHOT close 5s]]\nANNA\nIt is time.\n';
+    const before = filmSubtitles(scenes(body)).text;
+    expect(before.match(/.* --> .*/g)).toEqual(['00:00:00,000 --> 00:00:08,000', '00:00:08,000 --> 00:00:13,000']);
+    expect(filmSubtitles(scenes(moveFilmShotCut(body, 'close', 'start', 9.5))).text).toBe(before);
+  });
+
+  const read = (id, anchorShotId, anchorAtSec, offsetSec, durationSec = 2) => ({
+    id, role: 'voiceover', filename: `${id}.wav`, label: 'Read', offsetSec, gain: 1, muted: false, anchorShotId, anchorAtSec, durationSec,
+  });
+  const merged = (version, edits) => applyFilmShotEdits({ shots: {}, previz: null, ...version }, edits).version;
+  const spans = ({ body, tracks }) => {
+    const { text, estimated } = filmSubtitles(scenes(body), { tracks });
+    return [text.match(/.* --> .*/g), estimated];
+  };
+
+  it('stay with a recording that begins just before its line, after a merge', () => {
+    const body = '[[SHOT a 6s]]\nADA\nOne two three.\n\n[[SHOT b 5s]]\nBEN\n(at +0.5s)\nFour five.\n\n[[SHOT c 4s]]\nCY\n(at +0.3s)\nSix.\n';
+    const film = { body, tracks: [read('ada', 'a', 0, 0.5), read('ben', 'b', 6, 0.4), read('cy', 'c', 11, 0.1)] };
+    expect(spans(film)).toEqual([['00:00:00,500 --> 00:00:02,500', '00:00:06,400 --> 00:00:08,400', '00:00:11,100 --> 00:00:13,100'], 0]);
+    expect(spans(merged(film, [{ op: 'merge', shotId: 'a', side: 'next' }]))).toEqual(spans(film));
+    expect(spans(merged(film, [{ op: 'merge', shotId: 'a', side: 'next' }, { op: 'merge', shotId: 'a', side: 'next' }]))).toEqual(spans(film));
+  });
+
+  it('leave a recording with its own line when it only ends near the next one, or that one has its own', () => {
+    const body = '[[SHOT a 9s]]\nADA\nOne two three.\n\nBEN\n(at +6.5s)\nFour five.\n';
+    // Ada's second take begins just before Ben's line, and Ben has his own recording.
+    expect(spans({ body, tracks: [read('ada', 'a', 0, 0.5), read('again', 'a', 0, 6.2, 0.2), read('ben', 'a', 0, 6.6)] }))
+      .toEqual([['00:00:00,500 --> 00:00:06,400', '00:00:06,600 --> 00:00:08,600'], 0]);
+    // Too early to be Ben's.
+    expect(spans({ body, tracks: [read('ada', 'a', 0, 5.9, 0.5)] })).toEqual([['00:00:05,900 --> 00:00:06,400', '00:00:06,500 --> 00:00:09,000'], 1]);
   });
 
   // Ada reads her line in two takes, Ben has one recording without a known length and Cy has none yet.
