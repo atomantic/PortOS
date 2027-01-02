@@ -4,7 +4,8 @@ import FilmRenderCleanup from '../components/film/FilmRenderCleanup.jsx';
 import useConfirmDelete from '../hooks/useConfirmDelete';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from '../lib/router/index.js';
-import { Plus, Film, Trash2, Clock, Settings as SettingsIcon } from '../components/icons';
+import { Plus, Film, Trash2, Clock, Copy, Settings as SettingsIcon } from '../components/icons';
+import TimelineDuplicate from '../components/media/TimelineDuplicate.jsx';
 import MediaSettingsDrawer from '../components/settings/MediaSettingsDrawer';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import ListLoadError from '../components/ui/ListLoadError';
@@ -237,14 +238,23 @@ export default function VideoTimeline() {
                     {isConfirming(project.id) ? (
                       <DeleteTimeline project={project} onDelete={preview => confirmDelete(() => handleDelete(project, preview))} onCancel={cancelDelete} />
                     ) : (
-                      <button
-                        type="button"
-                        onClick={() => requestDelete(project.id)}
-                        className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-port-text-muted hover:text-port-error transition-colors"
-                        title="Delete project" aria-label={`Delete project ${project.name}`}
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                      <div className="flex items-center">
+                        <TimelineDuplicate
+                          projectId={project.id}
+                          className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-port-text-muted hover:text-port-text transition-colors disabled:opacity-40"
+                          title="Duplicate project" aria-label={`Duplicate project ${project.name}`}
+                        >
+                          <Copy className="w-4 h-4" />
+                        </TimelineDuplicate>
+                        <button
+                          type="button"
+                          onClick={() => requestDelete(project.id)}
+                          className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-port-text-muted hover:text-port-error transition-colors"
+                          title="Delete project" aria-label={`Delete project ${project.name}`}
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
                     )}
                   </div>
                   {project.managed && !project.independent && project.filmChapterId === null && <FilmRenderCleanup projectId={project.id} />}

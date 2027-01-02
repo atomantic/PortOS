@@ -96,6 +96,24 @@ describe('useFilmFinishing splitShot (#24977)', () => {
   });
 });
 
+describe('useFilmFinishing mergeShot transition placement', () => {
+  it.each(['previous', 'next'])('persists the outside transition windows when merging %s', async side => {
+    vi.mocked(saveWritersRoomFinishing).mockReset().mockResolvedValue({ revision: 2 });
+    const top = { y: -30, height: 40 }, right = { x: 25, width: 50 };
+    const first = { transitionIn: 'shutter', transitionInPlacement: top, transitionOut: 'vhs-tear', transitionOutPlacement: top };
+    const second = { transitionIn: 'vhs-tear', transitionInPlacement: right, transitionOut: 'shutter', transitionOutPlacement: right };
+    const keptId = side === 'next' ? 'first' : 'second';
+    const removedId = side === 'next' ? 'second' : 'first';
+    const work = { id: 'example', activeDraftVersionId: 'a', drafts: [{ id: 'a', contentHash: 'h', finishing: { revision: 1, shots: { first, second } } }] };
+    const { result } = renderHook(() => useFilmFinishing({ work, onChange: vi.fn() }));
+    act(() => { result.current.mergeShot({ keptId, removedId, side, firstSec: 2, secondSec: 2 }); });
+    await waitFor(() => expect(saveWritersRoomFinishing).toHaveBeenCalledTimes(1));
+    const saved = vi.mocked(saveWritersRoomFinishing).mock.calls[0][2].shots;
+    expect(saved[keptId]).toEqual({ transitionIn: 'shutter', transitionInPlacement: top, transitionOut: 'shutter', transitionOutPlacement: right });
+    expect(saved[removedId]).toEqual(side === 'next' ? second : first);
+  });
+});
+
 it('keeps a title design that lands while the words are being typed', async () => {
   vi.mocked(saveWritersRoomFinishing).mockReset().mockResolvedValue({ revision: 3 });
   const workWith = (revision, textEffect) => ({ id: 'example', activeDraftVersionId: 'a', drafts: [{ id: 'a', contentHash: 'h', finishing: { revision, shots: { door: { textEffect } } } }] });

@@ -183,6 +183,20 @@ it('carries a shot\'s cut effect, cut glitches and glitches onto its segment, so
   expect(cut.segments[1]).toMatchObject({ glitches: [glitch], transitionIn: 'vhs-glitch' });
 });
 
+it('keeps independent glitch windows on the correct sides of the prepared cut', () => {
+  const transitionOutPlacement = { x: -25, width: 50 };
+  const transitionInPlacement = { y: 25, height: 50 };
+  const shots = {
+    room: { transitionOut: 'shutter', transitionOutPlacement },
+    street: { transitionIn: 'camera-flash', transitionInPlacement },
+  };
+  const cut = filmChapterCutPlan({ ...work, drafts: [{ ...draft, finishing: { revision: 'f4', shots } }] }, body, { ...snapshot, target: 'film' }, history);
+  expect(cut.segments[0]).toMatchObject({ transitionOutPlacement });
+  expect(cut.segments[1]).toMatchObject({ transitionInPlacement });
+  // The outgoing shot owns a shared cut.
+  expect(finishPlan(cut.segments).filters.join(',')).toContain('crop=160:180:0:0');
+});
+
 it('paints a prepared shot\'s glitch one second into the shot, and the frame moves when the shot is reordered', () => {
   const finishing = { revision: 'f5', shots: { street: { glitches: [{ atSec: 1, style: 'shutter' }] } } };
   const cut = filmChapterCutPlan({ ...work, drafts: [{ ...draft, finishing }] }, body, { ...snapshot, target: 'film' }, history);

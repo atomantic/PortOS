@@ -9,6 +9,7 @@ import { filmLookSchema } from './filmLookValidation.js';
 import { MAX_VOLUME } from '../video/videoTimelineConstraints.js';
 import { SCREEN_TRAVEL_DIRECTIONS } from '../video/screenTravel.js';
 import { shotCameraSchema } from './camera/filmCameraValidation.js';
+import { EFFECT_BOUNDS } from '../musicVideo/effectPlacement.js';
 import { TUNING_AXES, TUNING_RANGES, TUNING_ZONES } from '../musicVideo/signalTuning.js';
 import { CLIP_SPEED_FPS_RANGE } from '../musicVideo/musicVideoLayers.js';
 import {
@@ -26,12 +27,17 @@ const signalTuningSchema = z.object({
   ...Object.fromEntries(Object.entries(TUNING_RANGES).map(([key, [min, max]]) => [key, z.number().min(min).max(max).optional()])),
 }).strict();
 
+export const effectPlacementSchema = z.object(Object.fromEntries(
+  Object.entries(EFFECT_BOUNDS).map(([key, [min, max]]) => [key, z.number().min(min).max(max).optional()]),
+)).strict();
+
 // One glitch inside a shot, or a camera's default glitch (musicVideoTransitions.js).
 export const shotGlitchSchema = z.object({
   atSec: z.number().min(0).max(3600),
   style: z.enum(MUSIC_VIDEO_TRANSITIONS),
   // Only Music Video footage can shuttle the picture under its in-shot rewind.
   rewindFootage: z.boolean().optional(),
+  placement: effectPlacementSchema.optional(),
   tuning: signalTuningSchema.optional(),
   wholeShot: z.boolean().optional(),
   lengthSec: z.number().positive().max(4).nullable().optional(),
@@ -45,6 +51,11 @@ export const shotGlitchSchema = z.object({
 // A shot's wipe on one of its cuts (musicVideoWipes.js).
 export const shotWipeSchema = z.object({
   style: z.enum(MUSIC_VIDEO_WIPES),
+  slit: z.object({
+    height: z.number().min(1).max(100),
+    opacity: z.number().min(0).max(100),
+    offsetY: z.number().min(-50).max(50).optional(),
+  }).strict().optional(),
   lengthSec: z.number().min(MUSIC_VIDEO_WIPE_SEC.min).max(MUSIC_VIDEO_WIPE_SEC.max).nullable().optional(),
   color: hexColorSchema.nullable().optional(),
 });
@@ -66,6 +77,10 @@ export const shotFinishingFields = {
     .describe('Short glitch over the cut into this shot, e.g. "film-burn"; null clears it.'),
   transitionOut: z.enum(MUSIC_VIDEO_TRANSITIONS).nullable().optional()
     .describe('Short glitch over the cut out of this shot, e.g. "vhs-glitch"; null clears it.'),
+  transitionInPlacement: effectPlacementSchema.nullable().optional()
+    .describe('Window transitionIn plays in: x and y are offsets, width and height sizes, in percent of the picture, e.g. {"y":-25,"height":50}; null is the full picture.'),
+  transitionOutPlacement: effectPlacementSchema.nullable().optional()
+    .describe('Window transitionOut plays in, in the transitionInPlacement shape, e.g. {"x":20,"width":40}; null is the full picture.'),
   wipeIn: shotWipeSchema.nullable().optional()
     .describe('Picture-to-picture wipe on the cut into this shot; lengthSec in seconds, e.g. {"style":"iris","lengthSec":0.25}; null clears it.'),
   wipeOut: shotWipeSchema.nullable().optional()

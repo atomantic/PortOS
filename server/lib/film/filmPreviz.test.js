@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  buildFilmPreviz, filmPrevizFrameAt, filmPrevizProblems, filmPrevizProject, keyFilmBlocking, keyFilmCamera, removeFilmBlockingKey, removeFilmCameraKey,
+  buildFilmPreviz, filmPrevizFrameAt, filmPrevizProblems, filmPrevizProject, joinFilmPrevizShot, keyFilmBlocking, keyFilmCamera, removeFilmBlockingKey, removeFilmCameraKey,
   pruneFilmPrevizShots, relinkFilmPrevizShot, sampleFilmBlocking, sampleFilmCamera, splitFilmPrevizShot,
 } from './filmPreviz.js';
 import { filmScript } from './filmScript.js';
@@ -374,5 +374,85 @@ describe('side-lying poses and hand gestures', () => {
     expect(keyed.blocking[0].keys.find((key) => key.at === 0.45).hands).toEqual({ right: [0.2, 1.1, 0.3] });
     const cleared = keyFilmBlocking(shot, 'i-ana', 0.4, { hands: {} });
     expect(cleared.blocking[0].keys[1].hands).toEqual({});
+  });
+});
+
+describe('joinFilmPrevizShot (#28487)', () => {
+  const key = (at, x) => ({ at, position: [x, 0, 0], facingDegrees: 0, pose: 'stand' });
+  const shot = (keys, extra = {}) => ({ set: { kind: 'builtin', id: 'floor' }, blocking: [{ instanceId: 'i-ana', keys }], ...extra });
+  const joined = (a, b, fraction = 0.5, side = 'next') => joinFilmPrevizShot(
+    { cast: [], shots: { a, b } }, { keptId: 'a', removedId: 'b', side, fraction },
+  ).shots.a;
+
+  it('gives a split shot its old marks back', () => {
+    const original = shot([key(0, 0), key(0.25, 2), key(0.7, 3), key(1, 10)]);
+    for (const fraction of [0.1, 0.4, 0.55, 0.9]) {
+      const { a, 'a-2': b } = splitFilmPrevizShot({ cast: [], shots: { a: original } }, 'a', 'a-2', fraction).shots;
+      expect(joined(a, b, fraction)).toEqual(original);
+    }
+  });
+
+  it('keeps each shot\'s marks at their film time, jumping at the cut as the two shots did', () => {
+    const track = joined(shot([key(0, 0), key(1, 2)]), shot([key(0, 8), key(1, 10)]), 0.4).blocking[0];
+    const xAt = (at) => sampleFilmBlocking(track, at).position[0];
+    expect([xAt(0), xAt(0.2), xAt(0.397), xAt(0.4), xAt(0.7), xAt(1)]).toEqual([0, expect.closeTo(1, 1), expect.closeTo(2, 1), 8, 9, 10]);
+    // Keeping the later shot lays the same film out in the same order.
+    expect(joined(shot([key(0, 8), key(1, 10)]), shot([key(0, 0), key(1, 2)]), 0.4, 'previous').blocking[0]).toEqual(track);
+  });
+
+  it('holds the kept marks over a shot that was blocked on another set or not at all', () => {
+    const kept = shot([key(0, 0), key(1, 4)]);
+    const squeezed = [key(0, 0), key(0.5, 4)];
+    expect(joined(kept, shot([key(0, 9)], { set: { kind: 'builtin', id: 'room' } })).blocking[0].keys).toEqual(squeezed);
+    expect(joined(kept, undefined).blocking[0].keys).toEqual(squeezed);
+  });
+});
+
+describe('joinFilmPrevizShot saves what the server accepts (#28487)', () => {
+  // A seeded generator, so a failing run repeats.
+  let seed = 28487;
+  const random = () => { seed = (seed * 48271) % 2147483647; return seed / 2147483647; };
+  const times = (count) => Array.from({ length: count }, (_key, i) => (i === count - 1 ? 1 : Math.round((i / (count - 1)) * 1000) / 1000));
+  const camera = (x, ats) => ats.map((at) => ({ at, position: [x + at, 2, 9], target: [0, 1, 0], focalLengthMm: 50 }));
+  const shot = (x, ats = [0, 1]) => ({ set: { kind: 'builtin', id: 'floor' }, camera: camera(x, ats),
+    blocking: [{ instanceId: 'i-ana', keys: ats.map((at) => ({ at, position: [x + at, 0, 0], facingDegrees: 0, pose: 'stand' })) }] });
+  // Merges the shots of these lengths into the first (or, `backwards`, the last), one at a time, checking every result as
+  // the save route does.
+  const mergeAll = (lengths, { backwards = false, keys = () => [0, 1] } = {}) => {
+    let previz = { cast: [{ id: 'i-ana', name: 'Ana' }], shots: Object.fromEntries(lengths.map((_sec, i) => [`s${i}`, shot(i * 3, keys())])) };
+    const order = lengths.map((_sec, i) => i);
+    const [kept, ...rest] = backwards ? order.reverse() : order;
+    let total = lengths[kept];
+    for (const i of rest) {
+      const fraction = (backwards ? lengths[i] : total) / (total + lengths[i]);
+      previz = joinFilmPrevizShot(previz, { keptId: `s${kept}`, removedId: `s${i}`, side: backwards ? 'previous' : 'next', fraction });
+      total += lengths[i];
+      const saved = writersRoomPrevizSchema.safeParse({ baseRevision: null, baseContentHash: 'a'.repeat(64), previz });
+      expect(saved.error?.issues, lengths.join('/')).toBeUndefined();
+    }
+    return previz.shots[`s${kept}`];
+  };
+
+  it('keeps the cut of an earlier merge when a long third shot shrinks it', () => {
+    const joined = mergeAll([1, 1, 6]);
+    // The first shot's camera still plays its whole move inside its own eighth of the shot.
+    expect(sampleFilmCamera(joined, 0.123).position[0]).toBeGreaterThan(0.9);
+    expect(sampleFilmCamera(joined, 0.125).position[0]).toBe(3);
+  });
+
+  it('stays valid over random runs of up to six shots', () => {
+    for (let run = 0; run < 400; run += 1) {
+      const lengths = Array.from({ length: 3 + Math.floor(random() * 4) }, () => Math.round((1 + random() * (run % 2 ? 7 : 40)) * 10) / 10);
+      mergeAll(lengths, { backwards: run % 4 < 2, keys: () => times(2 + Math.floor(random() * 6)) });
+    }
+  });
+
+  it('keeps the saved view of a kept shot when the other one has camera keys', () => {
+    const { camera: _keys, ...viewed } = { ...shot(0), viewShotId: 'floor-wide' };
+    const previz = { cast: [], shots: { a: viewed, b: shot(5) } };
+    const joined = joinFilmPrevizShot(previz, { keptId: 'a', removedId: 'b', side: 'next', fraction: 0.5 }).shots.a;
+    expect(joined.viewShotId).toBe('floor-wide');
+    expect(joined.camera).toBeUndefined();
+    expect(joined.blocking[0].keys.at(-1).position[0]).toBe(6);
   });
 });

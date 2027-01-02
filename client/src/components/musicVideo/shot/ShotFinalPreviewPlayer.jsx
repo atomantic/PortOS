@@ -42,6 +42,8 @@ const shotPreviewInputsKey = (project, scene) => JSON.stringify([
   scene?.glitches,
   scene?.transitionIn,
   scene?.transitionOut,
+  scene?.transitionInPlacement,
+  scene?.transitionOutPlacement,
   scene?.wipeIn,
   scene?.wipeOut,
 ]);

@@ -10,6 +10,8 @@ const FINISHING_FIELD_VERSIONS = [
   ['filmLook', 1],
   ['transitionIn', 1],
   ['transitionOut', 1],
+  ['transitionInPlacement', 19],
+  ['transitionOutPlacement', 19],
   ['wipeIn', 1],
   ['wipeOut', 1],
   ['glitches', 1],
@@ -74,6 +76,15 @@ describe('finishingWireVersion', () => {
     expect(finishingWireVersion({ shots: { a: null, b: 1, c: 'bad', d: [], e: { clipVolume: 1, textEffect: null, prompt: 'wide' } } })).toBe(1);
   });
 
+  it('validates effect placement and protects it from older edits', () => {
+    const shot = placement => ({ glitches: [{ style: 'color-block', atSec: 0, placement }] });
+    expect(shotFinishingSchema.safeParse(shot({ x: -50, y: 35, width: 25 })).success).toBe(true);
+    for (const invalid of [{ y: 51 }, { width: 0 }, { x: '0' }, { left: 25 }]) {
+      expect(shotFinishingSchema.safeParse(shot(invalid)).success).toBe(false);
+    }
+    expect(finishingWireVersion({ shots: { a: shot({ x: 20 }) } })).toBe(19);
+  });
+
   it('protects hidden or repositioned titles from edits by pre-v18 peers', () => {
     expect(STORY_CANON_SCHEMA_VERSIONS.writersRoomWorks).toBeGreaterThanOrEqual(18);
     for (const fields of [{ hidden: true }, { designPlacement: { x: 5, y: 0, scale: 100 } }]) {
@@ -109,6 +120,19 @@ describe('finishingWireVersion', () => {
       expect(finishingWireVersion({ frame: { ...old, ...setting } })).toBe(13);
     }
     expect(finishingWireVersion({ shots: { a: { framing: { fit: 'fit' } } } })).toBe(13);
+  });
+
+  it('round trips tape damage and aperture controls only on capable peers', () => {
+    expect(STORY_CANON_SCHEMA_VERSIONS.writersRoomWorks).toBeGreaterThanOrEqual(19);
+    for (const shot of [
+      { glitches: [{ style: 'signal-tune', atSec: 0, tuning: { slip: -16, strips: 3, dropouts: 22 } }] },
+      { wipeIn: { style: 'horizontal-slit', slit: { height: 20, opacity: 50 } } },
+      { wipeOut: { style: 'horizontal-slit' } },
+    ]) {
+      expect(shotFinishingSchema.parse(shot)).toEqual(shot);
+      expect(finishingWireVersion({ shots: { first: shot } })).toBe(19);
+    }
+    expect(shotFinishingSchema.safeParse({ glitches: [{ style: 'signal-tune', atSec: 0, tuning: { cadence: 0 } }] }).success).toBe(false);
   });
 
   it('requires v14 for signal tuning, including the default style on either cut', () => {

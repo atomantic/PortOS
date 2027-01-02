@@ -99,6 +99,8 @@ export const SCENE_FIELD_RULES = {
   templateEffects: rule('keep', 'drop', true),
   transitionIn: rule('keep', 'drop', true),
   transitionOut: rule('keep', 'drop', true),
+  transitionInPlacement: rule('keep', 'drop', true),
+  transitionOutPlacement: rule('keep', 'drop', true),
   wipeIn: rule('keep', 'drop', true),
   wipeOut: rule('keep', 'drop', true),
   glitches: rule('keep', 'drop', true),

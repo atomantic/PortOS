@@ -50,7 +50,7 @@ const layerRef = (scene, { legacy = false } = {}) => ({ role: 'layer', sceneId: 
     // A hand-set clip speed or offset changes the render; a shot left as rendered keeps its evidence.
     .concat(['speedFps', 'offsetFrames', 'reverse', 'mirror', 'holdLastFrame'].filter((key) => scene[key]).map((key) => [key, scene[key]]))
     // A glitch over its cuts changes the render; a shot without one keeps its evidence.
-    .concat(['transitionIn', 'transitionOut'].filter((key) => scene[key]).map((key) => [key, scene[key]]))
+    .concat(['transitionIn', 'transitionOut', 'transitionInPlacement', 'transitionOutPlacement'].filter((key) => scene[key]).map((key) => [key, scene[key]]))
     // So does a wipe on them.
     .concat(['wipeIn', 'wipeOut'].filter((key) => scene[key]).map((key) => [key, scene[key]]))
     .concat(scene.glitches?.length ? [['glitches', scene.glitches]] : [])

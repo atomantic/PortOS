@@ -77,6 +77,20 @@ itself, as a split does; **Save script** keeps a removal.
 
 A merged shot takes its settings from both sides, whichever shot you keep:
 
+- 3D blocking joins both shots' marks and camera keys at their film times, so
+  nothing stretches. The set, saved view, point of view and aim are the kept
+  shot's. When the kept shot has no camera keys, the other shot's camera keys
+  are left out so that the saved view stays. When the two shots use different
+  sets, the other shot's marks are left out and the kept shot's marks hold over
+  its part.
+- A track with **Follow shots** on plays both parts when the second starts where
+  the first ends in its sound, as with two neighbouring shots or the halves of a
+  split. Otherwise the sound of the shot whose take now plays keeps its time,
+  the rest is silent, and the message after the merge says so.
+- A soundtrack cue placed at either shot keeps its film time.
+- When the kept shot has no take of its own that you can use, it plays the other
+  shot's take with that clip's start, speed, reverse, volume and framing.
+
 - The earlier shot gives the way in (its transition and wipe in).
 - The later shot gives the way out (its fade, transition or wipe out and the
   effect on the cut) and the end frame.
@@ -271,6 +285,15 @@ black surround. It crops the center of the picture. Keep faces within the
 middle 61% of a widescreen frame. The aperture stays put when the signal
 rolls. Set it to zero in a shot's own look to let the picture fill the frame.
 
+Open **Position & size** on an in-shot effect or a glitch at either cut.
+Drag the crosshair or use **Horizontal** and **Vertical** to move the effect.
+Negative values move left or up. **Top**, **Bottom**, **Left** and **Right**
+start with half the picture. Adjust **Width** and **Height** to narrow the
+affected area. The picture stays in place and the frame clips any overhang.
+**Center** keeps the size. **Reset placement** restores the whole frame and
+keeps your timing, strength and other settings. A **Horizontal slit** wipe
+has its own vertical offset and opens to the full picture.
+
 Choose **Signal tuning** under **In-shot effects** to adjust the moving
 picture on Stage or in the shot editor's cut window. Drag a dial up or
 down, or use its arrow keys. Sliders preview as you drag and save on release.
@@ -349,6 +372,13 @@ append a timed credits shot. Use the same layouts, credit blocks, social
 labels, and image backgrounds as Music Video credits. **Use finished artwork**
 holds a complete uploaded design for the selected length. Select the shot and
 choose **Edit credits** to revise its duration or design.
+
+To try another edit without losing a cut, choose **Duplicate** in the Video
+Timeline project list or editor. The copy opens with the same clips, overlays,
+sounds, effects and frame size, and uses the same media files. Exports and
+suggested edits stay with the original. A copy of a Film cut stays linked to its
+film, and **Update cut** is not offered for it. A copy of an adopted cut has no
+Film; **Move to Film** can give it its own.
 
 In Video Timeline, edits save automatically. **Save now** commits pending changes.
 **Render** creates the MP4. Choose **Download MP4** beside **Open last render**
