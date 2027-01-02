@@ -34,8 +34,8 @@ function posterClip(scene, shot, take) {
   return preferred?.video ? preferred : null;
 }
 
-// Each shot's rail poster follows the open preview or the saved take in the cut.
-export function shotPosters(scenes, shot, take, src, clipStarts = {}) {
+// Each shot's rail poster follows the open preview or the saved take in the cut. `atCut` is `shotPicture`'s.
+export function shotPosters(scenes, shot, take, src, clipStarts = {}, atCut = false) {
   const map = new Map();
   for (const scene of scenes) {
     const shown = openTake(scene, shot, take);
@@ -43,7 +43,7 @@ export function shotPosters(scenes, shot, take, src, clipStarts = {}) {
       map.set(scene.sceneId, src);
       continue;
     }
-    const picture = shotPicture(scene, { clipStartSec: clipStarts[scene.sceneId], shownClip: posterClip(scene, shot, take) });
+    const picture = shotPicture(scene, { clipStartSec: clipStarts[scene.sceneId], shownClip: posterClip(scene, shot, take), atCut });
     if (picture) map.set(scene.sceneId, picture);
   }
   return map;
@@ -64,7 +64,7 @@ export function shotEdgePosters(scenes, shot, take, src, takeSeconds = null) {
     first[scene.sceneId] = scene.reverse ? lastFrameSec : startSec;
     last[scene.sceneId] = scene.reverse ? startSec : lastFrameSec;
   }
-  return { first: shotPosters(scenes, shot, take, src, first), last: shotPosters(scenes, shot, take, src, last) };
+  return { first: shotPosters(scenes, shot, take, src, first, true), last: shotPosters(scenes, shot, take, src, last, true) };
 }
 
 // The failed renders the board offers to retry: a failed (not canceled) render on a shot that has no
@@ -93,10 +93,11 @@ const filmClipPosterSrc = (take) => `/data/video-thumbnails/${encodeURIComponent
  * A shot's picture: the explicitly shown clip (at its trim start), otherwise
  * its default still or first usable clip. The library intentionally calls this
  * without a shown clip to keep its still-first cover.
+ * A clip that starts at 0 has its stored poster, which is from the middle of the file, unless the picture is for a cut (`atCut`).
  */
-export function shotPicture(shot, { failed = [], clipStartSec = 0, shownClip = null } = {}) {
+export function shotPicture(shot, { failed = [], clipStartSec = 0, shownClip = null, atCut = false } = {}) {
   const takes = (shot?.takes ?? []).filter(take => take.review !== 'rejected' && !failed.includes(take.src));
-  const timed = Number.isFinite(clipStartSec) && clipStartSec > 0;
+  const timed = Number.isFinite(clipStartSec) && (atCut || clipStartSec > 0);
   const clipPicture = (clip) => {
     if (!clip?.video || clip.file || clip.review === 'rejected' || failed.includes(clip.src)) return null;
     const frame = timed ? videoFramePosterSrc(clip.filename, clipStartSec) : null;

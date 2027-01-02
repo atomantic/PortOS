@@ -98,6 +98,18 @@ describe('a shot whose only takes are clips', () => {
     const edges = shotEdgePosters([shot], null, null, '');
     expect([edges.first.get('pier'), edges.last.get('pier')]).toEqual([first, last]);
   });
+
+  // The stored poster is a picture from the middle of the clip.
+  it.each([
+    ['pier.mp4', '/data/video-poster-thumbnails/pier.at-0.webp'],
+    ['pier.webm', '/data/video-thumbnails/pier.jpg'],
+  ])('shows the start of %s at a cut, and its stored poster on the rail and in the library', (file, atCut) => {
+    const shot = shotOf(`[[SHOT pier 4s]]\n[[TAKE ${file}]]\nRain.`);
+    expect(shotEdgePosters([shot], null, null, '').first.get('pier')).toBe(atCut);
+    expect(shotEdgePosters([{ ...shot, reverse: true }], null, null, '').last.get('pier')).toBe(atCut);
+    expect(shotPosters([shot], null, null, '', { pier: 0 }).get('pier')).toBe('/data/video-thumbnails/pier.jpg');
+    expect(shotPicture(shot, { clipStartSec: 0 })).toBe('/data/video-thumbnails/pier.jpg');
+  });
 });
 
 describe('rail posters follow the cut rather than the source still', () => {
