@@ -73,6 +73,8 @@ export const UNCALLED_ROUTE_ALLOWLIST = Object.freeze({
     'POST /api/writers-room/works/:id/film/shots/:shotId/take-repair-pin/compare',
     // .agents/skills/portos-film and portos-look-development: an agent changes one shot's or the film's finishing settings.
     'PATCH /api/writers-room/works/:id/versions/:draftId/finishing',
+    // .agents/skills/portos-film: an agent looks up which shot a number the owner said stands for.
+    'GET /api/writers-room/works/:id/versions/:draftId/shots',
     // .agents/skills/portos-api: an agent asks the user to take over one browser tab.
     'POST /api/browser/help-requests',
     // docs/API.md: minimized tool discovery resource for agents.

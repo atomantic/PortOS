@@ -9,7 +9,7 @@
 
 import { DEPTH_MAP_CHECK, aspectMismatchReason, assessDepthMap } from './depthMap.js';
 
-export const NORMAL_MAP_CHECK = Object.freeze({
+const NORMAL_MAP_CHECK = Object.freeze({
   // Standard tangent-space encoding: most of a normal map faces the camera, so blue dominates.
   minBlueFacing: 0.6,
   minBlueGap: 40,
@@ -17,7 +17,7 @@ export const NORMAL_MAP_CHECK = Object.freeze({
   maxUnitError: 0.25,
 });
 
-export const MASK_CHECK = Object.freeze({
+const MASK_CHECK = Object.freeze({
   // Nearly every pixel is pure black or pure white.
   minBinaryFraction: 0.9,
   // Both the subject and the background are present.
@@ -28,7 +28,7 @@ export const MASK_CHECK = Object.freeze({
 const unreadable = (label) => ({ ok: false, reasons: [`The ${label} could not be read as an image.`] });
 const readable = (stats) => stats && stats.width > 0 && stats.height > 0;
 
-export function assessNormalMap({ imageWidth, imageHeight, stats }, limits = NORMAL_MAP_CHECK) {
+function assessNormalMap({ imageWidth, imageHeight, stats }, limits = NORMAL_MAP_CHECK) {
   if (!readable(stats)) return unreadable('normal map');
   const reasons = [aspectMismatchReason('normal map', { imageWidth, imageHeight, stats }, DEPTH_MAP_CHECK)].filter(Boolean);
   const [r = 0, g = 0, b = 0] = stats.channelMeans || [];
@@ -41,7 +41,7 @@ export function assessNormalMap({ imageWidth, imageHeight, stats }, limits = NOR
   return { ok: reasons.length === 0, reasons };
 }
 
-export function assessMask({ imageWidth, imageHeight, stats }, limits = MASK_CHECK) {
+function assessMask({ imageWidth, imageHeight, stats }, limits = MASK_CHECK) {
   if (!readable(stats)) return unreadable('mask');
   const reasons = [aspectMismatchReason('mask', { imageWidth, imageHeight, stats }, DEPTH_MAP_CHECK)].filter(Boolean);
   if (!(stats.binaryFraction >= limits.minBinaryFraction)) reasons.push('The mask is not pure black and white.');

@@ -35,6 +35,7 @@ import FilmCameraPanel from './camera/FilmCameraPanel.jsx';
 import FilmTextPanel from './text/FilmTextPanel.jsx';
 import { shotCrop } from '../../../../server/lib/film/filmFrame.js';
 import { shotTextWindow } from '../../../../server/lib/film/shotText.js';
+import { MUSIC_VIDEO_SHOT_GLITCH_LIMIT } from '../../../../server/lib/musicVideo/signalTuning.js';
 import { filmCameraMarkers, filmCameraRows } from '../../../../server/lib/film/camera/filmCameraCuts.js';
 import { filmShotCamera } from '../../../../server/lib/film/camera/filmCameraSetups.js';
 import FilmScriptEditor from './FilmScriptEditor';
@@ -839,7 +840,7 @@ export default function FilmWorkspace({
     editShot(added.sceneId);
   }, [plan.scenes.length, onReplaceBody, editShot]);
   // Merging removes the other shot's SHOT note: its script text joins this shot and its takes become this shot's
-  // alternate takes, so the default take and every later shot's time hold. An ordinary undoable script edit.
+  // alternate takes, so the default take and every later shot's time hold. Its effects join too, and it saves as a split does.
   const mergeShot = useCallback((sceneId, side) => {
     const merged = mergeFilmShot(bodyRef.current, sceneId, side);
     if (merged === null) {
@@ -856,8 +857,18 @@ export default function FilmWorkspace({
       );
       return;
     }
-    onReplaceBody(merged.body, side === 'next' ? 'Merge with next shot' : 'Merge with previous shot');
-    toast.success(`Shot ${merged.removedId} merged into ${sceneId}. Save script to keep it.`);
+    const scenes = filmScript(bodyRef.current).scenes;
+    const index = scenes.findIndex((item) => item.sceneId === sceneId);
+    const [firstSec, secondSec] = scenes.slice(side === 'next' ? index : index - 1).map((item) => item.endSec - item.startSec);
+    const { finishing: liveFinishing } = recoveryLiveRef.current;
+    const result = liveFinishing.available ? liveFinishing.mergeShot({
+      keptId: sceneId, removedId: merged.removedId, side, firstSec, secondSec, video: Boolean(filmDefaultTake(scenes[index])?.video),
+    }) : null;
+    onReplaceBody(merged.body, side === 'next' ? 'Merge with next shot' : 'Merge with previous shot', { save: true, settings: result ? { finishing: result.changes } : undefined });
+    // A forward clip lacks footage before its start, so it plays early; a reversed one then plays late.
+    const held = result?.heldSec ? ` Its clip has no more footage, so it now plays ${result.heldSec} s ${liveFinishing.shots?.[sceneId]?.reverse ? 'later' : 'earlier'}.` : '';
+    const dropped = result?.droppedGlitches ? ` Glitches left out: ${result.droppedGlitches}, because a shot holds ${MUSIC_VIDEO_SHOT_GLITCH_LIMIT}.` : '';
+    toast.success(`Shot ${merged.removedId} merged into ${sceneId}.${held}${dropped}`);
   }, [onReplaceBody]);
   // Removing deletes the shot's note, takes and text (the files stay in the gallery); later shots move up. Undoable.
   const removeShot = useCallback((sceneId) => {
