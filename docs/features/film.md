@@ -734,6 +734,13 @@ brings back a take you approved earlier.
 gallery** a clip from Media History. Nothing is uploaded or copied: the take uses
 the same file.
 
+One shot of a 3D or code-made film can be a take too. On the film's page in Code
+Animation, open the shot, render its final and choose **Save to Media History**
+under **Use this shot**. The film's other shots need no render. Then add the clip
+with **Clip from gallery**. The take has **Open the 3D shot**. If you render that
+shot again, the take says so, and **Use the new render** puts the new file in the
+cut. The old take and the shot's settings stay.
+
 Choices about takes save by themselves, and **Undo** reverses the last one. If you
 have typed script changes that are not saved, your choices and splits wait with
 them for **Save script**. If you discard those changes instead, the effects a

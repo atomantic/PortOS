@@ -131,6 +131,12 @@ accepted output in Media History. A failed attempt preserves the previous
 accepted output. Music Video provides additional title, film look and
 timed finishing controls.
 
+**Use this shot → Save to Media History** uses the host-control
+`POST /api/code-animation/films/:id/shots/:shotId/publish`. It needs a complete,
+current final of that shot only. The history row has `codeAnimation: { projectId,
+kind: 'shot', shotId, finishedAt }`. Saving the same render again returns the
+same row, and Film compares `finishedAt` with the shot's current final.
+
 **Send to Music Video** uses the host-control
 `POST /api/code-animation/films/:id/promote` with a library track ID or
 uploaded library filename. It copies source, settings, options and synced shot
@@ -142,6 +148,7 @@ provisional until then. Repeating promotion makes another independent copy.
 The [film router](../../server/routes/codeAnimationFilms.js) defines create,
 timeline, audio, promotion and shared `/blender/*` endpoints. See
 [film ownership](../../server/services/codeAnimation/films.js),
-[final cut](../../server/services/codeAnimation/filmCut.js) and
+[final cut](../../server/services/codeAnimation/filmCut.js),
+[one shot](../../server/services/codeAnimation/publishShot.js) and
 [promotion](../../server/services/codeAnimation/promoteFilm.js) for state,
 change invalidation and accepted-output handling.

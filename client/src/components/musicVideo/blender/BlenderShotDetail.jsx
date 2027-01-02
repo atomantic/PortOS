@@ -3,6 +3,7 @@ import { Box, Camera, Clapperboard, Film, LayoutGrid, Square } from '../../icons
 import BlenderShotPlayer from './BlenderShotPlayer.jsx';
 import BlenderShotNote from './BlenderShotNote.jsx';
 import BlenderMotionReferences from './BlenderMotionReferences.jsx';
+import BlenderShotUse from './BlenderShotUse.jsx';
 import BlenderStatusChip from './BlenderStatusChip.jsx';
 import {
   blenderSheetPreviewKey, blenderShotPlayable, blenderShotRenderStatus, blenderShotTiming, blenderShadowNote, blenderShadowsRepeated, blenderStaleReason, blenderStillPreviewKey, isBlenderJobActive,
@@ -31,7 +32,7 @@ const renderLabel = (noun, view) => {
  * `blocker` is why a render cannot start (`{ message, tab }`, null when it can).
  */
 function BlenderShotDetail({ blender, shot, audioUrl, blocker, playheadSec = null, onTime, onOpenPreview, onOpenTab }) {
-  const { musicVideoBlenderMediaUrl } = useFilmApi();
+  const { musicVideoBlenderMediaUrl, publishFilmShot } = useFilmApi();
   const { state, pending, projectId } = blender;
   const [quality, setQuality] = useState(null);
   const video = useRef(null);
@@ -46,6 +47,7 @@ function BlenderShotDetail({ blender, shot, audioUrl, blocker, playheadSec = nul
   const sheetStarting = !!pending[`render:${shot.id}:sheet`];
   const sheetRunning = activeJobs.some((job) => job.quality === 'sheet');
   const canceling = activeJobs.some((job) => pending[`cancel:${job.id}`]);
+  const finalDisabled = !!blocker || WORKING.includes(final.status) || !!pending[`render:${shot.id}:final`];
 
   useEffect(() => {
     const pendingSheet = waitingSheetJob.current;
@@ -106,7 +108,7 @@ function BlenderShotDetail({ blender, shot, audioUrl, blocker, playheadSec = nul
           onClick={() => renderShot('preview', preview)}>
           <Clapperboard size={14} aria-hidden="true" /> {pending[`render:${shot.id}:preview`] ? 'Queuing…' : renderLabel('Preview', preview)}
         </button>
-        <button type="button" className={buttonCls} disabled={!!blocker || WORKING.includes(final.status) || !!pending[`render:${shot.id}:final`]}
+        <button type="button" className={buttonCls} disabled={finalDisabled}
           onClick={() => renderShot('final', final)}>
           <Film size={14} aria-hidden="true" /> {pending[`render:${shot.id}:final`] ? 'Queuing…' : renderLabel('Final', final)}
         </button>
@@ -143,6 +145,12 @@ function BlenderShotDetail({ blender, shot, audioUrl, blocker, playheadSec = nul
       ))}
 
       <BlenderShotPlayer projectId={projectId} shot={shot} playable={playable} audioUrl={audioUrl} aspect={aspect} onQuality={setQuality} onTime={onTime} videoHandle={video} />
+
+      {/* A Music Video's own film has no such action: its shots are used in its own cut. */}
+      {publishFilmShot && (
+        <BlenderShotUse key={`${shot.id}:${final.render?.finishedAt}`} projectId={projectId} shotId={shot.id} final={final} hasPreview={!!renders.preview?.complete}
+          finalDisabled={finalDisabled} onRenderFinal={() => renderShot('final', final)} />
+      )}
 
       {FIELDS.some(([field]) => shot[field]) && (
         <dl className="grid min-w-0 grid-cols-1 gap-x-4 gap-y-1 text-xs @md:grid-cols-2">

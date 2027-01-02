@@ -15,6 +15,7 @@ import {
   promoteFilm,
   attachAudio,
   patchFilm,
+  publishFilmShot,
   trustImportedFilmSource,
   listProductionFilmHistory,
 } from '../../services/apiCodeAnimation.js';
@@ -38,7 +39,7 @@ import CreativeRating from '../media/CreativeRating';
 
 const PRODUCTION_RATING_KINDS = [CREATIVE_ANNOTATION_KINDS.production];
 
-const api = { ...codeAnimationFilmApi, promoteFilm, attachAudio, patchFilm };
+const api = { ...codeAnimationFilmApi, promoteFilm, attachAudio, patchFilm, publishFilmShot };
 
 const EVENTS = ['code-animation:changed'];
 const NO_CATALOG_EVENTS = [];

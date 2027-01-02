@@ -27,6 +27,7 @@ import FilmStillTreatment from './FilmStillTreatment.jsx';
 import { filmFrameRoles } from './FilmFrameRole.jsx';
 import { filmClipTimingProps, filmTakeItems, repairTake } from './filmTakeItems.js';
 import FilmAddTakes from './FilmAddTakes.jsx';
+import FilmShotSource from './links/FilmShotSource.jsx';
 import ClipTravelBadge from '../media/ClipTravelBadge.jsx';
 import TakeRepairPanel from '../media/TakeRepairPanel.jsx';
 import useTakeRepairPin from '../../hooks/useTakeRepairPin.js';
@@ -233,7 +234,7 @@ export default function FilmShotEditor({
   finishingSaving = false, finishingError = null, onRetryFinishing,
   repairOwner = null, finishingShots = {},
   onPatchFinishing = null, onPreviewFinishing = null, onSettleFinishing = null, onApplySettings = null,
-  onTrimTake = null, onStartFrame = null, onEndFrame = null, onNote = null, onRejectUnused = null, onStoryboardTake = null, moodBoardId = null, startFromPrevious = null,
+  onTrimTake = null, takeSources = null, onUseNewRender = null, onStartFrame = null, onEndFrame = null, onNote = null, onRejectUnused = null, onStoryboardTake = null, moodBoardId = null, startFromPrevious = null,
   posterFile = '', onSetPoster = null, onGenerate = null, generateBlocked = false, promptContext = null,
   onAddNote = null, onDoneNote = null, inlineRender = null, versionCompare = null, editStill = null,
   onPromoteShot = null, onOpenScript = null,
@@ -532,6 +533,7 @@ export default function FilmShotEditor({
                       )
                       : <ClipTravelBadge advice={travel?.get(preview.filename)} />
                   )}
+                  {takeSources?.has(preview?.filename) && <FilmShotSource source={takeSources.get(preview.filename)} onUseNewRender={onUseNewRender} />}
                   <p className="text-xs text-port-text-muted">{shot.direction || shot.heading}</p>
                   <p className="whitespace-pre-line text-sm">{shot.action}</p>
                 </div>

@@ -379,7 +379,7 @@ export default function FilmWorkspace({
     ? filmProject.scenes[shotIndex + 1] ?? null : null;
   const nextTake = nextShot ? shotChoices(nextShot, previewTakes)[0] : null;
   const take = choices[0] ?? null;
-  const { shortfalls, models: takeModels } = useFilmTakeFacts(choices);
+  const { shortfalls, models: takeModels, sources: takeSources } = useFilmTakeFacts(choices);
   const screenTravel = shot ? finishing.shots?.[shot.sceneId]?.screenTravel ?? null : null;
   const mirrored = shot ? finishing.shots?.[shot.sceneId]?.mirror === true : false;
   const travel = useClipTravelAdvice(filmTakeTravelEntries(choices), { screenTravel, mirrored });
@@ -436,7 +436,7 @@ export default function FilmWorkspace({
   });
   const shotCompare = versionCompare && versionCompare.shotId === shot?.sceneId ? versionCompare : null;
   const {
-    keeping, handingOff, changeTakes, choose, onTryFiles, setStartFrame, keepTake, trimTake, addGalleryTake, startFromPrevious,
+    keeping, handingOff, changeTakes, choose, onTryFiles, setStartFrame, keepTake, trimTake, takeNewRender, addGalleryTake, startFromPrevious,
     reviewTake, placeIngredient, noteTake, rejectTakes, addNote, doneNote, removeTake, deleteTake,
   } = useFilmTakeActions({
     workId, activeDraftId, body, bodyRef, shot, choices, disabled, dirty, autosaving, finishing, playback, setTakes, setStage3d,
@@ -715,6 +715,7 @@ export default function FilmWorkspace({
           onEndFrame={inlineRender.stable && inlineRender.onPatch ? (endFrame) => inlineRender.onPatch({ endFrame }) : null}
           onKeep={disabled || keeping ? null : keepTake}
           onTrimTake={disabled || keeping || !stableIds.has(shot.sceneId) ? null : trimTake}
+          takeSources={takeSources} onUseNewRender={disabled || keeping || !stableIds.has(shot.sceneId) ? null : takeNewRender}
           shotLength={shotLength}
           onStoryboardTake={disabled || !stableIds.has(shot.sceneId) ? null : addGalleryTake}
           moodBoardId={moodBoardId}
@@ -1143,6 +1144,7 @@ export default function FilmWorkspace({
           onSettleFinishing={finishing.settleShot}
           onApplySettings={applySettingsFrom}
           onTrimTake={disabled || !stableIds.has(shot.sceneId) ? null : trimTake}
+          takeSources={takeSources} onUseNewRender={disabled || keeping || !stableIds.has(shot.sceneId) ? null : takeNewRender}
           shotLength={shotLength}
           onStoryboardTake={disabled || !stableIds.has(shot.sceneId) ? null : addGalleryTake}
           moodBoardId={moodBoardId}

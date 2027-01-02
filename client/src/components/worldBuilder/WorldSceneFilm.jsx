@@ -94,7 +94,7 @@ export default function WorldSceneFilm({ project, scene, sceneError = null, film
         <p role="status" className="break-words text-xs text-port-error">Making the {last.final ? 'final video' : 'preview'} failed: {last.error}</p>
       )}
       <p className="text-xs text-port-text-muted">
-        To add sound or work on single shots, open <Link to={sceneFilmPath(filmId)} className="text-port-accent hover:underline">the film's own page</Link>.
+        To add sound, work on single shots or use one in Film, open <Link to={sceneFilmPath(filmId)} className="text-port-accent hover:underline">the film's own page</Link>.
       </p>
     </section>
   );

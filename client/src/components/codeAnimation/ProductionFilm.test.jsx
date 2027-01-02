@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from '../../lib/router/index.js';
 import { blenderFilmState } from '../../test/blenderFilmFixture.js';
@@ -21,8 +21,10 @@ vi.mock('../../services/apiCodeAnimation.js', async load => {
       listMusicVideoBlenderFiles: vi.fn(),
       getMusicVideoBlenderFile: vi.fn(),
       assembleMusicVideoBlenderCut: vi.fn(),
+      renderMusicVideoBlender: vi.fn(),
     },
     patchFilm: vi.fn(),
+    publishFilmShot: vi.fn(),
     promoteFilm: vi.fn(),
     deleteCodeAnimationProject: vi.fn(),
     listProductionFilmHistory: vi.fn(),
@@ -83,6 +85,42 @@ it('opens the URL-selected film shot, uses standalone media/files/cut APIs and p
   expect(filmApi.listProductionFilmHistory).toHaveBeenCalledTimes(1);
   expect(screen.queryByText('Also publish as review draft')).toBeNull();
   expect(screen.queryByText('Open Film look')).toBeNull();
+});
+
+describe('Use this shot', () => {
+  const open = async (shotId) => {
+    render(<MemoryRouter initialEntries={[`/code-animation/production/films/${id}/shots/${shotId}`]}>
+      <Routes><Route path="/code-animation/production/films/:filmId/:tab?/:shotId?" element={<ProductionFilm />} /></Routes>
+    </MemoryRouter>);
+    return within(await screen.findByRole('region', { name: 'Use this shot' }));
+  };
+
+  it('saves a current final to Media History and downloads it', async () => {
+    filmApi.publishFilmShot.mockResolvedValue({ id: 'shot-video', filename: 'shot-video.mp4' });
+    const use = await open('s010');
+    expect(use.queryByRole('button', { name: 'Final' })).toBeNull();
+    const download = use.getByRole('link', { name: 'Download' });
+    expect(download).toHaveAttribute('download', 's010.mp4');
+    expect(new URL(download.href).searchParams.get('path')).toBe('s010/final/shot.mp4');
+    fireEvent.click(use.getByRole('button', { name: 'Save to Media History' }));
+    expect(await use.findByRole('link', { name: 'Open in Media History' })).toHaveAttribute('href', '/media/history?preview=video%3Ashot-video');
+    expect(filmApi.publishFilmShot).toHaveBeenCalledExactlyOnceWith(id, 's010', { silent: true });
+  });
+
+  it.each([
+    ['only a preview', 's020', {}, 'This shot has only a preview.'],
+    ['a final that is out of date', 's010', { stale: true, staleReasons: ['source'] }, 'The final is out of date: '],
+  ])('gives the reason and a Final button for %s', async (_name, shotId, change, reason) => {
+    const state = blenderFilmState({ timeline: project.film.timeline });
+    Object.assign(state.renders.s010.final, change);
+    filmApi.codeAnimationFilmApi.getMusicVideoBlender.mockResolvedValue(state);
+    filmApi.codeAnimationFilmApi.renderMusicVideoBlender.mockResolvedValue({ jobs: [] });
+    const use = await open(shotId);
+    expect(use.getByText(reason, { exact: false })).toBeInTheDocument();
+    expect(use.queryByRole('button', { name: 'Save to Media History' })).toBeNull();
+    fireEvent.click(use.getByRole('button', { name: 'Final' }));
+    await waitFor(() => expect(filmApi.codeAnimationFilmApi.renderMusicVideoBlender).toHaveBeenCalledWith(id, { shotIds: [shotId], quality: 'final' }, { silent: true }));
+  });
 });
 
 it('shows the film\'s Brain threads strip', async () => {

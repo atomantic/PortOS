@@ -57,6 +57,11 @@ router.post('/:id/promote', asyncHandler(async (req, res) => {
   const { promoteFilm } = await import('../services/codeAnimation/promoteFilm.js');
   res.status(201).json(await promoteFilm(req.params.id, validateRequest(promoteFilmSchema, req.body ?? {})));
 }));
+// Saves one shot's current final to Media History → its history row. The same render saved again answers the same row.
+router.post('/:id/shots/:shotId/publish', asyncHandler(async (req, res) => {
+  const { publishFilmShot } = await import('../services/codeAnimation/publishShot.js');
+  res.json(await publishFilmShot(await codeAnimationFilmOwner(req.params.id), req.params.shotId));
+}));
 const filmRouter = createFilmRoutes({
   resolveOwner: codeAnimationFilmOwner,
   readState: getFilmState,
