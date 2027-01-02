@@ -1,67 +1,52 @@
 // @vitest-environment node
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { createServer } from 'vite';
+import { chromium } from 'playwright-core';
 import react from '../../vite.react.js';
 import { BROWSER_FIXTURE_STARTUP_MS, startBrowserFixture } from '../test/browserFixture.js';
 import { resolveTestChrome } from '../../../scripts/lib/testChrome.js';
 
-const { chromium } = createRequire(import.meta.url)('playwright-core');
-const executablePath = resolveTestChrome();
-describe.skipIf(!executablePath)('Film release version browser flow', () => {
+const chrome = resolveTestChrome();
+const root = join(import.meta.dirname, '../..');
+const route = '/media/publish/mp-example';
+const entry = '/media-publish-fixture.jsx';
+const release = {
+  id: 'mp-example', name: 'Example film · final render 2', renderHistoryId: 'example', status: 'complete',
+  source: { timelineId: 'cut', kind: 'film', workId: 'work', filename: 'finished.mp4' },
+  audioAnalysis: { durationSec: 90 }, renderMedia: { width: 1280, height: 720, durationSec: 90 },
+  treatment: { brief: { aspectRatio: '16:9' } }, publishKit: { skippedTargets: [] }, trackId: 'song',
+};
+
+describe.skipIf(!chrome)('Media Publish release title and soundtrack', () => {
   let fixture;
-  const project = { id: 'mp-synthetic', name: 'Example Film', renderHistoryId: 'original',
-    source: { kind: 'film', workId: 'film', timelineId: 'wide', filename: 'old.mp4' },
-    audioAnalysis: { durationSec: 100 }, renderMedia: { width: 1920, height: 1080, durationSec: 100 },
-    publishKit: { skippedTargets: [] }, treatment: { brief: { aspectRatio: '16:9' } },
-    filmVersion: { state: 'earlier', canPublish: false, canonicalId: 'mp-synthetic', latestReleaseId: 'mp-current', latestFilename: 'new.mp4' },
-  };
-  const updated = { ...project, renderHistoryId: 'current', source: { ...project.source, filename: 'new.mp4' },
-    filmVersion: { state: 'current', canPublish: true, canonicalId: project.id },
-    versionHistory: [{ ...project, publishKit: { posts: { youtube: { url: 'https://example.org/earlier', postedAt: '2026-01-01T00:00:00Z' } } } }],
-  };
-  let current = project;
-  let updates = 0;
   beforeAll(async () => {
     fixture = await startBrowserFixture({
-      name: 'film-release-version', createServer, chromium, launchOptions: { executablePath },
+      name: 'media-publish-title', createServer, chromium,
+      launchOptions: { executablePath: chrome },
       viteConfig: temp => ({
-        cacheDir: join(temp, 'vite'), configFile: false, root: join(import.meta.dirname, '../..'),
-        optimizeDeps: { entries: ['src/pages/MediaPublish.jsx'], include: ['react', 'react-dom/client'] },
+        configFile: false, root, cacheDir: join(temp, 'vite-cache'),
+        optimizeDeps: { entries: ['src/pages/MediaPublish.jsx'], include: ['react', 'react-dom/client', 'react/jsx-runtime'] },
         plugins: [react(), {
-          name: 'film-release-version-fixture',
-          resolveId(id) { if (id === '/release-fixture.jsx') return '\0release-fixture.jsx'; },
+          name: 'media-publish-title-fixture',
+          resolveId: id => id === entry ? '\0' + entry : undefined,
           load(id) {
-            if (id.endsWith('/src/services/socket.js')) return 'export default { on() {}, off() {}, emit() {}, connected: true };';
-            if (id !== '\0release-fixture.jsx') return;
-            return [
-              "import React from 'react';",
-              "import { createRoot } from 'react-dom/client';",
-              "import { createMemoryRouter, RouterProvider } from '/src/lib/router/index.js';",
-              "import MediaPublish from '/src/pages/MediaPublish.jsx';",
-              "import '/src/index.css';",
-              "const router=createMemoryRouter([{path:'/media/publish/:releaseId',element:React.createElement(MediaPublish)}],{initialEntries:['/media/publish/mp-synthetic']});",
-              "createRoot(document.getElementById('root')).render(React.createElement(RouterProvider,{router}));",
-            ].join('\n');
+            if (id !== '\0' + entry) return;
+            return `
+              import React from 'react';
+              import { createRoot } from 'react-dom/client';
+              import MediaPublish from '/src/pages/MediaPublish.jsx';
+              import { createMemoryRouter, RouterProvider } from '/src/lib/router/index.js';
+              import '/src/index.css';
+              const h = React.createElement;
+              const router = createMemoryRouter([{ path: '/media/publish/:releaseId', element: h(MediaPublish) }], { initialEntries: [location.pathname] });
+              createRoot(document.getElementById('root')).render(h('main', { className: 'min-w-0 p-3' }, h(RouterProvider, { router })));
+            `;
           },
           configureServer(vite) {
-            vite.middlewares.use(async (req, res, next) => {
-              const path = req.url?.split('?')[0];
-              if (path?.startsWith('/api/')) {
-                res.setHeader('Content-Type', 'application/json');
-                if (path.endsWith('/update-film-render')) { updates++; current = updated; return res.end(JSON.stringify({ id: current.id })); }
-                if (path.endsWith('/releases/mp-synthetic')) return res.end(JSON.stringify(current));
-                if (path.endsWith('/publish/platforms')) return res.end(JSON.stringify({ platforms: { youtube: { enabled: true } }, history: {} }));
-                if (path.endsWith('/publish/drafts')) return res.end(JSON.stringify({ drafts: [] }));
-                return res.end(JSON.stringify({}));
-              }
-              if (path?.startsWith('/data/videos/')) {
-                res.setHeader('Content-Type', 'video/mp4');
-                return res.end(Buffer.from('00000018667479706d703432000000006d70343269736f6d', 'hex'));
-              }
-              if (path === '/') return res.end(await vite.transformIndexHtml('/', '<meta name="viewport" content="width=device-width, initial-scale=1"><div id="root"></div><script type="module" src="/release-fixture.jsx"></script>'));
-              next();
+            vite.middlewares.use(route, async (_req, res) => {
+              res.setHeader('Content-Type', 'text/html');
+              res.end(await vite.transformIndexHtml(route, `<meta name="viewport" content="width=device-width, initial-scale=1"><div id="root"></div><script type="module" src="${entry}"></script>`));
             });
           },
         }],
@@ -71,21 +56,53 @@ describe.skipIf(!executablePath)('Film release version browser flow', () => {
   }, BROWSER_FIXTURE_STARTUP_MS);
   afterAll(() => fixture?.close());
 
-  it('blocks stale publication, confirms exact replacement and keeps old posted receipt', async () => {
-    const page = await fixture.browser.newPage({ viewport: { width: 390, height: 844 } });
+  it.each([320, 768, 1440])('keeps the title edit controls and soundtrack player in bounds at %ipx', async width => {
+    const page = await fixture.browser.newPage({ viewport: { width, height: 900 } });
+    let saved = structuredClone(release);
+    const writes = [];
     try {
-      await page.goto(fixture.origin);
-      await page.getByText('Current Film render required').waitFor();
-      expect(await page.getByLabel('Release master').getAttribute('src')).toBe('/data/videos/old.mp4');
-      expect(await page.getByLabel('Include YouTube').count()).toBe(0);
-      await page.getByRole('button', { name: 'Use latest Film render' }).click();
-      expect(updates).toBe(0);
-      await page.getByRole('button', { name: 'Confirm current render' }).click();
-      await page.getByText('Current Film version').waitFor();
-      expect(updates).toBe(1);
-      expect(await page.getByLabel('Release master').getAttribute('src')).toBe('/data/videos/new.mp4');
-      await page.getByText('Earlier releases and receipts').click();
-      expect(await page.getByRole('link', { name: 'Posted link' }).getAttribute('href')).toBe('https://example.org/earlier');
-    } finally { await page.close(); }
+      await page.route('**/api/**', async request => {
+        const path = new URL(request.request().url()).pathname;
+        const method = request.request().method();
+        let json = {};
+        if (path === `/api/video-timeline/releases/${release.id}`) json = saved;
+        else if (path === `/api/video-timeline/releases/${release.id}/name` && method === 'PATCH') {
+          const body = request.request().postDataJSON();
+          writes.push(body);
+          saved = { ...saved, name: body.name };
+          json = { id: saved.id, name: saved.name };
+        } else if (path === '/api/music-video/publish/platforms') json = { platforms: { youtube: { enabled: true }, suno: { enabled: true } } };
+        else if (path === '/api/tracks') json = [{ id: 'song', title: 'Example soundtrack', audioFilename: 'score.wav' }];
+        else if (path.endsWith('/drafts')) json = { drafts: [] };
+        else if (path.endsWith('/preview')) json = { ready: true, parts: [] };
+        else if (path === '/api/providers/active') json = null;
+        await request.fulfill({ json });
+      });
+      // Only synthetic fixture metadata is served. No live media requests or playback.
+      await page.route('**/data/**', request => request.fulfill({ status: 404, body: '' }));
+      await page.goto(new URL(route, fixture.origin).href);
+      const rename = page.getByRole('button', { name: 'Rename release' });
+      await rename.waitFor();
+      await rename.click();
+      const field = page.getByLabel('Publish title', { exact: true });
+      const save = page.getByRole('button', { name: 'Save title' });
+      const player = page.getByLabel('Preview soundtrack: Example soundtrack');
+      await player.waitFor();
+      for (const control of [field, save, player]) {
+        const bounds = await control.boundingBox();
+        expect(bounds.x).toBeGreaterThanOrEqual(0);
+        expect(bounds.x + bounds.width).toBeLessThanOrEqual(width + 1);
+        expect(bounds.width).toBeGreaterThan(0);
+      }
+      expect(await player.getAttribute('src')).toBe('/data/music/score.wav');
+      expect(await player.getAttribute('autoplay')).toBeNull();
+      await field.fill('A new film title');
+      await save.click();
+      await page.getByRole('heading', { name: 'A new film title' }).waitFor();
+      expect(writes).toEqual([{ name: 'A new film title', source: { timelineId: 'cut', filename: 'finished.mp4' } }]);
+      expect(await page.getByLabel('Release master').getAttribute('src')).toBe('/data/videos/finished.mp4');
+    } finally {
+      await page.close();
+    }
   });
 });
