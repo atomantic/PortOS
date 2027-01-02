@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import PublishCopyCard from './PublishCopyCard.jsx';
 
 const { getSettings, getActiveProvider } = vi.hoisted(() => ({
@@ -105,13 +105,13 @@ describe('PublishCopyCard', () => {
     fireEvent.change(screen.getByLabelText('Shared copy'), { target: { value: 'a'.repeat(300) } });
     expect(publishKit.saveCopy).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Fill empty fields' }));
-    expect(await screen.findByText(/X skipped: 300 characters/)).toBeVisible();
+    expect(await screen.findByText(/X main post shortened to 280 characters/)).toBeVisible();
     expect(publishKit.saveCopy).toHaveBeenCalledWith({
-      youtube: { description: 'a'.repeat(300) }, reddit: { title: 'Test Song', body: 'a'.repeat(300) },
+      youtube: { description: 'a'.repeat(300) }, reddit: { title: 'Test Song', body: 'a'.repeat(300) }, x: { hook: 'a'.repeat(280) },
     });
   });
 
-  it('copies the notes into empty posts only, with no model call, and names what it skipped', async () => {
+  it('copies the notes into empty posts only, with a clearly shortened X main post and no model call', async () => {
     const notes = 'x'.repeat(300);
     const project = { id: 'mv-1', name: 'Test Song', publishKit: { notes, copy: { facebook: { post: 'mine' } } } };
     const publishKit = { drafting: false, saving: false, draftCopy: vi.fn(), saveCopy: vi.fn(async () => true) };
@@ -119,10 +119,58 @@ describe('PublishCopyCard', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Release copy/ }));
     fireEvent.click(await screen.findByRole('button', { name: 'Use my notes as the posts' }));
     await waitFor(() => expect(publishKit.saveCopy).toHaveBeenCalledTimes(1));
-    expect(publishKit.saveCopy).toHaveBeenCalledWith({ youtube: { description: notes }, tiktok: { caption: notes } });
+    expect(publishKit.saveCopy).toHaveBeenCalledWith({ youtube: { description: notes }, x: { hook: notes.slice(0, 280) }, tiktok: { caption: notes } });
     expect(publishKit.draftCopy).not.toHaveBeenCalled();
-    expect(screen.getByText('Filled 2 posts. Left 1 that already had text. X skipped: 300 characters, limit 280.')).toBeInTheDocument();
+    expect(screen.getByText('Filled 3 posts. Left 1 that already had text. X main post shortened to 280 characters (limit 280). Full notes kept; review the excerpt before posting.')).toBeInTheDocument();
   });
+  it('shows and updates live release title defaults without writing them, preserves explicit and posted titles, and allows shared overrides', async () => {
+    const original = { id: 'mp-release', name: 'Example Film', source: { timelineId: 'cut' }, publishKit: {
+      copy: { youtube: { title: 'Custom YouTube title' }, shorts: { title: ' ' }, substack: { title: 'Already posted' } },
+      posts: { substack: { postedAt: '2026-01-01' } },
+    } };
+    const publishKit = { saveCopy: vi.fn(async () => true), draftCopy: vi.fn() };
+    const enabledTargets = ['youtube', 'shorts', 'reddit', 'stackerNews', 'substack'];
+    const { rerender } = render(<PublishCopyCard project={original} publishKit={publishKit} enabledTargets={enabledTargets} />);
+    const titleFor = platform => within(screen.getByRole('group', { name: platform })).getByLabelText('Title');
+    expect(titleFor('YouTube')).toHaveValue('Custom YouTube title');
+    for (const platform of ['YouTube Shorts', 'Reddit', 'Stacker News']) expect(titleFor(platform)).toHaveValue(original.name);
+    expect(titleFor('Substack')).toHaveValue('Already posted');
+    rerender(<PublishCopyCard project={{ ...original, name: 'Renamed Film' }} publishKit={publishKit} enabledTargets={enabledTargets} />);
+    expect(titleFor('YouTube')).toHaveValue('Custom YouTube title');
+    for (const platform of ['YouTube Shorts', 'Reddit', 'Stacker News']) expect(titleFor(platform)).toHaveValue('Renamed Film');
+    expect(titleFor('Substack')).toHaveValue('Already posted');
+    expect(publishKit.saveCopy).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: /Release copy/ }));
+    fireEvent.click(screen.getByLabelText('Use a shared title and copy'));
+    expect(screen.getByLabelText('Shared title')).toHaveValue('Renamed Film');
+    fireEvent.click(screen.getByRole('button', { name: 'Fill empty fields' }));
+    expect(publishKit.saveCopy).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText('Shared title'), { target: { value: 'Explicit shared heading' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Fill empty fields' }));
+    await waitFor(() => expect(publishKit.saveCopy).toHaveBeenCalledExactlyOnceWith({
+      shorts: { title: 'Explicit shared heading' }, reddit: { title: 'Explicit shared heading' }, stackerNews: { title: 'Explicit shared heading' },
+    }));
+  });
+
+  it('keeps the whole notes and the separately configured X reply when filling its main hook', async () => {
+    const notes = 'A real excerpt from the director. '.repeat(10).trim();
+    const original = { ...PROJECT, publishKit: { notes, copy: { x: { story: 'An existing reply' } }, postOptions: { x: { xFollowup: true, xFollowupText: 'An independent follow-up' } } } };
+    const publishKit = { saveCopy: vi.fn(async () => true), draftCopy: vi.fn() };
+    render(<PublishCopyCard project={original} publishKit={publishKit} enabledTargets={['x']} />);
+    fireEvent.click(screen.getByRole('button', { name: /Release copy/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Use my notes as the posts' }));
+    await waitFor(() => expect(publishKit.saveCopy).toHaveBeenCalledTimes(1));
+    const patch = publishKit.saveCopy.mock.calls[0][0];
+    expect(Object.keys(patch)).toEqual(['x']);
+    expect(Object.keys(patch.x)).toEqual(['hook']);
+    expect(patch.x.hook.length).toBeLessThanOrEqual(280);
+    expect(notes.startsWith(patch.x.hook)).toBe(true);
+    expect(screen.getByLabelText(/Making-of notes/)).toHaveValue(notes);
+    expect(screen.getByLabelText('Story reply')).toHaveValue('An existing reply');
+    expect(screen.getByText(/Full notes kept/)).toBeVisible();
+    expect(screen.getByText(/Turn off Follow-up to see it/)).toBeVisible();
+  });
+
   // Catches a typed post or note dropped on a stage switch, and a blur-then-unmount saving twice.
   it('saves pending copy and notes when the card unmounts, once after a blur', async () => {
     const project = { id: 'mv-1', name: 'Test Song', publishKit: { notes: 'old notes', copy: { youtube: { title: 'Old' } } } };

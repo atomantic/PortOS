@@ -681,6 +681,12 @@ describe('publishing a Film or Timeline render', () => {
     expect(refreshed.versionHistory[0].publishKit.postOptions.x).toMatchObject({ xFollowup: true, xFollowupText: 'Earlier follow-up' });
     expect(refreshed.publishKit.postOptions.x.cutId).toBeUndefined();
     expect(refreshed.publishKit.posts).toBeUndefined();
+    // Blank titles remain linked to the canonical name after adopting the new
+    // render; the custom YouTube title and the earlier receipt remain intact.
+    const stacker = buildPublishPayload('stackerNews', { ...refreshed, publishKit: { ...refreshed.publishKit, links: { youtube: 'https://example.org/latest' } } });
+    expect(stacker.title).toBe('Saved release title');
+    expect(buildPublishPayload('youtube', refreshed, { releaseRenderId: 'latest-four-three' }).title).toBe('Saved title');
+    expect(refreshed.publishKit.copy.stackerNews).toBeUndefined();
     expect(state.records.size).toBe(1);
     expect((await request(app).get(releases)).body.items).toHaveLength(1);
     // Retired output aliases resolve to the stable owner, never to a writable old row.
