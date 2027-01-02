@@ -26,7 +26,7 @@ const OUTLOOK_URL = 'https://outlook.office.com/mail/';
 const TEAMS_URL = 'https://teams.microsoft.com/';
 const providerUrl = type => (type === 'teams' ? TEAMS_URL : OUTLOOK_URL);
 /** Where the user can sign in to the provider on this tab. */
-const signInPath = (page, type) => liveTabPath(page.id, { site: providerUrl(type) });
+const signInPath = (page, type) => liveTabPath(page.id, { site: providerUrl(type), control: true });
 
 const outlookRowSelector = sels => sels.messageRow ?? MESSAGE_SELECTOR_DEFAULTS.outlook.list.messageRow;
 const teamsMessageSelector = sels => sels.messageItem || MESSAGE_SELECTOR_DEFAULTS.teams.list.messageItem;
