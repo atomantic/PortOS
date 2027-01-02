@@ -58,11 +58,23 @@ async function pendingReleaseWork(ids) {
 const releaseRefs = (usage, id) => [...new Set((usage.index[`video:${id}`] || []).filter(ref => ref.source === 'media-release').map(ref => ref.id))];
 const MULTIPLE_REFERRERS = Symbol('multiple-referrers');
 
+function createKeptRenderMatcher(keptRenders) {
+  if (Array.isArray(keptRenders)) {
+    const keptSet = new Set(keptRenders);
+    return id => keptSet.has(id);
+  }
+  if (typeof keptRenders?.includes === 'function') {
+    return id => keptRenders.includes(id);
+  }
+  return () => false;
+}
+
 function createHistoryShareIndex(history) {
   const idCounts = new Map();
   const filenameCounts = new Map();
   const thumbnailCounts = new Map();
   const referencedBy = new Map();
+  const legacyStitchedRows = [];
   const markRef = (refId, row) => {
     const existing = referencedBy.get(refId);
     if (existing === undefined) referencedBy.set(refId, row);
@@ -83,6 +95,8 @@ function createHistoryShareIndex(history) {
       for (const refId of row.stitchedFrom) {
         if (refId) markRef(refId, row);
       }
+    } else if (typeof row.stitchedFrom?.includes === 'function') {
+      legacyStitchedRows.push(row);
     }
   }
   return entry => {
@@ -90,7 +104,9 @@ function createHistoryShareIndex(history) {
     if (entry.filename && (filenameCounts.get(entry.filename.toLowerCase()) ?? 0) > 1) return true;
     if (entry.thumbnail && (thumbnailCounts.get(entry.thumbnail.toLowerCase()) ?? 0) > 1) return true;
     const referrer = referencedBy.get(entry.id);
-    return referrer !== undefined && referrer !== entry;
+    if (referrer !== undefined && referrer !== entry) return true;
+    return legacyStitchedRows.length > 0
+      && legacyStitchedRows.some(other => other !== entry && other.stitchedFrom.includes(entry.id));
   };
 }
 
@@ -128,7 +144,7 @@ export async function earlierExports(projects) {
   const history = await readHistorySnapshot();
   const latest = latestTimelineRenders(history);
   const owners = new Map(projects.map(project => [project.id, project]));
-  const keptByProject = new Map(projects.map(project => [project.id, new Set(project.keptRenders)]));
+  const keptByProject = new Map(projects.map(project => [project.id, createKeptRenderMatcher(project.keptRenders)]));
   const reviews = new Set((await listExportReviews()).map(review => review.historyId));
   const { index } = await readUsage();
   const rows = [];
@@ -141,7 +157,7 @@ export async function earlierExports(projects) {
     const references = index[`video:${entry.id}`] ?? [];
     const reasons = new Set(references.map(ref => ref.label));
     if (reviews.has(entry.id)) reasons.add('Export review');
-    if (project && keptByProject.get(project.id)?.has(entry.id)) reasons.add('Kept master');
+    if (project && keptByProject.get(project.id)?.(entry.id)) reasons.add('Kept master');
     rows.push({ id: entry.id, name: project?.name || entry.prompt || entry.filename, at: entry.createdAt,
       missingTimeline: !project, bytes: info?.isFile() ? info.size : null, reasons: [...reasons] });
   }
@@ -182,7 +198,7 @@ export async function renderInventory(project, replacementId = null, { earlierOn
       }
     }
     const active = JSON.stringify([...listJobs({ status: 'running' }), ...listJobs({ status: 'queued' })]);
-    const keptRenders = new Set(project.keptRenders);
+    const isKeptRender = createKeptRenderMatcher(project.keptRenders);
     const blockingReviews = !filmRetention ? new Set(reviews.map(review => review.historyId)) : null;
     const reviewsByHistoryId = filmRetention ? new Map() : null;
     if (filmRetention) {
@@ -221,7 +237,7 @@ export async function renderInventory(project, replacementId = null, { earlierOn
         || !filename.startsWith(`timeline-${project.id.slice(0, 8)}-`) || !filename.endsWith('.mp4')
         || (thumbnail && thumbnail !== `${id}.jpg`)) reason = 'Unverified file or owner';
       else if (incomplete) reason = 'Incomplete reference check';
-      else if (keptRenders.has(id)) reason = 'Kept master';
+      else if (isKeptRender(id)) reason = 'Kept master';
       else if (proof && ownedNativeFilm(project, proof) && project.id !== proof.project.id && !proof.priorNativeIds.has(id)) reason = 'Independent native edit';
       else if (filmRetention && !priorSlot && latest.get(nativeFormatOf(entry))?.id === id) reason = 'Latest render for this format';
       else if (filmRetention && !replacement) reason = 'No verified replacement for this format';

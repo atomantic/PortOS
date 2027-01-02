@@ -254,6 +254,77 @@ describe('renderInventory classification and shared edge cases', () => {
     expect(rows).toHaveLength(1);
     expect(rows[0].reason).toBe('Incomplete reference check');
   });
+
+  it('preserves legacy scalar stitchedFrom classification without rescanning valid array rows', async () => {
+    const project = makeProject();
+    const sharedExport = makeExport('scalar-shared');
+    const selfOnlyExport = makeExport('scalar-self', { stitchedFrom: 'scalar-self' });
+    const eligibleExport = makeExport('exp-clean');
+    await createVideoFile(sharedExport.filename);
+    await createVideoFile(selfOnlyExport.filename);
+    await createVideoFile(eligibleExport.filename);
+
+    let arrayRowReads = 0;
+    const validArrayStitched = new Proxy(['unrelated-1', 'unrelated-2'], {
+      get(target, prop, receiver) {
+        if (typeof prop === 'string' && /^\d+$/.test(prop)) arrayRowReads++;
+        return Reflect.get(target, prop, receiver);
+      },
+    });
+    const scalarReferrer = { id: 'other-scalar', filename: 'other-scalar.mp4', stitchedFrom: 'scalar-shared' };
+    const arrayReferrer = { id: 'other-array', filename: 'other-array.mp4', stitchedFrom: validArrayStitched };
+    state.history = [sharedExport, selfOnlyExport, eligibleExport, scalarReferrer, arrayReferrer];
+
+    const result = await renderInventory(project);
+    // Valid array stitchedFrom row is indexed once in createHistoryShareIndex, never rescanned per export.
+    expect(arrayRowReads).toBe(2);
+    const byId = new Map(result.rows.map(row => [row.id, row.reason]));
+    const expected = baselineClassify(project, state.history, state.collections, state.reviews, state.jobs, {
+      incomplete: false,
+      deletableErrorByKey: state.deletableErrorByKey,
+    });
+
+    expect(byId.get('scalar-shared')).toBe('Shared media');
+    expect(byId.get('scalar-self')).toBeNull();
+    expect(byId.get('exp-clean')).toBeNull();
+    expect(result.rows.map(({ id, reason }) => ({ id, reason }))).toEqual(expected);
+
+    state.deleteHistoryItem.mockImplementation(async () => ({ ok: true }));
+    await retireRenders(project, { preview: result.preview });
+    const deletedIds = state.deleteHistoryItem.mock.calls.map(([id]) => id);
+    expect(deletedIds).not.toContain('scalar-shared');
+    expect(deletedIds).toEqual(['scalar-self', 'exp-clean']);
+  });
+
+  it('protects legacy scalar keptRenders from retirement in renderInventory, retireRenders, and earlierExports', async () => {
+    const project = makeProject({ keptRenders: 'scalar-kept' });
+    const keptExport = makeExport('scalar-kept', { createdAt: '2026-06-01T00:00:00.000Z' });
+    const otherExport = makeExport('exp-other', { createdAt: '2026-06-02T00:00:00.000Z' });
+    await createVideoFile(keptExport.filename);
+    await createVideoFile(otherExport.filename);
+    state.history = [keptExport, otherExport];
+
+    const result = await renderInventory(project);
+    const byId = new Map(result.rows.map(row => [row.id, row.reason]));
+    const expected = baselineClassify(project, state.history, state.collections, state.reviews, state.jobs, {
+      incomplete: false,
+      deletableErrorByKey: state.deletableErrorByKey,
+    });
+
+    expect(byId.get('scalar-kept')).toBe('Kept master');
+    expect(byId.get('exp-other')).toBeNull();
+    expect(result.rows.map(({ id, reason }) => ({ id, reason }))).toEqual(expected);
+
+    state.deleteHistoryItem.mockImplementation(async () => ({ ok: true }));
+    await retireRenders(project, { preview: result.preview });
+    expect(state.deleteHistoryItem).toHaveBeenCalledTimes(1);
+    expect(state.deleteHistoryItem).toHaveBeenCalledWith('exp-other', expect.any(Object));
+
+    const earlier = await earlierExports([project]);
+    expect(earlier).toEqual([
+      expect.objectContaining({ id: 'scalar-kept', reasons: ['Kept master'] }),
+    ]);
+  });
 });
 
 describe('retireRenders concurrency and replacement checks', () => {
