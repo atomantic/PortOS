@@ -20,14 +20,16 @@ function pictureInputOptions(path) {
   return ['-protocol_whitelist', 'file', '-format_whitelist', 'image2,png_pipe,jpeg_pipe,webp_pipe'];
 }
 
+/** The film's frame at the 720p tier. It keeps an exact portrait crop, and legacy previews retain their dimensions. */
+export const filmPreviewFrameSize = (frame) => frameSize({ ...frame, height: PORTRAIT_HEIGHTS.includes(frame?.height) ? 1280 : 720 });
+
 export async function withFilmCueReference(workId, snapshot, range, frame, picture, useReference) {
   const { resolved } = await resolveFilmCut(workId, { ...snapshot, range }, { pictureInputOptions });
   const bin = requireFfmpeg(await findFfmpeg());
   const dir = await mkdtemp(join(tmpdir(), 'portos-film-cue-'));
   try {
     const path = join(dir, 'reference.mp4');
-    // Keep an exact portrait crop when reducing to the 720p reference tier. Legacy previews retain their dimensions.
-    const { width, height } = frameSize({ ...frame, height: PORTRAIT_HEIGHTS.includes(frame?.height) ? 1280 : 720 });
+    const { width, height } = filmPreviewFrameSize(frame);
     const { buildFfmpegArgs } = await import('../../videoTimeline/local.js');
     const fps = 24;
     const durations = picture.map(shot => shot.durationSec);

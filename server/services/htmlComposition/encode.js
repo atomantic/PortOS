@@ -525,12 +525,13 @@ export async function encodeReferenceContactSheet(videoPath, outputPath, { every
 // technique `extractEvaluationFrames` (lib/ffmpeg.js) uses for multi-frame
 // selection — rather than a `between(t,…)` time window: at 30/60fps a time
 // window can match several consecutive frames, overfilling the tile before
-// later boundary times are ever reached.
-export async function encodeFileContactSheetAtTimes(videoPath, outputPath, times, { width, height, fps, columns: requestedColumns } = {}) {
+// later boundary times are ever reached. `quality` is ffmpeg's JPEG scale (2 best, 31 smallest).
+export async function encodeFileContactSheetAtTimes(videoPath, outputPath, times, {
+  width, height, fps, columns: requestedColumns, tileWidth = width && height && width < height ? 240 : 360, quality, signal,
+} = {}) {
   const ffmpeg = requireFfmpeg(await findFfmpeg());
   if (!Array.isArray(times) || times.length === 0) throw new Error('encodeFileContactSheetAtTimes: no sample times');
   if (!(fps > 0)) throw new Error('encodeFileContactSheetAtTimes: fps is required');
-  const tileWidth = width && height && width < height ? 240 : 360;
   const columns = Math.min(requestedColumns || PROOF_COLUMNS, times.length);
   const rows = Math.ceil(times.length / columns);
   // Two very close boundary times can round to the same frame index — the
@@ -539,10 +540,10 @@ export async function encodeFileContactSheetAtTimes(videoPath, outputPath, times
   const indices = [...new Set(times.map((t) => Math.max(0, Math.round(t * fps))))];
   const selectExpr = sumExpr(indices.map((i) => `eq(n,${i})`));
   const result = await runFfmpegProcess({
-    bin: ffmpeg,
+    bin: ffmpeg, signal,
     args: ['-hide_banner', '-loglevel', 'error', '-i', videoPath, '-vf',
       `select='${selectExpr}',scale=${tileWidth}:-2,tile=${columns}x${rows}:padding=4:color=black`,
-      ...await vfrSyncArgs(ffmpeg), '-frames:v', '1', '-y', outputPath],
+      ...await vfrSyncArgs(ffmpeg), '-frames:v', '1', ...(quality ? ['-q:v', String(quality)] : []), '-y', outputPath],
   });
   if (!result.ok) throw new Error(`Excerpt contact sheet failed: ${result.reason}`);
   return { columns, rows };
