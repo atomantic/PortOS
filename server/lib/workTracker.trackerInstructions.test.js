@@ -416,3 +416,47 @@ describe('YouTube analysis tracker dispatch', () => {
     }
   });
 });
+
+describe('resolveTrackerFilingBlock — collaborator mode and per-app issueFilingLabels', () => {
+  it('omits label creation in collaborator mode and attaches configured existing labels', async () => {
+    const app = {
+      repoPath: '/example',
+      workTracker: 'github',
+      contributionMode: 'collaborator',
+      issueFilingLabels: ['conductor:skip'],
+    };
+    const block = await resolveTrackerFilingBlock(app, 'security', { fileIssues: true });
+    expect(block.workTracker).toBe('github');
+    expect(block.worktreeChangesExpected).toBe(false);
+    expect(block.trackerInstructions).toContain('Do not create, edit, or delete repository labels (collaborator mode)');
+    expect(block.trackerInstructions).not.toContain('gh label create');
+    expect(block.trackerInstructions).toContain("--label 'conductor:skip'");
+    expect(block.trackerInstructions).not.toContain('--label security');
+    expect(block.trackerInstructions).not.toContain('--label needs-decision');
+  });
+
+  it('appends configured issueFilingLabels alongside normal labels in origin mode', async () => {
+    const app = {
+      repoPath: '/example',
+      workTracker: 'github',
+      contributionMode: 'origin',
+      issueFilingLabels: ['conductor:skip', 'area:audit'],
+    };
+    const block = await resolveTrackerFilingBlock(app, 'security', { fileIssues: true });
+    expect(block.trackerInstructions).toContain('gh label create security');
+    expect(block.trackerInstructions).toContain("--label 'conductor:skip' --label 'area:audit'");
+  });
+
+  it('omits label creation on GitLab in collaborator mode as well', async () => {
+    const app = {
+      repoPath: '/example',
+      workTracker: 'gitlab',
+      contributionMode: 'collaborator',
+      issueFilingLabels: ['conductor:skip'],
+    };
+    const block = await resolveTrackerFilingBlock(app, 'security', { fileIssues: true });
+    expect(block.trackerInstructions).toContain('Do not create, edit, or delete project labels (collaborator mode)');
+    expect(block.trackerInstructions).not.toContain('glab label create');
+    expect(block.trackerInstructions).toContain("--label 'conductor:skip'");
+  });
+});

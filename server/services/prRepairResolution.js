@@ -48,7 +48,7 @@ export async function startPrRepairResolution({ app, result, pullRequest, expect
   const parsed = parsePullRequestUrl(pullRequest.url);
   if (!parsed || parsed.number !== pullRequest.number || `${parsed.owner}/${parsed.repo}`.toLowerCase() !== result.fullName?.toLowerCase()
     || result.forge !== 'github' || pullRequest.headSha !== expectedHeadSha || !/^[a-f0-9]{40}$/.test(expectedHeadSha)
-    || app.contributionMode && !['origin', 'upstream'].includes(app.contributionMode) || !needsPrRepair(pullRequest)) {
+    || app.contributionMode && !['origin', 'collaborator', 'upstream'].includes(app.contributionMode) || !needsPrRepair(pullRequest)) {
     throw new ServerError('The repair target or head changed. Refresh the request.', { status: 409, code: 'PR_REPAIR_RESOLUTION_CHANGED' });
   }
   // The app's PRs/MRs actions target only its origin. A contribution app may
