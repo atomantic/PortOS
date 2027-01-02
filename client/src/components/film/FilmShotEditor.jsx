@@ -6,7 +6,6 @@ import { focusGroup, passPointerFocusProps } from '../../lib/a11yKeyboard.js';
 import useFileObjectUrl from '../../hooks/useFileObjectUrl.js';
 import useKeyCapture from '../../hooks/useKeyCapture.js';
 import Drawer from '../Drawer.jsx';
-import FilePickerButton from '../ui/FilePickerButton.jsx';
 import ShotStepper from '../musicVideo/shot/ShotStepper.jsx';
 import { ShotEffectFields } from '../musicVideo/shot/ShotTimelineEffects.jsx';
 import { shotEffectLabel, shotEffects } from '../../lib/musicVideoShotEffects.js';
@@ -25,7 +24,9 @@ import RejectUnused from '../shotStudio/RejectUnused.jsx';
 import FilmStillCheck from './FilmStillCheck.jsx';
 import FilmStillRefine from './FilmStillRefine.jsx';
 import FilmStillTreatment from './FilmStillTreatment.jsx';
-import { filmFrameRoles, takeRoles } from './FilmFrameRole.jsx';
+import { filmFrameRoles } from './FilmFrameRole.jsx';
+import { filmClipTimingProps, filmTakeItems, repairTake } from './filmTakeItems.js';
+import FilmAddTakes from './FilmAddTakes.jsx';
 import ClipTravelBadge from '../media/ClipTravelBadge.jsx';
 import TakeRepairPanel from '../media/TakeRepairPanel.jsx';
 import useTakeRepairPin from '../../hooks/useTakeRepairPin.js';
@@ -36,8 +37,6 @@ import ShotTakeBin from '../shotStudio/ShotTakeBin.jsx';
 import ShotClipTimingBar from '../shotStudio/ShotClipTimingBar.jsx';
 import ShotLengthControl from '../shotStudio/ShotLengthControl.jsx';
 import ShotPreviewPlayer from '../shotStudio/ShotPreviewPlayer.jsx';
-import FilmStoryboardPicks from './FilmStoryboardPicks.jsx';
-import FilmGalleryPick from './links/FilmGalleryPick.jsx';
 import { ShotNotes, ShotRenderTools, TakeTravel } from './FilmShotPrompt.jsx';
 import { canReturnToCut } from './filmTakes.js';
 import { FILM_EFFECT_OPTIONS } from './filmEffectOptions.js';
@@ -84,10 +83,6 @@ function ComparePicture({ take, thumbnail = false, onDuration = null, playback =
 
 const keyOf = item => item.file || item.src;
 const matchesGroup = (item, group) => group === 'all' || Boolean(item.video) === (group === 'clip');
-
-// A saved take as a repair pin's media. Film takes record no request, so every request field stays unknown.
-const repairTake = (take, version) => (take && !take.file && take.filename
-  ? { kind: take.video ? 'clip' : 'still', id: take.filename, label: take.name, request: {}, version } : null);
 
 function TakeChoice({ take, current, busy, onChoose }) {
   if (!take?.file && !canReturnToCut(take, current)) return null;
@@ -300,6 +295,7 @@ export default function FilmShotEditor({
   const editPreview = !editable ? null : preview.video ? onRefine && (() => onRefine(preview))
     : preview.review !== 'rejected' && onRefineStill ? () => onRefineStill(preview) : null;
   const savedFinishing = finishingShots?.[shot.sceneId] ?? null;
+  const clipTiming = filmClipTimingProps(shot, savedFinishing, onPatchFinishing);
   // Takes nobody has judged that the shot does not use: the take in the cut, its start still and its end frame stay.
   const frameRoles = filmFrameRoles(shot, savedFinishing);
   const extend = continuity?.stable ? {
@@ -369,23 +365,8 @@ export default function FilmShotEditor({
     if (next) onSelect(next);
   };
 
-  const normalizedTakes = choices.map((item, idx) => ({
-    key: `${keyOf(item)}-${idx}`,
-    name: item.name,
-    src: item.src,
-    file: item.file,
-    video: Boolean(item.video),
-    active: Boolean(!item.file && current?.src && item.src === current.src),
-    previewing: preview === item,
-    review: item.review ?? null,
-    local: Boolean(item.file),
-    poster: Boolean(posterFile && item.filename === posterFile),
-    roles: takeRoles(item, frameRoles),
-    durationSec: item.src ? clipDurations[item.src] ?? null : null,
-    raw: item,
-    newlyRendered: Boolean(item.filename && inlineRender?.clipJobs?.recentCompleted?.shotId === shot.sceneId && inlineRender.clipJobs.recentCompleted.filename === item.filename),
-    rendererLabel: item.video ? takeModels?.get(item.filename) : null,
-  }));
+  const normalizedTakes = filmTakeItems({ choices, activeTake: current, previewing: preview, frameRoles, posterFile,
+    takeModels, inlineRender, shotId: shot.sceneId, durationOf: (src) => clipDurations[src] });
 
   const isPreviewingAlternate = Boolean(preview && current && (preview.file || preview.src !== current.src));
 
@@ -478,12 +459,8 @@ export default function FilmShotEditor({
                 shotSec={shotSec}
                 glitches={shot.glitches}
                 glitchDraft={glitchDraft}
+                {...clipTiming}
                 startSec={activeStartSec}
-                speedFps={savedFinishing?.speedFps ?? 0}
-                reverse={savedFinishing?.reverse === true}
-                mirror={savedFinishing?.mirror === true}
-                clipVolume={savedFinishing?.clipVolume ?? 0}
-                holdLastFrame={savedFinishing?.holdLastFrame === true}
                 cutAudio={cutAudio}
                 clipMuted={clipMuted}
                 videoRef={playerVideoRef}
@@ -504,13 +481,8 @@ export default function FilmShotEditor({
                     idPrefix="film-studio-clip"
                     clipSec={previewDuration}
                     shotSec={shotSec}
+                    {...clipTiming}
                     startSec={activeStartSec}
-                    speedFps={savedFinishing?.speedFps ?? 0}
-                    reverse={savedFinishing?.reverse === true}
-                    mirror={savedFinishing?.mirror === true}
-                    holdLastFrame={savedFinishing?.holdLastFrame === true}
-                    clipVolume={savedFinishing?.clipVolume ?? 0}
-                    screenTravel={savedFinishing?.screenTravel ?? null}
                     playheadSec={playheadSec}
                     disabled={busy}
                     onPreviewStartSec={setScrubStartSec}
@@ -523,15 +495,10 @@ export default function FilmShotEditor({
                     } : null}
                     onChangeStartSec={(clipStartSec) => {
                       setScrubStartSec(null);
-                      onPatchFinishing(shot.sceneId, { clipStartSec });
+                      clipTiming.onChangeStartSec(clipStartSec);
                     }}
-                    onChangeSpeedFps={(speedFps) => onPatchFinishing(shot.sceneId, { speedFps: speedFps || null })}
-                    onChangeReverse={(reverse) => onPatchFinishing(shot.sceneId, { reverse })}
-                    onChangeMirror={(mirror) => onPatchFinishing(shot.sceneId, { mirror })}
-                    onChangeHoldLastFrame={(holdLastFrame) => onPatchFinishing(shot.sceneId, { holdLastFrame })}
                     onPreviewVolume={onPreviewFinishing ? (clipVolume) => onPreviewFinishing(shot.sceneId, { clipVolume }) : null}
                     onSettleVolume={onSettleFinishing}
-                    onScreenTravelChange={(screenTravel) => onPatchFinishing(shot.sceneId, { screenTravel })}
                     shotLength={shotLength}
                     offerFit={!isPreviewingAlternate}
                   />
@@ -624,25 +591,11 @@ export default function FilmShotEditor({
                   <FilmStillTreatment key={panelTake.filename} workId={workId} shot={shot} take={panelTake} render={inlineRender} onClose={() => setPanel(null)} />
                 )}
 
-                <div className="space-y-1.5 rounded border border-port-border/70 bg-port-bg/30 p-2">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <FilePickerButton className="port-studio-btn" multiple accept="video/*,image/*"
-                      onChange={event => { setCandidate(null); setGroup('all'); onTryFiles(event); }}>
-                      Upload frames or clips
-                    </FilePickerButton>
-                    <button type="button" className="port-studio-btn" onClick={onEditScript} disabled={busy}>Edit script</button>
-                    {onOpenText && <button type="button" className="port-studio-btn" onClick={onOpenText}>{savedFinishing?.textEffect ? 'Edit text on shot' : 'Add text to shot'}</button>}
-                    {startFromPrevious && (
-                      <button type="button" className="port-studio-btn" disabled={Boolean(startFromPrevious.blocked) || startFromPrevious.busy} onClick={startFromPrevious.onStart}>
-                        {startFromPrevious.busy ? 'Taking the frame…' : 'Start from previous shot'}
-                      </button>
-                    )}
-                    {workId && onStoryboardTake && <FilmStoryboardPicks key={`${workId}:${shot.sceneId}`} workId={workId} onPick={onStoryboardTake} />}
-                    {onStoryboardTake && <FilmGalleryPick moodBoardId={moodBoardId} onPick={(filename) => onStoryboardTake(filename, 'Gallery')} onPickClip={(filename) => onStoryboardTake(filename, 'Gallery')} />}
-                  </div>
-                  {startFromPrevious?.blocked && <p className="text-[11px] text-port-text-muted">{startFromPrevious.blocked}</p>}
-                  <p className="text-xs text-port-text-muted">Choose local files to preview. Keep a take to upload it to the gallery.</p>
-                </div>
+                <FilmAddTakes workId={workId} shotId={shot.sceneId} startFromPrevious={startFromPrevious} onStoryboardTake={onStoryboardTake} moodBoardId={moodBoardId}
+                  onUpload={event => { setCandidate(null); setGroup('all'); onTryFiles(event); }}>
+                  <button type="button" className="port-studio-btn" onClick={onEditScript} disabled={busy}>Edit script</button>
+                  {onOpenText && <button type="button" className="port-studio-btn" onClick={onOpenText}>{savedFinishing?.textEffect ? 'Edit text on shot' : 'Add text to shot'}</button>}
+                </FilmAddTakes>
 
                 {(shot.notes?.length > 0 || onAddNote) && (
                   <ShotNotes shot={shot} onAddNote={onAddNote} onDoneNote={onDoneNote} />

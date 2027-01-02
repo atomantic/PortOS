@@ -5,14 +5,13 @@ import { plural } from '../../lib/formatters.js';
 import { ExternalLink, Maximize2 } from '../icons';
 import FilmShotInlineRender from './render/FilmShotInlineRender.jsx';
 import { useSavedText } from './render/useSavedText.js';
-import FilePickerButton from '../ui/FilePickerButton';
-import FilmStoryboardPicks from './FilmStoryboardPicks.jsx';
-import FilmGalleryPick from './links/FilmGalleryPick.jsx';
+import FilmAddTakes from './FilmAddTakes.jsx';
+import { filmClipTimingProps, filmTakeItems } from './filmTakeItems.js';
 import { composeShotPrompt, scriptShotPrompt, shotMotionText, shotStartImage, suggestedMotionPrompt } from '../../lib/filmShotPrompt.js';
 import { frameRatio } from '../../../../server/lib/film/filmFrame.js';
 import { FILM_SHOT_PROMPT_MAX } from '../../../../server/lib/film/shotEffectsValidation.js';
 import { filmDefaultTake } from '../../lib/filmScript.js';
-import { filmFrameRoles, takeRoles } from './FilmFrameRole.jsx';
+import { filmFrameRoles } from './FilmFrameRole.jsx';
 import FilmTakeActionBar from './FilmTakeActionBar.jsx';
 import { canReturnToCut } from './filmTakes.js';
 import { useFilmTakeReasons } from './FilmTakeReasons.jsx';
@@ -274,22 +273,8 @@ export function FilmTakesPromptPanel({
   const { review: reviewTake, reasonTake } = useFilmTakeReasons(choices, onReview, `${workId ?? ''}:${shot.sceneId}`);
   const previewingAlternate = Boolean(take && !take.file && take.filename && defaultTake && take.src !== defaultTake.src);
 
-  const normalizedTakes = choices.map((item, idx) => ({
-    key: `${item.src || item.name}-${idx}`,
-    name: item.name,
-    src: item.src,
-    file: item.file,
-    video: Boolean(item.video),
-    active: Boolean(!item.file && defaultTake?.src && item.src === defaultTake.src),
-    previewing: item === take,
-    review: item.review ?? null,
-    local: Boolean(item.file),
-    poster: Boolean(posterFile && item.filename === posterFile),
-    roles: takeRoles(item, frameRoles),
-    raw: item,
-    newlyRendered: Boolean(item.filename && inlineRender?.clipJobs?.recentCompleted?.shotId === shot.sceneId && inlineRender.clipJobs.recentCompleted.filename === item.filename),
-    rendererLabel: item.video ? takeModels?.get(item.filename) : null,
-  }));
+  const normalizedTakes = filmTakeItems({ choices, activeTake: defaultTake, previewing: take, frameRoles, posterFile,
+    takeModels, inlineRender, shotId: shot.sceneId });
 
   const previewItem = (normalized) => {
     const chosen = normalized.raw;
@@ -392,22 +377,8 @@ export function FilmTakesPromptPanel({
         />
       )}
 
-      <div className="space-y-1.5 rounded border border-port-border/70 bg-port-bg/30 p-2">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <FilePickerButton className="port-studio-btn" multiple accept="video/*,image/*" onChange={onTryFiles}>
-            Upload frames or clips
-          </FilePickerButton>
-          {startFromPrevious && (
-            <button type="button" className="port-studio-btn" disabled={Boolean(startFromPrevious.blocked) || startFromPrevious.busy} onClick={startFromPrevious.onStart}>
-              {startFromPrevious.busy ? 'Taking the frame…' : 'Start from previous shot'}
-            </button>
-          )}
-          {workId && onStoryboardTake && <FilmStoryboardPicks key={`${workId}:${shot.sceneId}`} workId={workId} onPick={onStoryboardTake} />}
-          {onStoryboardTake && <FilmGalleryPick moodBoardId={moodBoardId} onPick={(filename) => onStoryboardTake(filename, 'Gallery')} onPickClip={(filename) => onStoryboardTake(filename, 'Gallery')} />}
-        </div>
-        {startFromPrevious?.blocked && <p className="text-[11px] text-port-text-muted">{startFromPrevious.blocked}</p>}
-        <p className="text-xs text-port-text-muted">Choose local files to preview. Keep a take to upload it to the gallery.</p>
-      </div>
+      <FilmAddTakes workId={workId} shotId={shot.sceneId} onUpload={onTryFiles}
+        startFromPrevious={startFromPrevious} onStoryboardTake={onStoryboardTake} moodBoardId={moodBoardId} />
 
       {shotLength && !(take?.video && onPatchFinishing && onPreviewFinishing) && (
         <ShotLengthControl key={`length-${shot.sceneId}`} idPrefix="film-clip" shotSec={shot.endSec - shot.startSec} shotLength={shotLength} />
@@ -420,21 +391,9 @@ export function FilmTakesPromptPanel({
           compact
           clipSec={clipSec}
           shotSec={shot.endSec - shot.startSec}
-          startSec={savedFinishing?.clipStartSec ?? 0}
-          speedFps={savedFinishing?.speedFps ?? 0}
-          reverse={savedFinishing?.reverse === true}
-          mirror={savedFinishing?.mirror === true}
-          holdLastFrame={savedFinishing?.holdLastFrame === true}
-          clipVolume={savedFinishing?.clipVolume ?? 0}
-          screenTravel={savedFinishing?.screenTravel ?? null}
-          onChangeStartSec={(clipStartSec) => onPatchFinishing(shot.sceneId, { clipStartSec })}
-          onChangeSpeedFps={(speedFps) => onPatchFinishing(shot.sceneId, { speedFps: speedFps || null })}
-          onChangeReverse={(reverse) => onPatchFinishing(shot.sceneId, { reverse })}
-          onChangeMirror={(mirror) => onPatchFinishing(shot.sceneId, { mirror })}
-          onChangeHoldLastFrame={(holdLastFrame) => onPatchFinishing(shot.sceneId, { holdLastFrame })}
+          {...filmClipTimingProps(shot, savedFinishing, onPatchFinishing)}
           onPreviewVolume={(clipVolume) => onPreviewFinishing(shot.sceneId, { clipVolume })}
           onSettleVolume={onSettleFinishing}
-          onScreenTravelChange={(screenTravel) => onPatchFinishing(shot.sceneId, { screenTravel })}
           shotLength={shotLength}
         />
       ) : onPatchFinishing ? (
