@@ -55,16 +55,6 @@ export async function buildComicPdf(issueId, opts = {}) {
     throw codedError('Issue has no rendered pages or cover yet', ERR_NO_RENDERED_PAGES);
   }
 
-  // Read all files concurrently — disk I/O parallelizes cleanly; embedding
-  // stays sequential below so only one decoded image is in memory at once.
-  // One bad page must not fail the whole download, so errors are captured
-  // alongside the bytes and logged when the loop reaches them.
-  const loaded = await Promise.all(targets.map((filename) =>
-    readImageFromMedia(filename, READ_OPTS)
-      .then((bytes) => ({ filename, bytes }))
-      .catch((err) => ({ filename, err })),
-  ));
-
   // Loaded here, not at module top: only an export pays for the PDF writer (#16558).
   const { createPdf, rgb } = await import('../../lib/pdfWriter.js');
   const { createWinAnsiTextPreparation } = await import('../../lib/pdfStandardFonts.js');
@@ -77,14 +67,18 @@ export async function buildComicPdf(issueId, opts = {}) {
   pdf.setProducer('PortOS');
   pdf.setCreator('PortOS pipeline');
 
+  // Read and embed one image at a time so each raw buffer becomes eligible for
+  // GC right after embedding and large exports don't saturate the libuv pool.
+  // One bad page must not fail the whole download.
   let pageCount = 0;
-  for (const entry of loaded) {
-    if (entry.err) {
-      console.error(`❌ comicPdf — skipped "${entry.filename}": ${entry.err.message || entry.err}`);
-      continue;
-    }
-    const img = await embedImageBytes(pdf, entry.bytes, entry.filename, EMBED_OPTS).catch((err) => {
-      console.error(`❌ comicPdf — embed failed "${entry.filename}": ${err.message || err}`);
+  for (const filename of targets) {
+    const bytes = await readImageFromMedia(filename, READ_OPTS).catch((err) => {
+      console.error(`❌ comicPdf — skipped "${filename}": ${err.message || err}`);
+      return null;
+    });
+    if (!bytes) continue;
+    const img = await embedImageBytes(pdf, bytes, filename, EMBED_OPTS).catch((err) => {
+      console.error(`❌ comicPdf — embed failed "${filename}": ${err.message || err}`);
       return null;
     });
     if (!img) continue;
