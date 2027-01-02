@@ -50,7 +50,7 @@ export function worldManifest(project, data, files) {
       actions: asset.actions || [],
       file: files.get(asset.slug) || null,
     })),
-    placements: data.placements,
+    placements: data.placements.map(({ byHand: _byHand, ...placement }) => placement),
     anchors: data.anchors,
     // Beats as planned: each one's start and end seconds, so an engine can replay them without the planner.
     beats: data.beats ? planBeats(data).beats : [],

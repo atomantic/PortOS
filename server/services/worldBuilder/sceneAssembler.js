@@ -12,6 +12,7 @@
 import { ServerError } from '../../lib/errorHandler.js';
 import { viewImages } from '../../lib/catalog/catalogSurfaceMaps.js';
 import { resolveImageInputPath } from '../../lib/pathSafety.js';
+import { heldByHand } from '../../lib/worldBuilder/sceneLayout.js';
 import { findingsBrief } from '../../lib/worldBuilder/worldBuilderRuns.js';
 import { getIngredient } from '../catalogDB/ingredients.js';
 import { listMediaForIngredient } from '../catalogDB/media.js';
@@ -138,6 +139,14 @@ export function sceneLines({ project, data, items }) {
   ];
 }
 
+/** What the person placed or took out of the scene by hand, in a sentence; null when there is nothing. */
+function byHandText(data) {
+  const placed = new Set(data.placements.map((p) => p.slug));
+  const held = [...heldByHand(data)];
+  const [there, gone] = [held.filter((slug) => placed.has(slug)).join(', '), held.filter((slug) => !placed.has(slug)).join(', ')];
+  return held.length ? `By hand, the person ${[there && `placed ${there}`, gone && `took ${gone} out of the scene`].filter(Boolean).join(' and ')}.` : null;
+}
+
 const ARRANGE_ROOM = [
   'Arrange the room as the environment images show and as such a place is really used: furniture against walls or where it would stand, facing the way it is used, chairs at their tables, things that sit on furniture resting on top of it, characters standing, sitting or lying where they would be. Keep clear paths to walk.',
   'Rules: place every asset exactly once; keep each inside the room; each stands or lies on the floor (Z = 0) or exactly on top of another asset (Z = that asset\'s top); no two assets pass through each other.',
@@ -157,6 +166,7 @@ export function buildAssemblerPrompt(context, { findings = [], reviewFindings = 
   // Decided once, by the first arrangement or the person; after that only a brief changes it.
   const undecided = room.outdoors === undefined;
   const plainWalls = !room.shell && !room.outdoors;
+  const byHand = byHandText(context.data);
   return [
     'You are laying out a 3D scene in Blender: where each asset stands, and the named anchors the animation and camera stages will use.',
     ...sceneLines(context),
@@ -169,6 +179,8 @@ export function buildAssemblerPrompt(context, { findings = [], reviewFindings = 
     ] : []),
     ...(room.outdoors ? ARRANGE_OUTDOORS : ARRANGE_ROOM),
     ...(context.map ? [READ_THE_MAP] : []),
+    ...(byHand ? [`${byHand} That stays exactly so, even where a rule here or a finding says otherwise: leave these out of "placements" and arrange the rest around what stands there.${
+      context.brief ? ' Only when the brief asks to change one of them, give it its new place and name it in "moved".' : ''}`] : []),
     `Anchors are named points the later stages aim at: where a character stands or sits to use something (in front of a shelf, at a chair), spots on surfaces where an item is put down, and where characters enter or wait. Give each ${ANCHOR_FIELDS}. Keep anchors that still fit and add the ones the scene needs.`,
     `You may also set the wide camera's height and field of view so the shot shows the ${room.outdoors ? 'place' : 'room'} as the environment's front view does.`,
     ...(plainWalls ? [
@@ -179,7 +191,7 @@ export function buildAssemblerPrompt(context, { findings = [], reviewFindings = 
     ...(context.brief ? ['', `The brief: ${context.brief}`] : []),
     ...(context.brief && context.data.anchors.length ? ['Keep what neither the brief nor a finding asks to change.'] : []),
     '',
-    `Answer with JSON only: {"placements":[{"slug":"…","position":[x,y,z],"rotationDeg":0,"tip":{"toward":"front"|"back"|"left"|"right","deg":0}}],"anchors":[{"id":"…","label":"…","position":[x,y,z],"facingDeg":0,"slug":"…"|null}],"camera":{"cameraHeightM":0,"fovDeg":0},${undecided || context.brief ? '"outdoors":true|false,' : ''}${
+    `Answer with JSON only: {"placements":[{"slug":"…","position":[x,y,z],"rotationDeg":0,"tip":{"toward":"front"|"back"|"left"|"right","deg":0}}],"anchors":[{"id":"…","label":"…","position":[x,y,z],"facingDeg":0,"slug":"…"|null}],${byHand && context.brief ? '"moved":["…"],' : ''}"camera":{"cameraHeightM":0,"fovDeg":0},${undecided || context.brief ? '"outdoors":true|false,' : ''}${
       plainWalls ? '"openings":[{"wall":"back"|"left"|"right","kind":"door"|"window","offsetM":0,"widthM":0,"heightM":0,"sillM":0}],"ceiling":true,' : ''}"notes":"<one or two sentences on the arrangement>"}. ${
       `Give a tip only to what does not stand upright. Omit ${['camera', ...(!undecided && context.brief ? ['outdoors'] : []), ...(plainWalls ? ['openings', 'ceiling'] : [])].join(' or ')} to keep it as it is.`}`,
   ].join('\n');
@@ -187,10 +199,12 @@ export function buildAssemblerPrompt(context, { findings = [], reviewFindings = 
 
 /** The reviewer prompt for renders of a laid-out scene. */
 function buildSceneReviewPrompt(context, references, renders) {
+  const byHand = byHandText(context.data);
   return [
     'You are reviewing the layout of a 3D scene built in Blender.',
     ...sceneLines(context),
     ...(context.brief ? ['', `The brief, which goes before the references: ${context.brief}`] : []),
+    ...(byHand ? ['', `${byHand} That is their choice, so it is no finding${context.brief ? ' unless the brief asks for something else' : ''}.`] : []),
     '',
     'The attached images, in order:',
     imageList([...references, ...renders]),
@@ -223,7 +237,8 @@ export function runSceneAssembly({ projectId, context, ask, review, record, sign
   return runSceneReviewLoop({
     projectId, context: { ...context, sees: true }, references: context.images, ask, review, record, signal, render: renderLayoutViews,
     prompt: buildAssemblerPrompt,
-    save: (answer, options) => applyWorldLayout(projectId, answer, options),
+    // Only the person's words can ask to change what they placed by hand.
+    save: (answer, options) => applyWorldLayout(projectId, context.brief ? answer : { ...answer, moved: [] }, options),
     reviewItems: () => ({ items: LAYOUT_VIEWS, total: LAYOUT_VIEWS.length }),
     reviewPrompt: (current, _views, renders) => buildSceneReviewPrompt(current, context.images, renders),
     coverage: () => null,

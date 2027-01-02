@@ -24,7 +24,8 @@ export function useSceneEdit({ project, scene, updateData, stored, draft, setDra
       return same(sent.from, stored(now)) ? send(sent, now.revision) : null;
     });
     if (!result) return;
-    setFindings(result.findings || []);
+    // Findings of an edit that was saved are the scene's own, which the page shows.
+    setFindings(result.saved ? [] : result.findings || []);
     updateData(result.scene, { reconcilePending: true });
     // Edits made since on a tab opened again meanwhile stay, now started from what was saved.
     if (result.saved) setDraft((current) => (current === draft ? null : current && { ...current, from: stored(result.scene) }));

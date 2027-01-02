@@ -8,7 +8,7 @@ import { ServerError, asyncHandler } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import {
   addWorldConceptSchema, buildAllWorldConceptsSchema, createWorldProjectSchema, editWorldItemSchema, followUpWorldRunSchema, patchWorldConceptSchema, patchWorldProjectSchema, setWorldConceptModelSchema,
-  composeWorldRunSchema, patchWorldSceneRoomSchema, putWorldBeatsSchema, putWorldDirectionSchema, putWorldRolesSchema, startWorldRunSchema, worldSceneActionSchema,
+  composeWorldRunSchema, patchWorldSceneRoomSchema, putWorldBeatsSchema, putWorldDirectionSchema, putWorldPlacementsSchema, putWorldRolesSchema, startWorldRunSchema, worldSceneActionSchema,
 } from '../../lib/worldBuilder/worldBuilderValidation.js';
 
 const router = Router();
@@ -141,6 +141,12 @@ router.post('/projects/:id/scene/models/:slug/update', asyncHandler(async (req, 
 router.patch('/projects/:id/scene/room', asyncHandler(async (req, res) => {
   const { outdoors } = validateRequest(patchWorldSceneRoomSchema, req.body ?? {});
   res.json(await (await scene()).setWorldSceneOutdoors(req.params.id, outdoors));
+}));
+
+// Where everything stands (#28677); answers `{ saved, findings, scene }`.
+router.put('/projects/:id/scene/placements', asyncHandler(async (req, res) => {
+  const { placements, revision } = validateRequest(putWorldPlacementsSchema, req.body ?? {});
+  res.json(await (await scene()).editWorldPlacements(req.params.id, placements, { expectedRevision: revision }));
 }));
 
 // How the scene is shot and lit (#25623); answers `{ saved, findings, scene }`.
