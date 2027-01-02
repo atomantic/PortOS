@@ -1,6 +1,7 @@
 import { FormField } from '../ui/FormField';
 import AutoSizeTextarea from '../ui/AutoSizeTextarea';
 import ModelInputPreview from '../media/ModelInputPreview';
+import GenerationDraftNotice from '../media/GenerationDraftNotice';
 import { formatCount } from '../../lib/formatters';
 
 /**
@@ -8,7 +9,7 @@ import { formatCount } from '../../lib/formatters';
  * warning, and the exact model-input preview. `promptFields` is the form's
  * prompt group; `gates` is `useVideoGenSubmitGates()`.
  */
-export default function VideoGenPromptField({ promptFields, gates, modelInputPreview, houseRules }) {
+export default function VideoGenPromptField({ promptFields, draft, gates, modelInputPreview, houseRules }) {
   const { prompt, setPrompt } = promptFields;
   const { promptCap, promptCapLabel, submittedPromptLength, promptOverLimit, showNegativePromptHint } = gates;
   return (
@@ -28,6 +29,7 @@ export default function VideoGenPromptField({ promptFields, gates, modelInputPre
           ? `${formatCount(submittedPromptLength)} / ${formatCount(promptCap)} characters`
           : `${formatCount(submittedPromptLength)} characters`}
       </p>
+      <GenerationDraftNotice notice={draft?.notice} onStartEmpty={draft?.startEmpty} />
       {/* Only crossing the cap is worth announcing; the count itself
           changes on every keystroke and would be pure noise. */}
       {promptOverLimit && (

@@ -299,17 +299,19 @@ export function useVideoGenRemixResume({ fields, models, modelContext, available
   // Repopulate the form from an in-flight (or queued) render restored via
   // /active, so a page reload doesn't lose what the running job is rendering.
   // The page owns the SSE re-attach; this only replays the params into state.
-  const applyResumedParams = (p = {}) => {
+  // `kept` is the restored draft: what was typed or picked since the job was sent wins over the job's copy.
+  const applyResumedParams = (p = {}, kept = null) => {
+    const keptPictures = Boolean(kept && (kept.sourceImage || kept.lastImage || kept.referenceImages.length));
     setStylePreset(null);
     setSelectedUniverse(null);
-    if (p.prompt) setPrompt(p.prompt);
+    if (p.prompt && !kept?.prompt) setPrompt(p.prompt);
     setUnavailableSourceImageName(p.mode === 'ic-ingredients-25' ? (p.unavailableSourceImageName || '') : '');
-    if (p.mode === 'ic-ingredients-25') {
+    if (p.mode === 'ic-ingredients-25' && !keptPictures) {
       setSourceImageFile(p.sourceImageFile || null);
       setSourceImageUpload(null);
       dropSourceImageParam();
     }
-    if (p.negativePrompt) setNegativePrompt(p.negativePrompt);
+    if (p.negativePrompt && !kept?.prompt) setNegativePrompt(p.negativePrompt);
     if (p.modelId) setModelId(p.modelId);
     if (p.width) { setWidth(p.width); sizeManuallySetRef.current = true; }
     if (p.height) { setHeight(p.height); sizeManuallySetRef.current = true; }
@@ -336,8 +338,7 @@ export function useVideoGenRemixResume({ fields, models, modelContext, available
     // A hosted job's `p.mode` is its queue discriminator; the lane restore
     // hands back the real video mode.
     const laneMode = applyResumedLane(p);
-    if (laneMode) setMode(laneMode);
-    else if (p.mode) setMode(p.mode);
+    if (!keptPictures && (laneMode || p.mode)) setMode(laneMode || p.mode);
     if (p.chunks && p.chunks > 1) setChunks(p.chunks);
     // 0 is a real restored value ("last frame only"), so this can't gate on
     // truthiness the way `chunks` does — that would silently upgrade a render
@@ -383,7 +384,7 @@ export function useVideoGenRemixResume({ fields, models, modelContext, available
     // basename, which is exactly the submit shape. So the resumed form
     // repopulates its picker and the submit gate unblocks without a re-pick.
     setIcReferenceImageFiles(Array.isArray(p.icReferenceImageFiles) ? p.icReferenceImageFiles : []);
-    setReferenceImageFiles(Array.isArray(p.referenceImageFiles) ? p.referenceImageFiles : []);
+    if (!keptPictures) setReferenceImageFiles(Array.isArray(p.referenceImageFiles) ? p.referenceImageFiles : []);
     setUnavailableReferenceImageNames(Array.isArray(p.unavailableReferenceImageNames) ? p.unavailableReferenceImageNames : []);
     setReferenceVideoIds(Array.isArray(p.referenceVideoIds) ? p.referenceVideoIds : []);
     // Uploaded voice files cannot be reconstructed from the display-only names.
