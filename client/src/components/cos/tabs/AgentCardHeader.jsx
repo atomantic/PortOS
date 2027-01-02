@@ -8,7 +8,7 @@ import { useConfirmDelete } from '../../../hooks/useConfirmDelete';
 import { runPath, runEventsPath, taskPath } from '../crossLinks.js';
 import { shortClaudeModelName } from '../../../lib/formatters';
 
-export default function AgentCardHeader({ agent, inactive, isSystemAgent, remote, peerName, paused, controls }) {
+export default function AgentCardHeader({ agent, inactive, isSystemAgent, remote, peerName, paused, pendingPermission = null, controls }) {
   return (
     <div className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1 mb-2">
       {/* Wrap actions before they squeeze the identity into a narrow column. */}
@@ -90,20 +90,29 @@ export default function AgentCardHeader({ agent, inactive, isSystemAgent, remote
         )}
         <ExecutionOptionsAttribution value={agent.metadata?.executionOptions} compact />
         {!inactive && (
-          // 'stalled' is the one phase that does NOT pulse: the run is still
-          // alive but has ignored every nudge, and an animated badge reads as
-          // progress. See the stall gate in server/services/agent/agentTuiSpawning.js.
-          <span className={`px-2 py-0.5 text-xs rounded shrink-0 ${
-            agent.metadata?.phase === 'stalled' ? 'bg-orange-500/20 text-orange-400' :
-            agent.metadata?.phase === 'initializing' ? 'bg-yellow-500/20 text-yellow-400 animate-pulse' :
-            'bg-port-accent/20 text-port-accent animate-pulse'
-          }`} title={agent.metadata?.phase === 'stalled'
-            ? 'Idle and not responding to nudges — open the Shell tab to take it over'
-            : undefined}>
-            {agent.metadata?.phase === 'stalled' ? 'Stalled'
-                : agent.metadata?.phase === 'initializing' ? 'Initializing'
-                : 'Working'}
-          </span>
+          // 'stalled' and 'waiting for permission' do NOT pulse: the run is
+          // paused on operator input, so an animated badge would misread as
+          // active progress. See server/services/agent/agentTuiSpawning.js.
+          pendingPermission ? (
+            <span
+              className="px-2 py-0.5 text-xs rounded shrink-0 bg-port-warning/20 text-port-warning"
+              title={`Waiting for permission to use ${pendingPermission.toolName}`}
+            >
+              Waiting for permission
+            </span>
+          ) : (
+            <span className={`px-2 py-0.5 text-xs rounded shrink-0 ${
+              agent.metadata?.phase === 'stalled' ? 'bg-orange-500/20 text-orange-400' :
+              agent.metadata?.phase === 'initializing' ? 'bg-yellow-500/20 text-yellow-400 animate-pulse' :
+              'bg-port-accent/20 text-port-accent animate-pulse'
+            }`} title={agent.metadata?.phase === 'stalled'
+              ? 'Idle and not responding to nudges — open the Shell tab to take it over'
+              : undefined}>
+              {agent.metadata?.phase === 'stalled' ? 'Stalled'
+                  : agent.metadata?.phase === 'initializing' ? 'Initializing'
+                  : 'Working'}
+            </span>
+          )
         )}
         {paused && (
           <span className="px-2 py-0.5 text-xs rounded bg-yellow-500/20 text-yellow-400 shrink-0">
