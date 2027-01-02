@@ -45,9 +45,10 @@ same with `PUT /api/world-builder/projects/:id/scene/beats`.
 on a map seen from above, step them with the arrow keys, or type the numbers. A
 spot that belongs to a model, such as the seat of a chair, moves with it. What
 is wrong with a place, such as two things passing through each other, shows
-beside the model and does not stop you from saving it. What you placed or took
-out by hand stays that way when PortOS arranges the scene again or brings new
-models in, unless your words ask to change it. A script sends every placed model
+beside the model and does not stop you from saving it. A model you take out is
+put back where it stood last. What you placed or took out by hand stays that way
+when PortOS arranges the scene again or brings new models in, unless your words
+ask to change it or what it stands on. A script sends every placed model
 (`slug`, `position`, `rotationDeg` and an optional `tip`) to
 `PUT /api/world-builder/projects/:id/scene/placements`; one left out is not placed.
 
