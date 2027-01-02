@@ -44,10 +44,16 @@ If a test file gates `describe`, `it`, or `test` with `.runIf` or `.skipIf`
 on a `process.env.<NAME>` flag (directly or through a module-level `const`
 binding):
 
-- Add `// test-memo: never` when the suite depends on host OS state, live
-  Docker engines, external crash fixtures, or other unkeyed runtime state.
-- Otherwise, register `<NAME>` in `TEST_MEMO_ENV` so default runs remain
-  memoizable in CI while opt-in runs compute a distinct cache key.
+- Add `// test-memo: never` when the entire suite depends on host OS state,
+  live Docker engines, external crash fixtures, or other unkeyed runtime state.
+- Register `<NAME>` in `TEST_MEMO_NEVER_ENV` (`scripts/lib/testMemo/constants.js`)
+  when the suite's default path is deterministic and memoizable, while setting
+  `<NAME>` opts into a live runtime (such as CDP or a loopback service),
+  external media/manifests, or an unversioned local binary. Default runs stay
+  memoizable in CI; opt-in runs return `memoizable: false` so repeat runs
+  against the same endpoint or path always execute fresh.
+- Otherwise, register `<NAME>` in `TEST_MEMO_ENV` when both default and opt-in
+  paths are deterministic and cacheable.
 
 The always-run repository guard `server/test/guards/repo/test-memo-env-gates.test.js`
 enforces this contract across tracked test files.

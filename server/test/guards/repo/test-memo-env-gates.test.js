@@ -1,12 +1,15 @@
 /**
  * Rule: a memoizable test file that gates `describe`, `it`, or `test` with
  *   `.runIf` or `.skipIf` on a `process.env.<NAME>` flag (directly or via a
- *   module-level `const` binding) must either key `<NAME>` in `TEST_MEMO_ENV`
- *   (or `PORTOS_TEST_PYTHON`) or opt out with `// test-memo: never`.
+ *   module-level `const` binding) must opt out with `// test-memo: never`,
+ *   register `<NAME>` in `TEST_MEMO_NEVER_ENV` (when opt-in exercises live or
+ *   external state), or register `<NAME>` in `TEST_MEMO_ENV` (or
+ *   `PORTOS_TEST_PYTHON`) when both default and opt-in paths are deterministic.
  *   Otherwise default runs and opt-in runs collide on the same memo key and
  *   cached skips hide opt-in test failures.
- * Fix: add `// test-memo: never` to host- or externally-dependent suites, or
- *   register the flag in `TEST_MEMO_ENV` in `scripts/lib/testMemo/constants.js`.
+ * Fix: add `// test-memo: never` to host- or externally-dependent suites,
+ *   register live/external opt-in flags in `TEST_MEMO_NEVER_ENV`, or register
+ *   deterministic flags in `TEST_MEMO_ENV` (`scripts/lib/testMemo/constants.js`).
  */
 import * as nodeFs from 'node:fs';
 import * as nodePath from 'node:path';
@@ -17,11 +20,11 @@ import { resolveDbTestFiles } from '../../../../scripts/lib/dbTestFiles.js';
 import { parseGuardSource, readText, REPO_ROOT, trackedFiles, walkBabelAst } from '../../../../scripts/lib/guardCorpus.js';
 import { isGuardCheck, isGuardTest } from '../../../../scripts/lib/guardScanners.js';
 import { computeTestMemoKeys } from '../../../../scripts/lib/testMemo/analyzer.js';
-import { NEVER_MARKER, TEST_MEMO_ENV, TEST_MEMO_NEVER } from '../../../../scripts/lib/testMemo/constants.js';
+import { NEVER_MARKER, TEST_MEMO_ENV, TEST_MEMO_NEVER, TEST_MEMO_NEVER_ENV } from '../../../../scripts/lib/testMemo/constants.js';
 import { createDiskFs } from '../../../../scripts/lib/testMemo.js';
 import { listRepositoryFiles } from '../../../../scripts/lib/testMemoRunner.js';
 
-const ALLOWED_ENV_GATES = new Set([...TEST_MEMO_ENV, 'PORTOS_TEST_PYTHON']);
+const ALLOWED_ENV_GATES = new Set([...TEST_MEMO_ENV, ...Object.keys(TEST_MEMO_NEVER_ENV), 'PORTOS_TEST_PYTHON']);
 const SUITE_ROOTS = new Set(['describe', 'it', 'test']);
 const GATE_METHODS = new Set(['runIf', 'skipIf']);
 
@@ -157,6 +160,7 @@ describe('test-memo env gates', () => {
 
     for (const allowed of [
       "it.skipIf(process.env.PORTOS_INBOX_BENCHMARK !== '1')('x', () => {});",
+      "const auditCdp = process.env.PORTOS_AUDIT_CDP;\ndescribe.skipIf(!auditCdp)('x', () => {});",
       "const py = process.env.PORTOS_TEST_PYTHON;\nit.skipIf(!py)('x', () => {});",
       "const fast = process.env.npm_lifecycle_event === 'test:fast';\ndescribe.skipIf(fast)('x', () => {});",
       "// test-memo: never\ndescribe.runIf(process.env.UNKEYED_OPTED_OUT)('x', () => {});",
@@ -202,7 +206,7 @@ describe('test-memo env gates', () => {
         for (const { rel, unkeyed } of suspects) {
           if (!verdicts.get(rel)?.floor.memoizable) continue;
           for (const name of unkeyed) {
-            offenders.push(`${rel}: gates test execution on unkeyed process.env.${name}. Add \`// test-memo: never\` or register ${name} in TEST_MEMO_ENV (scripts/lib/testMemo/constants.js).`);
+            offenders.push(`${rel}: gates test execution on unkeyed process.env.${name}. Add \`// test-memo: never\`, register ${name} in TEST_MEMO_NEVER_ENV (for live/external opt-in), or register ${name} in TEST_MEMO_ENV (for deterministic flags) in scripts/lib/testMemo/constants.js.`);
           }
         }
       }
