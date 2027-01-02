@@ -114,7 +114,7 @@ it('scans motion on request, shows partial coverage and inspects the frames arou
   expect(await screen.findByText('Not scanned for brief frame repeats or stray frames.')).toBeInTheDocument();
   expect(api.scanExportMotion).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Scan motion' }));
-  expect(await screen.findByText(/only partly scanned \(0\.00–5\.00 s of 7\.50 s\): 1 motion candidate to watch there/)).toBeInTheDocument();
+  expect(await screen.findByText(/only partly scanned \(0\.00–5\.00 s of 7\.50 s\): 1 motion candidate flagged there/)).toBeInTheDocument();
   expect(api.scanExportMotion).toHaveBeenCalledWith('review-1', { mediaRevision: REVISION }, { silent: true });
 
   const row = document.querySelector('[data-item-id="motion:repeat:1500"]');
@@ -130,7 +130,7 @@ it('scans motion on request, shows partial coverage and inspects the frames arou
   expect(within(row).getByRole('img', { name: 'After, 1.542 s' })).toBeInTheDocument();
 
   fireEvent.click(screen.getByRole('button', { name: 'Scan the rest' }));
-  expect(await screen.findByText('Motion scanned for all 7.50 s: 1 motion candidate to watch.')).toBeInTheDocument();
+  expect(await screen.findByText('Motion scanned for all 7.50 s: 1 motion candidate flagged.')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /Scan/ })).not.toBeInTheDocument();
 });
 
@@ -194,4 +194,38 @@ it('prioritizes six flagged motion candidates, one confirmed correction and note
   expect(document.querySelector('[data-item-id="script:95"]')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Hide expected checklist' }));
   expect(document.querySelector('[data-item-id="script:95"]').closest('ol')).toHaveAttribute('hidden');
+});
+
+
+it('reports distinct motion, correction and note counts, retaining cleared motion and its evidence in the checklist', async () => {
+  const missingMotion = { ...motion, id: 'motion:missing', label: 'Confirmed jump',
+    verdict: { value: 'missing', startSec: 1.5, endSec: 1.542, evidenceKind: 'visual', observation: 'A jump needs correction' } };
+  const cleared = { ...motion, id: 'motion:cleared', label: 'Intentional repeat',
+    verdict: { value: 'observed', startSec: 1.5, endSec: 1.542, evidenceKind: 'visual', observation: 'Intentional stutter' } };
+  const uncertain = { ...motion, id: 'motion:uncertain', label: 'Possible repeat',
+    verdict: { value: 'unverified', startSec: 1.5, endSec: 1.542, evidenceKind: 'visual', observation: 'Revisit this' } };
+  const note = { ...cue, id: 'note', added: true, label: 'Listen again' };
+  const missingNote = { ...cue, id: 'missing-note', added: true, label: 'Confirmed missing cue',
+    verdict: { value: 'missing', startSec: 5, endSec: 6, evidenceKind: 'listening', observation: 'Cue absent' } };
+  api.startExportReview.mockResolvedValue(reviewOf([motion, missingMotion, cleared, uncertain, note, missingNote], {
+    motionScan: { status: 'complete', reason: null, covered: [{ startSec: 0, endSec: 7.5 }] },
+  }));
+  renderPanel();
+  const priority = await screen.findByRole('region', { name: 'Review candidates and notes' });
+  expect(screen.getByText(/2 confirmed missing or needing a fix · 2 motion candidates to inspect · 1 reviewer note/)).toBeInTheDocument();
+  expect(screen.getByText('Motion scanned for all 7.50 s: 4 motion candidates flagged.')).toBeInTheDocument();
+  expect(within(priority).getByRole('heading', { name: 'Review candidates and notes (5)' })).toBeInTheDocument();
+  expect(within(priority).getByText('A jump needs correction')).toBeInTheDocument();
+  expect(within(priority).getByText('Revisit this')).toBeInTheDocument();
+  expect(within(document.querySelector('[data-item-id="motion:missing"]')).getByRole('link', { name: 'Shot' })).toHaveAttribute('href', links.shot);
+  expect(document.querySelector('[data-item-id="motion:cleared"]')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Copy confirmed corrections (2)' }));
+  expect(copy.mock.calls.at(-1)[0]).toContain('Confirmed jump');
+  expect(copy.mock.calls.at(-1)[0]).toContain('Confirmed missing cue');
+  expect(copy.mock.calls.at(-1)[0]).not.toContain('Intentional repeat');
+  fireEvent.click(screen.getByRole('button', { name: 'Show expected checklist (1 other checks)' }));
+  const clearedRow = document.querySelector('[data-item-id="motion:cleared"]');
+  expect(clearedRow).toHaveTextContent('Looks right');
+  expect(clearedRow).toHaveTextContent('Intentional stutter');
+  expect(within(clearedRow).getByRole('link', { name: 'Shot' })).toHaveAttribute('href', links.shot);
 });

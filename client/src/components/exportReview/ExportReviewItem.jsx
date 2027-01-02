@@ -102,7 +102,7 @@ export default function ExportReviewItem({ item, durationSec, writable, playhead
         </div>
         <span className={verdictTone}>{item.verdict ? `${item.kind === 'motion' ? verdictLabel[item.verdict.value] : item.verdict.value}${item.verdict.deliberate ? ' (deliberate)' : ''}` : 'Not checked'}</span>
       </div>
-      {compact && item.verdict?.observation && <p className="break-words text-port-text-muted">{item.verdict.observation}</p>}
+      {item.verdict?.observation && <p className="break-words text-port-text-muted">{item.verdict.observation}</p>}
       <div className="flex flex-wrap gap-1">
         {seekRanges.map((span, index) => onSeek && <button key={`${span.startSec}:${span.endSec}:${index}`} type="button" className="port-btn port-btn-secondary text-xs" onClick={() => onSeek(span.startSec)}
           aria-label={`Seek to ${sec(span.startSec, digits)} for ${item.label}`}>{sec(span.startSec, digits)}</button>)}

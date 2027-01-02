@@ -28,7 +28,7 @@ function motionScanStatus({ motionScan: scan, durationSec, items }) {
   if (!scan) return { text: 'Not scanned for brief frame repeats or stray frames.' };
   if (scan.status === 'unavailable') return { warn: true, text: `Motion scan unavailable: nothing was checked. ${SCAN_REASON[scan.reason] ?? ''}` };
   const found = items.filter((item) => item.kind === 'motion').length;
-  const flagged = found ? `${found} motion ${found === 1 ? 'candidate' : 'candidates'} to watch` : 'nothing flagged';
+  const flagged = found ? `${found} motion ${found === 1 ? 'candidate' : 'candidates'} flagged` : 'nothing flagged';
   if (scan.status === 'complete') return { text: `Motion scanned for all ${durationSec.toFixed(2)} s: ${flagged}.` };
   const ranges = scan.covered.map((range) => `${range.startSec.toFixed(2)}–${range.endSec.toFixed(2)} s`).join(', ');
   return { warn: true, text: `Motion only partly scanned (${ranges} of ${durationSec.toFixed(2)} s): ${flagged} there. ${SCAN_REASON[scan.reason] ?? ''}` };
@@ -142,14 +142,16 @@ export default function ExportReviewPanel({ open, onClose, historyId, title, onR
   // Expected actions and cues are a verification checklist, not defects. Keep actual candidates,
   // confirmed missing items and user-authored notes in front; all other intent and prior verdicts
   // remain available in the optional checklist.
-  const priorityItems = review?.items.filter(item => item.kind === 'motion' || item.added
-    || item.verdict?.value === 'missing' || (item.verdict?.value === 'unverified' && item.verdict.observation)) ?? [];
+  const needsMotionInspection = item => item.kind === 'motion' && (!item.verdict || item.verdict.value === 'unverified');
+  const isCorrection = item => item.verdict?.value === 'missing';
+  const isReviewerNote = item => item.kind !== 'motion' && !isCorrection(item)
+    && (item.added || (item.verdict?.value === 'unverified' && item.verdict.observation));
+  const priorityItems = review?.items.filter(item => needsMotionInspection(item) || isCorrection(item) || isReviewerNote(item)) ?? [];
   const priorityIds = new Set(priorityItems.map(item => item.id));
   const checklist = review?.items.filter(item => !priorityIds.has(item.id)) ?? [];
-  const motionCount = priorityItems.filter(item => item.kind === 'motion' && item.verdict?.value !== 'observed').length;
-  const noteCount = priorityItems.filter(item => item.kind !== 'motion' && item.verdict?.value !== 'missing'
-    && (item.added || item.verdict?.observation)).length;
-  const missingIds = new Set(priorityItems.filter(item => item.verdict?.value === 'missing').map(item => item.id));
+  const motionCount = priorityItems.filter(needsMotionInspection).length;
+  const noteCount = priorityItems.filter(isReviewerNote).length;
+  const missingIds = new Set(priorityItems.filter(isCorrection).map(item => item.id));
   const corrections = review?.handoff.items.filter(entry => missingIds.has(entry.itemId)) ?? [];
   const renderItem = (item, compact = false) => (
     <ExportReviewItem key={`${review.id}:${item.id}`} item={item} durationSec={review.durationSec} writable={writable} compact={compact} playheadSec={playhead} filmSource={review.subject.kind === 'film'}
@@ -249,7 +251,7 @@ export default function ExportReviewPanel({ open, onClose, historyId, title, onR
               onClick={() => { setChecklistMounted(true); setShowChecklist(value => !value); }}>
               {showChecklist ? 'Hide expected checklist' : `Show expected checklist (${checklist.length} other checks)`}
             </button>
-            <p className="text-xs text-port-text-muted">Full review: {summary.unverified} expected or candidate checks not yet verified. Expand to assess every action, cue, timing, join and earlier verdict.</p>
+            <p className="text-xs text-port-text-muted">Full review: {summary.unverified} expected or candidate checks not yet verified. Expand to assess every action, cue, timing, join and earlier verdict, including cleared motion candidates.</p>
             {checklistMounted && <ol hidden={!showChecklist} className="space-y-3">{checklist.map(item => renderItem(item))}</ol>}
           </section>
           <details className="space-y-2 border-t border-port-border pt-2 text-xs">
