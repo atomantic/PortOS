@@ -45,7 +45,7 @@ To shorten, lengthen, split, join, move, remove or add shots, or to play another
 | The owner says | Edit |
 | --- | --- |
 | "cut the end", "longer" | `{"op":"length","shotId","seconds"}`. Later shots move, so the film changes length |
-| "cut away later", "give the next shot more time" | `{"op":"move-cut","shotId","edge","atSec"}`. `edge` is `"start"` or `"end"`, and `atSec` counts from the start of the film. The film keeps its length |
+| "cut away later", "give the next shot more time" | `{"op":"move-cut","shotId","edge","atSec"}`. `edge` is `"start"` or `"end"`, and `atSec` counts from the start of the film. The film keeps its length, except when you move the end of the last shot |
 | "cut it in two" | `{"op":"split","shotId","atSec"}`. `atSec` counts from the start of the shot |
 | "make these one shot" | `{"op":"merge","shotId","side"}`. `side` is `"previous"` or `"next"`, the shot that joins `shotId`. Both must be in one scene |
 | "take it out" | `{"op":"remove","shotId"}` |
@@ -55,7 +55,7 @@ To shorten, lengthen, split, join, move, remove or add shots, or to play another
 
 Up to 50 edits are made in order and saved together. Each sees the script as the ones before it left it. Settings, blocking and sound move with the shots as they do on the page. The answer is `{contentHash, finishingRevision, soundtrackRevision, runtimeSec, edits}`, enough for the next call without a new read. A split or an insert has the new shot's id in `newShotId`. Tell the owner what is in an edit's `notes`: it is what could not be kept.
 
-`422 SHOT_EDIT_REFUSED` means that nothing was saved. It names the edit (`context.edit`, counted from 1), the shot and the rule. `409 DRAFT_CONFLICT` means that the script changed, or that this version is not the active one: read again.
+`422 SHOT_EDIT_REFUSED` means that nothing was saved. It names the edit (`context.edit`, counted from 1), the shot and the rule. `409 DRAFT_CONFLICT` means that the script changed, or that this version is not the active one: read again. `409 DRAFT_TEXT_PENDING` means that the script's latest text has not arrived from another machine: try again later.
 
 ### Shot settings
 
