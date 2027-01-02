@@ -90,3 +90,31 @@ The other finishing fields (prompts, references, end frame, camera) shape the ne
 ## 6. Report
 
 Name each changed shot by number and id, say what changed, and give the id of the version to go back to.
+
+## 7. Suggest instead of changing
+
+When the owner asks for ideas ("what would you change?"), file suggestions. When the owner asks for a change, make it with the steps above.
+
+`POST /api/project-reviews/film/:id/suggestions` keeps them with the film. It starts no agent and changes nothing. The owner sees them in **Project → Request review**, each setting with its old and new value, and chooses **Accept edit** or **Dismiss**.
+
+```json
+{
+  "summary": "The kitchen scene cuts away before each look lands.",
+  "findings": [
+    {
+      "area": "pacing",
+      "severity": "medium",
+      "where": "Shot 12",
+      "title": "The look is too short",
+      "recommendation": "Play it at half speed",
+      "edit": { "type": "shot-settings", "shotId": "<shotId>", "set": { "speedFps": -12 } }
+    }
+  ]
+}
+```
+
+- `set` takes the fields of the step 3 table the way the `PATCH` does, except a title's `design`. Send only those that change: one the shot already has is refused.
+- `{"type":"script-replace","find","replace"}` is the other edit. `find` must be in the saved script exactly once.
+- Leave `edit` out for an idea that needs a render or several steps.
+- A bad shot, field or range is refused with its path, such as `findings.0.edit.set.speedFps`, and nothing is filed.
+- Accepting is refused when one of the settings changed after you filed it. Two ideas for the same setting of one shot cannot both be accepted.

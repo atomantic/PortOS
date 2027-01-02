@@ -7,7 +7,7 @@ import { useSocketResource } from '../../hooks/useSocketResource';
 import { formatCount } from '../../lib/formatters';
 import { enabledProcessProviderFilter } from '../../lib/providers/providerTypes';
 import { getMaintenanceRuns, startMaintenanceRun, stopMaintenanceRun, setMaintenanceRunArchived } from '../../services/apiAgents';
-import { QUALITY_HEALTHY_THRESHOLD, selectQualityCategories } from '../../../../server/lib/auditDomains.js';
+import { selectQualityCategories } from '../../../../server/lib/auditDomains.js';
 
 const RUN_EVENTS = ['cos:maintenance:updated'];
 const RUNNER_ACTION = 'inline-flex items-center justify-center rounded border border-port-border px-2.5 py-1 pointer-coarse:min-h-11 text-xs text-port-accent hover:border-port-accent disabled:opacity-50';
@@ -59,7 +59,7 @@ export default function AppQualityRunner({ app, children }) {
     : selection === BELOW_COMPOSITE
     ? compositeScore == null
       ? 'No overall composite score is available, so below-score checks cannot be selected.'
-      : `No applicable checks currently score below the target of ${QUALITY_HEALTHY_THRESHOLD}/100 and the overall score of ${compositeScore}/100.`
+      : `No applicable check has an open finding and a score below the overall ${compositeScore}/100.`
     : selection === 'all'
       ? 'No applicable checks are available.'
       : 'No checks need evidence. Recent unavailable assessments and categories that do not apply to this repository are excluded.';
@@ -108,7 +108,7 @@ export default function AppQualityRunner({ app, children }) {
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
       <label htmlFor="quality-checks">Checks
         <select id="quality-checks" className="block w-full bg-port-bg border border-port-border rounded p-2 pointer-coarse:min-h-11" value={selection} disabled={busy} onChange={event => setSelection(event.target.value)}>
-          <option value="missing">Missing or outdated evidence</option><option value={BELOW_COMPOSITE}>Below composite and target (&lt; {QUALITY_HEALTHY_THRESHOLD})</option><option value="all">All applicable categories</option>
+          <option value="missing">Missing or outdated evidence</option><option value={BELOW_COMPOSITE}>With an open finding, below the overall score</option><option value="all">All applicable categories</option>
           {categories.map(category => <option key={category.id} value={category.id}>{category.label}</option>)}
         </select>
       </label>

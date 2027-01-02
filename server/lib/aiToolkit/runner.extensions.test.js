@@ -308,6 +308,18 @@ describe('AI Toolkit run history listing (#16557)', () => {
       .toMatchObject({ total: 1, runs: [{ id: 'success' }] });
   });
 
+  it('neither lists nor deletes a run waiting on an external result as failed', async () => {
+    const { seed, runner } = await setup();
+    await seed('failed', { startTime: minute(1), success: false });
+    await seed('waiting', { startTime: minute(2), success: false, outcome: 'waiting' });
+
+    expect(await runner.deleteFailedRuns()).toBe(1);
+    expect((await runner.listRuns()).runs.map(run => run.id)).toEqual(['waiting']);
+    for (const status of ['failed', 'success', 'running']) {
+      expect(await runner.listRuns(10, 0, 'all', status)).toEqual({ total: 0, runs: [] });
+    }
+  });
+
   it('reflects records finalized, patched, deleted or created since the last listing', async () => {
     const { runsDir, seed, runner } = await setup();
     await seed('finished', { startTime: minute(1) });

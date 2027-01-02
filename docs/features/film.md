@@ -51,7 +51,12 @@ I used to count the carriages.
    the file against the saved Film. An MP4 from before January 2027 can play a
    dissolve as a hard cut, so a film with a dissolve then renders once more.
    **Timeline options → Prepare full-film cut** makes an independent editing
-   copy. Choose **Render chapter** for a named chapter.
+   copy. Choose **Render chapter** for a named chapter. An agent can also cut a
+   teaser from chosen shots in any order, where each shot keeps its own way in
+   and out (a dissolve or wipe out of it now leads into whichever shot follows,
+   and the last shot has none to dissolve into) and the film's sound is left out
+   while each clip keeps its own level. In Publish a teaser is a release of its
+   own, as a plain timeline's is, and never replaces the film's release.
 8. **Check the export.** See [Review an exported cut](#review-an-exported-cut).
 
 In the 3D Stage, a character linked from Cast uses its attached Mixamo or CC3
@@ -264,6 +269,8 @@ In **Shots**, filter by **With active effects** to find treated shots. Choose
 the lightning bolt beside a shot or expand **Shot effects** in the editor.
 The editor keeps that section open when you step between shots. Its settings
 save automatically for all takes. If a save fails, choose **Retry** in the footer.
+A different setting that another page saved meanwhile is kept with yours. If it
+changed the same one, Film says so and shows the saved value.
 
 - **Transitions** controls the cuts. Choose **Effect in** and **Effect out**,
   then set **Into next shot** or **At the end** for the last shot. Watch the
@@ -638,6 +645,20 @@ beside **Shot editor**. See
 An agent can upload a clip or still made in another app and file it under a shot
 in one call; its skill has the command. Media History shows what the file was
 made from.
+
+### Suggestions you accept
+
+**Project → Request review** has an agent look at the whole film and suggest
+edits. An agent you are already talking to can add its own ideas to the same list;
+ask it to suggest instead of change. Nothing in the film changes until you choose
+**Accept edit**.
+
+A suggestion can rewrite a passage of the script or change how one shot plays: its
+speed, clip start, clip sound, look, effects, text or framing. Each setting shows
+its old and new value. If you changed that setting after the suggestion was made,
+**Accept edit** is refused and the shot stays as you left it. The editor's **Undo**
+does not cover an accepted edit, so start a **New version** first if you want a way
+back.
 
 ### Check the start stills
 

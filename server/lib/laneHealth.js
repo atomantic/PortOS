@@ -5,7 +5,8 @@
  * `auditLanes`), the issues filed in a window and how they ended — completed, not planned/duplicate,
  * fix reverted (a `Revert` commit naming the PR or a SHA of it), re-filed (a new issue citing a
  * `path/to/file.ext` a closed one cited within 30 days); `laneHealthFor` picks one lane,
- * `describeLaneFlag` words a flag. Pure; `services/appLaneHealth.js` supplies the forge and git reads.
+ * `describeLaneFlag` words a flag; `createScanFollower` tells whether a scan's findings are closed.
+ * Pure; `services/appLaneHealth.js` supplies the forge and git reads.
  *
  * Pure — the forge and git reads live in `services/appLaneHealth.js`; this module only counts and
  * matches, so revert and re-file detection can be pinned with fixtures.
@@ -17,7 +18,7 @@
  * never double-counted as a code-quality one.
  */
 
-import { auditDomainFor } from './auditDomains.js';
+import { POLISH_AUDIT_KEY, auditDomainFor } from './auditDomains.js';
 import { AUDIT_DEFINITIONS } from './auditCatalog.js';
 
 export const LANE_HEALTH_WINDOW_DAYS = 60;
@@ -69,6 +70,14 @@ function attributeIssueLanes(issue, lanes = auditLanes()) {
     .map(lane => lane.id))];
 }
 
+function groupByLane(issues, lanes = auditLanes()) {
+  const byLane = new Map(lanes.map((lane) => [lane.id, []]));
+  for (const issue of issues) {
+    for (const id of attributeIssueLanes(issue, lanes)) byLane.get(id)?.push(issue);
+  }
+  return byLane;
+}
+
 // A repository-relative source path with at least one directory and an
 // extension, as the audit filing contract's `path/to/file.js:LINE` writes it.
 // Must follow a boundary character so URL path segments never match.
@@ -99,6 +108,11 @@ export function extractAuditKeys(body) {
   if (typeof body !== 'string' || !body) return [];
   return [...new Set([...body.matchAll(AUDIT_KEY)].map((match) => `${match[1]}:${match[2]}`))].sort();
 }
+
+const issueKeys = (issue) => issue.keys ?? extractAuditKeys(issue.body);
+const isPolishKey = (key) => key.endsWith(`:${POLISH_AUDIT_KEY}`);
+// The polish key names a kind of issue, not a finding, so two polish lists are not a repeat.
+const findingKeys = (issue) => issueKeys(issue).filter((key) => !isPolishKey(key));
 
 const SOLUTION_HEADING = /^#{1,6}[ \t]*(?:impact|fix|proposed fix|acceptance)\b/im;
 
@@ -189,10 +203,7 @@ export function computeLaneHealth({
 } = {}) {
   const pullRequestsByNumber = new Map(pullRequests.filter((pr) => pr?.number != null).map((pr) => [pr.number, pr]));
   const refileMs = refileDays * DAY_MS;
-  const byLane = new Map(lanes.map((lane) => [lane.id, []]));
-  for (const issue of issues) {
-    for (const id of attributeIssueLanes(issue, lanes)) byLane.get(id)?.push(issue);
-  }
+  const byLane = groupByLane(issues, lanes);
 
   const rows = lanes.map((lane) => {
     const laneIssues = byLane.get(lane.id)
@@ -205,7 +216,7 @@ export function computeLaneHealth({
         closedAt: parseTime(issue.closedAt),
         reason: closeReason(issue),
         paths: issue.paths ?? extractProblemFileReferences(issue.title, issue.body),
-        keys: issue.keys ?? extractAuditKeys(issue.body),
+        keys: findingKeys(issue),
         tokens: titleTokens(issue.title),
         reverted: null,
       }));
@@ -242,7 +253,7 @@ export function computeLaneHealth({
       }
       const created = parseTime(issue.createdAt);
       const paths = issue.paths ?? extractProblemFileReferences(issue.title, issue.body);
-      const keys = issue.keys ?? extractAuditKeys(issue.body);
+      const keys = findingKeys(issue);
       const tokens = titleTokens(issue.title);
       const sharedPath = (entry) => entry.paths.find((path) => paths.includes(path));
       // Same finding again: an exact audit key, a path an earlier close rejected
@@ -279,6 +290,34 @@ export function computeLaneHealth({
   });
 
   return { windowDays, refileDays, from: new Date(from).toISOString(), to: new Date(now).toISOString(), lanes: rows };
+}
+
+/**
+ * Follows what a scan left open through the issues of its lane. Returns `(laneId, scannedMs, filedBefore) => state`:
+ * `open` (with the count), `fixed` (with the last close), `untracked` when no issue belongs to the scan,
+ * or `unknown` when this tracker read cannot tell. Only `fixed` may raise a score.
+ *
+ * The newest scan follows the lane issues it met or filed: created within a day of its start, and not closed
+ * before it. It does not file again what is already filed, so the older issues belong to it too. An earlier
+ * scan follows only what it filed itself, from its start until `filedBefore` (epoch ms): an older issue, or
+ * one from the next scan, would bring back the score of a finding that is fixed.
+ */
+export function createScanFollower({ issues, fetchedAt, truncated }) {
+  const byLane = groupByLane(issues.filter((issue) => !issueKeys(issue).some(isPolishKey)));
+  const readAt = parseTime(fetchedAt) ?? -Infinity;
+  return (laneId, scannedMs, filedBefore = null) => {
+    if (readAt < scannedMs) return { status: 'unknown' };
+    const from = filedBefore === null ? -Infinity : scannedMs;
+    const until = Math.min(scannedMs + DAY_MS, filedBefore ?? Infinity);
+    const followed = (byLane.get(laneId) || []).filter((issue) => parseTime(issue.createdAt) >= from && parseTime(issue.createdAt) < until
+      && (!isClosed(issue) || parseTime(issue.closedAt) >= scannedMs));
+    const open = followed.filter((issue) => !isClosed(issue)).length;
+    if (open) return { status: 'open', open };
+    // A cut-off read can miss an older issue that is still open.
+    if (truncated) return { status: 'unknown' };
+    if (!followed.length) return { status: 'untracked' };
+    return { status: 'fixed', fixedAt: new Date(Math.max(...followed.map((issue) => parseTime(issue.closedAt)))).toISOString() };
+  };
 }
 
 /** One lane's row, by task type, from a computed report. */

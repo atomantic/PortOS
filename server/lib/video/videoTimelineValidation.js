@@ -189,6 +189,8 @@ export const timelineSourceSchema = z.object({
   namedByFilm: z.boolean().optional(),
   // A duplicate of a Film cut, made to be edited by hand: Update cut refuses it.
   copy: z.boolean().optional(),
+  // The shots a teaser was cut from, in play order; absent on a full or chapter cut.
+  shotIds: z.array(z.string().min(1).max(128)).min(1).max(100).optional(),
   // The music files Film placed, so an update can take them out again; absent on cuts made before they were recorded.
   audioFiles: z.array(z.string().max(255)).optional(),
   // The placement ids of those tracks; absent on cuts made before placements had ids.

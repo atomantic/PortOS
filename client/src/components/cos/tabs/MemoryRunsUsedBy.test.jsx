@@ -20,6 +20,14 @@ describe('MemoryRunsUsedBy', () => {
     expect(container).toBeEmptyDOMElement();
   });
 
+  it('does not call a run waiting on GitHub failed', async () => {
+    api.getMemoryRuns.mockResolvedValue({ runs: [{ runId: 'run-12345678', success: false, outcome: 'waiting' }] });
+    renderPanel();
+
+    expect(await screen.findByText('waiting for GitHub')).toBeInTheDocument();
+    expect(screen.queryByText('failed')).not.toBeInTheDocument();
+  });
+
   it('shows a load error with Retry instead of hiding the section, and recovers on retry', async () => {
     api.getMemoryRuns.mockRejectedValueOnce(new Error('runs unavailable'));
     api.getMemoryRuns.mockResolvedValueOnce({ runs: [{ runId: 'run-12345678', agentId: 'agent-abcdef12' }] });

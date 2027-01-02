@@ -30,17 +30,15 @@ it('shows zero as a real score up front and keeps the scoring explanation in a t
   await screen.findByText(/No scored assessments/);
   expect(screen.getByRole('heading', { name: 'Quality: 0/100' })).toBeInTheDocument();
   expect(screen.getByTitle('1 of 18 applicable categories contribute')).toHaveTextContent('1/18 rated');
-  expect(screen.getByText('Target: 85–95')).toBeVisible();
+  expect(screen.queryByText('No scan finding open')).not.toBeInTheDocument();
   fireEvent.click(tile('UX'));
   expect(screen.getByRole('region', { name: 'UX details' })).toHaveTextContent('Stale · partial');
-  expect(screen.queryByText(/Equal-weight mean of the category scores/)).not.toBeInTheDocument();
+  expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'How the quality score works' }));
   const tooltip = screen.getByRole('tooltip');
-  expect(tooltip).toHaveTextContent(/Equal-weight mean of the category scores/);
-  expect(tooltip).toHaveTextContent(/newest qualifying run from the last 30 days rather than a rolling average/);
-  expect(tooltip).toHaveTextContent('90–95 High quality — clean, simple, proportionate code with no verified material defects (optimal; chasing 100 is discouraged) · 85–89 Healthy — minor localized polish only, no over-engineering · 75–84 Mostly healthy — localized moderate defects or unnecessary complexity/over-engineering in secondary paths · 60–74 Material defects or systemic over-engineering contained within a feature area · 40–59 Systemic or recurring defects across core workflows · 0–39 Severe core workflow breakage, data loss, or verified reachable exploits');
-  expect(tooltip).toHaveTextContent('A clean slice with zero material findings scores 90–95');
-  expect(tooltip).toHaveTextContent('Verified over-engineering deducts points; extra hardening or micro-optimizations to chase 100 are unnecessary');
+  expect(tooltip).toHaveTextContent('A category shows the score of its worst recent scan that still has a finding open, or 100 when none has.');
+  expect(tooltip).toHaveTextContent('Closing those findings in the tracker raises the score without a new scan.');
+  expect(tooltip).toHaveTextContent('0–3 is 100 · 4 is 84 · 5 is 80 · 6 is 74 · 7 is 66 · 8 is 58 · 9–10 is 40');
   // Metrics-only visitors never see the run or schedule forms until they ask.
   expect(screen.queryByText('Runner')).not.toBeInTheDocument();
   expect(screen.queryByText('Schedule form')).not.toBeInTheDocument();
@@ -309,28 +307,57 @@ it('lists categories that cannot apply last, with their reason instead of eviden
   expect(screen.getByRole('region', { name: 'Accessibility details' })).toHaveTextContent('Not applicable · no user interface found in this repository');
 });
 
-it('never flags healthy categories as below the composite and shows the target-met pill', async () => {
-  const app = { id: 'example', quality: { score: 93, categories: [
-    { id: 'ux', label: 'UX', score: 85, coverage: 'broad', confidence: 'high' },
-    { id: 'privacy', label: 'Privacy', score: 95, coverage: 'partial', window: { runs: 0 } },
-    { id: 'security', label: 'Security', score: 84, coverage: 'broad', confidence: 'high' },
+it('says what became of the findings behind each score, and flags only a category with one open', async () => {
+  const rated = (id, label, score, findings, runScore = score) => ({ id, label, score, runScore, coverage: 'broad', confidence: 'high',
+    window: { runs: 1, score: runScore, worstSeverity: 6 }, ...(findings && { findings }) });
+  const app = { id: 'example', quality: { score: 90, categories: [
+    rated('ux', 'UX', 100),
+    { id: 'privacy', label: 'Privacy', score: 100, coverage: 'partial', window: { runs: 0 } },
+    rated('security', 'Security', 74, { status: 'open', open: 2 }),
+    rated('performance', 'Performance', 100, { status: 'fixed', fixedAt: '2026-09-10T12:00:00Z' }, 74),
+    rated('accessibility', 'Accessibility', 80, { status: 'unknown' }),
+    rated('api-contract', 'API contract', 84, { status: 'untracked' }),
   ] } };
-  render(<MemoryRouter><AppQuality app={app} detail /></MemoryRouter>);
+  const { rerender } = render(<MemoryRouter><AppQuality app={app} detail /></MemoryRouter>);
   await screen.findByText(/No scored assessments/);
-  expect(screen.getByText('Target met (85–95)')).toBeInTheDocument();
-  expect(tile('UX')).toHaveAttribute('title', 'Target met');
+  expect(screen.getByText('2 findings open')).toBeInTheDocument();
+  expect(screen.queryByText('No scan finding open')).not.toBeInTheDocument();
+  expect(tile('UX')).toHaveAttribute('title', 'No scan finding open');
   expect(tile('Privacy')).not.toHaveAttribute('title');
-  expect(tile('Security')).not.toHaveAttribute('title');
-  expect(tile('UX').className).not.toContain('bg-port-warning/10');
+  expect(tile('Security')).toHaveAttribute('title', '2 findings open');
+  expect(tile('Accessibility')).toHaveAttribute('title', 'Could not check the tracker');
+  expect(tile('API contract')).toHaveAttribute('title', 'No issue filed for this result');
+  expect(tile('Performance').className).not.toContain('bg-port-warning/10');
   expect(tile('Security').className).toContain('bg-port-warning/10');
-  fireEvent.click(tile('UX'));
-  expect(screen.getByRole('region', { name: 'UX details' })).toHaveTextContent('Target met');
+  fireEvent.click(tile('Performance'));
+  const details = screen.getByRole('region', { name: 'Performance details' });
+  // Closed covers an issue closed as not planned, which nobody fixed.
+  expect(details).toHaveTextContent(/100\/100\s*Findings closed Sep 10/);
+  fireEvent.click(within(details).getByRole('button', { name: 'Performance assessment details' }));
+  expect(screen.getByRole('tooltip')).toHaveTextContent('Qualifying score: 74/100 from newest qualifying run · worst severity: 6/10');
+
+  const only = (categories, tracker) => rerender(<MemoryRouter><AppQuality app={{ id: 'example', quality: { score: 100, categories, tracker } }} detail /></MemoryRouter>);
+  const unrated = { id: 'copy', label: 'Copy', score: null, coverage: 'unavailable' };
+  only([rated('ux', 'UX', 100), { ...unrated, applicable: false, inapplicableReason: 'no text' }]);
+  expect(screen.getByText('No scan finding open')).toBeInTheDocument();
+  // One clean category says nothing about the ones that no scan rated, or about findings nobody could check.
+  only([rated('ux', 'UX', 100), unrated]);
+  expect(screen.queryByText('No scan finding open')).not.toBeInTheDocument();
+  only([rated('ux', 'UX', 100, { status: 'unknown' })], { readAt: null, failedAt: null, refreshing: true });
+  expect(screen.queryByText('No scan finding open')).not.toBeInTheDocument();
+  expect(tile('UX')).toHaveAttribute('title', 'Checking the tracker');
 });
 
-it('omits the target-met pill below the healthy threshold', async () => {
-  render(<MemoryRouter><AppQuality app={{ id: 'example', quality: { score: 70, categories: [] } }} detail /></MemoryRouter>);
+it('names the scan that holds a score down, how old the tracker read is, and when the last check failed', async () => {
+  const held = { id: 'security', label: 'Security', score: 58, runScore: 100, coverage: 'broad', confidence: 'high',
+    window: { runs: 1, score: 100, worstSeverity: 0, assessedAt: '2026-09-10T12:00:00Z' }, findings: { status: 'open', open: 3, scannedAt: '2026-09-04T12:00:00Z' } };
+  const app = tracker => ({ id: 'example', quality: { score: 58, categories: [held], tracker } });
+  const { rerender } = render(<MemoryRouter><AppQuality app={app({ readAt: '2026-09-11T12:00:00Z', failedAt: '2026-10-02T12:00:00Z', refreshing: false })} detail /></MemoryRouter>);
   await screen.findByText(/No scored assessments/);
-  expect(screen.queryByText('Target met (85–95)')).not.toBeInTheDocument();
+  expect(tile('Security')).toHaveAttribute('title', '3 findings open from the Sep 4, 2026 scan');
+  expect(screen.getByText(/^Tracker read Sep 11, 2026.*, last check failed Oct 2, 2026/)).toBeInTheDocument();
+  rerender(<MemoryRouter><AppQuality app={app({ readAt: '2026-09-11T12:00:00Z', failedAt: null, refreshing: false })} detail /></MemoryRouter>);
+  expect(screen.getByText(/^Tracker read Sep 11, 2026/)).not.toHaveTextContent('failed');
 });
 
 describe('AppQuality audit scope summary', () => {

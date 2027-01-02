@@ -12,10 +12,13 @@
  * Each adapter applies only the edit types `DIRECT_EDIT_TYPES` names for its
  * kind, through the same board, draft and code-file writes the editors use, so
  * an accepted edit lands with the same undo, conflict and clean-up rules.
+ * `prepareFindings` checks a report's edits against the project before the
+ * report is stored; it never writes to the project.
  */
 
-import { ServerError } from '../../lib/errorHandler.js';
+import { ServerError, validationErrorContext } from '../../lib/errorHandler.js';
 import { DIRECT_EDIT_TYPES, replaceOnce } from '../../lib/projectReview/projectReviewRecords.js';
+import { applyShotSettings, prepareShotSettings } from '../../lib/projectReview/shotSettingsEdit.js';
 
 const editError = (message, code = 'DIRECTOR_REVIEW_EDIT_FAILED') => new ServerError(message, { status: 409, code });
 
@@ -88,15 +91,56 @@ const film = {
       return outcome;
     });
   },
+  // Adds to each `shot-settings` edit the values it would replace, which accepting compares (shotSettingsEdit.js).
+  async prepareFindings(id, findings) {
+    if (!findings.some(({ edit }) => edit?.type === 'shot-settings')) return findings;
+    const [{ draftTextPending, getWork, readActiveDraftText }, { unknownShotMessage }, { filmScript }] = await Promise.all([
+      import('../writersRoom/workManifest.js'), import('../writersRoom/drafts.js'), import('../../lib/film/filmScript.js'),
+    ]);
+    const work = await getWork(id);
+    const { body, textPending } = await readActiveDraftText(work);
+    if (textPending) throw draftTextPending();
+    const ids = filmScript(body).scenes.map((scene) => scene.sceneId);
+    const shots = work.drafts.find((draft) => draft.id === work.activeDraftVersionId)?.finishing?.shots;
+    const issues = [];
+    const prepared = findings.map((finding, index) => {
+      const { edit } = finding;
+      if (edit?.type !== 'shot-settings') return finding;
+      if (!ids.includes(edit.shotId)) {
+        issues.push({ path: ['findings', index, 'edit', 'shotId'], message: unknownShotMessage(ids, edit.shotId) });
+        return finding;
+      }
+      const { set, before, problems } = prepareShotSettings(shots?.[edit.shotId] ?? null, edit.set);
+      issues.push(...problems.map(({ path, message }) => ({ path: ['findings', index, 'edit', 'set', ...path], message })));
+      return { ...finding, edit: { ...edit, set, before } };
+    });
+    if (issues.length) throw new ServerError('Validation failed', { status: 400, code: 'VALIDATION_ERROR', context: validationErrorContext({ issues }) });
+    return prepared;
+  },
   async applyEdit(id, edit) {
-    const [{ getWork }, { editActiveDraftBody }] = await Promise.all([
-      import('../writersRoom/workManifest.js'), import('../writersRoom/drafts.js'),
+    const [{ getWork }, { editActiveDraftBody, updateDraftShotFinishing }, { filmScript }] = await Promise.all([
+      import('../writersRoom/workManifest.js'), import('../writersRoom/drafts.js'), import('../../lib/film/filmScript.js'),
     ]);
     const work = await getWork(id);
     if (!work.activeDraftVersionId) throw editError('This film has no script yet');
+    const textPending = () => editError('The latest script text is not on this machine yet. Accept this edit when it has arrived.', 'DRAFT_TEXT_PENDING');
+    const switched = () => editError('The script changed versions while applying this edit; try again', 'DIRECTOR_REVIEW_EDIT_STALE');
+    if (edit.type === 'shot-settings') {
+      await updateDraftShotFinishing(id, work.activeDraftVersionId, edit.shotId, (entry, script, { active }) => {
+        if (!active) throw switched();
+        if (script === null) throw textPending();
+        if (!filmScript(script).scenes.some((scene) => scene.sceneId === edit.shotId)) {
+          throw editError(`Shot ${edit.shotId} is no longer in the script.`, 'DIRECTOR_REVIEW_EDIT_STALE');
+        }
+        const next = applyShotSettings(entry, edit);
+        if (!next) throw editError(`Shot ${edit.shotId} changed after this was suggested, so the edit no longer fits. Edit the shot by hand or hand it to an agent.`, 'DIRECTOR_REVIEW_EDIT_STALE');
+        return next;
+      });
+      return;
+    }
     const result = await editActiveDraftBody(id, work.activeDraftVersionId, (body) => replaceOnce(body, edit, 'the script'));
-    if (result.status === 'text-pending') throw editError('The latest script text is not on this machine yet. Accept this edit when it has arrived.', 'DRAFT_TEXT_PENDING');
-    if (result.status === 'inactive') throw editError('The script changed versions while applying this edit; try again', 'DIRECTOR_REVIEW_EDIT_STALE');
+    if (result.status === 'text-pending') throw textPending();
+    if (result.status === 'inactive') throw switched();
   },
 };
 

@@ -28,6 +28,7 @@ const KIND_EDITS = {
   ],
   film: [
     '`{"type":"script-replace","find","replace"}` replaces one exact passage of the saved screenplay (shot blocks, action lines, dialogue). `find` must appear exactly once in the active draft, copied character for character. Use it to rewrite, reorder (move a whole `[[SHOT ...]]` block), cut or add shots.',
+    '`{"type":"shot-settings","shotId","set":{...}}` changes how one shot plays: its speed, clip start, clip sound, look, effects, text or framing. `set` takes the cut fields of .agents/skills/portos-film/editing.md step 3, such as `{"speedFps":-12}` for half speed. Send only those that change; `null` clears one.',
   ],
 };
 

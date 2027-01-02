@@ -1,36 +1,40 @@
 /** Active audit domains and the retired task IDs whose findings they cover. */
 
-/** Pragmatic healthy floor of the 85–95 target band; chasing 100/100 is discouraged. */
-export const QUALITY_HEALTHY_THRESHOLD = 85;
+/** The score of a category whose newest scan left no counted finding open. */
+export const QUALITY_CLEAN_SCORE = 100;
 
-/** Upper bound of the pragmatic target band; clean, simple code tops out here without chasing 100. */
-export const QUALITY_TARGET_MAX = 95;
+/** A category under this has a counted finding open: batches can pick it and its next scan re-checks it. */
+export const QUALITY_HEALTHY_THRESHOLD = 85;
 
 /** Maximum length of a recorded `AUDIT_SLICE` string across storage and prompt preload. */
 export const MAX_AUDIT_SLICE_CHARS = 500;
 
-/** Scoring anchors shared by the audit prompt and Quality tab. */
+/**
+ * The whole scoring rule, shared by the server, the audit prompt and the Quality tab: the worst
+ * finding left open sets the score. Severity 1–3 is polish and costs nothing, so 100 never asks
+ * for trifles, extra hardening or more process.
+ */
 export const QUALITY_SCORE_BANDS = Object.freeze([
-  ['90–95', 'High quality — clean, simple, proportionate code with no verified material defects (optimal; chasing 100 is discouraged)'],
-  ['85–89', 'Healthy — minor localized polish only, no over-engineering'],
-  ['75–84', 'Mostly healthy — localized moderate defects or unnecessary complexity/over-engineering in secondary paths'],
-  ['60–74', 'Material defects or systemic over-engineering contained within a feature area'],
-  ['40–59', 'Systemic or recurring defects across core workflows'],
-  ['0–39', 'Severe core workflow breakage, data loss, or verified reachable exploits'],
+  { severity: '0–3', upTo: 3, score: QUALITY_CLEAN_SCORE },
+  { severity: '4', upTo: 4, score: 84 },
+  { severity: '5', upTo: 5, score: 80 },
+  { severity: '6', upTo: 6, score: 74 },
+  { severity: '7', upTo: 7, score: 66 },
+  { severity: '8', upTo: 8, score: 58 },
+  { severity: '9–10', upTo: 10, score: 40 },
 ]);
 
-/**
- * Maximum slice score compatible with a reported worst defect severity (0–10).
- * Keeps scores honest and prevents high-severity findings from reading as "Target met"
- * or encouraging speculative hardening above the 90–95 clean ceiling.
- */
-export function maxScoreForWorstSeverity(worstSeverity) {
-  if (!Number.isFinite(worstSeverity) || worstSeverity <= 0) return QUALITY_TARGET_MAX;
-  if (worstSeverity <= 3) return 89;
-  if (worstSeverity <= 6) return 82;
-  if (worstSeverity <= 8) return 68;
-  return 45;
+/** The table's score for a worst open severity (0–10); `null` when the severity is unknown. */
+export function scoreForWorstSeverity(severity) {
+  if (!Number.isFinite(severity)) return null;
+  return QUALITY_SCORE_BANDS.find(({ upTo }) => severity <= upTo)?.score ?? null;
 }
+
+/**
+ * Audit key suffix of an issue that holds only polish (`<!-- portos-audit:<category>:polish -->`).
+ * Such an issue can stay open without holding a score down.
+ */
+export const POLISH_AUDIT_KEY = 'polish';
 
 // Fold scheduled work into domains. Historical measurements retain their original series IDs.
 export const CONSOLIDATED_AUDIT_DOMAINS = Object.freeze({

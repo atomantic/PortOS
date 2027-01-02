@@ -16,7 +16,8 @@ import { tryReadFile } from '../lib/jsonIo.js';
 import { CONSOLIDATED_AUDIT_DOMAINS } from '../lib/auditDomains.js';
 import { isFileIssuesMode, normalizeAuditTaskType } from '../lib/auditCatalog.js';
 import { PR_COMPLETIONS, resolvePrCompletion } from '../lib/prDisposition.js';
-import { AUDIT_FRESHNESS_MS, evaluateAuditQualityReport, parseAuditSlice, qualityRunScore, qualityWorstSeverity, summarizeAppQuality, buildAppQualityHistory, dailyQualityRecords } from '../lib/auditQuality.js';
+import { AUDIT_FRESHNESS_MS, evaluateAuditQualityReport, followTrackedFindings, parseAuditSlice, qualityScore, qualityWorstSeverity, summarizeAppQuality, buildAppQualityHistory, dailyQualityRecords } from '../lib/auditQuality.js';
+import { createScanFollower } from '../lib/laneHealth.js';
 import { collectAppQuality, collectAppsQualityBatch, qualityRecord, readQualityRecords, readReleaseQuality } from './appQualityFederation.js';
 import { toPgJson } from '../lib/pgJson.js';
 
@@ -84,11 +85,21 @@ export async function readRecentAuditSlices(appId, taskType, deps = {}) {
   );
   return result.rows.map(row => {
     const report = row.report; // jsonb column, already parsed by pg
-    const score = qualityRunScore(report);
+    const score = qualityScore(report);
     const worstSeverity = qualityWorstSeverity(report);
     return { assessedAt: new Date(row.assessed_at).toISOString(), slice: row.slice, sliceScore: Number.isFinite(score) ? score : null,
       worstSeverity: Number.isFinite(worstSeverity) ? worstSeverity : null };
   });
+}
+
+/** Follow the tracker for the scans that left findings, and say as `tracker` how old that read is; none left, no read. */
+async function followTracker(app, quality, readLaneIssues) {
+  const scans = quality.categories.flatMap(category => (category.window.left || []).map(scan => Date.parse(scan.assessedAt)));
+  if (!scans.length) return quality;
+  const read = await readLaneIssues(app, { after: Math.max(...scans) })
+    .catch(() => ({ ok: false, failedAt: new Date().toISOString() }));
+  return { ...followTrackedFindings(quality, read.ok ? createScanFollower(read) : () => ({ status: 'unknown' })),
+    tracker: { readAt: read.ok ? read.fetchedAt : null, failedAt: read.failedAt ?? null, refreshing: read.refreshing === true } };
 }
 
 /**
@@ -96,6 +107,8 @@ export async function readRecentAuditSlices(appId, taskType, deps = {}) {
  * @param {object} [deps] - Injectable seams. `resolveApplicability(app)` →
  *   `{ [category]: reason }` adds repository-scan applicability; only the
  *   single-app detail read passes it, so a list read never walks N checkouts.
+ *   `readLaneIssues(app, { after })` (`appLaneHealth.js`) lets scores follow the
+ *   tracker; without it each score is what the newest scan left.
  */
 export async function enrichAppsWithQuality(apps, deps = {}) {
   if (!apps.length) return apps;
@@ -139,17 +152,16 @@ export async function enrichAppsWithQuality(apps, deps = {}) {
     }
   }
   const failedPeerPull = { records: [], federation: { failed: true } };
-  return apps.map((app, index) => {
+  return Promise.all(apps.map(async (app, index) => {
+    if (!result) return { ...app, quality: { ...summarizeAppQuality(), unavailable: true } };
     const peerQuality = shared?.[index] || failedPeerPull;
-    const inapplicable = applicability[index];
-    return { ...app,
-      quality: result ? { ...summarizeAppQuality(dailyQualityRecords([
-        ...(rowsByApp.get(app.id) || []),
-        ...peerQuality.records, ...releases[index],
-      ]), now, { inapplicable }), federation: peerQuality.federation }
-        : { ...summarizeAppQuality(), unavailable: true },
-    };
-  });
+    const scanned = summarizeAppQuality(dailyQualityRecords([
+      ...(rowsByApp.get(app.id) || []),
+      ...peerQuality.records, ...releases[index],
+    ]), now, { inapplicable: applicability[index] });
+    const quality = deps.readLaneIssues ? await followTracker(app, scanned, deps.readLaneIssues) : scanned;
+    return { ...app, quality: { ...quality, federation: peerQuality.federation } };
+  }));
 }
 
 /** Takes the full app record: the repo path is what locates a managed app's `.quality.json`. */
