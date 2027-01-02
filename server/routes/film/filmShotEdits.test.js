@@ -9,6 +9,7 @@ import { framingAt, splitFraming } from '../../lib/film/filmFrame.js';
 import {
   approveFilmTake, filmScript, insertFilmShotAfter, mergeFilmShot, moveFilmShotCut, planFilmShotMove, removeFilmShot, setFilmShotLength, splitFilmShot,
 } from '../../lib/film/filmScript.js';
+import { filmSubtitles } from '../../lib/film/filmSubtitles.js';
 import { filmShotSplit, splitShotFinishing } from '../../lib/film/shotSplitCarry.js';
 import { filmShotEditsSchema } from '../../lib/film/shotEditsValidation.js';
 
@@ -334,6 +335,26 @@ describe('Film shot edits', () => {
     expect(await ids([split])).toEqual(['cabin-4']);
     const { finishing, previz } = await read();
     expect(Object.keys(finishing?.shots ?? previz.shots)).toEqual(['cabin', 'cabin-2', 'cabin-3', 'cabin-4']);
+  });
+
+  it('lists a recording under the shot that plays at its time when a cut moves past it and back (#28737)', async () => {
+    const body = '[[SHOT a 5s]]\nADA\nHello there.\n\n[[SHOT b 9s]]\nBEN\nGood night.\n';
+    const cue = (id, anchorShotId, anchorAtSec, offsetSec) => ({
+      id, role: 'voiceover', filename: `${id}.wav`, label: id, offsetSec, gain: 1, muted: false, durationSec: 1.5, anchorShotId, anchorAtSec,
+    });
+    // The bell was placed after the end of its shot, so it stays with that shot.
+    const tracks = [cue('ada', 'a', 0, 1), cue('ben', 'b', 5, 0.4), { ...cue('bell', 'a', 0, 8), role: 'effects' }];
+    const { read, edit } = await film({ body, tracks });
+    const subtitles = ({ body: text, soundtrack }) => filmSubtitles(filmScript(text).scenes, { tracks: soundtrack.tracks, voices: {} }).text;
+    const before = await read();
+    expect(subtitles(before)).toMatch(/00:00:01,000 --> 00:00:02,500\nHello there\.\n\n2\n00:00:05,400 --> 00:00:06,900\nGood night\./);
+
+    const cut = (atSec) => ({ op: 'move-cut', shotId: 'b', edge: 'start', atSec });
+    expect((await edit([cut(7)])).status).toBe(200);
+    expect((await read()).soundtrack.tracks).toEqual([tracks[0], { ...tracks[1], anchorShotId: 'a', anchorAtSec: 0, offsetSec: 5.4 }, tracks[2]]);
+    expect((await edit([cut(5)])).status).toBe(200);
+    const after = await read();
+    expect([after.body, after.soundtrack.tracks, subtitles(after)]).toEqual([body, tracks, subtitles(before)]);
   });
 
   it('says what an edit could not keep', async () => {

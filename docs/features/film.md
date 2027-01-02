@@ -172,10 +172,11 @@ which holds the position at that moment. The same holds for a length typed in th
 Script panel, once the script is saved, and for a length set by a credits card.
 PortOS names the shot when marks move to its edge.
 
-The spoken lines of the later shot, and a sound cue placed at it, also keep their
-time in the film. When the cut moves past the cue, the cue is then listed under
-the shot that now plays at that time. Moving, adding or removing a whole shot
-still moves its lines and cues with it.
+The spoken lines of the later shot, and the sound cues placed at either shot, also
+keep their time in the film. When the cut moves past a cue, earlier or later, the
+cue is then listed under the shot that now plays at that time. A cue that started
+after the end of its own shot before the move keeps that shot. Moving, adding or
+removing a whole shot still moves its lines and cues with it.
 
 To keep just the frames a shot plays, preview a saved clip, drag the highlighted
 source window and click **Trim to new take** beside the cut times. The new clip
