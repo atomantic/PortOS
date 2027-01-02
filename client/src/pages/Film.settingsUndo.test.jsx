@@ -1,0 +1,305 @@
+// Undo and Redo of shot settings (#28323): looks, crops, speed, transitions, effects and text are in the one list with the
+// script edits. A stand-in for the server keeps what each save sends.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { activeVersion, draft, editShot, errorAlert, kodakTile, openFilm, openPanel, openShotEditor, panel, pushWorkChanged, saveScript, settleFilm, shotEditor, slotsSaved, stepShot, switchVersion } from '../test/filmPageMocks.jsx';
+import { getWritersRoomWork, saveWritersRoomDraft, setWritersRoomActiveDraft } from '../services/apiWritersRoom.js';
+import { saveWritersRoomFinishing } from '../services/apiFilm.js';
+import { filmLookPreset } from '../lib/filmLook.js';
+import toast from '../components/ui/Toast';
+
+const timeline = vi.hoisted(() => ({ props: null }));
+vi.mock('../components/musicVideo/shot/ShotTimeline', () => ({ default: (props) => { timeline.props = props; return null; } }));
+
+const SCRIPT = draft.activeDraftBody.replace('[[TAKE pier.png | Frame]]\n', '');
+const look = (values) => ({ ...filmLookPreset('kodak-vision3-500t'), ...values, preset: 'custom' });
+let stored;
+let revision;
+
+const conflict = () => Object.assign(new Error('Finishing changed elsewhere.'), { status: 409 });
+function serve(shots = {}) {
+  revision = 0;
+  stored = { body: SCRIPT, hash: 'h0', finishing: { revision: 'f0', filmLook: null, shots } };
+  getWritersRoomWork.mockImplementation(async () => structuredClone({ ...draft, activeDraftBody: stored.body, activeDraftVersionId: 'one',
+    drafts: [{ id: 'one', label: 'First', contentHash: stored.hash, finishing: stored.finishing }, { id: 'two', label: 'Second', contentHash: 'h-two' }] }));
+  saveWritersRoomDraft.mockImplementation(async (id, body) => {
+    Object.assign(stored, { body, hash: `h${++revision}` });
+    return getWritersRoomWork(id);
+  });
+  saveWritersRoomFinishing.mockImplementation(async (_id, _draftId, { baseRevision, ...finishing }) => {
+    if (baseRevision !== stored.finishing.revision) throw conflict();
+    stored.finishing = { ...structuredClone(finishing), revision: `f${++revision}` };
+    return structuredClone(stored.finishing);
+  });
+}
+/** A change that another page or an agent saved. */
+const changeElsewhere = (finishing) => {
+  stored.finishing = { ...stored.finishing, ...finishing, revision: `elsewhere-${++revision}` };
+};
+const settled = async () => { await slotsSaved(); await settleFilm(); };
+const openShot = async (shots) => { serve(shots); await openFilm(undefined, '/film/example/shot/pier'); };
+// The clock moves between edits, so that only the steps of one gesture join.
+let now = 0;
+const later = (ms = 5000) => { now += ms; };
+const edit = async (patch, id = 'pier') => {
+  later();
+  await act(async () => { timeline.props.onEditShot(id, patch); });
+  await settled();
+};
+const key = async (init, target = window) => {
+  await act(async () => { target.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', metaKey: true, bubbles: true, ...init })); });
+  await settleFilm();
+};
+const undo = async () => { await key(); await settled(); };
+const redo = async () => { await key({ shiftKey: true }); await settled(); };
+const pier = () => stored.finishing.shots.pier;
+const undoButton = (scope = shotEditor()) => scope.queryByRole('button', { name: 'Undo' });
+const announced = () => screen.getByRole('status', { name: 'Undo status' });
+
+describe('Film undo of shot settings (#28323)', () => {
+  beforeEach(() => {
+    now = Date.now();
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
+    vi.spyOn(toast, 'error');
+  });
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+    for (const mock of [getWritersRoomWork, saveWritersRoomDraft, saveWritersRoomFinishing]) mock.mockReset();
+  });
+
+  it('takes back a look, crop, speed, transition and glitch in reverse order, makes them again, and saves each step', async () => {
+    const before = { clipVolume: 0.5, glitches: [{ atSec: 1, style: 'glitch', strength: 0.3 }] };
+    await openShot({ pier: before });
+    const states = [before];
+    for (const patch of [
+      { filmLook: look({ grain: 0.4 }) }, { framing: { fit: 'crop', x: 20, y: 50 } }, { speedFps: 12 }, { transitionOut: 'fade' }, { glitches: null },
+    ]) {
+      await edit(patch);
+      states.push(structuredClone(pier()));
+    }
+    expect(states.at(-1)).toMatchObject({ speedFps: 12, transitionOut: 'fade', framing: { x: 20 }, filmLook: { grain: 0.4 } });
+    expect(states.at(-1)).not.toHaveProperty('glitches');
+    for (const state of states.slice(0, -1).reverse()) {
+      await undo();
+      expect(pier()).toEqual(state);
+    }
+    expect(announced()).toHaveTextContent('Undid Change look of shot pier');
+    for (const state of states.slice(1)) {
+      await redo();
+      expect(pier()).toEqual(state);
+    }
+    expect(announced()).toHaveTextContent('Redid Change glitches of shot pier');
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it('names the newest change on the shot editor’s Undo button, and makes one step of a drag or of quick clicks', async () => {
+    await openShot({ pier: { clipVolume: 0.2 } });
+    const editor = openShotEditor();
+    fireEvent.click(editor.getByRole('button', { name: 'Approve' }));
+    await settled();
+    const take = undoButton().title;
+    later();
+    const faster = editor.getByRole('button', { name: 'Play clip faster' });
+    for (let click = 0; click < 10; click += 1) {
+      fireEvent.click(faster);
+      later(200);
+    }
+    await settled();
+    expect(pier().speedFps).toBe(10);
+    expect(undoButton().title).toBe('Change speed of shot pier');
+
+    later();
+    const sound = editor.getByRole('slider', { name: /Clip sound/ });
+    for (const value of ['40', '80', '150']) fireEvent.change(sound, { target: { value } });
+    // The drag is not a change yet, so Undo still names the last one.
+    expect(undoButton().title).toBe('Change speed of shot pier');
+    fireEvent.pointerUp(sound);
+    await settled();
+    expect(pier().clipVolume).toBe(1.5);
+    expect(undoButton().title).toBe('Change clip volume of shot pier');
+
+    fireEvent.click(undoButton());
+    await settled();
+    expect(pier()).toEqual({ clipVolume: 0.2, speedFps: 10 });
+    fireEvent.click(undoButton());
+    await settled();
+    expect(pier()).toEqual({ clipVolume: 0.2 });
+    expect(undoButton().title).toBe(take);
+  });
+
+  it('keeps clicks that are more than a second apart, or that follow an Undo, as their own steps', async () => {
+    await openShot();
+    await edit({ speedFps: 1 });
+    await edit({ speedFps: 2 });
+    await undo();
+    expect(pier()).toEqual({ speedFps: 1 });
+    await act(async () => { timeline.props.onEditShot('pier', { speedFps: 3 }); });
+    await settled();
+    await undo();
+    expect(pier()).toEqual({ speedFps: 1 });
+  });
+
+  it('keeps the order of a setting and a script edit, and the setting’s Undo after Save script', async () => {
+    serve();
+    await openFilm(undefined, '/film/example/script/pier');
+    await edit({ transitionIn: 'fade' });
+    later();
+    await act(async () => { timeline.props.onSplitShot('pier', 2); });
+    await waitFor(() => expect(stored.body).toContain('pier-2'));
+    await settled();
+    await undo();
+    await waitFor(() => expect(stored.body).toBe(SCRIPT));
+    expect(pier()).toEqual({ transitionIn: 'fade' });
+    await undo();
+    expect(pier()).toBeUndefined();
+    await redo();
+    expect(pier()).toEqual({ transitionIn: 'fade' });
+
+    // Typing blocks the script edits only, and saving it clears them only.
+    fireEvent.change(editShot(), { target: { value: 'A boat sails.' } });
+    await key();
+    await waitFor(() => expect(pier()).toBeUndefined());
+    await key({ shiftKey: true });
+    await waitFor(() => expect(pier()).toEqual({ transitionIn: 'fade' }));
+    saveScript();
+    await waitFor(() => expect(stored.body).toContain('A boat sails.'));
+    await settled();
+    await undo();
+    expect(pier()).toBeUndefined();
+    expect(stored.body).toContain('A boat sails.');
+  });
+
+  it('leaves Cmd+Z in a text field to the field', async () => {
+    serve();
+    await openFilm(undefined, '/film/example/script/pier');
+    await edit({ speedFps: 6 });
+    await key({}, editShot());
+    await settled();
+    expect(pier()).toEqual({ speedFps: 6 });
+  });
+
+  it('does not overwrite later changes from elsewhere, and steps over an entry they replaced', async () => {
+    await openShot();
+    await edit({ mirror: true });
+    await edit({ speedFps: 12 });
+    changeElsewhere({ shots: { pier: { mirror: true, speedFps: 20, transitionOut: 'fade' } } });
+    await pushWorkChanged({ draftId: 'one', part: 'finishing' });
+    await settled();
+    expect(undoButton(openShotEditor()).title).toBe('Change mirroring of shot pier');
+    await undo();
+    expect(pier()).toEqual({ speedFps: 20, transitionOut: 'fade' });
+  });
+
+  it('does not touch another shot when the changed shot has left the script', async () => {
+    await openShot({ cabin: { speedFps: 3 } });
+    await edit({ speedFps: 12 });
+    stored.body = SCRIPT.replace(/\[\[SHOT pier[^]*?(?=INT\. CABIN)/, '');
+    stored.hash = 'elsewhere';
+    await pushWorkChanged({ draftId: 'one', part: 'body' });
+    await settled();
+    await undo();
+    expect(stored.finishing.shots).toEqual({ cabin: { speedFps: 3 } });
+    expect(stored.body).not.toContain('pier');
+  });
+
+  it('does not bring back settings of a removed shot that were dropped for good', async () => {
+    await openShot({ pier: { transitionOut: 'fade' } });
+    stepShot('next');
+    await edit({ speedFps: 5 }, 'cabin');
+    await edit({ transitionOut: null });
+    await edit({ mirror: true });
+    stored.body = SCRIPT.replace(/\[\[SHOT pier[^]*?(?=INT\. CABIN)/, '');
+    stored.hash = 'elsewhere';
+    await pushWorkChanged({ draftId: 'one', part: 'body' });
+    await settled();
+    openPanel('effects');
+    fireEvent.click(panel('effects').getByRole('button', { name: 'Remove them' }));
+    await settled();
+    await undo();
+    expect(stored.finishing.shots).toEqual({});
+  });
+
+  it('keeps a change whose save failed on the list, and saves the state from before it on Undo', async () => {
+    await openShot({ pier: { mirror: true } });
+    saveWritersRoomFinishing.mockRejectedValueOnce(new Error('Disk full'));
+    const editor = openShotEditor();
+    fireEvent.click(editor.getByRole('button', { name: 'Play clip faster' }));
+    await waitFor(() => expect(errorAlert(shotEditor())).toHaveTextContent('Disk full'));
+    expect(stored.finishing.shots).toEqual({ pier: { mirror: true } });
+    expect(undoButton().title).toBe('Change speed of shot pier');
+    fireEvent.click(undoButton());
+    await settled();
+    expect(shotEditor().getByTestId('clip-speed-readout')).toHaveTextContent('24 fps');
+    expect(pier()).toEqual({ mirror: true });
+    expect(undoButton()).toBeNull();
+
+    // A failed save of the Undo itself shows the undone state, and Redo makes the change again.
+    await edit({ transitionIn: 'fade' });
+    saveWritersRoomFinishing.mockRejectedValueOnce(new Error('Disk full'));
+    await key();
+    await waitFor(() => expect(errorAlert(shotEditor())).toHaveTextContent('Disk full'));
+    expect(shotEditor().getByRole('button', { name: 'Redo' }).title).toBe('Change transition of shot pier');
+    fireEvent.click(within(errorAlert(shotEditor())).getByRole('button', { name: /Retry/ }));
+    await settled();
+    expect(pier()).toEqual({ mirror: true });
+    await redo();
+    expect(pier()).toEqual({ mirror: true, transitionIn: 'fade' });
+  });
+
+  it('forgets the settings changes when a save is refused because another page changed them', async () => {
+    await openShot();
+    await edit({ mirror: true });
+    changeElsewhere({ shots: { pier: { mirror: true, speedFps: 20 } } });
+    await edit({ speedFps: 12 });
+    await waitFor(() => expect(toast.error).toHaveBeenCalledOnce());
+    await settled();
+    expect(undoButton(openShotEditor())).toBeNull();
+    await undo();
+    expect(pier()).toEqual({ mirror: true, speedFps: 20 });
+  });
+
+  it('forgets the settings changes of a version when another one is opened', async () => {
+    await openShot();
+    await edit({ mirror: true });
+    const saves = saveWritersRoomFinishing.mock.calls.length;
+    setWritersRoomActiveDraft.mockImplementationOnce(async (id) => ({ ...await getWritersRoomWork(id), activeDraftVersionId: 'two' }));
+    switchVersion('Second');
+    await waitFor(() => expect(activeVersion()).toHaveTextContent('Second'));
+    await undo();
+    expect(saveWritersRoomFinishing).toHaveBeenCalledTimes(saves);
+    expect(undoButton(openShotEditor())).toBeNull();
+    await settleFilm();
+  });
+
+  it('undoes the film look and the frame with the button in the Film look panel', async () => {
+    await openShot();
+    openPanel('look');
+    fireEvent.click(kodakTile());
+    await settled();
+    expect(stored.finishing.filmLook.preset).toBe('kodak-vision3-500t');
+    later();
+    fireEvent.change(panel('look').getByLabelText('Aspect'), { target: { value: '2.39:1' } });
+    await settled();
+    expect(undoButton(panel('look')).title).toBe('Change project frame');
+    fireEvent.click(undoButton(panel('look')));
+    await settled();
+    expect(stored.finishing.frame).toBeUndefined();
+    expect(undoButton(panel('look')).title).toBe('Change film look');
+    fireEvent.click(undoButton(panel('look')));
+    await settled();
+    expect(stored.finishing.filmLook).toBeNull();
+    fireEvent.click(panel('look').getByRole('button', { name: 'Redo' }));
+    await settled();
+    expect(stored.finishing.filmLook.preset).toBe('kodak-vision3-500t');
+  });
+
+  it('does not count a saved prompt as a step', async () => {
+    await openShot();
+    await edit({ prompt: 'Rain on the pier.' });
+    expect(undoButton(openShotEditor())).toBeNull();
+    await edit({ motionMode: true, motionPrompt: 'The rain eases.' });
+    await undo();
+    expect(pier()).toEqual({ prompt: 'Rain on the pier.', motionPrompt: 'The rain eases.' });
+  });
+});

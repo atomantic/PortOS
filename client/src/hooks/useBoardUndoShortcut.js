@@ -2,8 +2,8 @@
 import { useEffect } from 'react';
 import { isMac } from '../lib/platform.js';
 
-// A slider keeps the focus after a drag, and a color field after its picker closes. Neither takes typing.
-const isTypingTarget = (el) => !!el && (el.isContentEditable || (['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName) && !['range', 'color'].includes(el.type)));
+// A slider keeps the focus after a drag, a color field after its picker closes, and a list or checkbox after a choice. None takes typing.
+const isTypingTarget = (el) => !!el && (el.isContentEditable || el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && !['range', 'color', 'checkbox', 'radio'].includes(el.type)));
 
 /**
  * Cmd/Ctrl+Z undoes the last board/timeline edit, unless focus is in a text field
