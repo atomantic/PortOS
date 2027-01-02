@@ -1,8 +1,9 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
 import {
-  isGoodReference, isSheetMedia, isPlateMedia, isReferenceTabMedia, lookIdOf,
+  isGoodReference, isSheetMedia, isPlateMedia, isReferenceTabMedia, lookIdOf, usageSummary,
 } from './creativeLibraries.js';
+import { REF_KINDS, STORED_ID_USAGE_KINDS } from '../../../server/lib/catalog/catalogRefKinds.js';
 
 describe('creativeLibraries', () => {
   describe('isGoodReference', () => {
@@ -51,5 +52,11 @@ describe('creativeLibraries', () => {
       expect(isReferenceTabMedia({ role: 'design:r1:0', library: { likeness: false } })).toBe(false);
       expect(isReferenceTabMedia({ role: 'design:r1:0', library: { guide: true } })).toBe(true);
     });
+  });
+});
+
+describe('usageSummary', () => {
+  it.each([...REF_KINDS, ...STORED_ID_USAGE_KINDS])('has a label for %s', (kind) => {
+    expect(usageSummary({ [kind]: 2 })).toMatch(/^2 \S/);
   });
 });

@@ -121,6 +121,9 @@ const USAGE_LABELS = [
   ['series', 'series', 'series'],
   ['issue', 'issue', 'issues'],
   ['work', 'work', 'works'],
+  ['production-film', 'film', 'films'],
+  ['creative-commission', 'commission', 'commissions'],
+  ['world-project', '3D world', '3D worlds'],
 ];
 
 // "1 universe · 2 videos" from the list endpoint's per-kind link counts.
