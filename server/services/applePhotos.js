@@ -148,6 +148,7 @@ export async function readPhotosAlbum(albumId, { signal } = {}) {
 
 /** Export one or more items into the empty folder `dir` and return full paths of written files. */
 export async function exportPhotosItems(itemIds, dir, { mode = 'rendered', signal } = {}) {
+  if (!itemIds.length) return [];
   await runPhotosScript(EXPORT_ITEMS, [dir, mode, ...itemIds], { timeoutMs: EXPORT_TIMEOUT_MS, signal });
   return (await readdir(dir)).filter((file) => !file.startsWith('.')).map((file) => join(dir, file));
 }
@@ -172,7 +173,7 @@ export async function isPhotosSandboxExhausted({ signal } = {}) {
   if (!applePhotosSupported()) return false;
   try {
     const { code, stdout } = await runCliBounded('/usr/bin/log', [
-      'show', '--last', '30s', '--style', 'compact',
+      'show', '--last', '10s', '--style', 'compact',
       '--predicate', 'process == "Photos" AND eventMessage CONTAINS "sandbox_extension_consume failed: 12"',
     ], { timeoutMs: 5_000, signal });
     return code === 0 && stdout.includes('sandbox_extension_consume failed: 12');
