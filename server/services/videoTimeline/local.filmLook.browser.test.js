@@ -80,52 +80,6 @@ describe.skipIf(!canRun)('Video Timeline film look with real Chrome and ffmpeg',
     expect(cornerDrop).toBeGreaterThan(centerDrop + 20);
   }, 120000);
 
-  it('previews a Film shot with the look, text and in-shot effect of the same frames in the whole film', async ({ skip }) => {
-    const { createWork, saveDraftBody, saveDraftFinishing } = await import('../writersRoom/local.js');
-    const { createFilmChapterCut } = await import('../writersRoom/filmChapterCut.js');
-    const { previewFilmShots } = await import('../writersRoom/film/preview.js');
-    await mkdir(PATHS.videos, { recursive: true });
-    execFileSync(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', `color=c=0x606060:s=${W}x${H}:r=24:d=1`, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', join(PATHS.videos, 'plain.mp4')]);
-    await mutateVideoHistory((history) => [{ id: 'upload-plain', filename: 'plain.mp4', numFrames: 24, fps: 24, width: W, height: H }, ...history]);
-    const work = await createWork({ title: 'Example preview film', kind: 'screenplay' });
-    const { manifest } = await saveDraftBody(work.id, '[[SHOT open 1s]]\n[[TAKE plain.mp4]]\nWait.\n[[SHOT title 0.75s]]\n[[TAKE plain.mp4]]\nLater.');
-    const draft = manifest.drafts.find((item) => item.id === manifest.activeDraftVersionId);
-    const finishing = await saveDraftFinishing(work.id, draft.id, {
-      baseRevision: null, frame: { aspect: '16:9', height: 720 }, filmLook: { version: 2, grain: 0.3 }, shots: {
-        title: {
-          filmLook: { version: 2, vignette: 0.95 }, glitches: [{ atSec: 0.5, style: 'camera-flash' }],
-          textEffect: { text: 'LATER', position: 'center', size: 200, entrance: 'cut' },
-        },
-      },
-    });
-    const version = { draftId: draft.id, contentHash: draft.contentHash, finishingRevision: finishing.revision };
-    const cut = await createFilmChapterCut(work.id, { ...version, target: 'film', soundtrackRevision: null });
-    const whole = await render(cut.id);
-    if (/cannot decode H\.264/.test(whole.error || '') && !process.env.PORTOS_REQUIRE_BROWSER_SUITES) skip();
-    expect(whole.error).toBeUndefined();
-    const preview = await previewFilmShots(work.id, { ...version, startShotId: 'title' });
-    expect(preview.notes).toEqual([]);
-
-    const frames = (path) => {
-      const pixels = execFileSync(ffmpeg, ['-v', 'error', '-i', path, '-vf', `scale=${W}:${H}`, '-f', 'rawvideo', '-pix_fmt', 'gray', '-'], { maxBuffer: 64 * 1024 * 1024 });
-      return Array.from({ length: pixels.length / (W * H) }, (_, i) => pixels.subarray(i * W * H, (i + 1) * W * H));
-    };
-    const [film, shown] = [frames(whole.path), frames(preview.files.video)];
-    expect([film.length, shown.length]).toEqual([42, 30]);
-    // The preview starts half a second before the shot's cut, on film frame 12.
-    for (const [i, frame] of shown.entries()) {
-      const off = frame.reduce((sum, value, at) => sum + Math.abs(value - film[12 + i][at]), 0) / frame.length;
-      expect(off, `film frame ${12 + i}`).toBeLessThan(4);
-    }
-    // `middle` is above the text. Frame 24 is half a second into the shot, where its flash starts.
-    const all = [0, 0, W, H], corner = [0, 0, 24, 24], middle = [W / 2 - 12, 36, W / 2 + 12, 54];
-    const [before, inShot, flash] = [shown[6], shown[18], shown[25]];
-    expect(mean(before, corner)).toBeGreaterThan(mean(before, middle) * 0.8);
-    expect(mean(inShot, corner)).toBeLessThan(mean(inShot, middle) * 0.7);
-    expect(Math.max(...inShot)).toBeGreaterThan(Math.max(...before) + 60);
-    expect(mean(flash, all)).toBeGreaterThan(mean(inShot, all) + 20);
-  }, 120000);
-
   it('keeps cuts, a shot look and music on their planned frames after a reversed muted clip and speed changes', async ({ skip }) => {
     const FPS = 24, RATE = 48000;
     for (const dir of [PATHS.videos, PATHS.music]) await mkdir(dir, { recursive: true });

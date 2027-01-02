@@ -188,8 +188,9 @@ export async function planFilmPreview(workId, { startShotId, endShotId = startSh
   const offsetSec = (origin + windowStart) / fps;
 
   const shownIds = new Set(asked.shotIds);
+  const ids = cuts.flatMap((part) => part.shotIds);
   const drawn = timelineRenderNotes(built.notes, {
-    project: { source: { kind: 'film' }, segments: cuts.flatMap((part) => part.shotIds).map((id) => ({ placementId: `shot-${id}` })) },
+    project: { source: { kind: 'film' }, segments: lanes.map((segment, index) => ({ ...segment, placementId: `shot-${ids[index]}` })) },
     segments, bounds: frameBounds, fps,
   }).filter((note) => [...note.matchAll(NOTE_SHOT)].some(([, id]) => shownIds.has(id)));
 

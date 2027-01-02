@@ -185,7 +185,8 @@ it('answers an unchanged preview from its saved files, for any version, and draw
 
 it('leaves out a neighbour that cannot be drawn and says so, with the effects the render does not draw', async () => {
   const { preview } = await film({ body: script([['a', 5], ['b', 5], ['c', 3], ['d', 5, '']]), shots: {
-    b: { cutEffect: { style: 'beat-toggle' } }, c: { cutEffect: { style: 'fade-black', overlapSec: 2 } },
+    b: { cutEffect: { style: 'beat-toggle' } },
+    c: { cutEffect: { style: 'fade-black', overlapSec: 2 }, glitches: [{ atSec: 4, style: 'camera-flash' }] },
   } });
   const response = await preview();
   expect(response.status, JSON.stringify(response.body)).toBe(200);
@@ -195,6 +196,7 @@ it('leaves out a neighbour that cannot be drawn and says so, with the effects th
   expect(response.body.notes).toEqual([
     'Shot d is left out of this preview, so its cut shows without it: Shot d has no saved take.',
     'Shot b: the beat toggle into shot c is preview-only, so it plays as a cut.',
+    'Shot c: the camera-flash effect at 4 s starts after the shot ends (3 s), so it is not drawn.',
   ]);
   // The same gap in the shot itself is an error.
   expect((await preview({ startShotId: 'd' })).status).toBe(422);
