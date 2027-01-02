@@ -11,7 +11,7 @@ import { abortSignalFromResponse } from '../../lib/requestAbort.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import { emptyQuerySchema } from '../../lib/queryValidation.js';
 import { filmShotTestSchema, filmShotTestSuggestSchema, shotTestRecordSchema } from '../../lib/shotTest/shotTestValidation.js';
-import { writersRoomFilmStillsSchema, writersRoomFilmStillCheckSchema, writersRoomFilmClipsSchema, writersRoomFilmStartFrameSchema, writersRoomFilmLoopSchema, writersRoomFilmNextFrameSchema, writersRoomFilmTradeFramesSchema, writersRoomFilmTreatmentPreviewSchema, writersRoomFilmTreatmentSchema, filmIngredientRatingSchema, filmVersionChangesQuerySchema, writersRoomFinishingPatchSchema } from '../../lib/writersRoomValidation.js';
+import { writersRoomFilmStillsSchema, writersRoomFilmStillCheckSchema, writersRoomFilmClipsSchema, writersRoomFilmStartFrameSchema, writersRoomFilmLoopSchema, writersRoomFilmNextFrameSchema, writersRoomFilmTradeFramesSchema, writersRoomFilmTreatmentPreviewSchema, writersRoomFilmTreatmentSchema, filmIngredientRatingSchema, filmVersionChangesQuerySchema, filmShotListQuerySchema, writersRoomFinishingPatchSchema } from '../../lib/writersRoomValidation.js';
 import { writersRoomSoundtrackSchema, writersRoomFinishingSchema, filmVoiceLinesRenderSchema } from '../../lib/pipeline/pipelineValidation.js';
 import { elevenLabsReadSchema } from '../../lib/film/soundtrack/elevenLabsValidation.js';
 import { filmCuePreviewSchema, filmCueActionSchema, filmVoiceReadSchema } from '../../lib/film/soundtrack/cueGenerationValidation.js';
@@ -55,7 +55,13 @@ router.get('/works/:id/versions/:draftId/changes', asyncHandler(async (req, res)
   res.json(await getFilmVersionChanges(req.params.id, req.params.draftId, query));
 }));
 
-router.put('/works/:id/film/credits-shot', asyncHandler(async (req, res) => {
+router.get('/works/:id/versions/:draftId/shots', asyncHandler(async (req, res) => {
+  const query = validateRequest(filmShotListQuerySchema, req.query);
+  const { getFilmShotList } = await import('../../services/writersRoom/film/versionChanges.js');
+  res.json(await getFilmShotList(req.params.id, req.params.draftId, query));
+}));
+
+router.put('/works/:id/film/credits-shot',asyncHandler(async (req, res) => {
   const input = validateRequest(filmCreditsShotSchema, req.body);
   const signal = abortSignalFromResponse(res);
   const { saveFilmCreditsShot } = await import('../../services/writersRoom/filmCredits.js');
