@@ -2,7 +2,7 @@
 import {
   TITLE_CARD_DEFAULTS, TITLE_CARD_FONTS, TITLE_CARD_LIMITS, TITLE_CARD_POSITIONS,
 } from '../musicVideo/musicVideoTitleCard.js';
-import { isWholeShotSignal } from '../musicVideo/signalTuning.js';
+import { isWholeShotSignal, MUSIC_VIDEO_SHOT_GLITCH_LIMIT } from '../musicVideo/signalTuning.js';
 import { activeTitleVersion, normalizeTitleDesign } from './title/titleDesign.js';
 
 // How the text arrives and leaves. `cut` shows or hides it at once.
@@ -125,9 +125,13 @@ export function shotTextCard(effect, startSec, endSec) {
  */
 export function splitShotText(effect, firstSec) {
   if (!effect || !((effect.startSec ?? 0) >= firstSec)) return [effect, undefined];
-  const shift = (sec) => Math.round((sec - firstSec) * 1000) / 1000;
-  return [undefined, { ...effect, startSec: shift(effect.startSec), ...(effect.endSec == null ? {} : { endSec: shift(effect.endSec) }) }];
+  return [undefined, shiftShotText(effect, -firstSec)];
 }
+
+const shiftSec = (sec, bySec) => Math.round((sec + bySec) * 1000) / 1000;
+const shiftShotText = (effect, bySec) => effect && {
+  ...effect, startSec: shiftSec(effect.startSec ?? 0, bySec), ...(effect.endSec == null ? {} : { endSec: shiftSec(effect.endSec, bySec) }),
+};
 
 /**
  * The effects of the two halves of a shot split `firstSec` in, as `[first, second]`, for Film and the Video Timeline.
@@ -140,10 +144,31 @@ export function splitShotEffects(effects, firstSec) {
   // Each piece restarts its whole-shot treatment. Its saved timed start is dormant.
   const earlier = glitches.filter((glitch) => isWholeShotSignal(glitch) || glitch.atSec < firstSec);
   const later = glitches.filter((glitch) => isWholeShotSignal(glitch) || glitch.atSec >= firstSec)
-    .map((glitch) => isWholeShotSignal(glitch) ? glitch : { ...glitch, atSec: Math.round((glitch.atSec - firstSec) * 1000) / 1000 });
+    .map((glitch) => isWholeShotSignal(glitch) ? glitch : { ...glitch, atSec: shiftSec(glitch.atSec, -firstSec) });
   const [firstText, secondText] = splitShotText(textEffect, firstSec);
   return [
     { transitionIn, transitionOut: undefined, wipeIn, wipeOut: undefined, cutEffect: undefined, glitches: earlier.length ? earlier : undefined, textEffect: firstText },
     { transitionIn: undefined, transitionOut, wipeIn: undefined, wipeOut, cutEffect, glitches: later.length ? later : undefined, textEffect: secondText },
   ];
+}
+
+/**
+ * The effects of two shots joined into one, the opposite of `splitShotEffects`. `second` starts `firstSec` into the
+ * joined shot, and `keepSecond` says whose shot stays. The way in comes from the first and the way out from the second.
+ * Timed glitches of both stay at their place in the picture, up to the limit; a whole-shot one is the kept shot's only.
+ * The kept shot's text wins; the other's is taken when it has none.
+ */
+export function mergeShotEffects(first, second, firstSec, { keepSecond = false } = {}) {
+  const own = (effects, kept) => (Array.isArray(effects.glitches) ? effects.glitches : []).filter((glitch) => kept || !isWholeShotSignal(glitch));
+  let glitches = [...own(first, !keepSecond),
+    ...own(second, keepSecond).map((glitch) => isWholeShotSignal(glitch) ? glitch : { ...glitch, atSec: shiftSec(glitch.atSec, firstSec) })];
+  if (glitches.length > MUSIC_VIDEO_SHOT_GLITCH_LIMIT) {
+    const startOf = (glitch) => (isWholeShotSignal(glitch) ? 0 : glitch.atSec);
+    glitches = glitches.sort((a, b) => startOf(a) - startOf(b)).slice(0, MUSIC_VIDEO_SHOT_GLITCH_LIMIT);
+  }
+  const laterText = shiftShotText(second.textEffect, firstSec);
+  const textEffect = keepSecond ? laterText ?? first.textEffect : first.textEffect ?? laterText;
+  const { transitionIn, wipeIn } = first;
+  const { transitionOut, wipeOut, cutEffect } = second;
+  return { transitionIn, transitionOut, wipeIn, wipeOut, cutEffect, glitches: glitches.length ? glitches : undefined, textEffect };
 }

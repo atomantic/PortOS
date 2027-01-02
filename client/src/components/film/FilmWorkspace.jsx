@@ -839,7 +839,7 @@ export default function FilmWorkspace({
     editShot(added.sceneId);
   }, [plan.scenes.length, onReplaceBody, editShot]);
   // Merging removes the other shot's SHOT note: its script text joins this shot and its takes become this shot's
-  // alternate takes, so the default take and every later shot's time hold. An ordinary undoable script edit.
+  // alternate takes, so the default take and every later shot's time hold. Its effects join too, and it saves as a split does.
   const mergeShot = useCallback((sceneId, side) => {
     const merged = mergeFilmShot(bodyRef.current, sceneId, side);
     if (merged === null) {
@@ -856,8 +856,14 @@ export default function FilmWorkspace({
       );
       return;
     }
-    onReplaceBody(merged.body, side === 'next' ? 'Merge with next shot' : 'Merge with previous shot');
-    toast.success(`Shot ${merged.removedId} merged into ${sceneId}. Save script to keep it.`);
+    const scenes = filmScript(bodyRef.current).scenes;
+    const index = scenes.findIndex((item) => item.sceneId === sceneId);
+    const [firstSec, secondSec] = scenes.slice(side === 'next' ? index : index - 1).map((item) => item.endSec - item.startSec);
+    const { finishing: liveFinishing } = recoveryLiveRef.current;
+    const settings = liveFinishing.available
+      ? { finishing: liveFinishing.mergeShot({ keptId: sceneId, removedId: merged.removedId, side, firstSec, secondSec }) } : undefined;
+    onReplaceBody(merged.body, side === 'next' ? 'Merge with next shot' : 'Merge with previous shot', { save: true, settings });
+    toast.success(`Shot ${merged.removedId} merged into ${sceneId}.`);
   }, [onReplaceBody]);
   // Removing deletes the shot's note, takes and text (the files stay in the gallery); later shots move up. Undoable.
   const removeShot = useCallback((sceneId) => {

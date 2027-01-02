@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { cleanShotFinishing, pruneShotFinishing, staleShotFinishingIds } from './shotFinishing.js';
 import { FILM_SHOT_PROMPT_MAX, shotFinishingFields, shotFinishingSchema } from './shotEffectsValidation.js';
-import { SHOT_TEXT_LIMITS, splitShotEffects } from './shotText.js';
+import { SHOT_TEXT_LIMITS, mergeShotEffects, splitShotEffects } from './shotText.js';
 import { TUNING_RANGES } from '../musicVideo/signalTuning.js';
 import { BEAT_TOGGLE_OVERLAP } from '../musicVideo/musicVideoCutEffects.js';
 import { CLIP_SPEED_FPS_RANGE } from '../musicVideo/musicVideoLayers.js';
@@ -42,6 +42,36 @@ describe('Film shot prompt in finishing', () => {
     const result = shotFinishingSchema.safeParse({ prompt: 'x'.repeat(FILM_SHOT_PROMPT_MAX + 1) });
     expect(result.success).toBe(false);
     expect(JSON.stringify(result.error.issues)).toContain(`${FILM_SHOT_PROMPT_MAX + 1} characters`);
+  });
+});
+
+describe('mergeShotEffects', () => {
+  const way = { transitionIn: 'glitch', transitionOut: 'fade', wipeIn: 'left', wipeOut: 'right', cutEffect: { style: 'fade-black' } };
+  const whole = { style: 'signal-tune', atSec: 0, wholeShot: true };
+  const glitches = [whole, { style: 'glitch', atSec: 1 }, { style: 'glitch', atSec: 3.25 }];
+  const words = (window) => ({ text: 'Harbour', ...window });
+
+  it.each([
+    ['before', { startSec: 0.5, endSec: 1.5 }], ['across', { startSec: 1.5, endSec: 3 }], ['after', { startSec: 2.5 }],
+  ])('undoes a split with text %s the cut, whichever half is kept', (_name, window) => {
+    const effects = { ...way, glitches, textEffect: words(window) };
+    const [first, second] = splitShotEffects(effects, 2);
+    for (const keepSecond of [false, true]) {
+      const merged = mergeShotEffects(first, second, 2, { keepSecond });
+      expect(merged).toEqual({ ...effects, glitches: expect.arrayContaining(glitches) });
+      expect(merged.glitches).toHaveLength(glitches.length);
+    }
+  });
+
+  it('prefers the kept text and whole-shot glitch and keeps the earliest eight glitches', () => {
+    const first = { textEffect: words({ startSec: 1 }), glitches: [whole, ...[4, 3, 2, 1].map((atSec) => ({ style: 'glitch', atSec }))] };
+    const second = { textEffect: { text: 'Later' }, glitches: [{ ...whole, style: 'signal-tune', tuning: {} }, ...[0, 1, 2, 3].map((atSec) => ({ style: 'glitch', atSec }))] };
+    const merged = mergeShotEffects(first, second, 5, { keepSecond: true });
+    expect(merged.textEffect).toEqual({ text: 'Later', startSec: 5 });
+    expect(merged.glitches.map((glitch) => [Boolean(glitch.wholeShot), glitch.atSec])).toEqual([
+      [true, 0], [false, 1], [false, 2], [false, 3], [false, 4], [false, 5], [false, 6], [false, 7],
+    ]);
+    expect(merged.glitches[0].tuning).toEqual({});
   });
 });
 

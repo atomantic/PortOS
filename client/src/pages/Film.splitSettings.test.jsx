@@ -410,3 +410,83 @@ describe('Film split and its settings (#28318)', () => {
     expect(stored.body).toContain('A boat drifts.');
   });
 });
+
+// A merge joins what a split divided, so the two halves merged again give the shot it was.
+describe('Film merge and its settings (#28322)', () => {
+  beforeEach(() => { vi.spyOn(toast, 'error'); });
+  afterEach(() => {
+    const errors = [...toast.error.mock.calls];
+    cleanup();
+    vi.restoreAllMocks();
+    for (const mock of [getWritersRoomWork, saveWritersRoomDraft, saveWritersRoomFinishing]) mock.mockReset();
+    expect(errors).toEqual([]);
+  });
+
+  const ORIGINAL = { ...EFFECTS, clipStartSec: 1 };
+  const merge = (side) => act(async () => { timeline.props.shotActions.find((action) => action.id === `merge-${side}`).onSelect(); });
+  const openSecondShot = (id) => act(async () => {
+    timeline.props.onNavigateShot(filmScript(stored.body).scenes.find((scene) => scene.sceneId === id));
+  });
+  const merged = (id) => waitFor(() => expect(stored.body).toContain(`[[SHOT ${id} 4s`));
+
+  it.each([
+    ['first', 'pier', 'next', {}], ['second', 'pier-2', 'previous', {}],
+    ['first of a reversed clip', 'pier', 'next', { reverse: true }], ['second of a reversed clip', 'pier-2', 'previous', { reverse: true }],
+  ])('gives the old shot back when a split is merged keeping the %s half', async (_name, kept, side, extra) => {
+    const original = { ...ORIGINAL, ...extra };
+    await openShot({ shots: { pier: original } });
+    await split();
+    await splitSaved();
+    await settled();
+    if (kept === 'pier-2') await openSecondShot(kept);
+    const halves = structuredClone(stored.finishing.shots);
+    await merge(side);
+    await merged(kept);
+    await settled();
+    expect(saveScriptButton()).not.toBeInTheDocument();
+    expect(stored.finishing.shots[kept]).toEqual(original);
+
+    await undo();
+    await waitFor(() => expect(stored.body).toContain('[[SHOT pier-2 2s'));
+    await settled();
+    expect(stored.finishing.shots).toEqual(halves);
+
+    await redo();
+    await merged(kept);
+    await settled();
+    expect(stored.finishing.shots[kept]).toEqual(original);
+  });
+
+  it('moves the kept text and glitches past the other shot, and takes the way out of the later one', async () => {
+    const pier = { transitionIn: 'glitch', transitionOut: 'flash' };
+    const cabin = { transitionOut: 'fade', clipStartSec: 5, glitches: [{ atSec: 1, style: 'glitch' }], textEffect: { ...text, startSec: 1.5 } };
+    // Only shots of one scene merge.
+    const oneScene = SCRIPT.replace('INT. CABIN - DAY\n\n', '');
+    serve({ shots: { pier, cabin } });
+    stored.body = oneScene;
+    await openFilm(undefined, '/film/example/shot/pier');
+    await openSecondShot('cabin');
+    await merge('previous');
+    await waitFor(() => expect(stored.body).toContain('[[SHOT cabin 10s'));
+    await settled();
+    expect(stored.finishing.shots.cabin).toEqual({
+      transitionIn: 'glitch', transitionOut: 'fade', clipStartSec: 1, glitches: [{ atSec: 5, style: 'glitch' }], textEffect: { ...text, startSec: 5.5 },
+    });
+    await undo();
+    await waitFor(() => expect(stored.body).toBe(oneScene));
+    await settled();
+    expect(stored.finishing.shots).toEqual({ pier, cabin });
+  });
+
+  it('gives the old shot back when the merge is made while the split still saves', async () => {
+    await openShot({ shots: { pier: ORIGINAL } });
+    const finish = holdSave();
+    await split();
+    await merge('next');
+    await finish();
+    await merged('pier');
+    await settled();
+    expect(stored.body).not.toContain('pier-2');
+    expect(stored.finishing.shots.pier).toEqual(ORIGINAL);
+  });
+});

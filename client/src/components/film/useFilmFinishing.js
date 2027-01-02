@@ -4,7 +4,7 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import useDraftSlotSave from './useDraftSlotSave.js';
 import { fieldChanges, restoreChanges } from './undo/settingChanges.js';
 import { isFilmLookNeutral, normalizeFilmLook } from '../../lib/filmLook.js';
-import { splitShotEffects } from '../../../../server/lib/film/shotText.js';
+import { mergeShotEffects, splitShotEffects } from '../../../../server/lib/film/shotText.js';
 import { applyShotPatch, pruneShotFinishing } from '../../../../server/lib/film/shotFinishing.js';
 import { isDefaultFrame, normalizeFrame } from '../../../../server/lib/film/filmFrame.js';
 import { clipSpeedRate } from '../../../../server/lib/musicVideo/musicVideoLayers.js';
@@ -120,6 +120,26 @@ export default function useFilmFinishing({ work, onChange, onConflict }) {
     })
   ), [commit]);
 
+  // The opposite of `splitShot`: `keptId` now runs `firstSec + secondSec`, with `removedId` on `side` of it. Everything
+  // not merged here stays the kept shot's, and the removed shot's own settings stay for Undo.
+  const mergeShot = useCallback(({ keptId, removedId, side, firstSec, secondSec }) => (
+    editShots((current) => {
+      if (!current[keptId] && !current[removedId]) return current;
+      const kept = current[keptId] ?? {};
+      const removed = current[removedId] ?? {};
+      const [first, second] = side === 'next' ? [kept, removed] : [removed, kept];
+      // The kept clip must play at the same film time. Forward it moves when the shot gains time before it; reversed,
+      // when the shot gains time after it.
+      const addedSec = kept.reverse ? (side === 'next' ? secondSec : 0) : (side === 'previous' ? firstSec : 0);
+      const clipStartSec = Math.max(0, Math.round(((kept.clipStartSec ?? 0) - addedSec * clipSpeedRate(kept)) * 1000) / 1000);
+      return applyShotPatch(current, keptId, {
+        ...mergeShotEffects(first, second, firstSec, { keepSecond: side === 'previous' }),
+        endFrame: second.endFrame, endFramePrompt: second.endFramePrompt,
+        ...(addedSec ? { clipStartSec } : {}),
+      });
+    })
+  ), [commit]);
+
   // Drops the settings of shots no longer in the script; only ever called from an explicit click, so undoing a deletion keeps them.
   const pruneShots = useCallback((liveIds) => {
     commit((state) => {
@@ -172,6 +192,7 @@ export default function useFilmFinishing({ work, onChange, onConflict }) {
     editCameras,
     holdShots,
     splitShot,
+    mergeShot,
     pruneShots,
     previewShot,
     settleShot,
