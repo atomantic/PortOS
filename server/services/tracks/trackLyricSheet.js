@@ -9,7 +9,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { alignSheetToCues } from '../../lib/lyricMarkers.js';
 import { isHandTimedLine, isManualWord } from '../../lib/musicVideo/musicVideoManualWords.js';
 import { LYRICS_MAX } from '../../lib/trackLimits.js';
-import { lyricTokens, parseLyricCues } from '../musicVideo/timedText.js';
+import { LRC_STAMP, lyricTokens, parseLyricCues } from '../musicVideo/timedText.js';
 
 const lineKey = (cue) => lyricTokens(cue?.text).map((token) => token.key).join(' ');
 const oneLine = (text) => String(text ?? '').replace(/\s+/g, ' ').trim();
@@ -82,11 +82,32 @@ function* rewrites(sheet, from, to) {
 }
 
 /**
+ * Every sheet text where an LRC line with several stamps becomes one line per stamp and one of those
+ * copies reads `to` instead of `from`.
+ */
+function* splitRewrites(sheet, from, to) {
+  const parts = sheet.split(/(\r?\n)/);
+  const eol = parts[1] ?? '\n';
+  for (let at = 0; at < parts.length; at += 2) {
+    const stamps = parts[at].match(LRC_STAMP);
+    if (!(stamps?.length > 1)) continue;
+    const lyric = parts[at].replace(LRC_STAMP, '').trim();
+    for (const changed of rewrites(lyric, from, to)) {
+      for (let copy = 0; copy < stamps.length; copy++) {
+        const split = stamps.map((stamp, index) => `${stamp}${index === copy ? changed : lyric}`).join(eol);
+        yield parts.with(at, split).join('');
+      }
+    }
+  }
+}
+
+/**
  * The sheet with the line behind `cues[index]` reading `text`. Headers, blank lines, singer names,
- * stage directions and every other line stay as they are. A sheet that no longer holds the line's
- * old text was rewritten since the alignment, so it is returned unchanged, and so is a timed sheet
- * (LRC, SRT) where one text serves several lines. Refuses text a plain sheet would read as
- * something other than this one sung line.
+ * stage directions and every other line stay as they are; an LRC line that serves several times is
+ * split so only the edited one changes. A sheet that no longer holds the line's old text was
+ * rewritten since the alignment, so it is returned unchanged, and so is a timed sheet (LRC, SRT)
+ * that cannot hold the new text. Refuses text a plain sheet would read as something other than this
+ * one sung line, and any correction past the lyrics limit.
  */
 export function correctSheetLine(sheet, cues, index, text) {
   const parsed = parseLyricCues(sheet);
@@ -99,12 +120,17 @@ export function correctSheetLine(sheet, cues, index, text) {
     format, markers, lines.map((cue, at) => ({ ...cue, text: change(oneLine(cue.text), at) })),
   ]);
   const wanted = shape(parsed, (value, at) => (at === line ? to : value));
-  for (const candidate of rewrites(sheet, from, to)) {
-    if (shape(parseLyricCues(candidate)) !== wanted) continue;
-    if (candidate.length <= LYRICS_MAX) return candidate;
-    break;
+  const candidates = [() => rewrites(sheet, from, to), ...(parsed.format === 'lrc' ? [() => splitRewrites(sheet, from, to)] : [])];
+  let overLimit = false;
+  for (const make of candidates) {
+    for (const candidate of make()) {
+      if (shape(parseLyricCues(candidate)) !== wanted) continue;
+      if (candidate.length <= LYRICS_MAX) return candidate;
+      overLimit = true;
+      break;
+    }
   }
-  if (parsed.format !== 'text') return sheet;
+  if (parsed.format !== 'text' && !overLimit) return sheet;
   throw new ServerError('The song\'s lyrics cannot hold that text as one sung line. Change the line in the song\'s lyrics, then align again.',
     { status: 422, code: 'LYRIC_LINE_NOT_WRITABLE' });
 }

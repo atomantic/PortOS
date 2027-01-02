@@ -102,6 +102,14 @@ export default function DawLyricsLane({ engine, playing, pxPerSec, seconds, revi
   const chords = timelineSegments(analysis?.chords, mapper);
   const timed = (cues ?? []).flatMap((cue, index) => (typeof cue.startSec === 'number' ? [{ cue, index, startSec: mapper.toTimeline(cue.startSec) }] : []));
   const hasTiming = timed.length > 0;
+  // Lines with no start, listed under the timed line each one follows.
+  const needStart = new Map();
+  let followed = 0;
+  for (const [index, cue] of (hasTiming ? cues : []).entries()) {
+    if (typeof cue.startSec === 'number') followed = mapper.toTimeline(cue.startSec);
+    else needStart.set(followed, [...(needStart.get(followed) ?? []), { cue, index }]);
+  }
+  const laneHeight = needStart.size ? 112 : 80;
   const lineEnd = (entry, next) => {
     const end = typeof entry.cue.endSec === 'number' ? mapper.toTimeline(entry.cue.endSec) : (next?.startSec ?? entry.startSec + 2);
     return Math.max(end, entry.startSec + LINE_MIN_PX / pxPerSec);
@@ -124,7 +132,7 @@ export default function DawLyricsLane({ engine, playing, pxPerSec, seconds, revi
           </div>
         )}
       </div>
-      <div className="relative min-w-0 shrink-0" style={{ width: px(seconds), height: open ? 80 : 20 }} role="group" aria-label="Lyrics and chords">
+      <div className="relative min-w-0 shrink-0" style={{ width: px(seconds), height: open ? laneHeight : 20 }} role="group" aria-label="Lyrics and chords">
         {open && (
           <>
             {sections.map((section, index) => (
@@ -149,6 +157,17 @@ export default function DawLyricsLane({ engine, playing, pxPerSec, seconds, revi
                 </div>
               );
             })}
+            {[...needStart].map(([left, lines]) => (
+              <div key={left} className="absolute top-20 flex gap-1" style={{ left: px(Math.max(0, left)) }}>
+                {lines.map(({ cue, index }) => (
+                  <div key={cue.id ?? index} role="group" aria-label={`Line ${index + 1}`} data-line={index} className="flex">
+                    <button type="button" className={`${BTN} max-w-60 whitespace-nowrap border-port-warning bg-port-bg`} title={cue.text} onClick={() => setEditing({ cue, index })}>
+                      <span className="text-port-warning">Needs a start:</span><span className="truncate">{cue.text}</span>
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ))}
             {editing && (
               <CueEditor key={editCue.id} cue={editCue} index={editIndex} left={px(Math.max(0, mapper.toTimeline(editCue.startSec ?? 0)))}
                 // Text left as it was when the editor opened is not an edit, so it cannot undo a correction made elsewhere.

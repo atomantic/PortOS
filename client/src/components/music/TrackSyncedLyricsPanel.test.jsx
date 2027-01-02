@@ -63,6 +63,13 @@ describe('TrackSyncedLyricsPanel', () => {
     expect(screen.getByRole('button', { name: 'Re-align lyrics' })).toBeEnabled();
   });
 
+  it('marks an untimed line in a timed list as needing a start', async () => {
+    getTrackLyricCues.mockResolvedValue({ lyricCues: { ...stored, cues: [stored.cues[0], { ...stored.cues[1], startSec: null, endSec: null }] } });
+    render(<TrackSyncedLyricsPanel trackId="track-1" audioFilename="take.wav" hasLyrics />);
+    expect(await screen.findByText('Needs a start')).toBeInTheDocument();
+    expect(screen.getAllByText('Needs a start')).toHaveLength(1);
+  });
+
   it('saves only the line start at the playhead', async () => {
     getTrackLyricCues.mockResolvedValue({ lyricCues: stored });
     saveTrackLyricLine.mockResolvedValue({ lyricCues: { ...stored, cues: [{ id: 'a', text: 'First line', startSec: 1.5, endSec: 3 }, stored.cues[1]] } });
