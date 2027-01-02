@@ -214,11 +214,14 @@ async function liveClaimIssueNumbers(repoPath, ignoreTaskId, issueTarget = null)
   const live = Object.values(agents).filter((agent) => !ignoreTaskId || agent?.taskId !== ignoreTaskId);
   // An upstream claim that stands down writes nothing on the tracker, so the issue stays open and unmarked. The
   // finished run's record holds it, for as long as completed agents are retained (completedAgentRetentionMs).
-  const stoodDown = !issueTarget ? [] : Object.values(agents)
+  // Without a repository id on both sides nothing says the record is about this repository.
+  const repositoryId = issueTarget?.repositoryId;
+  const stoodDown = !repositoryId ? [] : Object.values(agents)
     .filter((agent) => agent?.status === 'completed' && agent.result?.success === true
       && agent.result.taskOutcome?.status === 'no-action-needed'
-      && agent.metadata?.upstreamClaimReceipt?.repositoryId === issueTarget.repositoryId)
-    .map((agent) => agent.metadata.upstreamClaimReceipt.issueNumber);
+      && agent.metadata?.upstreamClaimReceipt?.repositoryId === repositoryId)
+    .map((agent) => agent.metadata.upstreamClaimReceipt.issueNumber)
+    .filter((number) => Number.isSafeInteger(number) && number > 0);
   return [...liveClaimBranches(live, repoPath).map(issueNumberFromRef).filter((n) => n != null), ...stoodDown];
 }
 
