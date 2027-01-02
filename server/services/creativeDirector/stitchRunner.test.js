@@ -164,6 +164,16 @@ describe('runStitch — audio mux is best-effort', () => {
     expect(await readFile(join(VIDEOS_DIR, FINAL_ENTRY.filename), 'utf8')).toBe(EPISODE_BYTES);
   });
 
+  it('names the placed lines whose recording is from old words', async () => {
+    const line = (text, offsetSec) => ({
+      text, offsetSec, audioFilename: 'vo-one.wav', voiceIdOverride: 'piper:example', renderedFrom: { text: 'Old words.', voiceId: 'piper:example' },
+    });
+    issue = { stages: { audio: { audioMode: 'per-clip', lines: [line('Old words.', 0), line('New words.', 2), line('Unplaced.', null)] } } };
+    ffmpegWritesOutput = true;
+    await runStitch('cd-1');
+    expect(updateProjectCalls.at(-1)).toMatchObject({ status: 'complete', failureReason: expect.stringContaining('(line 2)') });
+  });
+
   it('treats a deleted source issue as absent', async () => {
     issueError = Object.assign(new Error('Issue not found'), { code: 'PIPELINE_ISSUE_NOT_FOUND' });
     await runStitch('cd-1');

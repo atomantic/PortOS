@@ -15,6 +15,7 @@ import Banner from '../ui/Banner';
 import ListLoadError from '../ui/ListLoadError';
 import AutoSizeTextarea from '../ui/AutoSizeTextarea';
 import ModelInputPreview from '../media/ModelInputPreview';
+import GenerationDraftNotice from '../media/GenerationDraftNotice';
 import HfTokenBanner from './HfTokenBanner';
 import ImageGenControls from './ImageGenControls';
 import InitImagePicker from './InitImagePicker';
@@ -78,6 +79,7 @@ export default function ImageGenFormEditor({ form, backend, generation, styleCom
           placeholder="Describe the image you want to generate..."
         />
       </FormField>
+      <GenerationDraftNotice notice={form.draft?.notice} onStartEmpty={form.draft?.startEmpty} />
       <ModelInputPreview preview={generation.modelInputPreview} prompt={fields.prompt} houseRules={generation.houseRules} />
 
       <ImageGenActionBar form={form} generation={generation} styleComparison={styleComparison} />

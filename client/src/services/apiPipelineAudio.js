@@ -5,7 +5,7 @@ import { buildFormData } from './apiImageVideo.js';
 
 // ---- Audio stage ----
 // Flat list of every voice the active engines expose, namespaced as
-// `engine:voiceName` (e.g. `kokoro:af_bella`, `piper:lessac-medium`). The
+// `engine:voiceName` (e.g. `piper:lessac-medium`). The
 // character voice picker + per-line override picker pull from this single
 // list so a new engine surfaces in every consumer with one server-side edit.
 // Silent — VoicePicker owns its own inline error UI.

@@ -53,7 +53,9 @@ something and closes in on whoever talks. **Camera and light** lists those shots
 to change, takes a description too, and has the light and lamps. A shot of
 someone or something finds a side with a clear view, stays on it while they
 move, and fills the frame whatever their size. Outdoors, a shot from afar shows
-the whole place up to the horizon. **Make a preview** renders the film and
+the whole place up to the horizon. The film gets longer when you save a shot
+near or past its end, and never shorter. With a soundtrack its length is fixed,
+and a shot that starts after the soundtrack ends is not saved. **Make a preview** renders the film and
 plays it on the Scene page. **Make the final video** renders it in full size as
 one video to download. Media History keeps it too, so a shot of a music video
 can use it. The film's own page adds sound, and saves

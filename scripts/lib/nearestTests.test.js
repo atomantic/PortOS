@@ -86,6 +86,27 @@ describe('nearestTests', () => {
     expect((await select(files, ['scripts/lib/ciPlanRules.js'], naming('scripts/lib/ciPlanRules.js'))).tests).toContain(planner);
   });
 
+  it('adds the tests that read a changed guide or data file by a path from their own folder', async () => {
+    const guide = '.agents/skills/film/editing.md';
+    const data = 'server/lib/video/fixtures/plan.json';
+    const files = {
+      [guide]: '', [data]: '',
+      'server/lib/film/guide.test.js': "readFileSync(new URL('../../../.agents/skills/film/editing.md', import.meta.url));",
+      'client/src/lib/plan.test.js': "readFileSync(join(here, '../../../server/lib/video/fixtures/plan.json'));",
+      'server/lib/video/plan.test.js': "readFileSync(new URL('./fixtures/plan.json', import.meta.url));",
+      'server/lib/music/other.test.js': "readFileSync(new URL('./fixtures/plan.json', import.meta.url));",
+    };
+    expect((await select(files, [guide])).tests).toEqual(['server/lib/film/guide.test.js']);
+    expect((await select(files, [data])).tests).toEqual(['client/src/lib/plan.test.js', 'server/lib/video/plan.test.js']);
+
+    // A wide change fills the run with importers, so the reader of the exact file goes ahead of them.
+    const module = 'server/lib/film/store.js';
+    const importer = 'server/lib/film/a.test.js';
+    const wide = { ...files, [module]: '', [importer]: "import './store.js';" };
+    const { tests } = await nearestTests(Object.keys(wide), [module, guide], (path) => wide[path] ?? null);
+    expect(tests).toEqual(['server/lib/film/guide.test.js', importer]);
+  });
+
   it('puts the suites that state wording a change removes ahead of its importers, at any distance, up to a cap', async () => {
     const source = 'server/services/printer.js';
     const suites = (dir, count, text) => Object.fromEntries(Array.from({ length: count }, (_, i) => [`server/${dir}/s${String(i).padStart(2, '0')}.test.js`, text(i)]));

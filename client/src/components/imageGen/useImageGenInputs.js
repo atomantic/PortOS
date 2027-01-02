@@ -58,8 +58,10 @@ async function readImageDimensions(file) {
   return dimensions;
 }
 
-export function useImageGenInputs({ mountedRef, onApplyDimensions, onRequestI2iMode, onApplyGalleryRaw }) {
-  const [initImage, setInitImage] = useState({ source: null, file: null, name: null, previewUrl: null });
+export function useImageGenInputs({ mountedRef, onApplyDimensions, onRequestI2iMode, onApplyGalleryRaw, restored = null }) {
+  const [initImage, setInitImage] = useState(() => (restored?.sourceImage
+    ? { source: 'gallery', file: null, name: restored.sourceImage, previewUrl: `/data/images/${restored.sourceImage}` }
+    : { source: null, file: null, name: null, previewUrl: null }));
   const initImagePreviewRef = useRef(initImage.previewUrl);
   initImagePreviewRef.current = initImage.previewUrl;
   const initImageSourceRef = useRef(initImage.source);
@@ -67,7 +69,9 @@ export function useImageGenInputs({ mountedRef, onApplyDimensions, onRequestI2iM
   const pickSeqRef = useRef({ init: 0, refs: [] });
   const [initImageStrength, setInitImageStrength] = useState(0.4);
   const [galleryPicker, setGalleryPicker] = useState(null);
-  const [referenceImages, setReferenceImages] = useState(() => Array.from({ length: REFERENCE_SLOT_COUNT }, () => ({ ...EMPTY_REF_SLOT })));
+  const [referenceImages, setReferenceImages] = useState(() => Array.from({ length: REFERENCE_SLOT_COUNT }, (_, slot) => (
+    restored?.referenceImages[slot] ? { ...EMPTY_REF_SLOT, pendingGalleryName: restored.referenceImages[slot] } : { ...EMPTY_REF_SLOT }
+  )));
 
   // Remix restores the render's init and reference images too, so the same
   // inputs can be re-run on another model. A render without inputs clears them.
@@ -100,7 +104,10 @@ export function useImageGenInputs({ mountedRef, onApplyDimensions, onRequestI2iM
     }
     const strengths = Array.isArray(image.referenceImageStrengths) ? image.referenceImageStrengths : [];
     const restoredRefs = refInputs.map((input, index) => (input
-      ? { file: input.file, previewUrl: input.url, strength: typeof strengths[index] === 'number' ? strengths[index] : 1.0 }
+      ? {
+        file: input.file, previewUrl: input.url, strength: typeof strengths[index] === 'number' ? strengths[index] : 1.0,
+        ...(input.inGallery ? { galleryName: refNames[index] } : {}),
+      }
       : null)).filter(Boolean);
     setReferenceImages((previous) => previous.map((slot, index) => (
       index < restoredRefs.length && refPicks[index] === pickSeqRef.current.refs[index] ? restoredRefs[index] : slot
@@ -181,14 +188,22 @@ export function useImageGenInputs({ mountedRef, onApplyDimensions, onRequestI2iM
     const myPick = sequences[slotIndex] = (sequences[slotIndex] ?? 0) + 1;
     const isCurrent = () => mountedRef.current && myPick === pickSeqRef.current.refs[slotIndex];
     const file = await fetchImageFile(`/data/images/${encodeURIComponent(item.filename)}`, item.filename).catch((error) => {
-      if (isCurrent()) toast.error(`Failed to load reference image: ${error.message}`);
+      if (!isCurrent()) return null;
+      toast.error(`Failed to load reference image: ${error.message}`);
+      // A restored name whose picture is gone must not be kept again.
+      setReferenceImages((previous) => previous.map((slot, index) => (
+        index === slotIndex && slot.pendingGalleryName ? { ...EMPTY_REF_SLOT } : slot
+      )));
       return null;
     });
     if (!file || !isCurrent()) return;
     setReferenceImages((previous) => {
       const next = [...previous];
       revokeIfBlob(next[slotIndex]?.previewUrl);
-      next[slotIndex] = { file, previewUrl: item.previewUrl || `/data/images/${item.filename}`, strength: next[slotIndex]?.strength ?? 1.0 };
+      next[slotIndex] = {
+        file, previewUrl: item.previewUrl || `/data/images/${item.filename}`, strength: next[slotIndex]?.strength ?? 1.0,
+        galleryName: item.filename,
+      };
       return next;
     });
   };
@@ -216,6 +231,12 @@ export function useImageGenInputs({ mountedRef, onApplyDimensions, onRequestI2iM
   const restoreReferenceImages = (filenames) => {
     filenames.slice(0, REFERENCE_SLOT_COUNT).forEach((filename, slot) => handlePickGalleryReferenceImage(slot, { filename }));
   };
+
+  // A restored draft holds gallery names; fetch their files as a fresh pick would.
+  useEffect(() => {
+    if (restored?.sourceImage) onRequestI2iMode();
+    if (restored?.referenceImages.length) restoreReferenceImages(restored.referenceImages);
+  }, []);
 
   const previewUrlsRef = useRef({ init: null, refs: [] });
   useEffect(() => {

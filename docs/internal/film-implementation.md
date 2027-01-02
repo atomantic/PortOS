@@ -166,5 +166,5 @@ refuses while an edit is unsaved and records one undo entry.
 ## Client entry points
 
 - `client/src/pages/Film.jsx` is the route. It hosts the library and the editor.
-- `client/src/components/film/` holds the editor parts: `FilmWorkspace.jsx`, `FilmScriptEditor.jsx`, `FilmShotEditor.jsx`, `FilmShotsPanel.jsx`, `FilmStagePanel.jsx`, `FilmShotPrompt.jsx`, `FilmStillsBatch.jsx`, `FilmClipsBatch.jsx`, `FilmStoryboardPicks.jsx`, `FilmSoundtrackPanel.jsx`, `FilmLookStudioPanel.jsx`, `FilmPrevizPanel.jsx`, `FilmChapters.jsx`, and the development panel.
+- `client/src/components/film/` holds the editor parts: `FilmWorkspace.jsx`, `FilmScriptEditor.jsx`, `FilmShotEditor.jsx`, `FilmShotsPanel.jsx`, `FilmStagePanel.jsx`, `FilmShotPrompt.jsx`, `FilmStillsBatch.jsx`, `FilmClipsBatch.jsx`, `FilmStoryboardPicks.jsx`, `FilmSoundtrackPanel.jsx`, `FilmLookStudioPanel.jsx`, `FilmPrevizPanel.jsx`, `FilmChapters.jsx`, and the development panel. The take and shot edits that the workspace offers are hooks in `edits/`.
 - Playback clock: `useFilmPlayback.js`. Shared dock layout: `filmDockLayout.js`.

@@ -18,6 +18,7 @@
  * Browser-safe: no node-only imports.
  */
 
+import { storyboardPanelArt } from './storyboardFit.js';
 import { STORYBOARD_DEFAULT_HOLD_SEC } from './storyboardSongBrief.js';
 import { STORYBOARD_MUSICAL_ROLE_LABELS } from './storyboardVocabulary.js';
 
@@ -77,7 +78,8 @@ function storyboardVideoPrompt(panel, fallback) {
 /**
  * The Video plan for a board: `shots` (treatment scenes, each with the
  * `beatId`/`panelId` it came from, `trimmed` when the panel ran past the shot
- * maximum, and the catalog ids it shows), `totalSeconds`, the catalog ids
+ * maximum, the catalog ids it shows, and `image`, the gallery file of the
+ * panel's selected take, or null), `totalSeconds`, the catalog ids
  * across the board (`catalogIds`, capped), the treatment text, and `problem`
  * when the board can't make a Video yet (null when it can).
  */
@@ -103,6 +105,7 @@ export function storyboardVideoPlan(board) {
         prompt,
         durationSeconds: Math.min(L.shotMaxSec, Math.max(1, Math.round(hold))),
         trimmed: hold > L.shotMaxSec + 0.5,
+        image: storyboardPanelArt(panel),
         catalogIds: panel ? [...new Set([...(panel.castIds || []), ...(panel.environmentIds || []), ...(panel.objectIds || [])])] : [],
       });
       if (panel) script.push(`   ${b + 1}.${p + 1} ${prompt}${panel.dialogue ? ` "${clip(panel.dialogue, 2000)}"` : ''}`);

@@ -95,7 +95,7 @@ export default function VideoDraftDrawer({ open, onClose, project, onSaved, cata
         ...(form.compositionEnabled ? { composition: { snapToBeats: form.snapToBeats } } : {}), audio: { mode: form.audioMode, ...(form.trackId ? { trackId: form.trackId } : {}), ...(form.audioPrompt ? { prompt: form.audioPrompt } : {}), ...(form.audioProvider ? { providerId: form.audioProvider } : {}), ...(form.audioModel ? { model: form.audioModel } : {}) }, reviewPolicy: form.reviewPolicy, checkpoints: project?.videoDraft?.checkpoints || VIDEO_REVIEW_CHECKPOINTS } };
     setSaving(true);
     const saved = await (project ? updateCreativeDirectorProject(project.id, payload, { silent: true })
-      : plan ? startVideoFromStoryboard(storyboard.id, { boardUpdatedAt: storyboard.updatedAt, project: payload }, { silent: true }).then(res => res.project)
+      : plan ? startVideoFromStoryboard(storyboard.id, { boardUpdatedAt: storyboard.updatedAt, project: payload, ...(form.useDrawings ? { useDrawings: true } : {}) }, { silent: true }).then(res => res.project)
         : createCreativeDirectorProject(payload, { silent: true }))
       .catch(err => { toast.error(err.message || 'Unable to save video draft'); return null; });
     setSaving(false);
@@ -107,7 +107,7 @@ export default function VideoDraftDrawer({ open, onClose, project, onSaved, cata
         {input('name', 'Name', { maxLength: 200 })}
         <label htmlFor="video-draft-userStory" className="block text-sm">Brief<LimitedTextarea id="video-draft-userStory" value={form.userStory || ''} onChange={e => change('userStory', e.target.value)} className={fieldClass} rows={4} limit={STORY_LIMIT} /></label>
         <label htmlFor="video-draft-styleSpec" className="block text-sm">Style<LimitedTextarea id="video-draft-styleSpec" value={form.styleSpec || ''} onChange={e => change('styleSpec', e.target.value)} className={fieldClass} rows={3} limit={STYLE_LIMIT} /></label>
-        {plan ? <StoryboardVideoShots plan={plan} /> : <>
+        {plan ? <StoryboardVideoShots plan={plan} useDrawings={Boolean(form.useDrawings)} onUseDrawingsChange={value => change('useDrawings', value)} /> : <>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">{input('min', 'Minimum duration (seconds)', { type: 'number', min: 5, max: 600 })}{input('max', 'Maximum duration (seconds)', { type: 'number', min: 5, max: 600 })}</div>
         <p className="text-sm text-port-text-muted" aria-live="polite">Exact target: {Number.isFinite(exactTarget) && Number(form.min) <= Number(form.max) ? `${exactTarget} seconds` : 'Choose a valid range'}. Existing targets are preserved within the range; new drafts use the maximum.</p>
         </>}

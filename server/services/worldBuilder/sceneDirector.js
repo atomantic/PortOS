@@ -106,11 +106,17 @@ const shotItem = (shot) => ({
  * director's parsed answer and `review(prompt, screenshots)` the reviewer's; `record(patch)` keeps progress.
  */
 export function runSceneDirection({ projectId, context, ask, review, record, signal, render }) {
-  const shotsOf = (current) => sceneShots(current.data, context.durationSec);
+  // A save can make the film longer, and later shots, prompts and reviews go by the new length.
+  let { durationSec } = context;
+  const shotsOf = (current) => sceneShots(current.data, durationSec);
   return runSceneReviewLoop({
     projectId, context, ask, review, record, signal, render,
-    prompt: buildDirectorPrompt,
-    save: (answer, options) => applyWorldDirection(projectId, answer.direction, options),
+    prompt: (current, extra) => buildDirectorPrompt({ ...current, durationSec }, extra),
+    save: async (answer, options) => {
+      const result = await applyWorldDirection(projectId, answer.direction, options);
+      if (result.saved) durationSec = await sceneSeconds(context.project);
+      return result;
+    },
     reviewItems: (current) => {
       const shots = shotsOf(current);
       return { items: spreadSample(shots, MAX_REVIEW_SHEETS).map(shotItem), total: shots.length };

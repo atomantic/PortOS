@@ -531,11 +531,19 @@ const sanitizeAudioVerification = (raw) => {
   };
 };
 
+// The words and voice the line's recording was made from. Sparse: a recording
+// made before this field is unknown, not "made from nothing".
+const sanitizeRenderedFrom = (raw) => {
+  const text = trimTo(raw?.text, AUDIO_LINE_TEXT_MAX);
+  return text ? { text, voiceId: trimTo(raw.voiceId, 200) || null } : null;
+};
+
 const sanitizeAudioLine = (raw, i) => {
   if (!raw || typeof raw !== 'object') return null;
   const text = trimTo(raw.text, AUDIO_LINE_TEXT_MAX);
   if (!text) return null;
   const id = trimTo(raw.id, AUDIO_LINE_ID_MAX) || `line-${String(i + 1).padStart(3, '0')}`;
+  const renderedFrom = sanitizeRenderedFrom(raw.renderedFrom);
   return {
     id,
     characterId: trimTo(raw.characterId, 80) || null,
@@ -551,8 +559,21 @@ const sanitizeAudioLine = (raw, i) => {
     // Per-line start offset for muxing VO into the stitched episode (Phase
     // 4d.2). null until the user (or a future auto-spacer) places it.
     offsetSec: sanitizeLineOffset(raw.offsetSec),
+    ...(renderedFrom ? { renderedFrom } : {}),
   };
 };
+
+/** An issue from a pre-v8 peer lacks `renderedFrom`: put it back on the same recording (a WAV name is unique per render). */
+export function keepRenderedFrom(local, incoming) {
+  const known = new Map((local?.stages?.audio?.lines || [])
+    .filter((line) => line.audioFilename && line.renderedFrom)
+    .map((line) => [line.audioFilename, line.renderedFrom]));
+  const lines = incoming?.stages?.audio?.lines;
+  const lost = (line) => known.has(line?.audioFilename) && !line.renderedFrom;
+  if (!Array.isArray(lines) || !lines.some(lost)) return incoming;
+  const restored = lines.map((line) => (lost(line) ? { ...line, renderedFrom: known.get(line.audioFilename) } : line));
+  return { ...incoming, stages: { ...incoming.stages, audio: { ...incoming.stages.audio, lines: restored } } };
+}
 
 const MUSIC_SOURCES = new Set(['upload', 'library', 'gen']);
 const sanitizeMusicTrack = (raw) => {

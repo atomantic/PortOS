@@ -7,6 +7,7 @@ import useSwapFocus from '../../hooks/useSwapFocus';
 import { focusGroup } from '../../lib/a11yKeyboard';
 import { LIGHT_MOODS, isRunActive, sceneFilmPath, worldProjectPath } from '../../lib/worldBuilder.js';
 import { inputCls, labelCls } from '../musicVideo/blender/blenderStyles.js';
+import { shotsSeconds } from '../../../../server/lib/worldBuilder/sceneLength.js';
 import { saveWorldDirection } from '../../services/apiWorldBuilder.js';
 import { NumberField, SceneAsk, SceneEditBar, SceneSection } from './SceneParts';
 import { useSceneEdit } from './useSceneEdit.js';
@@ -34,6 +35,17 @@ const nextShotId = (shots) => {
   return `shot-${n}`;
 };
 const shotName = (index) => `Shot ${index + 1}`;
+const seconds = (value) => Number(value.toFixed(2));
+/** The film leaves out shots that start at or after its end: what to tell about those already saved, if any. */
+function lateShotsText(shots, durationSec, soundtrack) {
+  const numbers = shots.flatMap((shot, i) => (shot.start >= durationSec ? [i + 1] : []));
+  if (!durationSec || !numbers.length) return null;
+  const one = numbers.length === 1;
+  const who = one ? `Shot ${numbers[0]} starts` : `Shots ${numbers.slice(0, -1).join(', ')} and ${numbers.at(-1)} start`;
+  return soundtrack
+    ? `${who} after the soundtrack ends (${seconds(durationSec)} s), so the film leaves ${one ? 'it' : 'them'} out.`
+    : `${who} after the end (${seconds(durationSec)} s). Save to make the film longer.`;
+}
 /** What a shot frames, without the fields its framing does not show. */
 const framed = ({ subject, anchor, over, ...shot }) => ({
   ...shot, ...(SUBJECT_FRAMINGS.has(shot.framing) ? { subject, anchor } : {}), ...(shot.framing === 'over_shoulder' ? { over } : {}),
@@ -71,6 +83,7 @@ export default function WorldDirectTab({ project, sceneState, draft, setDraft, b
   const directing = (project.runs || []).some((run) => run.kind === 'direct' && isRunActive(run));
   const editing = useSceneEdit({
     project, scene, updateData, draft, setDraft, stored: storedDirection, errorMessage: 'Could not save camera and light',
+    resave: { lighting: scene?.direction?.lighting ?? null, shots: scene?.direction?.shots ?? [] },
     send: (edited, revision) => saveWorldDirection(project.id, directionOut(edited.lighting, edited.shots), revision, { silent: true }),
   });
   const stored = storedDirection(scene);
@@ -108,6 +121,11 @@ export default function WorldDirectTab({ project, sceneState, draft, setDraft, b
   // The pressed button goes away with its row, so the keyboard stays at the list.
   const removeAt = (event, remove) => { focusGroup(event.currentTarget.closest('ol, ul')); remove(); };
   const practicals = lighting?.practicals || [];
+  const length = scene.durationSec || 0;
+  // Saved shots the film leaves out. Saving them again makes the film longer, unless a soundtrack fixes its length.
+  const late = dirty ? null : lateShotsText(shots, length, scene.soundtrack);
+  const resavable = Boolean(late) && !scene.soundtrack;
+  const longerBy = length && !scene.soundtrack && (dirty || late) ? shotsSeconds(shots) - length : 0;
 
   return (
     <div className="max-w-4xl min-w-0 space-y-4">
@@ -178,6 +196,8 @@ export default function WorldDirectTab({ project, sceneState, draft, setDraft, b
           {shots.length ? 'Each shot lasts until the next one starts. The camera follows what it looks at.'
             : scene.beats?.length ? 'The film makes its own shots, which follow what happens:' : 'The film shows the whole scene from three sides until something happens in it:'}
         </p>
+        {length > 0 && <p className="text-sm text-port-text-muted">The film is {seconds(length)} s long{scene.soundtrack ? ', as long as its soundtrack' : ''}.</p>}
+        {late && <p role="status" className="text-sm text-port-warning">{late}</p>}
         {!shots.length && <ul className="space-y-1 text-sm" aria-label="The film's own shots">{ownShots.map((shot) => (
           <li key={shot.start} className="grid grid-cols-[6rem_1fr] gap-2">
             <span className="tabular-nums text-port-text-muted">{shot.start.toFixed(1)}–{shot.end.toFixed(1)} s</span>{' '}
@@ -227,6 +247,10 @@ export default function WorldDirectTab({ project, sceneState, draft, setDraft, b
                   <Trash2 size={14} aria-hidden="true" /> Remove
                 </button>
               </div>
+              {index === shots.length - 1 && longerBy > 0 && <p className="col-span-full text-xs text-port-text-muted">The film gets {seconds(longerBy)} s longer.</p>}
+              {dirty && scene.soundtrack && length > 0 && shot.start >= length && (
+                <p className="col-span-full text-xs text-port-warning">Starts after the soundtrack ends ({seconds(length)} s).</p>
+              )}
             </li>
           ))}
         </ol>
@@ -246,7 +270,7 @@ export default function WorldDirectTab({ project, sceneState, draft, setDraft, b
       </SceneSection>
       </fieldset>
 
-      <SceneEditBar editing={editing} what="Camera and light were" locked={locked} tone="primary" />
+      <SceneEditBar editing={editing} what="Camera and light were" locked={locked} tone="primary" dirty={dirty || resavable} />
     </div>
   );
 }

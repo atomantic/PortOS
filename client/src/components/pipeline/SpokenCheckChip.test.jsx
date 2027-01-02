@@ -26,9 +26,18 @@ describe('SpokenCheckChip', () => {
     expect(onAccept).toHaveBeenCalledTimes(1);
   });
 
-  it('counts only mismatches', () => {
+  it.each([['text', 'the old words'], ['voice', 'another voice']])('replaces "matched" when the %s changed since recording', (outdated, what) => {
+    const onRerender = vi.fn();
+    render(<SpokenCheckChip verification={{ status: 'matched' }} outdated={outdated} onRerender={onRerender} />);
+    expect(screen.getByText(new RegExp(`Recording is from ${what}`))).toBeInTheDocument();
+    expect(screen.queryByText(/matched/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Re-render' }));
+    expect(onRerender).toHaveBeenCalledTimes(1);
+  });
+
+  it('counts mismatches and out-of-date recordings once each', () => {
     expect(countLinesNeedingListen([
-      { verification: { status: 'mismatch' } }, { verification: { status: 'matched' } }, {}, null,
-    ])).toBe(1);
+      { verification: { status: 'mismatch' }, outdated: true }, { verification: { status: 'matched' }, outdated: true }, { verification: { status: 'matched' } }, {}, null,
+    ])).toBe(2);
   });
 });

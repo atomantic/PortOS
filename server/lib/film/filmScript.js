@@ -32,7 +32,8 @@ function takeLine({ filename, label = '', note = '', reasons = [], review = null
 const NOTE_SPAN = /\[\[(?!(?:SHOT|SOUND|TAKE|CHAPTER)\b)[^[\]\r\n]*\]\]/gi;
 const FILM_NOTE_MAX = 500;
 const noteText = span => span.slice(2, -2).trim().replace(/^NOTE\b\s*/i, '');
-const speaker = /^\p{Lu}[\p{Lu}\p{M} .’'\d-]*(?:\([^)]+\))?$/u;
+// The lookahead keeps end cards and transitions above a text line out of the cast.
+const speaker = /^(?!(?:THE END|FADE IN|FADE OUT|CUT TO BLACK|TITLE CARD)\.?\s*(?:\(|$))\p{Lu}[\p{Lu}\p{M} .’'\d-]*(?:\([^)]+\))?$/u;
 const voiceOver = /\(V\.?\s*O\.?\)/i;
 
 const serializeCreditsCard = (card) => `[[CREDITS ${encodeURIComponent(JSON.stringify(card))}]]`;
@@ -211,8 +212,9 @@ export const isFilmSceneHeading = (label) => heading.test(label);
 
 export const isProvisionalFilmShotId = (id) => /^auto-\d+$/i.test(id);
 
-/** A speaker without parentheticals such as (V.O.) or (CONT'D), so one character keeps one voice. */
-export const filmSpeakerName = (name) => name.replace(/\s*\([^)]*\)/g, '').replace(/\s+/g, ' ').trim();
+/** A speaker without parentheticals such as (V.O.) or a final CONT'D, so one character keeps one voice. */
+export const filmSpeakerName = (name) => name.replace(/\s*\([^)]*\)/g, '').replace(/\s+/g, ' ').trim()
+  .replace(/(?: ?[-–—] ?| )CONT(?:['’]?D\.?|\.)$/i, '');
 
 /** Each spoken block in screen order with its shot and speaker. Wrylies such as `(quietly)` are not spoken. */
 export function filmSpokenLines(scenes) {

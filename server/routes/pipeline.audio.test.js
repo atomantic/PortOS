@@ -9,6 +9,7 @@ import {
   enqueueAudioMock,
   completeAudioJob,
   makeApp,
+  universeSvc,
 } from './pipeline.testFixtures.js';
 import { request } from '../lib/testHelper.js';
 import { acquireBackupSnapshotCut } from '../lib/backupSnapshotBoundary.js';
@@ -191,6 +192,55 @@ describe('pipeline audio and music routes', () => {
         const stored = (await request(app).get(`/api/pipeline/issues/${iss.id}`)).body.stages.audio.lines[0];
         expect(stored.audioFilename).toMatch(/^vo-mock-/);
         expect(stored.verification.status).toBe('unverified');
+      });
+
+      const storedLine = async (app, iss) => (await request(app).get(`/api/pipeline/issues/${iss.id}`)).body.stages.audio.lines[0];
+      const patchLine = (app, iss, patch) => request(app).patch(`/api/pipeline/issues/${iss.id}/stages/audio/lines/0`).send(patch);
+
+      it('marks a recording out of date and unmatched once its words change, until they change back', async () => {
+        const app = makeApp();
+        const iss = await seed(app);
+        const script = (await storedLine(app, iss)).text;
+        transcribeMock.mockResolvedValueOnce({ text: script });
+        const rendered = await renderWithVerification(app, iss);
+        expect(rendered.body.stage.lines[0]).toMatchObject({ renderedFrom: { text: script, voiceId: null } });
+        expect(rendered.body.stage.lines[0].outdated).toBeUndefined();
+
+        const edited = await patchLine(app, iss, { text: 'Something else entirely, said much later.' });
+        expect(edited.body.stage.lines[0]).toMatchObject({ outdated: true, verification: { status: 'mismatch' } });
+        expect(edited.body.issue.stages.audio.lines[0].outdated).toBe(true);
+        expect((await storedLine(app, iss)).outdated).toBe(true);
+
+        const restored = await patchLine(app, iss, { text: script });
+        expect(restored.body.stage.lines[0].verification.status).toBe('matched');
+        expect(restored.body.stage.lines[0].outdated).toBeUndefined();
+      });
+
+      it("marks a recording out of date when the line's voice or its character's voice changes", async () => {
+        const app = makeApp();
+        const universe = await universeSvc.createUniverse({ name: 'Voices' });
+        const cast = (voiceId) => universeSvc.updateUniverse(universe.id, { characters: [{ id: 'chr-jean', name: 'Jean', voiceId }] });
+        await cast('kokoro:af_heart');
+        const series = await request(app).post('/api/pipeline/series').send({ name: 'V', universeId: universe.id });
+        const iss = (await request(app).post(`/api/pipeline/series/${series.body.id}/issues`).send({ title: 'I' })).body;
+        await request(app).patch(`/api/pipeline/issues/${iss.id}`).send({
+          stages: { audio: { lines: [
+            { id: 'line-001', characterId: 'chr-jean', text: 'Hello.' },
+            { id: 'line-002', characterId: 'chr-jean', text: 'Recorded before this field.', audioFilename: 'vo-old.wav' },
+          ] } },
+        });
+        transcribeMock.mockResolvedValueOnce({ text: 'Hello.' });
+        expect((await renderWithVerification(app, iss)).status).toBe(200);
+        expect((await storedLine(app, iss)).outdated).toBeUndefined();
+
+        await cast('kokoro:am_adam');
+        expect((await storedLine(app, iss)).outdated).toBe(true);
+        const lines = (await request(app).get(`/api/pipeline/issues/${iss.id}`)).body.stages.audio.lines;
+        expect(lines[1].outdated).toBeUndefined();
+
+        await cast('kokoro:af_heart');
+        const other = await patchLine(app, iss, { voiceIdOverride: 'kokoro:am_adam' });
+        expect(other.body.stage.lines[0].outdated).toBe(true);
       });
     });
 

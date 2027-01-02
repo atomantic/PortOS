@@ -4,6 +4,7 @@
 
 import { useEffect, useMemo, useCallback, useRef } from 'react';
 import useFileObjectUrl from '../../hooks/useFileObjectUrl.js';
+import { useGenerationDraft } from '../../hooks/useGenerationDraft.js';
 import { useLocation, useSearchParams } from '../../lib/router/index.js';
 import toast from '../ui/Toast';
 import { IC_LORA_MODES, icLoraFrameIssue, LTX25_INGREDIENTS_MIN_FRAMES } from '../../../../server/lib/icLoraRegistry.js';
@@ -83,9 +84,11 @@ export function useVideoGenForm({
 }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const incoming = readVideoGenIncoming(searchParams);
-  const draft = useLocation().state?.mediaPrompt;
-  if (typeof draft === 'string' && !incoming.incomingPrompt) incoming.incomingPrompt = draft;
-  const fields = useVideoGenFieldState(incoming);
+  const locationState = useLocation().state;
+  const handoffPrompt = locationState?.mediaPrompt;
+  if (typeof handoffPrompt === 'string' && !incoming.incomingPrompt) incoming.incomingPrompt = handoffPrompt;
+  const draft = useGenerationDraft('video', { searchParams, locationState });
+  const fields = useVideoGenFieldState(incoming, draft.restored);
   const {
     prompt, setPrompt, negativePrompt, setNegativePrompt,
     stylePreset, setStylePreset, selectedUniverse, setSelectedUniverse, videoCues, setVideoCues,
@@ -893,6 +896,29 @@ export function useVideoGenForm({
     });
   };
 
+  useEffect(() => {
+    const picked = referenceImageFiles.filter(Boolean);
+    draft.keep({
+      prompt,
+      negativePrompt,
+      mode,
+      sourceImage: sourceImageFile || '',
+      lastImage: lastImageFile || '',
+      referenceImages: picked.filter((file) => typeof file === 'string'),
+      uploads: [sourceImageUpload, lastImageUpload, ...picked.filter((file) => typeof file !== 'string')].filter(Boolean).length,
+    });
+  });
+
+  const startEmpty = () => {
+    draft.clear();
+    if (mode === 'image' || mode === 'fflf') handleModeChange('text');
+    setPrompt('');
+    setNegativePrompt('');
+    clearSourceImage();
+    clearLastImage();
+    setReferenceImageFiles([]);
+  };
+
   // Snapshot the validated fields used by each submission lane.
   const { grokDuration } = caps.grok;
   const { hostedClips } = caps;
@@ -998,8 +1024,12 @@ export function useVideoGenForm({
       referenceVideoIds, maxReferenceVideos, addReferenceVideo, pickReferenceVideo, removeReferenceVideo,
       referenceAudioFiles, maxReferenceAudios, addReferenceAudio, removeReferenceAudio,
     },
+    draft: { notice: draft.notice, startEmpty },
     // Prefill + submit
-    actions: { applyRemix, applyFinish, applyResumedParams, buildGeneratePayload },
+    actions: {
+      applyRemix, applyFinish, buildGeneratePayload,
+      applyResumedParams: (params) => applyResumedParams(params, draft.restored),
+    },
   };
 }
 

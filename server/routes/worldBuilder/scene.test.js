@@ -860,6 +860,29 @@ describe('World Builder scene', () => {
     expect((await request(app).get(`${BASE}/scene`)).body.findings.map((f) => f.code)).toContain('DIRECTION_UNKNOWN_ASSET');
   });
 
+  it('makes the film longer to show a late shot, and refuses one past the end of a soundtrack', async () => {
+    await request(app).post(`${BASE}/scene`).send({});
+    const shots = [0, 3, 6, 8, 10].map((start, i) => ({ id: `shot-${i + 1}`, label: `Shot ${i + 1}`, start, framing: 'wide' }));
+    const put = (direction) => request(app).put(`${BASE}/scene/direction`).send({ direction });
+
+    // Shots that fit leave the length as it is.
+    expect((await put({ shots: shots.slice(0, 3) })).body).toMatchObject({ saved: true, scene: { durationSec: 9, soundtrack: false } });
+    const saved = (await put({ shots })).body;
+    expect(saved).toMatchObject({ saved: true, scene: { durationSec: 12 } });
+    expect(saved.scene.shots).toHaveLength(5);
+    // Fewer shots never make it shorter.
+    expect((await put({ shots: shots.slice(0, 2) })).body.scene.durationSec).toBe(12);
+
+    world.films[0].timeline = { durationSec: 9, fps: 24 };
+    world.films[0].audio = { filename: 'example.wav', source: 'track' };
+    const before = await worldJson();
+    expect((await put({ shots })).body).toMatchObject({ saved: false,
+      findings: [{ code: 'DIRECTION_PAST_SOUNDTRACK', message: 'Shot 5 starts at 10 s, after the soundtrack ends (9 s).' }] });
+    expect(await worldJson()).toEqual(before);
+    // A shot that starts before the soundtrack ends is shown, so it is saved.
+    expect((await put({ shots: shots.slice(0, 4) })).body).toMatchObject({ saved: true, scene: { durationSec: 9, soundtrack: true } });
+  });
+
   it('relinks an asset whose item now uses another model only on Update, and keeps two items on one model apart', async () => {
     await request(app).post(`${BASE}/scene`).send({});
     const sidecar = async (slug) => JSON.parse(await readFile(join(world.root, 'film-1', 'src', 'models', `${slug}.json`), 'utf8'));
@@ -1304,6 +1327,19 @@ describe('World Builder scene', () => {
       expect((await worldJson()).beats).toBeUndefined();
       expect(await saveWorldBeats('world-1', beats.slice(0, 1))).toMatchObject({ saved: true });
       expect(world.films[0].timeline.durationSec).toBe(5);
+    });
+
+    it('makes the film longer for a directed shot past its end, and reviews that shot', async () => {
+      const api = { providerId: 'api', model: null, effort: null };
+      world.rows.get('world-1').roles = { director: api, reviewer: api };
+      const shots = [{ id: 'open', label: 'Opening', start: 0, framing: 'wide' }, { id: 'late', label: 'Late', start: 10, framing: 'wide' }];
+      const answers = [{ text: JSON.stringify({ direction: { shots } }) }, { text: JSON.stringify({ verdict: 'pass', findings: [] }) }];
+      world.prompt = async () => answers.shift();
+      await request(app).post(`${BASE}/runs`).send({ kind: 'direct', brief: 'Open wide, then once more.' });
+      await runsSettled();
+
+      expect(world.rows.get('world-1').runs.at(-1)).toMatchObject({ status: 'complete', coverage: { shotsShown: [1, 2], shotCount: 2 } });
+      expect(world.films[0].timeline.durationSec).toBe(12);
     });
 
     it('fails rather than review a contact sheet missing one of its moments', async () => {
