@@ -4,14 +4,10 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { PATHS } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
-import {
-  findFfmpeg, generateThumbnail, probeFrameCount, probeVideoStreamInfo, trimVideoFromFrame,
-} from '../../lib/ffmpeg.js';
+import { findFfmpeg, probeFrameCount, probeVideoStreamInfo, trimVideoFromFrame } from '../../lib/ffmpeg.js';
 import { ffmpegMissingError, ffmpegTransformError } from '../../lib/ffmpeg/missing.js';
-import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
-import { omitDerivedRenderFields, renderTimingFields } from '../../lib/renderTiming.js';
 import { discardUnpublishedVideo } from './generateVideoHelpers.js';
-import { mutateVideoHistory } from './history.js';
+import { publishFinishedCopy } from './upscaleJobHelpers.js';
 import { resolveHistoryItem, resolveSourcePath } from './upscaleVideo.js';
 
 // A trimmed copy shorter than this is not a usable clip.
@@ -73,38 +69,26 @@ export async function trimHistoryItem(historyId, { startSec, endSec } = {}) {
     await discardUnpublishedVideo({ jobId: newId, outputPath: newPath });
     throw ffmpegTransformError('Trim failed', result);
   }
-  return withBackupAssetPublication(async () => {
-    let committed = false;
-    try {
-      const thumbnail = await generateThumbnail(newPath, newId);
-      const keptFrames = await probeFrameCount(newPath);
-      const trimStartSec = Math.round((startFrame / fps) * 1000) / 1000;
-      const newEntry = {
-        ...omitDerivedRenderFields(item),
-        id: newId,
-        filename: newFilename,
-        thumbnail,
-        createdAt: new Date().toISOString(),
-        ...(Number.isFinite(keptFrames) ? { numFrames: keptFrames } : {}),
-        fps,
-        // A poster picked on the source points into the cut-away part.
-        posterSec: undefined,
-        trimmedFrom: item.id,
-        trimStartFrame: startFrame,
-        trimStartSec,
-        ...(endFrame !== null
-          ? { trimEndFrame: endFrame, trimEndSec: Math.round((endFrame / fps) * 1000) / 1000 }
-          : { trimEndFrame: undefined, trimEndSec: undefined }),
-        hidden: false,
-        ...renderTimingFields(renderStartedAtMs),
-      };
-      await mutateVideoHistory((history) => { history.unshift(newEntry); return history; });
-      committed = true;
-      console.log(`✅ Trimmed [${newId.slice(0, 8)}]: ${newFilename} from ${trimStartSec}s${endFrame !== null ? ` to ${newEntry.trimEndSec}s` : ''}`);
-      return newEntry;
-    } catch (error) {
-      if (!committed) await discardUnpublishedVideo({ jobId: newId, outputPath: newPath });
-      throw error;
-    }
+  const trimStartSec = Math.round((startFrame / fps) * 1000) / 1000;
+  const newEntry = await publishFinishedCopy({
+    jobId: newId,
+    item,
+    relationField: 'trimmedFrom',
+    outputPath: newPath,
+    filename: newFilename,
+    renderStartedAtMs,
+    label: 'Trim',
+    buildFields: () => ({
+      fps,
+      // A poster picked on the source points into the cut-away part.
+      posterSec: undefined,
+      trimStartFrame: startFrame,
+      trimStartSec,
+      ...(endFrame !== null
+        ? { trimEndFrame: endFrame, trimEndSec: Math.round((endFrame / fps) * 1000) / 1000 }
+        : { trimEndFrame: undefined, trimEndSec: undefined }),
+    }),
   });
+  console.log(`✅ Trimmed [${newId.slice(0, 8)}]: ${newFilename} from ${trimStartSec}s${endFrame !== null ? ` to ${newEntry.trimEndSec}s` : ''}`);
+  return newEntry;
 }
