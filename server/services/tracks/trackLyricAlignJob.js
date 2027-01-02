@@ -20,7 +20,7 @@ import { alignLyricsToAudio, cuesFromLyricsText } from '../lyricAlignment/index.
 import { getTrackIntel } from '../trackAudioIntel/index.js';
 import { requireTrack } from './requireTrack.js';
 import { saveAlignedLyricCues } from './lyricCuesStore.js';
-import { carryHandWork } from './trackLyricSheet.js';
+import { carryHandWork, takeIdOf } from './trackLyricSheet.js';
 
 const active = trackedRenderMap('track-lyric-align', {
   noun: 'track lyric alignment',
@@ -72,7 +72,7 @@ export async function startTrackLyricAlign(trackId, { renderId, separateVocals =
   if (!audioPath) throw new ServerError('Track audio could not be found in the music library.', { status: 404, code: 'TRACK_AUDIO_MISSING' });
   const sheet = cuesFromLyricsText(typeof track.lyrics === 'string' ? track.lyrics : '');
   if (sheet.cues.length === 0) throw new ServerError('Add lyrics to the track before aligning them.', { status: 400, code: 'NO_LYRICS' });
-  const intel = await getTrackIntel(trackId, renderId);
+  const intel = await getTrackIntel(trackId, takeIdOf(track, filename));
   const cues = carryHandWork(sheet.cues, intel?.lyricCues?.cues);
   const vocalStemPath = await cachedVocalStemPath(audioPath);
   if (separateVocals && !vocalStemPath) {
@@ -93,7 +93,7 @@ export async function startTrackLyricAlign(trackId, { renderId, separateVocals =
       throw new ServerError('Track audio changed while lyrics were aligning. Run Align again.', { status: 409, code: 'TRACK_AUDIO_CHANGED' });
     }
     broadcast({ type: 'progress', stage: 'saving', percent: 100 });
-    const lyricCues = await saveAlignedLyricCues(trackId, renderId, { cues: result.cues, alignmentSource: result.alignmentSource, lyrics: track.lyrics });
+    const lyricCues = await saveAlignedLyricCues(trackId, filename, { cues: result.cues, alignmentSource: result.alignmentSource, lyrics: track.lyrics });
     console.log(`✅ Track lyric alignment ${shortId(jobId)} complete (${result.alignmentSource})`);
     return { lyricCues, usedVocalStem: result.usedVocalStem, sectionLabels: result.sectionLabels };
   });

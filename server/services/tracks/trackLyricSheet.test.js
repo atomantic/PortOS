@@ -26,6 +26,11 @@ describe('correctSheetLine', () => {
     expect(correctSheetLine(sheet, cues('hello friend', 'the old line', 'bye'), 1, 'the older line')).toBe(sheet);
   });
 
+  it('leaves an LRC line that serves two times alone', () => {
+    const sheet = '[00:10.00][00:50.00]stay here\n[00:20.00]bye';
+    expect(correctSheetLine(sheet, cues('stay here', 'bye', 'stay here'), 2, 'stay near')).toBe(sheet);
+  });
+
   it.each([['[Chorus]'], ['Alice: hello'], ['[00:02.00]hello']])('refuses %s as a sung line', (text) => {
     expect(() => correctSheetLine('hello\nbye', cues('hello', 'bye'), 0, text)).toThrow(expect.objectContaining({ status: 422 }));
   });

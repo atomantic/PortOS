@@ -44,11 +44,17 @@ describe('track lyric routes', () => {
     saveLyricEdit.mockResolvedValue(stored);
     const put = await request(app).put('/api/tracks/track-1/lyrics/cues').send({ cues: stored.cues });
     expect(put.status).toBe(200);
-    expect(saveLyricEdit).toHaveBeenCalledWith('track-1', undefined, { cues: stored.cues, lineId: undefined });
+    expect(saveLyricEdit).toHaveBeenCalledWith('track-1', undefined, { cues: stored.cues, line: undefined });
 
     const bad = await request(app).put('/api/tracks/track-1/lyrics/cues').send({ cues: [{ text: 'x', startSec: -4 }] });
     expect(bad.status).toBe(400);
     expect((await request(app).put('/api/tracks/track-1/lyrics/cues').send({ nope: 1 })).status).toBe(400);
+
+    await request(app).put('/api/tracks/track-1/lyrics/cues').send({ line: { id: 'a', startSec: 2 } });
+    expect(saveLyricEdit).toHaveBeenLastCalledWith('track-1', undefined, { cues: undefined, line: { id: 'a', startSec: 2 } });
+    for (const body of [{}, { line: { id: 'a' } }, { line: { id: 'a', text: ' ' } }, { cues: [], line: { id: 'a', startSec: 2 } }]) {
+      expect((await request(app).put('/api/tracks/track-1/lyrics/cues').send(body)).status).toBe(400);
+    }
   });
 
   it('starts a detached alignment job and answers 202', async () => {

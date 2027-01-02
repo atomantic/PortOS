@@ -14,6 +14,9 @@ import { lyricTokens, parseLyricCues } from '../musicVideo/timedText.js';
 const lineKey = (cue) => lyricTokens(cue?.text).map((token) => token.key).join(' ');
 const oneLine = (text) => String(text ?? '').replace(/\s+/g, ' ').trim();
 
+/** The take that plays `audioFilename`, so a long job stays on it when another take becomes active. */
+export const takeIdOf = (track, audioFilename) => track.renders?.findLast((render) => render.audioFilename === audioFilename)?.id;
+
 /** The stored line index for each sheet line with the same words, or -1. */
 function pairSameText(sheetCues, storedCues) {
   const sheetKeys = sheetCues.map(lineKey);
@@ -81,8 +84,9 @@ function* rewrites(sheet, from, to) {
 /**
  * The sheet with the line behind `cues[index]` reading `text`. Headers, blank lines, singer names,
  * stage directions and every other line stay as they are. A sheet that no longer holds the line's
- * old text was rewritten since the alignment, so it is returned unchanged. Refuses text the sheet
- * would read as something other than this one sung line.
+ * old text was rewritten since the alignment, so it is returned unchanged, and so is a timed sheet
+ * (LRC, SRT) where one text serves several lines. Refuses text a plain sheet would read as
+ * something other than this one sung line.
  */
 export function correctSheetLine(sheet, cues, index, text) {
   const parsed = parseLyricCues(sheet);
@@ -100,6 +104,7 @@ export function correctSheetLine(sheet, cues, index, text) {
     if (candidate.length <= LYRICS_MAX) return candidate;
     break;
   }
+  if (parsed.format !== 'text') return sheet;
   throw new ServerError('The song\'s lyrics cannot hold that text as one sung line. Change the line in the song\'s lyrics, then align again.',
     { status: 422, code: 'LYRIC_LINE_NOT_WRITABLE' });
 }

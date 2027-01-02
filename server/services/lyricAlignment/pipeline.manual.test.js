@@ -53,6 +53,18 @@ describe('applyLyricAlignment hand-set line starts', () => {
     expect(cue.words.slice(1)).toEqual(fresh[0].slice(1));
   });
 
+  it('fits words heard before the start in front of the next word instead of dropping the line', () => {
+    const heard = [[w('I', 1, 1.1), w('love', 1.3, 1.6), w('you', 1.7, 2), w('so', 2.1, 2.4)]];
+    const at = (startSec) => applyLyricAlignment(raw(heard), [{ id: 'a', text: 'I love you so', startSec, endSec: null, startSet: true }]).cues[0];
+    expect(at(1.15)).toMatchObject({ startSec: 1.15, endSec: 2.4, matched: 0.75, suspect: true });
+    expect(at(1.15).words).toEqual([w('I', 1.15, 1.3, 'interpolated'), ...heard[0].slice(1)]);
+    expect(at(1.65).words).toEqual([w('I', 1.65, 1.675, 'interpolated'), w('love', 1.675, 1.7, 'interpolated'), ...heard[0].slice(2)]);
+    // The last word is still being sung at the start, so every word shares what is left of it.
+    const late = at(2.2).words;
+    expect([late[0].startSec, late[3].endSec]).toEqual([2.2, 2.4]);
+    expect(late.every((word) => word.endSec > word.startSec)).toBe(true);
+  });
+
   it('drops words the model heard before the line starts', () => {
     const [cue] = applyLyricAlignment(raw(fresh), line(8)).cues;
     expect(cue).toMatchObject({ startSec: 8, endSec: null, startSet: true });

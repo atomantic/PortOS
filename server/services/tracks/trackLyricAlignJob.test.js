@@ -51,7 +51,7 @@ describe('startTrackLyricAlign', () => {
     expect(align.mock.calls[0][0].cues.map((cue) => cue.text)).toEqual(['hello morning']);
     finish(aligned);
     await vi.waitFor(() => expect(listActiveRenders()).toEqual([]));
-    expect(saveAlignedLyricCues).toHaveBeenCalledWith('track-1', undefined, { cues: aligned.cues, alignmentSource: 'whisper', lyrics: track.lyrics });
+    expect(saveAlignedLyricCues).toHaveBeenCalledWith('track-1', 'take.wav', { cues: aligned.cues, alignmentSource: 'whisper', lyrics: track.lyrics });
   });
 
   it('gives the aligner each hand-set start, and nothing from lines that were machine-timed or reworded', async () => {
