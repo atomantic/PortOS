@@ -154,7 +154,7 @@ export async function publishHistory(projects = null) {
   if (getProjectsBackendName() !== 'postgres') return summarizePublishHistory(videos);
   const { query } = await import('../../../lib/db.js');
   const { rows } = await query(`SELECT id, data->>'name' AS name, data#>'{publishKit,posts}' AS posts,
-    data->'versionHistory' AS versions, data->>'inheritedReceiptFrom' AS inherited
+    data->'versionHistory' AS versions, data->>'inheritedReceiptFrom' AS inherited, data#>'{publishKit,postHistory}' AS history
     FROM media_releases WHERE data#>'{publishKit,posts}' IS NOT NULL OR data ? 'versionHistory'`);
   return summarizePublishHistory([...videos, ...uniqueReleaseReceipts(rows)]);
 }
@@ -164,9 +164,9 @@ export function uniqueReleaseReceipts(rows) {
   const receipts = new Map();
   for (const row of rows) {
     const versions = [row, ...(row.versions || []).map(version => ({
-      name: version.name, posts: version.publishKit?.posts, inherited: version.inheritedReceiptFrom, id: row.id,
+      name: version.name, posts: version.publishKit?.posts, history: version.publishKit?.postHistory, inherited: version.inheritedReceiptFrom, id: row.id,
     }))];
-    for (const { name, posts, inherited, id } of versions) for (const [target, post] of Object.entries(posts || {})) {
+    for (const { name, posts, history, inherited, id } of versions) for (const [target, post] of [...Object.entries(posts || {}), ...(history || []).map(item => [item.target, item.receipt])]) {
       // Copies of one legacy receipt count once. Prefer the latest rating,
       // then the explicitly inherited copy over its immutable original.
       const key = JSON.stringify([inherited || id, target, post.url ?? null, post.postedAt ?? null]);

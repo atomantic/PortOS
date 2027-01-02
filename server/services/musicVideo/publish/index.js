@@ -16,6 +16,7 @@ import { join } from 'node:path';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { PATHS, ensureDir } from '../../../lib/fileUtils.js';
 import { findFfmpeg, probeVideoDuration, runFfmpegProcess } from '../../../lib/ffmpeg.js';
+import { nativeRenderForTarget, nativeTargetUsesVideo, nativeRenderCurrent } from '../../../lib/musicVideo/releaseVariants.js';
 import { getProject, mutateProjectRecord, requireProject } from '../../mediaPublish/owners.js';
 import { buildPublishPayload, publishPreviewParts, publishSongUrl } from './payloads.js';
 import { missingReleaseFile, resolvePublishFiles, withoutFilmingLocations } from './files.js';
@@ -77,7 +78,7 @@ const uploadedRefusal = (target) => new ServerError(`${target === 'substack' ? S
 async function recordDetectedPost(draft, url) {
   if (drafts.get(draft.id) !== draft) return;
   // Keep the draft available for replacement or manual recovery while the write is pending.
-  const { project } = await recordPublishPost(draft.projectId, draft.target, { url, links: draft.payload?.crossLinks, expectedRenderHistoryId: draft.renderHistoryId });
+  const { project } = await recordPublishPost(draft.projectId, draft.target, { url, links: draft.payload?.crossLinks, expectedRenderHistoryId: draft.renderHistoryId, nativeRender: draft.payload?.nativeRender });
   if (drafts.get(draft.id) === draft) {
     drafts.delete(draft.id);
     await tabs.detach(draft);
@@ -116,6 +117,9 @@ async function checkedPublishPayload(target, project, options, { resolveMedia = 
   // A Hook needs song time: tell it how long the final's cold open is (never taken from the request).
   const entry = target === 'sunoHook' && project.renderHistoryId ? await getHistoryItem(project.renderHistoryId) : null;
   const draft = buildPublishPayload(target, project, { ...options, leadSec: entry?.songStartSec });
+  if (draft.nativeRender && project.filmVersion && !nativeRenderCurrent(project, draft.nativeRender)) {
+    throw new ServerError('That Film render changed. Select the current format.', { status: 409, code: 'FILM_RELEASE_NOT_CURRENT' });
+  }
   const notesVideo = target === 'substackNotes' && draft.video;
   const nativeSubstack = target === 'substack' && draft.substackFormat === 'video';
   const payload = resolveMedia || target === 'sunoHook' || notesVideo || nativeSubstack ? resolvePublishFiles(draft) : draft;
@@ -268,7 +272,8 @@ async function preparePublishDraftNow(projectId, target, options = {}, deps = {}
     if (uploadedFills.has(fillKey(projectId, target)) && options.uploadAgain !== true) throw uploadedRefusal(target);
   };
   assertUploadAllowed();
-  const resolved = await withSongPage(target, project, withPlatformDefaults(target, options, platforms), deps);
+  const effective = project.filmVersion ? { releaseRenderId: project.publishKit?.postOptions?.[target]?.releaseRenderId, ...options } : options;
+  const resolved = await withSongPage(target, project, withPlatformDefaults(target, effective, platforms), deps);
   let payload = await checkedPublishPayload(target, project, resolved, { resolveMedia: true });
   payload = await withAudio(target, payload, project, deps);
   payload = await withCovers(target, payload, deps);
@@ -284,14 +289,14 @@ async function preparePublishDraftNow(projectId, target, options = {}, deps = {}
       assertUploadAllowed();
       if (projectId.startsWith('mp-')) {
         const current = await requireProject(projectId);
-        if (current.renderHistoryId !== project.renderHistoryId) throw new ServerError('The release render changed. Review the current render before filling.', { status: 409, code: 'FILM_RELEASE_NOT_CURRENT' });
+        if (current.renderHistoryId !== project.renderHistoryId || (payload.nativeRender && !nativeRenderCurrent(current, payload.nativeRender))) throw new ServerError('The release render changed. Review the current render before filling.', { status: 409, code: 'FILM_RELEASE_NOT_CURRENT' });
       }
     },
     replaces: (previous) => previous.projectId === projectId && previous.target === target,
   }, async (page) => {
     if (projectId.startsWith('mp-')) {
       const current = await requireProject(projectId);
-      if (current.renderHistoryId !== project.renderHistoryId) throw new ServerError('The release render changed. Review it before filling.', { status: 409, code: 'FILM_RELEASE_NOT_CURRENT' });
+      if (current.renderHistoryId !== project.renderHistoryId || (payload.nativeRender && !nativeRenderCurrent(current, payload.nativeRender))) throw new ServerError('The release render changed. Review it before filling.', { status: 409, code: 'FILM_RELEASE_NOT_CURRENT' });
     }
     const summary = await adapter.prepare(page, payload).catch((err) => {
       if (err?.code === 'PUBLISH_PARTIAL_FILL') uploadedFills.set(fillKey(projectId, target), true);
@@ -323,7 +328,8 @@ export async function previewPublishPost(projectId, target, options = {}, deps =
     return { ready: false, problem: `${adapter.label} is skipped for this release — click Undo under "Skipped for this release" to post there` };
   }
   const platforms = deps.platforms || await getPublishPlatforms();
-  return withSongPage(target, project, withPlatformDefaults(target, options, platforms), deps)
+  const effective = project.filmVersion ? { releaseRenderId: project.publishKit?.postOptions?.[target]?.releaseRenderId, ...options } : options;
+  return withSongPage(target, project, withPlatformDefaults(target, effective, platforms), deps)
     .then((resolved) => checkedPublishPayload(target, project, resolved))
     .then((payload) => ({ ready: true, parts: publishPreviewParts(target, project, payload) }), (err) => {
       if (err?.status === 422 || err?.status === 409) return { ready: false, problem: err.message };
@@ -350,10 +356,13 @@ export function listPublishDrafts(projectId, deps = {}) {
 export async function recordPublishPost(projectId, target, input = {}, deps = {}) {
   // The Suno post's link is the song the Hook plays: keep its song page, not a share link.
   if (target === 'suno' && isSunoShareLink(input.url)) input = { ...input, url: await canonicalizeSunoUrl(input.url, deps).catch(() => input.url) };
-  if (input.url && !input.links) {
+  if ((input.url || input.posted === true) && !input.expectedRenderHistoryId) {
     const filled = [...drafts.values()].filter((d) => d.projectId === projectId && d.target === target).at(-1);
-    if (filled?.payload?.crossLinks) input = { ...input, links: filled.payload.crossLinks };
-    if (filled?.renderHistoryId) input = { ...input, expectedRenderHistoryId: filled.renderHistoryId };
+    if (input.releaseRenderId && filled?.payload?.nativeRender && input.releaseRenderId !== filled.payload.nativeRender.renderHistoryId) {
+      throw new ServerError('The open draft uses a different Film format. Discard it or record its exact render before recording this selection.', { status: 409, code: 'FILM_RELEASE_NOT_CURRENT' });
+    }
+    if (!input.links && filled?.payload?.crossLinks) input = { ...input, links: filled.payload.crossLinks };
+    if (filled?.renderHistoryId) input = { ...input, expectedRenderHistoryId: filled.renderHistoryId, nativeRender: filled.payload?.nativeRender };
   }
   // An old Film draft already filled in the browser may still be recorded
   // against its exact earlier source, but a new manual done mark must not
@@ -373,15 +382,33 @@ export async function recordPublishPost(projectId, target, input = {}, deps = {}
     const kit = current.publishKit && typeof current.publishKit === 'object' ? current.publishKit : {};
     let posts = { ...(kit.posts || {}) };
     const before = posts[target];
-    const replaced = !!before?.url && typeof input.url === 'string' && input.url.trim() !== before.url;
+    const recording = Boolean(input.url || input.posted === true);
+    if (current.filmVersion && recording && !input.nativeRender) {
+      const options = { ...kit.postOptions?.[target], ...(input.releaseRenderId && { releaseRenderId: input.releaseRenderId }) };
+      if (nativeTargetUsesVideo(target, options)) {
+        const selected = nativeRenderForTarget(current, target, options);
+        if (!selected) throw new ServerError('Choose a current native Film render before recording a post.', { status: 409, code: 'FILM_RELEASE_NOT_CURRENT' });
+        input = { ...input, nativeRender: selected };
+      }
+    }
+    const hasBefore = hasPublishReceipt(before);
+    const beforeRenderId = before?.preparedRender?.renderHistoryId ?? current.renderHistoryId;
+    const otherRender = Boolean(current.filmVersion && recording && input.nativeRender && hasBefore && input.nativeRender.renderHistoryId !== beforeRenderId);
+    if (otherRender && input.url && before.url === input.url) {
+      throw new ServerError('That link is already recorded for the earlier render. Record the new post’s own link or mark it done separately.', { status: 409, code: 'FILM_RELEASE_NOT_CURRENT' });
+    }
+    const replaced = otherRender || (!!before?.url && typeof input.url === 'string' && input.url.trim() !== before.url);
+    const receiptChanged = recording && (!hasBefore || replaced || Boolean(input.url && !before.url));
     // A replacement post starts over: only the links its own draft carried.
     if (replaced) input = { ...input, links: mergeCarriedLinks([], input.links) };
     else if (Array.isArray(input.links) && before) input = { ...input, links: mergeCarriedLinks(carriedLinks(kit, target), input.links) };
-    const next = normalizePost(before, input);
+    const next = normalizePost(replaced && current.filmVersion ? undefined : before, input);
+    if (receiptChanged && input.nativeRender) next.preparedRender = input.nativeRender;
+    const postHistory = replaced && current.filmVersion ? [...(kit.postHistory || []), { target, receipt: before }] : kit.postHistory;
     // Other posts that linked the old URL no longer link this post.
     if (replaced) posts = dropCarriedLink(kit, posts, target);
     posts[target] = next;
-    return { project: { ...current, publishKit: { ...kit, posts } } };
+    return { project: { ...current, publishKit: { ...kit, posts, postHistory } } };
   }, { historicalReceipt: true });
   return { project, post: project.publishKit.posts[target] };
 }

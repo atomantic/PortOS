@@ -101,10 +101,21 @@ a soundtrack, select its library track separately. This keeps the movie mix
 intact. Drafting, building assets, and recording links are separate actions.
 Review the prepared post on each platform before publishing.
 
-A saved Film or Timeline release stays with its render. After an edit, render
-again for a fresh release. The earlier release keeps its own copy and links.
-Deleting the timeline does not remove a saved release while its MP4 is still in
-Media History.
+A Film has one active release, with current native landscape and portrait
+formats. Under **Native Film renders**, prepare an alternate full-film edit from
+the saved Film, review shot framing, and render it in the timeline. Alternate
+formats keep the full shot sequence, timing, soundtrack, and finishing; change
+the Film itself for a different cut. Attach the finished current render once,
+then choose the exact video for each destination. YouTube Shorts supports a
+square or vertical file of eligible length; Reels and TikTok require a native
+vertical rendition here. No format is cropped or padded by the posting step.
+
+A saved Film edit makes all earlier renditions stale; render the revision and
+explicitly update the active release. A newly rendered portrait can start the
+current release while its landscape export is still unavailable. Earlier
+publication links and draft metadata remain visible, but obsolete output files
+are not permanent versions. Standalone timeline releases keep their selected
+render and publishing history.
 Music Video's **Publish** step uses the same manager and keeps the project's
 existing kit. Tools that need the original shot sequence, including editable
 cut export and festival variant editing, stay in the source project.

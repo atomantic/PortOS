@@ -10,6 +10,7 @@ import ListLoadError from '../components/ui/ListLoadError.jsx';
 import { ArrowRight, Check, Film } from '../components/icons';
 import { isHttpUrl } from '../lib/urlNormalize.js';
 import { PUBLISH_TARGETS } from '../components/musicVideo/publish/PublishPostingPanel.jsx';
+import ReleaseNativeRenders from '../components/mediaPublish/ReleaseNativeRenders.jsx';
 import MediaPublishManager from '../components/mediaPublish/MediaPublishManager.jsx';
 import useMusicVideoPublishing from '../components/musicVideo/hooks/useMusicVideoPublishing.js';
 import useMusicVideoPublishKit from '../components/musicVideo/stages/useMusicVideoPublishKit.js';
@@ -227,6 +228,7 @@ function HistoricalReleaseKit({ record, timeZone }) {
     <p className="font-medium">{record.name} · {formatDateTime(record.source.renderedAt, undefined, { timeZone })}</p>
     <p className="text-xs break-all">{record.source.filename}</p>
     {Object.entries(record.publishKit?.posts || {}).filter(([, receipt]) => receipt.url || receipt.postedAt).map(([target, receipt]) => <p key={target} className="text-xs">{target}: {isHttpUrl(receipt.url) ? <a className="text-port-accent" href={receipt.url} target="_blank" rel="noreferrer">Posted link</a> : 'Done'} {receipt.reception || ''} {receipt.notes || ''}</p>)}
+    {record.publishKit?.postHistory?.map(({ target, receipt }, index) => <p key={`${target}:${index}`} className="text-xs">Earlier {target}: {isHttpUrl(receipt.url) ? <a className="text-port-accent" href={receipt.url} target="_blank" rel="noreferrer">Posted link</a> : 'Done'}</p>)}
     <details><summary className="cursor-pointer text-xs">Saved draft copy and files</summary>
       {Object.entries(record.publishKit?.copy ?? {}).map(([target, copy]) => <div key={target} className="space-y-1 text-xs">
         <p className="font-medium">{target}</p>
@@ -246,6 +248,7 @@ function HistoricalReleaseKit({ record, timeZone }) {
 function FilmReleaseStatus({ project, reload, publishing, timeZone }) {
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
+  const [candidateId, setCandidateId] = useState(null);
   const [partialConfirm, setPartialConfirm] = useState(null);
   const version = project.filmVersion;
   if (!version) return null;
@@ -256,6 +259,7 @@ function FilmReleaseStatus({ project, reload, publishing, timeZone }) {
     finally { setBusy(false); }
   };
   const isActive = version.canonicalId === project.id;
+  const selectedCandidate = version.currentRenders?.find(render => render.releaseId === (candidateId || version.latestReleaseId));
   return (
     <section className="rounded-lg border border-port-border bg-port-card p-3 space-y-2 text-sm" aria-label="Film release version">
       <p className={version.canPublish ? 'text-port-success font-medium' : 'text-port-warning font-medium'}>{version.canPublish ? 'Current Film version' : version.conflict ? 'Choose the single active Film release' : !isActive ? 'Historical Film release · read only' : 'Current Film render required'}</p>
@@ -281,9 +285,15 @@ function FilmReleaseStatus({ project, reload, publishing, timeZone }) {
       {!version.conflict && isActive && version.state === 'earlier' && version.latestReleaseId && (
         <div className="space-y-2">
           <p className="text-xs text-port-text-muted">Latest export: {version.latestFilename} · {formatDateTime(version.latestRenderedAt, undefined, { timeZone })}</p>
+          {version.currentRenders?.length > 1 && <label className="block text-xs">Current full-film render
+            <select className="w-full bg-port-bg border border-port-border rounded p-2" value={candidateId || version.latestReleaseId} onChange={event => { setCandidateId(event.target.value); setConfirm(false); }}>
+              {version.currentRenders.map(render => <option key={render.releaseId} value={render.releaseId}>{render.width} × {render.height} · {render.filename}</option>)}
+            </select>
+          </label>}
+          {selectedCandidate && <video controls playsInline preload="metadata" aria-label="Current Film candidate" className="max-h-52 w-full max-w-md object-contain rounded bg-port-bg" src={`/data/videos/${encodeURIComponent(selectedCandidate.filename)}`} />}
           {confirm ? <div className="space-y-2">
             <p>Keep all prior drafts, artwork and posted receipts in version history, then start a new kit for the exact current render?</p>
-            <button type="button" className="port-btn port-btn-primary" disabled={busy} onClick={() => perform(() => updateFilmReleaseRender(project.id, { expectedRenderHistoryId: project.renderHistoryId, latestReleaseId: version.latestReleaseId }))}>Confirm current render</button>
+            <button type="button" className="port-btn port-btn-primary" disabled={busy || !selectedCandidate} onClick={() => perform(() => { const { timelineId, filename, renderedAt, timelineCutHash, width, height } = selectedCandidate; return updateFilmReleaseRender(project.id, { expectedRenderHistoryId: project.renderHistoryId, latestReleaseId: selectedCandidate.releaseId, expected: { timelineId, filename, renderedAt, timelineCutHash, width, height } }); })}>Confirm current render</button>
             <button type="button" className="port-btn port-btn-secondary" disabled={busy} onClick={() => setConfirm(false)}>Cancel</button>
           </div> : <button type="button" className="port-btn port-btn-primary" disabled={busy} onClick={() => setConfirm(true)}>Use latest Film render</button>}
         </div>
@@ -335,6 +345,7 @@ function ReleaseEditor({ project, replaceProject, reload, timeZone }) {
         </div>
       </header>
       <FilmReleaseStatus project={project} reload={reload} publishing={publishing} timeZone={timeZone} />
+      {project.filmVersion && !project.filmVersion.conflict && project.filmVersion.canonicalId === project.id && <ReleaseNativeRenders project={project} replaceProject={replaceProject} timeZone={timeZone} />}
       {(!project.filmVersion || project.filmVersion.canPublish) && earlierRelease && (
         <div className="flex flex-wrap items-center gap-3 rounded-lg border border-port-border bg-port-card p-3 text-sm">
           <button type="button" disabled={carrying} onClick={carry} className="port-btn port-btn-secondary">
