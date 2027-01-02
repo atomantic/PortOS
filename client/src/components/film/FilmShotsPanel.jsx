@@ -277,10 +277,11 @@ function FilmShotsPanelInner({ plan, scenes, shot, position = null, atStart = nu
         )}
         {subtitles && (
           <button type="button" className="port-studio-btn" disabled={Boolean(subtitles.blocked)} title={subtitles.blocked || undefined}
-            onClick={() => downloadBlob(subtitles.text, 'Subtitles.srt', 'application/x-subrip')}>
+            onClick={() => downloadBlob(subtitles.text, subtitles.name, 'application/x-subrip')}>
             Subtitles (.srt)
           </button>
         )}
+        {subtitles?.note && <span className="text-[11px] text-port-text-muted">{subtitles.note}</span>}
         <FilePickerButton
           className="port-studio-btn"
           accept="audio/*"

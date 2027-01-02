@@ -1,5 +1,5 @@
 /**
- * Pure Film Dialogue track helpers: a staleness signature, SRT subtitles and shot lengthening.
+ * Pure Film Dialogue track helpers: speaker voices, a staleness signature and shot lengthening.
  *
  * Shared with the client, so no Node-only imports.
  */
@@ -8,6 +8,10 @@ import { filmScript, filmSpokenLines } from './filmScript.js';
 
 // Mirrors the 600 spoken lines a render accepts.
 export const FILM_DIALOGUE_LINES_MAX = 600;
+
+// A speaker's "Recorded, don't speak" choice, stored in the soundtrack's `voices`. It has the shape of a voice id so
+// an older install keeps and syncs it; no engine is called `recorded`, so that install refuses to speak it.
+export const FILM_VOICE_RECORDED = 'recorded:none';
 
 // cyrb53: a small deterministic string hash that behaves the same in Node and the browser.
 function hash(text) {
@@ -50,9 +54,11 @@ export const filmVoiceMap = (resolved) => Object.fromEntries(Object.entries(reso
  * Signature of what the Dialogue stem depends on: each spoken line's speaker, text, voice,
  * shot and shot span, in order. TAKE notes and unspoken prose are not part of it. The shot end
  * is included so lengthening a spoken shot (even the last one) makes the stem stale.
+ * A recorded speaker's lines are not in the stem, so they are not signed.
  */
 export function filmVoiceSource(scenes, voices = {}) {
-  const spoken = filmSpokenLines(scenes).map(({ shot, speaker, text }) => [speaker, text, voices[speaker] ?? null, shot.sceneId, shot.startSec, shot.endSec]);
+  const spoken = filmSpokenLines(scenes).filter(({ speaker }) => voices[speaker] !== FILM_VOICE_RECORDED)
+    .map(({ shot, speaker, text }) => [speaker, text, voices[speaker] ?? null, shot.sceneId, shot.startSec, shot.endSec]);
   return hash(JSON.stringify(spoken));
 }
 
@@ -77,22 +83,6 @@ export function filmVoiceTakes(lines, stored = []) {
 export function filmVoiceLinesStatus(track, source) {
   if (!track?.source || !source) return 'unknown';
   return track.source === source ? 'current' : 'stale';
-}
-
-const srtTime = (seconds) => {
-  const ms = Math.max(0, Math.round(seconds * 1000));
-  const part = (value, size) => String(value).padStart(size, '0');
-  return `${part(Math.floor(ms / 3_600_000), 2)}:${part(Math.floor(ms / 60_000) % 60, 2)}:${part(Math.floor(ms / 1000) % 60, 2)},${part(ms % 1000, 3)}`;
-};
-
-/** One cue per stored line; the speaker prefixes a line only when its shot has more than one speaker. */
-export function filmSrt(lines) {
-  const speakers = new Map();
-  for (const line of lines) speakers.set(line.shotId, new Set(speakers.get(line.shotId)).add(line.speaker));
-  return lines.map((line, index) => {
-    const text = speakers.get(line.shotId).size > 1 ? `${line.speaker}: ${line.text}` : line.text;
-    return `${index + 1}\n${srtTime(line.startSec)} --> ${srtTime(line.startSec + line.durationSec)}\n${text}\n`;
-  }).join('\n');
 }
 
 /**

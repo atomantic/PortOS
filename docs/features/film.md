@@ -840,6 +840,19 @@ If it cannot speak here, the character's catalog voice is used and the page says
 so. A voice chosen in the film always wins; **Use Casting voice** clears it.
 Changing the cast voice marks the voice lines of speakers who use it out of date.
 
+## Recorded voices and subtitles
+
+Tick **Recorded, don't speak** under a speaker you record yourself, or voice with
+ElevenLabs or a directed voice. **Render voice lines** leaves that speaker's lines
+out. Add the audio as voiceover cues at their shots. An older PortOS that reads
+the film cannot speak such a speaker and says the voice is not installed.
+
+**Subtitles (.srt)** in the Shots panel covers every spoken line in the script.
+A line is timed from the Dialogue track, else from a voiceover cue on its shot,
+else from the shot itself, and the page says how many lines use the shot. One cue
+per line is matched in order; any other number of cues is one span the lines
+share by length. A long line is split into subtitles of at most two rows.
+
 ## Speak a line again
 
 Film and Pipeline speech does not follow the voice assistant's **Speech rate**.

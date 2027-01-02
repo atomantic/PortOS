@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { filmScript } from './filmScript.js';
-import { filmCastVoices, filmVoiceMap, filmSrt, filmVoiceLinesStatus, filmVoiceSource, filmVoiceTakes, lengthenFilmShot } from './filmVoiceLines.js';
+import { filmCastVoices, filmVoiceMap, filmVoiceLinesStatus, filmVoiceSource, filmVoiceTakes, lengthenFilmShot } from './filmVoiceLines.js';
 import { writersRoomSoundtrackSchema } from '../writersRoomValidation.js';
 
 const script = (line = 'Hello there.') => `INT. HALL - DAY
@@ -71,17 +71,6 @@ describe('filmCastVoices (#28662)', () => {
     expect(signed(own, cast('piper:gamma'))).not.toBe(rendered);
     expect(signed(voices, cast('piper:gamma'))).toBe(rendered);
     expect(signed(own, [{ ...cast('piper:beta')[0], studioVoice: { profileId: 'voice-a', profileRevision: 2 } }])).not.toBe(rendered);
-  });
-});
-
-describe('filmSrt', () => {
-  it('writes one cue per line with stored times and prefixes speakers only in shared shots', () => {
-    const srt = filmSrt([
-      { shotId: 'A1', speaker: 'ME', text: 'Hello.', startSec: 0, durationSec: 1.5 },
-      { shotId: 'A1', speaker: 'CAPTAIN', text: 'Hi.', startSec: 1.75, durationSec: 0.5 },
-      { shotId: 'A2', speaker: 'ME', text: 'Alone.', startSec: 3661.0005, durationSec: 2 },
-    ]);
-    expect(srt).toBe('1\n00:00:00,000 --> 00:00:01,500\nME: Hello.\n\n2\n00:00:01,750 --> 00:00:02,250\nCAPTAIN: Hi.\n\n3\n01:01:01,001 --> 01:01:03,001\nAlone.\n');
   });
 });
 

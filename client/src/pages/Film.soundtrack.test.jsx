@@ -177,6 +177,23 @@ describe('Film voice lines', () => {
   });
 });
 
+describe('Film recorded voices (#28663)', () => {
+  it('marks a speaker as recorded, so only the others need a voice, and offers subtitles before any render', async () => {
+    getWritersRoomWork.mockResolvedValue(savedWork({ contentHash: 'c'.repeat(64) }));
+    saveWritersRoomSoundtrack.mockImplementation(async (_id, _draftId, { tracks, voices }) => ({ revision: 'r1', tracks, voices }));
+    await openSoundtrack();
+    fireEvent.click(screen.getByLabelText("Recorded, don't speak ME"));
+    await waitFor(() => expect(saveWritersRoomSoundtrack).toHaveBeenLastCalledWith('example', 'one', {
+      tracks: [], voices: { ME: 'recorded:none' }, baseRevision: null,
+    }, { silent: true }));
+    expect(screen.getByText('Choose a voice for CAPTAIN.')).toBeInTheDocument();
+    expect(screen.queryByLabelText('ME')).not.toBeInTheDocument();
+    openPanel('shots');
+    expect(panel('shots').getByRole('button', { name: 'Subtitles (.srt)' })).toBeEnabled();
+    expect(panel('shots').getByText(/lines are timed from their shot/)).toBeInTheDocument();
+  });
+});
+
 describe('Film Dialogue track follow-ups', () => {
   const voices = { ME: 'piper:alpha', CAPTAIN: 'piper:beta' };
   const lines = [
