@@ -2,7 +2,7 @@
 // script edits. A stand-in for the server keeps what each save sends.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { activeVersion, draft, editShot, errorAlert, kodakTile, openFilm, openPanel, openShotEditor, panel, pushWorkChanged, saveScript, settleFilm, shotEditor, slotsSaved, stepShot, switchVersion } from '../test/filmPageMocks.jsx';
+import { activeVersion, closeShotEditor, draft, editShot, errorAlert, kodakTile, openFilm, openPanel, openShotEditor, panel, pushWorkChanged, saveScript, settleFilm, shotEditor, slotsSaved, stepShot, switchVersion } from '../test/filmPageMocks.jsx';
 import { getWritersRoomWork, saveWritersRoomDraft, setWritersRoomActiveDraft } from '../services/apiWritersRoom.js';
 import { saveWritersRoomFinishing } from '../services/apiFilm.js';
 import { filmLookPreset } from '../lib/filmLook.js';
@@ -325,6 +325,8 @@ describe('Film undo of shot settings (#28323)', () => {
   it('forgets the settings changes of a version when another one with the same settings is opened', async () => {
     await openShot();
     await edit({ mirror: true });
+    expect(undoButton(openShotEditor())).not.toBeNull();
+    closeShotEditor();
     stored.second = { revision: 's0', filmLook: null, shots: { pier: { mirror: true } } };
     const saves = saveWritersRoomFinishing.mock.calls.length;
     setWritersRoomActiveDraft.mockImplementationOnce(async (id) => ({ ...await getWritersRoomWork(id), activeDraftVersionId: 'two' }));
