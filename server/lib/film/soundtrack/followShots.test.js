@@ -146,6 +146,13 @@ describe('mergeFollowPiece (#28487)', () => {
     expect(followShotsLayout(plan('a 4'), null, followShots).parts).toEqual([part(1, 0, 3)]);
   });
 
+  it.each([['a', 'b'], ['b', 'a']])('joins neighbouring shots with their own clips that run on in the sound, keeping %s', (kept) => {
+    const result = merge(whole, `${kept} 7 | c 5`, ['a', 'b'], kept);
+    expect(result.parts).toEqual([part(0, 0, 12)]);
+    expect(result.silenced).toBe(false);
+    expect(result.followShots.pieces.at(-1)).toEqual({ shotId: kept, inSec: 0, durationSec: 7, clipStartSec: 0, take: `${kept}.mp4` });
+  });
+
   it('does not bring back the sound of a shot removed between the two', () => {
     const result = merge('a 4 | c 5', 'a 9', ['a', 'c'], 'a');
     expect(result.parts).toEqual([part(0, 0, 4)]);
@@ -164,12 +171,11 @@ describe('mergeFollowPiece (#28487)', () => {
     expect(result.silenced).toBe(true);
   });
 
-  it.each([2.5, 3.5])('keeps a reversed clip\'s sound in place when its shot was resized to %ss', (sec) => {
-    const entries = { b: { reverse: true }, c: undefined };
-    const before = `a 4 | b ${sec} | c 5`;
-    const heard = followShotsLayout(plan(before), { shots: entries }, { pieces: [follow.pieces[1]] }).parts;
-    const { parts } = merge(before, `a 4 | b ${sec + 5}`, ['b', 'c'], 'b', { entries });
-    expect(parts.filter((item) => item.atSec < 4 + sec && item.atSec >= 4)).toEqual(heard);
+  it.each([[2.5, 5], [3.5, 5], [3, 4.5]])('keeps a reversed clip\'s sound in place with shots resized to %ss and %ss', (kept, other) => {
+    const entries = { b: { reverse: true } };
+    const before = `a 4 | b ${kept} | c ${other}`;
+    const heard = followShotsLayout(plan(before), { shots: entries }, follow).parts;
+    expect(merge(before, `a 4 | b ${kept + other}`, ['b', 'c'], 'b', { entries }).parts).toEqual(heard);
   });
 
   it('changes nothing when neither shot has sound', () => {

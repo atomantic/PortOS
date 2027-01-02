@@ -258,10 +258,36 @@ describe('Film merge, Undo and what changed since (#28487)', () => {
     expect(stored.soundtrack.tracks).toEqual([{ ...cue, offsetSec: 5.5, anchorAtSec: 0 }]);
   });
 
+  // Shot `pier` plays test.mp4 and `cabin` its own clip, as right after Follow shots is turned on.
+  const pierPiece = { shotId: 'pier', inSec: 0, durationSec: 4, clipStartSec: 0, take: 'test.mp4' };
+  const cabinPiece = { shotId: 'cabin', inSec: 4, durationSec: 6, clipStartSec: 0, take: 'cabin.mp4' };
+  const following = (role, filename, pieces) => ({ role, filename, label: filename, offsetSec: 0, gain: 1, muted: false, followShots: { pieces } });
+
+  it('joins two shots that run on in one sound without a word about silence', async () => {
+    vi.spyOn(toast, 'success');
+    await open({ tracks: [following('effects', 'sea.wav', [pierPiece, cabinPiece])] });
+    await merge('next');
+    await scriptHas('[[SHOT pier 10s');
+    await settled();
+    expect(stored.soundtrack.tracks[0].followShots.pieces).toEqual([{ ...pierPiece, durationSec: 10 }]);
+    expect(toast.success).toHaveBeenCalledWith('Shot cabin merged into pier.');
+  });
+
+  it('does not join parts of two different sounds', async () => {
+    await open({ tracks: [following('score', 'sea.wav', [pierPiece]), following('effects', 'wind.wav', [cabinPiece])] });
+    await merge('next');
+    await scriptHas('[[SHOT pier 10s');
+    await settled();
+    const [sea, wind] = stored.soundtrack.tracks.map((track) => track.followShots.pieces);
+    expect(sea).toEqual([pierPiece]);
+    // The wind keeps its own part of its own file, 4 s into the merged shot.
+    expect(wind).toMatchObject([{ shotId: 'pier', inSec: 4, durationSec: 6 }]);
+  });
+
   it('says when the other shot\'s followed sound is left silent', async () => {
     vi.spyOn(toast, 'success');
-    const followShots = { pieces: [{ shotId: 'pier', inSec: 0, durationSec: 4, clipStartSec: 0, take: 'test.mp4' }, { shotId: 'cabin', inSec: 4, durationSec: 6, clipStartSec: 0, take: 'cabin.mp4' }] };
-    await open({ tracks: [{ role: 'effects', filename: 'sea.wav', label: 'Sea', offsetSec: 0, gain: 1, muted: false, followShots }] });
+    const followShots = { pieces: [pierPiece, { ...cabinPiece, inSec: 20 }] };
+    await open({ tracks: [following('effects', 'sea.wav', followShots.pieces)] });
     await merge('next');
     await scriptHas('[[SHOT pier 10s');
     await settled();
