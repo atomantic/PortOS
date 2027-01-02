@@ -402,12 +402,12 @@ describe('scheduled claim-work pre-selection and server provisioning', () => {
       expect(emitLog).toHaveBeenCalledWith('info', expect.stringContaining('did not complete'), expect.anything());
     });
 
-    describe('when the upstream safety check stops a claim', () => {
+    describe.each([['upstream', upstreamApp], ['own-repository', APP]])('when the safety check stops a claim in an %s app', (_mode, app) => {
       const held = (scope, code = 'UPSTREAM_SCREEN_HELD') => Object.assign(new Error('needs your review'), { status: 409, code, context: { scope } });
       const run = async () => {
         state.interval = storedDefault;
         state.detection.candidates.push({ ...state.detection.candidates[0], number: 43 });
-        return prepareManagedAppImprovementTask('claim-issue', upstreamApp, COS_STATE);
+        return prepareManagedAppImprovementTask('claim-issue', app, COS_STATE);
       };
 
       it('moves past a flagged issue to the next one', async () => {

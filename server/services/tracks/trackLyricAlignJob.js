@@ -19,7 +19,8 @@ import { trackedRenderMap } from '../renderActivity.js';
 import { alignLyricsToAudio, cuesFromLyricsText } from '../lyricAlignment/index.js';
 import { getTrackIntel } from '../trackAudioIntel/index.js';
 import { requireTrack } from './requireTrack.js';
-import { saveLyricCues } from './lyricCuesStore.js';
+import { saveAlignedLyricCues } from './lyricCuesStore.js';
+import { carryHandWork, takeIdOf } from './trackLyricSheet.js';
 
 const active = trackedRenderMap('track-lyric-align', {
   noun: 'track lyric alignment',
@@ -31,8 +32,10 @@ const runner = createProjectJobRunner({
   onBusy: 'reuse',
   active,
   onError: (err, job) => {
-    // Unsupported lyric text is the user's to fix, not an incident.
+    // Unsupported lyric text, and lyrics or a take changed mid-run, are the user's to handle, not an incident.
     if (err?.code === 'LYRIC_ALIGN_CTC_UNSUPPORTED_TEXT') console.log(`🚫 Track lyric alignment ${shortId(job.id)} refused unsupported text`);
+    else if (err?.code === 'TRACK_LYRICS_CHANGED') console.log(`⏭️ Track lyric alignment ${shortId(job.id)} not saved: the lyrics changed meanwhile`);
+    else if (err?.code === 'TRACK_AUDIO_CHANGED') console.log(`⏭️ Track lyric alignment ${shortId(job.id)} not saved: the take changed or was removed meanwhile`);
     else console.error(`❌ Track lyric alignment ${shortId(job.id)} failed: ${err?.message || err}`);
   },
 });
@@ -68,9 +71,10 @@ export async function startTrackLyricAlign(trackId, { renderId, separateVocals =
   const filename = renderId ? track.renders?.find((render) => render.id === renderId)?.audioFilename : track.audioFilename;
   const audioPath = await existingFile(filename);
   if (!audioPath) throw new ServerError('Track audio could not be found in the music library.', { status: 404, code: 'TRACK_AUDIO_MISSING' });
-  const { cues, markers } = cuesFromLyricsText(typeof track.lyrics === 'string' ? track.lyrics : '');
-  if (cues.length === 0) throw new ServerError('Add lyrics to the track before aligning them.', { status: 400, code: 'NO_LYRICS' });
-  const intel = await getTrackIntel(trackId, renderId);
+  const sheet = cuesFromLyricsText(typeof track.lyrics === 'string' ? track.lyrics : '');
+  if (sheet.cues.length === 0) throw new ServerError('Add lyrics to the track before aligning them.', { status: 400, code: 'NO_LYRICS' });
+  const intel = await getTrackIntel(trackId, takeIdOf(track, filename));
+  const cues = carryHandWork(sheet.cues, intel?.lyricCues?.cues);
   const vocalStemPath = await cachedVocalStemPath(audioPath);
   if (separateVocals && !vocalStemPath) {
     throw new ServerError('This take has no separated vocal stem. Separate its vocals first, or align the full mix.', { status: 409, code: 'TRACK_VOCAL_STEM_MISSING' });
@@ -80,7 +84,7 @@ export async function startTrackLyricAlign(trackId, { renderId, separateVocals =
     console.log(`🎤 Track lyric alignment ${shortId(jobId)} started for ${trackId}${vocalStemPath ? ' (vocal stem)' : ''}`);
     broadcast({ type: 'progress', stage: 'preparing' });
     const result = await align({
-      audioPath, vocalStemPath, cues, markers, analysis: intel?.audioAnalysis ?? null,
+      audioPath, vocalStemPath, cues, markers: sheet.markers, analysis: intel?.audioAnalysis ?? null,
       isCancelled: () => signal.aborted,
       onProgress: (frame) => broadcast({ type: 'progress', ...frame }),
     });
@@ -90,7 +94,7 @@ export async function startTrackLyricAlign(trackId, { renderId, separateVocals =
       throw new ServerError('Track audio changed while lyrics were aligning. Run Align again.', { status: 409, code: 'TRACK_AUDIO_CHANGED' });
     }
     broadcast({ type: 'progress', stage: 'saving', percent: 100 });
-    const lyricCues = await saveLyricCues(trackId, renderId, { cues: result.cues, alignmentSource: result.alignmentSource });
+    const lyricCues = await saveAlignedLyricCues(trackId, filename, { cues: result.cues, alignmentSource: result.alignmentSource, lyrics: track.lyrics });
     console.log(`✅ Track lyric alignment ${shortId(jobId)} complete (${result.alignmentSource})`);
     return { lyricCues, usedVocalStem: result.usedVocalStem, sectionLabels: result.sectionLabels };
   });

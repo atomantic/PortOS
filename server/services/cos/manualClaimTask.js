@@ -90,7 +90,8 @@ export async function buildManualClaimTask(appObj, workflow, claimOptions, { exp
     if (needsRebuild) {
       claim = await buildClaimWorkTask(appObj, {
         ...claimOptions,
-        issueContext: appObj.contributionMode === 'upstream' ? preflight?.issueContext : issueContext || preflight?.issueContext,
+        // Prefer the text that was just read and checked over the copy the browser loaded earlier.
+        issueContext: appObj.contributionMode === 'upstream' ? preflight?.issueContext : preflight?.issueContext || issueContext,
         preverified: !autoCandidate || !matchesGithubActionsIssueLogin(preflight?.issueAuthor),
         nonEpic: !epic,
         // Inbox work can wait in the queue. Keep the existing live comment

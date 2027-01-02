@@ -359,7 +359,7 @@ export function metricLabel(key) {
 // The rendered unit suffix for a metric key (static descriptor unit, or '' for a
 // well). Single source of truth so the drift outlier's `unit`, the finding text,
 // and the matrix column header all agree.
-export function metricUnit(key) {
+function metricUnit(key) {
   if (typeof key === 'string' && key.startsWith('well:')) return '';
   const desc = VOICE_METRICS.find((mm) => mm.key === key);
   return desc ? desc.unit : '';

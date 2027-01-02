@@ -16,7 +16,7 @@ export const normalizeName = (s) => String(s || '').toLowerCase().replace(/[^a-z
 // on. Only strips when something remains after the article (so a character
 // literally named "The" still compares as "the").
 const LEADING_ARTICLE_RE = /^(?:the|a|an)\s+/i;
-export function stripLeadingArticle(s) {
+function stripLeadingArticle(s) {
   const str = String(s || '').trim();
   const stripped = str.replace(LEADING_ARTICLE_RE, '');
   return stripped.trim() ? stripped : str;
