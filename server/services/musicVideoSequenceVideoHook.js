@@ -18,8 +18,8 @@
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { createMediaJobImageHook } from './mediaJobImageHook.js';
-import { appendTakesAcrossScenes, getProject, recordSceneFailure } from './musicVideo/projects/projects.js';
-import { musicVideoEvents } from './musicVideo/events.js';
+import { appendTakesAcrossScenes, getProject } from './musicVideo/projects/projects.js';
+import { emitSequenceTakes, recordSequenceFailure, sequenceClipResult } from './musicVideo/sequenceClipOutcome.js';
 import { getHistoryItem, mutateVideoHistory } from './videoGen/history.js';
 import { deleteHistoryItem } from './videoGen/historyOps.js';
 import { discardUnpublishedVideo } from './videoGen/generateVideoHelpers.js';
@@ -33,16 +33,6 @@ const END_TOLERANCE_SEC = 0.05;
 
 const validSpans = (spans) => Array.isArray(spans) && spans.length > 0 && spans.every((s) => typeof s?.sceneId === 'string'
   && Number.isFinite(s.clipStartSec) && Number.isFinite(s.clipEndSec) && s.clipEndSec > s.clipStartSec);
-
-async function recordSequenceFailure({ projectId, spans }, error) {
-  for (const { sceneId } of spans) {
-    const scene = await recordSceneFailure(projectId, sceneId, { lane: 'video', error }).catch((err) => {
-      console.log(`⚠️ music-video sequence failure not recorded on ${projectId.slice(0, 8)}/${sceneId}: ${err.message}`);
-      return null;
-    });
-    if (scene) musicVideoEvents.emit('scene-failure', { projectId, sceneId, lastFailure: scene.lastFailure ?? null });
-  }
-}
 
 /** Cut one span into a new history row cloned from the sequence clip. */
 async function registerPiece(item, clipPath, span) {
@@ -100,7 +90,7 @@ async function splitSequenceTake({ projectId, spans, videoHistoryId, job }) {
   const needSec = spans.at(-1).clipEndSec;
   if (!Number.isFinite(clipSec) || clipSec + END_TOLERANCE_SEC < needSec) {
     const error = `The sequence clip is ${Number.isFinite(clipSec) ? round3(clipSec) : 'an unknown length'}s but its shots need ${needSec}s, so it was not split.`;
-    await recordSequenceFailure({ projectId, spans }, error);
+    await recordSequenceFailure(projectId, spans, error);
     return null;
   }
   const pieces = [];
@@ -110,7 +100,7 @@ async function splitSequenceTake({ projectId, spans, videoHistoryId, job }) {
   } catch (err) {
     // The cause (logged by the hook) can carry ffmpeg output and paths; the scene gets a plain reason.
     if (!await discardOrphanPieces(projectId, spans, pieces)) {
-      await recordSequenceFailure({ projectId, spans }, 'The sequence clip could not be split onto its shots, so no take was filed. Render the sequence again.');
+      await recordSequenceFailure(projectId, spans, 'The sequence clip could not be split onto its shots, so no take was filed. Render the sequence again.');
     }
     throw err;
   }
@@ -143,28 +133,18 @@ const hook = createMediaJobImageHook({
   initLog: '🎞️ Music Video sequence-video hook initialized',
   kind: 'video',
   tagKey: 'musicVideo',
-  extractResult: (job) => {
-    const videoHistoryId = (typeof job.result?.generationId === 'string' && job.result.generationId)
-      || (typeof job.id === 'string' ? job.id : null);
-    return videoHistoryId ? { videoHistoryId } : null;
-  },
+  extractResult: sequenceClipResult,
   identify: (tag) => (tag?.projectId && !tag.sceneId && validSpans(tag.sequence?.spans)
     ? { projectId: tag.projectId, spans: tag.sequence.spans }
     : null),
   serializeKey: ({ projectId }) => projectId,
   describe: ({ projectId, spans }) => `${projectId}/[${spans.map((s) => s.sceneId).join(',')}]`,
   attach: (ctx) => splitSequenceTake(ctx),
-  onAttached: ({ projectId, videoHistoryId }, { project, appended }) => {
-    for (const { sceneId, take } of appended.filter(Boolean)) {
-      const scene = project.scenes.find((s) => s.sceneId === sceneId);
-      musicVideoEvents.emit('scene-video', {
-        projectId, sceneId, videoHistoryId: scene?.videoHistoryId ?? null, takes: scene?.takes ?? [],
-        lastFailure: scene?.lastFailure ?? null, takeId: take?.takeId ?? null,
-      });
-    }
-    console.log(`🎞️ music-video sequence ${projectId.slice(0, 8)} ← ${videoHistoryId.slice(0, 8)} split onto ${appended.length} scenes`);
+  onAttached: ({ projectId, videoHistoryId }, filed) => {
+    emitSequenceTakes(projectId, filed);
+    console.log(`🎞️ music-video sequence ${projectId.slice(0, 8)} ← ${videoHistoryId.slice(0, 8)} split onto ${filed.appended.length} scenes`);
   },
-  onTerminal: (ctx, status, job) => (status === 'failed' ? recordSequenceFailure(ctx, job?.error) : undefined),
+  onTerminal: ({ projectId, spans }, status, job) => (status === 'failed' ? recordSequenceFailure(projectId, spans, job?.error) : undefined),
 });
 
 export function initMusicVideoSequenceVideoHook() {
