@@ -488,7 +488,7 @@ function TargetOptions({ target, kit, project, options, setOption, commitOption,
         ) : (
           <>
             <p className="text-port-text-muted">Only your hook, story reply, and optional prompt reply are filled. No links or extra replies are added.</p>
-            {field('prompt', 'Prompt reply (optional, e.g. the prompt that started it)', <LimitedTextarea id={idFor('prompt')} value={options.prompt || ''} rows={3} limit={PUBLISH_X_POST_MAX} onChange={e => setOption('prompt', e.target.value)} className={inputCls} />)}
+            {field('prompt', 'Prompt reply (optional, e.g. the prompt that started it)', <LimitedTextarea id={idFor('prompt')} aria-label="Optional prompt reply" value={options.prompt || ''} rows={3} limit={PUBLISH_X_POST_MAX} onChange={e => setOption('prompt', e.target.value)} className={inputCls} />)}
             <XLongPostNotice text={options.prompt} />
             {/* A frame and a gallery image are one choice: picking either clears the other. */}
             <StoryImagePicker idFor={idFor} thumbnails={kit.thumbnails || []} frame={options.storyImage || ''} galleryFile={options.storyImageFile || ''}
