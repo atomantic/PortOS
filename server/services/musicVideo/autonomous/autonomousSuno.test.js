@@ -9,6 +9,8 @@ const { decode } = vi.hoisted(() => ({ decode: vi.fn(async () => ({ stdout: 'out
 vi.mock('../../../lib/childProcess.js', () => ({ execFile: Object.assign(() => {}, { [Symbol.for('nodejs.util.promisify.custom')]: decode }) }));
 
 vi.mock('../../../lib/ffmpeg.js', () => ({ findFfmpeg: vi.fn(async () => 'ffmpeg') }));
+const help = vi.hoisted(() => ({ requestTabHelp: vi.fn(async () => {}), completeTabHelp: vi.fn(async () => {}) }));
+vi.mock('../../browser/helpRequests.js', () => help);
 import { markSunoSongMenu, sunoDownloadDialogSong } from '../../../lib/sunoPage.js';
 import { __testing, generateSunoSong, submitSunoSongOnly } from './autonomousSuno.js';
 
@@ -336,10 +338,12 @@ describe('submitSunoSong', () => {
     let time = 0;
     const page = fakePage({ afterCreate: [] });
     await expect(submitSunoSong(page, fields, { sleep: noSleep, now: () => (time += 30_000) }))
-      .rejects.toMatchObject({ code: 'SUNO_NO_SONG', context: {
+      .rejects.toMatchObject({ code: 'SUNO_NO_SONG', message: expect.stringContaining('trying again is safe'), context: {
+        submitted: 'no',
         network: { observedPosts: 0, httpStatuses: [], failedPosts: 0, pendingPosts: 0, truncated: false },
         refusalSignals: { inspected: true, captcha: false, credits: false, signIn: false, contentPolicy: false },
       } });
+    expect(page.actions).toEqual(['create']);
     expect(page.listenerCount('request')).toBe(0);
     expect(page.listenerCount('response')).toBe(0);
     expect(page.listenerCount('requestfailed')).toBe(0);
@@ -359,12 +363,78 @@ describe('submitSunoSong', () => {
       for (let i = 0; i < 20; i += 1) events.emit('request', request('https://suno.com/api'));
     } });
     const error = await submitSunoSong(page, fields, { sleep: noSleep, now: () => (time += 30_000) }).catch((err) => err);
-    expect(error).toMatchObject({ code: 'SUNO_NO_SONG', context: {
+    expect(error).toMatchObject({ code: 'SUNO_CREDITS', context: {
+      submitted: 'unknown',
       network: { observedPosts: 16, httpStatuses: [403], failedPosts: 1, pendingPosts: 14, truncated: true },
       refusalSignals: { inspected: true, credits: true },
     } });
+    expect(error.message).toContain('Check your Suno library first');
+    expect(error.message).not.toContain('safe');
     expect(JSON.stringify({ message: error.message, context: error.context })).not.toMatch(/private-|studio-api|attacker/);
     expect(page.listenerCount('request')).toBe(0);
+  });
+
+  describe('a human check after Create', () => {
+    const clock = () => { let time = 0; return { sleep: noSleep, now: () => (time += 10_000) }; };
+    const checkFrame = (isVisible = true) => ({
+      url: () => 'https://challenges.cloudflare.com/cdn-cgi/challenge-platform/turnstile',
+      frameElement: async () => ({ isVisible: async () => isVisible }),
+    });
+    const withTab = (page, frames = () => []) => Object.assign(page, {
+      frames,
+      context: () => ({ newCDPSession: async () => ({
+        send: async () => ({ targetInfo: { targetId: 'TAB1' } }),
+        detach: async () => {},
+      }) }),
+    });
+    afterEach(() => vi.clearAllMocks());
+
+    it('asks for help once and reports SUNO_CAPTCHA when the check is still there', async () => {
+      // Background GETs are not a submission.
+      const page = withTab(fakePage({ afterCreate: [], onCreate: (events) => events.emit('request', {
+        method: () => 'GET', resourceType: () => 'fetch', url: () => 'https://suno.com/api/feed',
+      }) }), () => [checkFrame()]);
+      await expect(submitSunoSong(page, fields, clock())).rejects.toMatchObject({
+        code: 'SUNO_CAPTCHA', status: 409, context: { submitted: 'no' }, message: expect.stringContaining('trying again is safe'),
+      });
+      expect(help.requestTabHelp).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ targetId: 'TAB1' }));
+      expect(help.completeTabHelp).not.toHaveBeenCalled();
+      expect(page.actions).toEqual(['create']);
+    });
+
+    it('returns the songs and closes the request once the user passes the check', async () => {
+      const songs = [];
+      const page = withTab(fakePage({ afterCreate: songs }));
+      let polls = 0;
+      page.frames = () => {
+        if ((polls += 1) < 3) return [checkFrame()];
+        songs.push(NEW_A, NEW_B);
+        return [];
+      };
+      await expect(submitSunoSong(page, fields, clock())).resolves.toEqual([NEW_A, NEW_B]);
+      expect(help.requestTabHelp).toHaveBeenCalledOnce();
+      expect(help.completeTabHelp).toHaveBeenCalledExactlyOnceWith('TAB1');
+      expect(page.actions).toEqual(['create']);
+    });
+
+    it('never says a retry is safe after any request that could reach Suno', async () => {
+      const page = withTab(fakePage({ afterCreate: [], onCreate: (events) => events.emit('request', {
+        method: () => 'POST', resourceType: () => 'ping', url: () => 'https://studio-api.prod.suno.com/api/generate',
+      }) }), () => [checkFrame()]);
+      const error = await submitSunoSong(page, fields, clock()).catch((err) => err);
+      expect(error).toMatchObject({ code: 'SUNO_CAPTCHA', context: { submitted: 'unknown' } });
+      expect(error.message).toContain('Check your Suno library first');
+      expect(error.message).not.toContain('safe');
+    });
+
+    it('ignores a hidden check frame and a challenge word in a frame query', async () => {
+      const page = withTab(fakePage({ afterCreate: [] }), () => [checkFrame(false), {
+        url: () => 'https://accounts.example.com/oauth?code_challenge=abc',
+        frameElement: async () => ({ isVisible: async () => true }),
+      }]);
+      await expect(submitSunoSong(page, fields, clock())).rejects.toMatchObject({ code: 'SUNO_NO_SONG' });
+      expect(help.requestTabHelp).not.toHaveBeenCalled();
+    });
   });
 
   it.each([[true, STYLES_UNLABELLED], [false, STYLES_PLACEHOLDER]])('fills the older Styles field (Advanced: %s)', async (modern, selector) => {
