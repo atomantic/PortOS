@@ -1,11 +1,9 @@
 /** Inventory and prune obsolete Music Video render cache entries. */
 
-import { existsSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
-import { readdir, rm, stat } from 'node:fs/promises';
+import { lstat, readdir, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { atomicWrite, readJSONFile } from '../../../lib/fileUtils.js';
-import { isFilmLookNeutral, normalizeFilmLook } from '../../../lib/film/filmLook.js';
 import { isProjectRenderActive, projectRenders } from './renderActivityState.js';
 import { shotSegmentDir, pendingShotCleanup } from './shotSegmentPaths.js';
 import { withRenderCleanupReservation } from './renderCleanupActivity.js';
@@ -23,21 +21,46 @@ import {
   segmentCleanupBusy,
   segmentRendered,
 } from './shotSegmentActivity.js';
-import { filmLookId, updateFilmLooks } from './shotFilmLookStore.js';
 
-/** Keep current bases and film-look comparisons; retire stale derived MP4s only.
- * A final render's time floor preserves files created after its snapshot.
- * Shot replacement uses the cache's owner journal to leave other shots alone;
- * legacy caches without that journal are handled by full/explicit cleanup.
+const ownerKey = segment => segment.sceneId || null;
+const baseFromName = name => name.replace(/^outro-/, '').slice(0, 32);
+const generatedSegmentName = /^(outro-)?[0-9a-f]{32}(?:-match-[0-9a-f]{32}|-[0-9a-f]{32})?\.mp4$/;
+
+async function completeOwners(segments) {
+  const ready = new Map();
+  for (const segment of segments) {
+    const owner = ownerKey(segment);
+    if (ready.get(owner) === false) continue;
+    const info = await lstat(segment.path).catch(error => { if (error.code !== 'ENOENT') throw error; });
+    ready.set(owner, !!info?.isFile() && info.size > 0);
+  }
+  return ready;
+}
+
+/** Keep current base/match/look stages; retire stale derivatives only when a
+ * replacement has completed. An explicit cleanup can also clear unused looks.
  */
-async function staleSegmentFiles(plan, { startedAtMs = Infinity, unusedLooks = false, previews = false, sceneId = null } = {}) {
-  const keep = new Set([...plan.segments, ...(plan.outro ? [plan.outro] : [])].flatMap((s) => [s.path, s.basePath, s.matchPath].filter(Boolean)));
-  const owners = sceneId ? await readJSONFile(segmentOwnersFile(plan.dir), {}, { strict: true }) : null;
+async function staleSegmentFiles(plan, { startedAtMs = Infinity, unusedLooks = false, previews = false, sceneId = null, requireReplacement = false } = {}) {
+  const segments = [...plan.segments, ...(plan.outro ? [plan.outro] : [])];
+  const keep = new Set(segments.flatMap(s => [s.path, s.basePath, s.matchPath].filter(Boolean)));
+  const ready = requireReplacement ? await completeOwners(segments) : null;
+  const complete = ready && [...ready.values()].every(Boolean);
+  const owners = sceneId || (requireReplacement && !complete) ? await readJSONFile(segmentOwnersFile(plan.dir), {}, { strict: true }) : null;
+  const incompleteBases = new Set(ready ? segments.filter(segment => !ready.get(ownerKey(segment))).map(segment => segment.baseKey) : []);
   const names = await readdir(plan.dir).catch(error => { if (error.code === 'ENOENT') return []; throw error; });
   const stale = [];
   for (const name of names) {
     const path = join(plan.dir, name);
-    if (owners && owners[name.replace(/^outro-/, '').slice(0, 32)]?.sceneId !== sceneId) continue;
+    const base = baseFromName(name);
+    const owner = owners?.[base];
+    const ownerIds = Array.isArray(owner?.sceneIds) ? owner.sceneIds : owner ? [owner.sceneId ?? null] : [];
+    if (sceneId && !ownerIds.includes(sceneId)) continue;
+    if (requireReplacement) {
+      if (!generatedSegmentName.test(name) || incompleteBases.has(base)) continue;
+      // Unknown legacy owners or a shared base with an unfinished replacement
+      // are not safe to prune until the entire current render is complete.
+      if (!complete && (!Array.isArray(owner?.sceneIds) || !ownerIds.length || owner.legacyIncomplete || ownerIds.some(id => ready.get(id) !== true))) continue;
+    }
     // A shot-pinned look is also a useful comparison over this exact base.
     const comparison = !unusedLooks && [...plan.segments, ...(plan.outro ? [plan.outro] : [])]
       .some(segment => name.startsWith(`${segment.outro ? 'outro-' : ''}${segment.baseKey}-`));
@@ -58,7 +81,7 @@ export async function pruneSegments(plan, { reserved = false, current = false, .
     if (!latest || latest.error) return 0;
     return withProjectMediaMutation(async () => {
       if (!await cleanupPlanIsCurrent(project, render)) return 0;
-      return pruneSegments(latest, { reserved, ...options });
+      return pruneSegments(latest, { reserved, ...options, unusedLooks: true, requireReplacement: true });
     });
   }
   const prune = async () => {
@@ -97,13 +120,7 @@ export async function cleanupShotSegments(projectId, { unusedLooks = false, rese
     await withProjectMediaMutation(async () => {
       if (!await cleanupPlanIsCurrent(project, render)) return;
       await pruneSegments(plan, { unusedLooks, previews: true, reserved: true });
-      if (unusedLooks && existsSync(plan.dir)) {
-        const current = normalizeFilmLook(project.filmLook);
-        const currentId = current && !isFilmLookNeutral(current) ? filmLookId(current) : null;
-        await updateFilmLooks(plan.dir, looks => {
-          for (const id of Object.keys(looks)) if (id !== currentId) delete looks[id];
-        });
-      }
+      // Look settings remain selectable even when their derived bytes are retired.
     });
   };
   return reserved ? cleanup() : withRenderCleanupReservation(projectId, cleanup);
@@ -135,7 +152,7 @@ export async function cleanupAfterShot(projectId, sceneId = null) {
         for (const id of [...pending]) {
           const current = plan.segments.filter(segment => segment.sceneId === id);
           // A later edit supersedes the completed render: wait for its new success.
-          if (current.length && current.every(segmentRendered)) await pruneSegments(plan, { sceneId: id, reserved: true });
+          if (current.length && current.every(segmentRendered)) await pruneSegments(plan, { sceneId: id, reserved: true, unusedLooks: true, requireReplacement: true });
           pending.delete(id);
         }
         if (!pending.size) pendingShotCleanup.delete(projectId);
