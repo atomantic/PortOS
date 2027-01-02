@@ -30,7 +30,7 @@ it('shows zero as a real score up front and keeps the scoring explanation in a t
   await screen.findByText(/No scored assessments/);
   expect(screen.getByRole('heading', { name: 'Quality: 0/100' })).toBeInTheDocument();
   expect(screen.getByTitle('1 of 18 applicable categories contribute')).toHaveTextContent('1/18 rated');
-  expect(screen.queryByText('Nothing open')).not.toBeInTheDocument();
+  expect(screen.queryByText('No scan finding open')).not.toBeInTheDocument();
   fireEvent.click(tile('UX'));
   expect(screen.getByRole('region', { name: 'UX details' })).toHaveTextContent('Stale · partial');
   expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
@@ -321,8 +321,8 @@ it('says what became of the findings behind each score, and flags only a categor
   const { rerender } = render(<MemoryRouter><AppQuality app={app} detail /></MemoryRouter>);
   await screen.findByText(/No scored assessments/);
   expect(screen.getByText('2 findings open')).toBeInTheDocument();
-  expect(screen.queryByText('Nothing open')).not.toBeInTheDocument();
-  expect(tile('UX')).toHaveAttribute('title', 'Nothing open');
+  expect(screen.queryByText('No scan finding open')).not.toBeInTheDocument();
+  expect(tile('UX')).toHaveAttribute('title', 'No scan finding open');
   expect(tile('Privacy')).not.toHaveAttribute('title');
   expect(tile('Security')).toHaveAttribute('title', '2 findings open');
   expect(tile('Accessibility')).toHaveAttribute('title', 'Could not check the tracker');
@@ -339,12 +339,12 @@ it('says what became of the findings behind each score, and flags only a categor
   const only = (categories, tracker) => rerender(<MemoryRouter><AppQuality app={{ id: 'example', quality: { score: 100, categories, tracker } }} detail /></MemoryRouter>);
   const unrated = { id: 'copy', label: 'Copy', score: null, coverage: 'unavailable' };
   only([rated('ux', 'UX', 100), { ...unrated, applicable: false, inapplicableReason: 'no text' }]);
-  expect(screen.getByText('Nothing open')).toBeInTheDocument();
+  expect(screen.getByText('No scan finding open')).toBeInTheDocument();
   // One clean category says nothing about the ones that no scan rated, or about findings nobody could check.
   only([rated('ux', 'UX', 100), unrated]);
-  expect(screen.queryByText('Nothing open')).not.toBeInTheDocument();
+  expect(screen.queryByText('No scan finding open')).not.toBeInTheDocument();
   only([rated('ux', 'UX', 100, { status: 'unknown' })], { readAt: null, failedAt: null, refreshing: true });
-  expect(screen.queryByText('Nothing open')).not.toBeInTheDocument();
+  expect(screen.queryByText('No scan finding open')).not.toBeInTheDocument();
   expect(tile('UX')).toHaveAttribute('title', 'Checking the tracker');
 });
 

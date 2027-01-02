@@ -127,7 +127,7 @@ export default function AppQuality({ app, detail = false, onRefresh }) {
   const federation = quality?.federation;
   const openStatus = overallOpenStatus(quality?.categories);
   const trackerRead = trackerStatus(quality?.tracker);
-  const nothingOpen = sortedCategories.length > 0 && sortedCategories.every(category => category.applicable === false || isClean(category));
+  const noFindingOpen = sortedCategories.length > 0 && sortedCategories.every(category => category.applicable === false || isClean(category));
   const selectedId = params.get('qualityCategory');
   const selected = sortedCategories.find(category => category.id === selectedId) || null;
   // Tapping a tile charts that category; tapping it again returns to the overall line.
@@ -152,8 +152,8 @@ export default function AppQuality({ app, detail = false, onRefresh }) {
                 <span aria-hidden="true">{score ?? '—'}<span className="text-sm font-normal text-gray-500">/100</span></span>
               </h2>
               <div className="min-w-0 text-xs text-gray-400">
-                {nothingOpen && <p className="flex flex-wrap items-center gap-1.5">
-                  <span className="rounded-full border border-port-success/40 bg-port-success/10 px-2 py-0.5 font-medium text-port-success">{NOTHING_OPEN}</span>
+                {noFindingOpen && <p className="flex flex-wrap items-center gap-1.5">
+                  <span className="rounded-full border border-port-success/40 bg-port-success/10 px-2 py-0.5 font-medium text-port-success">{NO_FINDING_OPEN}</span>
                 </p>}
                 <div className="flex flex-wrap items-center gap-x-1.5">
                   <span className="tabular-nums" title={`${quality?.ratedCategories ?? 0} of ${categoryCount} applicable categories contribute`}>
@@ -240,7 +240,8 @@ const isQualified = category => (category.window
   ? (category.window.runs ?? 0) > 0
   : !category.stale && category.coverage === 'broad' && category.confidence !== 'low');
 
-const NOTHING_OPEN = 'Nothing open';
+// Not "nothing open": an issue filed more than a day after the scan does not count.
+const NO_FINDING_OPEN = 'No scan finding open';
 const TRACKER_UNKNOWN = 'Could not check the tracker';
 const TRACKER_CHECKING = 'Checking the tracker';
 const isClean = category => category.applicable !== false && isQualified(category) && category.score === QUALITY_CLEAN_SCORE
@@ -255,7 +256,7 @@ function findingsStatus(category, tracker) {
   if (status === 'fixed') return `Findings closed ${formatDateShort(fixedAt)}`;
   if (status === 'untracked') return 'No issue filed for this result';
   if (status === 'unknown') return tracker?.refreshing ? TRACKER_CHECKING : TRACKER_UNKNOWN;
-  return isClean(category) ? NOTHING_OPEN : null;
+  return isClean(category) ? NO_FINDING_OPEN : null;
 }
 
 function overallOpenStatus(categories = []) {
