@@ -9,7 +9,7 @@ import { listMusicLibrary } from '../../services/apiTracks';
 import { readFilmLine } from '../../services/apiFilm';
 import { useAsyncAction } from '../../hooks/useAsyncAction.js';
 import { libraryAudioName } from '../../lib/formatters';
-import { canFollowShots, filmCastVoices, resolveSoundtrackCues, soundtrackTrackKey } from '../../lib/filmScript.js';
+import { canFollowShots, filmCastVoices, filmChangedLines, resolveSoundtrackCues, soundtrackTrackKey } from '../../lib/filmScript.js';
 import DraftNumber from '../ui/DraftNumber';
 import FilePickerButton from '../ui/FilePickerButton';
 import toast from '../ui/Toast';
@@ -44,7 +44,9 @@ const isCatalogRead = (track) => track.generation?.provider === 'Local voice' &&
 function SpeakAgain({ workId, target, track, label, disabled, soundtrack }) {
   const mounted = useMounted();
   const [speak, busy] = useAsyncAction(async () => {
-    const take = await readFilmLine(workId, { text: track.generation.input, voice: track.generation.model, again: true }, { silent: true });
+    const read = await readFilmLine(workId, { text: track.generation.input, voice: track.generation.model, again: true }, { silent: true });
+    // The new read says the same words, so it keeps the script line they came from.
+    const take = track.lines ? { ...read, lines: track.lines } : read;
     if (!mounted.current) return;
     soundtrack.libraryChanged();
     soundtrack.applyTake(target, take);
@@ -57,12 +59,15 @@ function SpeakAgain({ workId, target, track, label, disabled, soundtrack }) {
 }
 
 // A cue already has its file; it only mixes and places it.
-function TrackRow({ role, label, track, missing, blocked, soundtrack, library, loadLibrary, sources, following, cue = null }) {
+function TrackRow({ role, label, track, missing, blocked, soundtrack, library, loadLibrary, sources, following, cue = null, shots = [] }) {
   const [choosing, setChoosing] = useState(false);
   const key = track ? soundtrackTrackKey(track) : role;
   const target = { ...(track ? { key } : {}), role, label, startSec: cue?.startSec ?? track?.offsetSec ?? 0, lengthSec: track?.endSec ?? null };
   // An edit during a voice render bumps the slot revision and fails the render with a conflict.
   const locked = soundtrack.rendering;
+  const [changed] = track ? filmChangedLines(shots, [track]) : [];
+  // `choosing` is the changed line when "Speak the new line" opened the chooser.
+  const start = choosing && choosing.text ? { line: choosing.line, source: track?.generation?.provider === 'ElevenLabs' ? 'elevenlabs' : 'voice' } : null;
   return (
     <li className="space-y-1.5 rounded border border-port-border/80 bg-port-bg/40 p-2">
       <div className="flex flex-wrap items-center justify-between gap-1.5">
@@ -80,6 +85,17 @@ function TrackRow({ role, label, track, missing, blocked, soundtrack, library, l
             </p>
           )}
           {cue?.pictureStale && <p role="status" className="text-[11px] text-port-warning">The picture range changed since Runway generated this cue.</p>}
+          {changed && (
+            <div role="status" className="space-y-1 text-[11px] text-port-warning">
+              <p>The script line changed since this was spoken.</p>
+              {changed.text && (
+                <>
+                  <p className="break-words text-port-text">{changed.speaker}: {changed.text}</p>
+                  <button type="button" className="port-studio-btn" disabled={locked || Boolean(blocked)} onClick={() => setChoosing(changed)}>Speak the new line</button>
+                </>
+              )}
+            </div>
+          )}
           {missing && (
             <p role="alert" className="text-[11px] text-port-error">
               {label} audio is missing or unreadable on this machine. Replace or remove it.
@@ -196,7 +212,7 @@ function TrackRow({ role, label, track, missing, blocked, soundtrack, library, l
           onUse={(take) => { sources.onStopAudition?.(); soundtrack.applyTake(target, take); }} onRemove={(take) => soundtrack.dropTake(key, take.filename)} />
       )}
       {!blocked && (choosing ? (
-        <FilmAudioSources key={key} {...sources} target={target} track={track} shot={cue?.shot ?? null} soundtrack={soundtrack} library={library} loadLibrary={loadLibrary} onClose={() => setChoosing(false)} />
+        <FilmAudioSources key={start ? `${key}:${choosing.shot.sceneId}:${start.line}` : key} {...sources} start={start} target={target} track={track} shot={start ? choosing.shot : cue?.shot ?? null} soundtrack={soundtrack} library={library} loadLibrary={loadLibrary} onClose={() => setChoosing(false)} />
       ) : (
         <button type="button" className="port-studio-btn" disabled={locked} aria-label={`${track ? 'Try another source' : 'Choose source'} for ${label}`} onClick={() => setChoosing(true)}>{track ? 'Try another source' : 'Choose source'}</button>
       ))}
@@ -246,6 +262,7 @@ function Cues({ soundtrack, shots, shotId, missing, library, loadLibrary, finish
                 loadLibrary={loadLibrary}
                 sources={sources}
                 following={following}
+                shots={shots}
                 cue={{ startSec: cue.startSec, shot: shots.find((shot) => shot.sceneId === cue.anchorShotId) ?? null, anchorLabel: group, anchorMissing: cue.anchorMissing, pictureStale: cue.runwayCue && filmCuePictureStale(cue.runwayCue, shots, finishing) }}
               />
             ))}
@@ -308,8 +325,9 @@ function VoiceLines({ soundtrack, speakers, castVoices = filmCastVoices(speakers
       : castUnread ? (castStatus === 'error' ? 'Casting voices could not be read. Reload the film, or choose a voice for each speaker.' : 'Reading Casting voices…')
         : unvoiced.length ? `Choose a voice for ${unvoiced.join(', ')}.`
           : soundtrack.tracks.some(track => track.role === 'dialogue') ? '' : soundtrack.limitReason;
-  // Only the render that is playing has lines; a recorded take in its place has none.
-  const lines = soundtrack.tracks.find(track => track.role === 'dialogue')?.lines ?? [];
+  // Only the render that is playing has a list; a take in its place has no `source`.
+  const rendered = soundtrack.tracks.find(track => track.role === 'dialogue');
+  const lines = rendered?.source ? rendered.lines ?? [] : [];
   return (
     <section aria-labelledby="film-voice-lines" className="space-y-1.5 rounded border border-port-border/80 bg-port-bg/40 p-2">
       <h4 id="film-voice-lines" className="text-xs font-semibold text-port-text">Voice lines</h4>
@@ -443,6 +461,7 @@ export default function FilmSoundtrackPanel({ soundtrack, follow, missing, shots
             loadLibrary={loadLibrary}
             sources={sources}
             following={following}
+            shots={shots}
           />
         ))}
       </ul>

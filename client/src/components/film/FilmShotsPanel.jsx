@@ -102,14 +102,15 @@ function FilmShotsPanelInner({ plan, scenes, shot, position = null, atStart = nu
   const failedClips = useMemo(() => failedClipShots(scenes, clips?.rendering ?? NO_SHOTS, clips?.failed ?? NO_FAILED_CLIPS), [scenes, clips?.rendering, clips?.failed]);
   const hasChecklist = Boolean(checklist);
   const checklistVoiceStatus = checklist?.voiceStatus;
+  const checklistTracks = checklist?.tracks;
   const checklistCuts = checklist?.cuts;
   const checklistShortfalls = checklist?.shortfalls;
   const checklistRevision = checklist?.revision;
-  // `checklist` is `{ voiceStatus, cuts, shortfalls, revision, onOpenPanel }`; the failed renders are the ones the rail already shows.
+  // `checklist` is `{ voiceStatus, tracks, cuts, shortfalls, revision, onOpenPanel }`; the failed renders are the ones the rail already shows.
   const checklistItems = useMemo(() => (hasChecklist ? filmChecklist({ scenes }, {
-    voiceStatus: checklistVoiceStatus, cuts: checklistCuts, shortfalls: checklistShortfalls, revision: checklistRevision,
+    voiceStatus: checklistVoiceStatus, tracks: checklistTracks, cuts: checklistCuts, shortfalls: checklistShortfalls, revision: checklistRevision,
     failed: { stills: failedStills, clips: failedClips },
-  }) : null), [hasChecklist, checklistVoiceStatus, checklistCuts, checklistShortfalls, checklistRevision, scenes, failedStills, failedClips]);
+  }) : null), [hasChecklist, checklistVoiceStatus, checklistTracks, checklistCuts, checklistShortfalls, checklistRevision, scenes, failedStills, failedClips]);
   const onChecklistAction = (action) => {
     if (action.editShot) {
       const target = scenes.find((item) => item.sceneId === action.editShot);

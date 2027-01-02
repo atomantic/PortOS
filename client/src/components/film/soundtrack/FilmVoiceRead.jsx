@@ -45,10 +45,10 @@ function directedReadiness(engine, studioStatus) {
   return { ready: true, message: '', isError: false };
 }
 
-export default function FilmVoiceRead({ direct, workId, shot, voices, busy, run, cancel }) {
-  const spoken = useSpokenLine(shot, (speaker) => setVoice((current) => voices[speaker] ?? current));
+export default function FilmVoiceRead({ direct, workId, shot, startLine, voices, busy, run, cancel }) {
+  const spoken = useSpokenLine(shot, (speaker) => setVoice((current) => voices[speaker] ?? current), startLine);
   const { text } = spoken;
-  const [voice, setVoice] = useState(voices[spoken.lines[0]?.speaker] ?? '');
+  const [voice, setVoice] = useState(voices[spoken.lines[spoken.line]?.speaker] ?? '');
   const [draft, setDraft] = useState({ engine: direct ? 'zonos-small' : '', instructions: '', direction: '', seed: 42 });
   const patch = fields => setDraft(current => ({ ...current, ...fields }));
   const needsStudioStatus = draft.engine === 'zonos-small' || draft.engine === 'auk';
@@ -100,7 +100,7 @@ export default function FilmVoiceRead({ direct, workId, shot, voices, busy, run,
           onClick={() => {
             const isDirected = Boolean(draft.engine);
             return run(
-              async (done, { signal } = {}) => done(await readFilmLine(workId, request, isDirected ? { silent: true, signal } : { silent: true })),
+              async (done, { signal } = {}) => done(spoken.tie(await readFilmLine(workId, request, isDirected ? { silent: true, signal } : { silent: true }))),
               { cancellable: isDirected },
             );
           }}>{busy ? 'Speaking…' : 'Speak line'}</button>

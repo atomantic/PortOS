@@ -123,7 +123,7 @@ async function renderLines(workId, draftId, { contentHash, baseRevision, respeak
 
   const lines = spoken.map((line, index) => ({ id: `line-${index + 1}`, text: line.text, voice: voices[line.speaker], startSec: 0 }));
   // The render's lines stay with it when a recording plays instead and holds the render as a take.
-  const priorLines = [prior, ...prior?.takes ?? []].find(audio => audio?.lines)?.lines;
+  const priorLines = [prior, ...prior?.takes ?? []].find(audio => audio?.source && audio.lines)?.lines;
   const chosen = filmVoiceTakes(spoken.map(({ shot, speaker, text }) => ({ shotId: shot.sceneId, speaker, text })), priorLines);
   if (respeak !== undefined) {
     if (prior?.source !== filmVoiceSource(plan.scenes, voices) || !lines[respeak]) {
