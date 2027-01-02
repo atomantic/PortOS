@@ -9,7 +9,8 @@ const scenes = [
   { sceneId: 'a', startSec: 0, endSec: 4, cutEffect: { style: 'dissolve', enabled: true, overlapSec: 1 } },
   { sceneId: 'b', startSec: 4, endSec: 8 },
 ];
-const posters = new Map([['a', '/data/images/a.png'], ['b', '/data/images/b.png']]);
+const posters = new Map([['a', '/data/images/a-first.png'], ['b', '/data/images/b.png']]);
+const endPosters = new Map([['a', '/data/images/a-last.png'], ['b', '/data/images/b-last.png']]);
 
 describe('CutEffectOverlay', () => {
   // The last picture drawn on each canvas.
@@ -33,7 +34,7 @@ describe('CutEffectOverlay', () => {
   };
   const stage = (frame, props) => {
     const time = frame / FPS;
-    return <CutEffectOverlay scenes={scenes} posters={posters} figureRef={{ current: figure('/data/images/b.png') }}
+    return <CutEffectOverlay scenes={scenes} posters={posters} endPosters={endPosters} figureRef={{ current: figure('/data/images/b.png') }}
       clock={{ read: () => ({ t: time }), playing: false }} time={time} endSec={8} fps={FPS} {...props} />;
   };
   const incoming = () => screen.getByTestId('film-cut-incoming');
@@ -54,13 +55,13 @@ describe('CutEffectOverlay', () => {
     expect(at(12)).toEqual([0, 0]);
   });
 
-  it('keeps the picture the previous shot ended on after the cut, or its still when playback jumped there', () => {
+  it('keeps the picture the previous shot ended on after the cut, or its end poster when playback jumped there', () => {
     const { rerender, unmount } = render(stage(CUT - 1, { figureRef: { current: figure('/data/images/last-frame.png') } }));
     rerender(stage(CUT + 6));
     expect(heldSource().getAttribute('src')).toBe('/data/images/last-frame.png');
     unmount();
     render(stage(CUT + 6));
-    expect(heldSource().getAttribute('src')).toBe('/data/images/a.png');
+    expect(heldSource().getAttribute('src')).toBe('/data/images/a-last.png');
   });
 
   it('fades through black on both sides of the cut and needs no second picture', () => {

@@ -1,4 +1,5 @@
 import { filmDefaultTake, hasUsableFilmClip, hasUsableFilmPicture } from '../../lib/filmScript.js';
+import { CLIP_TIMING_FPS, clipSpeedRate } from '../../lib/musicVideoLayers.js';
 
 // A shot's takes on screen: this visit's auditions first, then the saved TAKE notes in script order.
 // Rejected saved takes come last, so the first choice is the take the cut uses.
@@ -24,20 +25,46 @@ export function hasUnsavedDefaultTake(scenes, takes) {
   });
 }
 
+const openTake = (scene, shot, take) => (scene.sceneId === shot?.sceneId && take?.review !== 'rejected' ? take : null);
+// The clip a shot's poster comes from, or null when it shows a still.
+function posterClip(scene, shot, take) {
+  const shown = openTake(scene, shot, take);
+  const preferred = shown?.video && !shown.file ? shown : filmDefaultTake(scene);
+  return preferred?.video ? preferred : null;
+}
+
 // Each shot's rail poster follows the open preview or the saved take in the cut.
 export function shotPosters(scenes, shot, take, src, clipStarts = {}) {
   const map = new Map();
   for (const scene of scenes) {
-    const shown = scene.sceneId === shot?.sceneId && take?.review !== 'rejected' ? take : null;
+    const shown = openTake(scene, shot, take);
     if (shown && !shown.video && src) {
       map.set(scene.sceneId, src);
       continue;
     }
-    const preferred = shown?.video && !shown.file ? shown : filmDefaultTake(scene);
-    const picture = shotPicture(scene, { clipStartSec: clipStarts[scene.sceneId], shownClip: preferred?.video ? preferred : null });
+    const picture = shotPicture(scene, { clipStartSec: clipStarts[scene.sceneId], shownClip: posterClip(scene, shot, take) });
     if (picture) map.set(scene.sceneId, picture);
   }
   return map;
+}
+
+/**
+ * Each shot's picture at its two cuts, `{ first, last }`, both like `shotPosters`: a clip's frame where the shot starts
+ * and where it ends, swapped when it plays backwards. `takeSeconds` (each take's length by file name) keeps a shot
+ * that holds its last frame inside its file.
+ */
+export function shotEdgePosters(scenes, shot, take, src, takeSeconds = null) {
+  const [first, last] = [{}, {}];
+  for (const scene of scenes) {
+    const startSec = scene.clipStartSec ?? 0;
+    const playedEnd = startSec + (scene.endSec - scene.startSec) * clipSpeedRate(scene);
+    const endSec = Math.min(playedEnd, takeSeconds?.get(posterClip(scene, shot, take)?.filename) ?? playedEnd);
+    // A poster's address counts tenths of a second, and a time past the last frame has no picture: round down from that frame.
+    const lastFrameSec = Math.max(startSec, Math.floor((endSec - 1 / CLIP_TIMING_FPS) * 10 + 1e-6) / 10);
+    first[scene.sceneId] = scene.reverse ? lastFrameSec : startSec;
+    last[scene.sceneId] = scene.reverse ? startSec : lastFrameSec;
+  }
+  return { first: shotPosters(scenes, shot, take, src, first), last: shotPosters(scenes, shot, take, src, last) };
 }
 
 // The failed renders the board offers to retry: a failed (not canceled) render on a shot that has no
