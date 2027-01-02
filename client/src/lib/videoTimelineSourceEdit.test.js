@@ -65,8 +65,10 @@ describe('insert', () => {
     expect(plan('insert', full, 1).segments).toHaveLength(MAX_SEGMENTS);
     expect(plan('insert', full, 0.5).reason).toMatch(/needs 201 clips, and the video lane holds 200/);
     expect(plan('insert', [clip('a', 0, 10)], 4, { clip: { id: 'n', filename: 'n.mp4' } }).reason).toMatch(/not known/);
-    // One frame of a 60 fps take is less than a frame of this cut.
-    expect(plan('insert', [clip('a', 0, 10)], 4, { clip: { ...takes.n, fps: 60 }, inSec: 1, outSec: 1 + 1 / 60 }).reason).toMatch(/shorter than one frame of the cut/);
+    // One frame of a 60 fps take is less than a frame of this cut, and a whole one when the cut stores 60 fps.
+    const frame = { clip: { ...takes.n, fps: 60 }, inSec: 1, outSec: 1 + 1 / 60 };
+    expect(plan('insert', [clip('a', 0, 10)], 4, frame).reason).toMatch(/shorter than one frame of the cut/);
+    expect(planSourceEdit({ mode: 'insert', segments: [clip('a', 0, 10)], metaFor, storedFps: 60, playheadSec: 4, source: frame }).segments).toHaveLength(3);
   });
 });
 

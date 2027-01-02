@@ -5,6 +5,8 @@ import { timelineCanvasDiffers, validTimelineCanvas } from '../video/videoTimeli
 // A teaser (chosen shots) carries no chapter either, so "no chapter" alone does not mean the whole film.
 export const coversWholeFilm = source => source?.chapterId == null && !source?.shotIds;
 export const isWholeFilmSource = source => source?.kind === 'film' && coversWholeFilm(source);
+/** A cut that Film made. An adopted timeline belongs to a film too, and keeps its own size and rate. */
+export const isFilmMadeCut = source => source?.kind === 'film' && !source.adoptedTimeline;
 
 // Some cuts predate the finishing revision and even the canvas. A current MP4 can still reveal a mismatch.
 export function filmCutFrameDiffers(cut, frame) {

@@ -114,8 +114,8 @@ const TOOLS = [
   { id: 'after', kind: 'roll', offset: 0, label: 'Roll cut after' },
 ];
 
-/** Mount with `key={segmentKey}`, so choosing another clip drops the pending edit. */
-export default function VideoTimelineCutTools({ segments, segmentKey, metaFor, imageFor, isSegmentMissing, updateLanes }) {
+/** Mount with `key={segmentKey}`, so choosing another clip drops the pending edit. `storedFps` is the rate stored with the cut. */
+export default function VideoTimelineCutTools({ segments, storedFps, segmentKey, metaFor, imageFor, isSegmentMissing, updateLanes }) {
   const [open, setOpen] = useState(null);
   const [text, setText] = useState('0');
   const openers = useRef(new Map());
@@ -126,8 +126,9 @@ export default function VideoTimelineCutTools({ segments, segmentKey, metaFor, i
 
   const planFor = (lane, tool, delta) => {
     const index = lane.findIndex((segment) => segment._key === segmentKey) + tool.offset;
-    return { index, ...planCutEdit(tool.kind, { segments: lane, index, delta, metaFor, isMissing: isSegmentMissing }) };
+    return { index, ...planCutEdit(tool.kind, { segments: lane, index, delta, metaFor, storedFps, isMissing: isSegmentMissing }) };
   };
+  const basisOf = (lane) => cutEditBasis(lane, metaFor, storedFps);
   const tools = TOOLS.map((tool) => {
     const { reason } = planFor(played, tool, 0);
     const noNeighbour = tool.id === 'before' ? selected === 0 : tool.id === 'after' && selected === segments.length - 1;
@@ -135,7 +136,7 @@ export default function VideoTimelineCutTools({ segments, segmentKey, metaFor, i
   });
 
   const active = open && tools.find((tool) => tool.id === open.id);
-  const start = (id) => { setText('0'); setOpen({ id, basis: cutEditBasis(segments, metaFor) }); };
+  const start = (id) => { setText('0'); setOpen({ id, basis: basisOf(segments) }); };
   const close = () => {
     openers.current.get(open.id)?.focus();
     setOpen(null);
@@ -145,7 +146,7 @@ export default function VideoTimelineCutTools({ segments, segmentKey, metaFor, i
     const name = segmentName(segments[selected], metaFor(segments[selected].clipId), imageFor(segments[selected].assetFile));
     updateLanes((prev) => {
       // Planned again from the newest lane: anything that changed it since the panel opened refuses the edit.
-      if (cutEditBasis(prev.segments, metaFor) !== open.basis) return prev;
+      if (basisOf(prev.segments) !== open.basis) return prev;
       const plan = planFor(playLanes(prev.segments, metaFor), active, Number(text));
       if (plan.reason || plan.refusal || !plan.delta) return prev;
       return { ...prev, segments: prev.segments.map((segment, index) => plan.changes[index] ?? segment) };
@@ -157,7 +158,7 @@ export default function VideoTimelineCutTools({ segments, segmentKey, metaFor, i
   if (active) {
     const typed = Number(text);
     const plan = planFor(played, active, Number.isInteger(typed) ? typed : 0);
-    const fps = timelineFps(played, metaFor);
+    const fps = timelineFps(played, metaFor, storedFps);
     const lane = played.map((segment, index) => plan.changes?.[index] ?? segment);
     const bounds = timelineFrameBoundaries(lane.map(segmentDuration), fps);
     const picture = (label, index, edge) => ({ label, segment: lane[index], edge, frames: bounds[index + 1] - bounds[index] });
@@ -176,7 +177,7 @@ export default function VideoTimelineCutTools({ segments, segmentKey, metaFor, i
     panel = (
       <CutEditPanel
         title={active.label} kind={active.kind} plan={plan} fps={fps} text={text} setText={setText}
-        stale={cutEditBasis(segments, metaFor) !== open.basis} onRestart={() => start(active.id)} onApply={apply} onCancel={close}
+        stale={basisOf(segments) !== open.basis} onRestart={() => start(active.id)} onApply={apply} onCancel={close}
         pictures={pictures} segment={played[selected]} metaFor={metaFor}
       />
     );

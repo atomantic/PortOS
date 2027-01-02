@@ -227,7 +227,8 @@ describe('accepting and dismissing', () => {
     expect(status).toBe(200);
     expect(body.project.segments).toEqual(EDITED);
     const saved = storedProject();
-    expect(saved).toEqual({ ...project(), segments: EDITED, clips: saved.clips, updatedAt: body.project.updatedAt });
+    // The save also stores the size and rate the cut had, as any first save does.
+    expect(saved).toEqual({ ...project(), segments: EDITED, clips: saved.clips, canvas: { width: 1920, height: 1080 }, fps: 24, updatedAt: body.project.updatedAt });
     expect(saved.updatedAt).not.toBe(BASE);
     expect(readFileSync(join(tempRoot, 'videos', `${CLIPS[0]}.mp4`), 'utf8')).toBe('master');
     expect((await list())[0]).toMatchObject({ status: 'accepted', acceptedAt: saved.updatedAt });

@@ -77,7 +77,6 @@ const FilmSceneStudy = lazyWithReload(() => import('./study/FilmSceneStudy.jsx')
 const FilmClipRefinement = lazyWithReload(() => import('./refine/FilmClipRefinement.jsx'));
 const shotName = (shot) => `shot ${filmShotLabel(shot)}`;
 const time = formatDurationSec;
-const _FILM_FPS = 24;
 const EMPTY_FINISHING = Object.freeze({
   filmLook: null,
   frame: { aspect: '16:9', height: 1080 },

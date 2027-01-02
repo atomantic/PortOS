@@ -91,9 +91,11 @@ const EDITS = { trim, split, volume, fades };
  * `segments` with `operations` applied in order, as `{ items: [{ index, part, segment, moved }], removed }`, `items`
  * in playing order and `removed` the entries taken out, or `{ refusal: { code, message } }` for the first operation
  * that cannot be applied exactly as it is written.
- * `metaFor(clipId)` gives a clip's Media History entry, or null.
+ * `metaFor(clipId)` gives a clip's Media History entry, or null. `storedFps` is the rate stored with the cut.
  */
-export function applyTimelineOperations(segments, operations, metaFor) {
+export function applyTimelineOperations(segments, operations, metaFor, storedFps = null) {
+  // The rate of the cut as it is: the save stores that one, also when an edit brings another clip to the front.
+  const fps = timelineFps(segments, metaFor, storedFps);
   const fingerprints = segments.map(timelineFingerprint);
   const used = new Set();
   let items = segments.map((segment, index) => ({ index, part: null, segment, moved: false }));
@@ -142,7 +144,6 @@ export function applyTimelineOperations(segments, operations, metaFor) {
       continue;
     }
 
-    const fps = timelineFps(items.map((entry) => entry.segment), metaFor);
     const edited = EDITS[op](item.segment, operation, { source: timelineSourceOf(item.segment, metaFor), fps });
     if (edited.refusal) return failed(number, op, operation, edited.refusal);
     const parts = edited.segments.length === 2 ? ['first', 'second'] : [item.part];

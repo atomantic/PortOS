@@ -38,6 +38,7 @@ vi.mock('../services/apiImageVideo', () => ({
     return structuredClone(server.project);
   }),
 }));
+vi.mock('../services/apiWritersRoom.js', () => ({ getWritersRoomWork: async () => ({ title: 'Example Film' }) }));
 vi.mock('../services/apiTimelineProposals.js', () => ({
   listTimelineProposals: vi.fn(async () => ({ proposals: server.proposals.map(reviewed) })),
   previewTimelineProposal: vi.fn(async (_id, body) => ({ sentPrompt: `RULES\n${body.direction}`, promptAdditions: [{ id: 'rules', label: 'Rules', text: 'RULES' }], limit: 200000 })),
@@ -636,6 +637,17 @@ describe('deciding', () => {
     expect(server.project.segments).toMatchObject(cut.project.segments);
     expect(clipOrder()).toEqual(['Sunrise', HOSTILE, 'Harbor']);
     expect(screen.getByRole('button', { name: 'Undo' })).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('opens the Frame panel for a cut that Film managed, as the edits made it independent', async () => {
+    stage();
+    const source = { kind: 'film', workId: 'wr-work-1', draftId: 'wr-draft-1', contentHash: 'a'.repeat(64), chapterId: null };
+    server.project = { ...server.project, source: { ...source, managed: true } };
+    const { user, panel } = await openPanel();
+    acceptTimelineProposal.mockResolvedValueOnce({ project: { ...server.project, source: { ...source, independent: true }, updatedAt: 'r2', segments: server.proposals[0].candidate } });
+    await user.click(await panel.findByRole('button', { name: 'Apply edits' }));
+    await user.click(await screen.findByRole('button', { name: /^Frame / }));
+    expect(screen.getByRole('combobox', { name: 'Frame rate' })).toBeInTheDocument();
   });
 
   it('finishes when the panel is closed meanwhile, and stays on the page', async () => {

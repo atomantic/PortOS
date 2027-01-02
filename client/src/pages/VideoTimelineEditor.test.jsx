@@ -979,6 +979,208 @@ describe('Film Look from a prepared Film cut', () => {
   });
 });
 
+describe('the size and frame rate of a cut (#28368)', () => {
+  const WIDE = { canvas: { width: 1920, height: 1080 }, fps: 24 };
+  const button = () => screen.getByRole('button', { name: /^Frame / });
+  const field = (name) => screen.getByRole('combobox', { name });
+  const choose = (name, value) => fireEvent.change(field(name), { target: { value } });
+  // What the `count`th save sent.
+  const saves = async (count) => {
+    await waitFor(() => expect(api.updateTimelineProject).toHaveBeenCalledTimes(count), { timeout: 1500 });
+    await act(async () => {});
+    return api.updateTimelineProject.mock.lastCall[1];
+  };
+  const preview = () => Number.parseFloat(document.querySelector('.always-dark').style.aspectRatio);
+
+  // As the server answers: the whole saved project.
+  beforeEach(() => {
+    let revision = 1;
+    api.updateTimelineProject.mockReset().mockImplementation(async (_id, { expectedUpdatedAt: _revision, ...patch }) => {
+      api.project = { ...api.project, ...patch, updatedAt: `u${++revision}` };
+      return api.project;
+    });
+  });
+
+  it('follows the stored ones in the preview, the frame steps, a trim at the playhead and a slip', async () => {
+    // A portrait take at 24 fps comes first in a wide cut at 50 fps.
+    api.history = [{ ...api.history[0], width: 1080, height: 1920 }];
+    api.project = project({ segments: [clipSegment], canvas: WIDE.canvas, fps: 50 });
+    await renderEditor();
+    expect(button()).toHaveTextContent('1920×1080 · 50 fps');
+    expect(preview()).toBeCloseTo(1920 / 1080);
+    const playhead = screen.getByRole('slider', { name: 'Playhead position' });
+    expect(playhead).toHaveAttribute('step', '0.02');
+    fireEvent.change(playhead, { target: { value: '1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'End here' }));
+    expect((await saves(1)).segments[0].outSec).toBeCloseTo(1.02, 6);
+    fireEvent.click(screen.getByRole('button', { name: /^A dramatic sunrise/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Slip source' }));
+    expect(screen.getByText(/^Frames of source footage at 50 fps/)).toBeInTheDocument();
+  });
+
+  it('shows what the clips give before the first save, then what that save stored', async () => {
+    api.project = project();
+    await renderEditor();
+    expect(button()).toHaveTextContent('1280×720 · 24 fps');
+    fireEvent.click(screen.getByRole('button', { name: 'Add to timeline' }));
+    expect(button()).toHaveTextContent('1920×1080 · 24 fps');
+    api.project = { ...api.project, ...WIDE };
+    expect(await saves(1)).not.toHaveProperty('canvas');
+    expect(button()).toHaveTextContent('1920×1080 · 24 fps');
+  });
+
+  it('gives up those of the clips when none is left, also when the next clip comes before the save', async () => {
+    api.project = project();
+    await renderEditor();
+    const add = () => fireEvent.click(screen.getByRole('button', { name: 'Add to timeline' }));
+    add();
+    api.project = { ...api.project, ...WIDE };
+    await saves(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Undo adding A dramatic sunrise' }));
+    expect(await saves(2)).toMatchObject({ segments: [], canvas: null, fps: null });
+    expect(button()).toHaveTextContent('1280×720 · 24 fps');
+
+    add();
+    api.project = { ...api.project, ...WIDE };
+    expect(await saves(3)).not.toHaveProperty('canvas');
+    fireEvent.click(screen.getByRole('button', { name: 'Undo adding A dramatic sunrise' }));
+    add();
+    const last = await saves(4);
+    expect(last).toMatchObject({ canvas: null, fps: null });
+    expect(last.segments).toHaveLength(1);
+
+    // A chosen one stays, whether it was chosen here or before.
+    fireEvent.click(button());
+    choose('Aspect', '9:16');
+    await saves(5);
+    fireEvent.click(screen.getByRole('button', { name: 'Remove A dramatic sunrise from timeline' }));
+    expect(await saves(6)).not.toHaveProperty('canvas');
+    expect(button()).toHaveTextContent('1080×1920 · 24 fps');
+    cleanup();
+    api.updateTimelineProject.mockClear();
+    api.project = project({ segments: [clipSegment], canvas: { width: 1080, height: 1920 }, fps: 24 });
+    await renderEditor();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove A dramatic sunrise from timeline' }));
+    const emptied = await saves(1);
+    expect(emptied).toMatchObject({ fps: null });
+    expect(emptied).not.toHaveProperty('canvas');
+  });
+
+  it('changes them as edits that Undo and Redo cover', async () => {
+    api.project = project({ segments: [clipSegment], ...WIDE });
+    await renderEditor();
+    expect(button()).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(button());
+    expect(button()).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('group', { name: 'Frame' })).toHaveAttribute('id', button().getAttribute('aria-controls'));
+    expect([...field('Frame rate').options].map((option) => option.text)).toEqual(['24 fps', '25 fps', '30 fps', '50 fps', '60 fps']);
+
+    choose('Aspect', '9:16');
+    expect(button()).toHaveTextContent('1080×1920 · 24 fps');
+    expect(preview()).toBeCloseTo(1080 / 1920);
+    const first = await saves(1);
+    expect(first).toMatchObject({ canvas: { width: 1080, height: 1920 } });
+    expect(first).not.toHaveProperty('fps');
+    choose('Height', '1280');
+    choose('Frame rate', '30');
+    expect(await saves(2)).toMatchObject({ canvas: { width: 720, height: 1280 }, fps: 30 });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Undo frame change' }));
+    expect(button()).toHaveTextContent('720×1280 · 24 fps');
+    fireEvent.click(screen.getByRole('button', { name: 'Undo frame change' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Undo frame change' }));
+    expect(button()).toHaveTextContent('1920×1080 · 24 fps');
+    expect(await saves(3)).toMatchObject(WIDE);
+    fireEvent.click(screen.getByRole('button', { name: /^Redo/ }));
+    expect(await saves(4)).toMatchObject({ canvas: { width: 1080, height: 1920 } });
+    // An edit that leaves them alone does not send them.
+    fireEvent.click(screen.getByRole('button', { name: 'Add to timeline' }));
+    expect(await saves(5)).not.toHaveProperty('canvas');
+  });
+
+  it('goes back to the stored ones when Undo passes the change and an edit before it in one save', async () => {
+    api.project = project({ segments: [clipSegment], ...WIDE });
+    await renderEditor();
+    fireEvent.click(screen.getByRole('button', { name: 'Add to timeline' }));
+    expect(await saves(1)).not.toHaveProperty('fps');
+    fireEvent.click(button());
+    choose('Frame rate', '60');
+    expect(await saves(2)).toMatchObject({ fps: 60 });
+    fireEvent.click(screen.getByRole('button', { name: 'Undo frame change' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Undo/ }));
+    expect(button()).toHaveTextContent('1920×1080 · 24 fps');
+    const last = await saves(3);
+    expect(last).toMatchObject({ fps: 24 });
+    expect(last.segments).toHaveLength(1);
+  });
+
+  it('lets the first clip give them again after Undo in a cut that stored none', async () => {
+    api.project = project();
+    await renderEditor();
+    fireEvent.click(button());
+    choose('Height', '1080');
+    // Only the size was chosen: the first clip can still give the rate.
+    const chosen = await saves(1);
+    expect(chosen).toMatchObject({ canvas: { width: 1920, height: 1080 } });
+    expect(chosen).not.toHaveProperty('fps');
+    fireEvent.click(screen.getByRole('button', { name: 'Undo frame change' }));
+    expect(await saves(2)).toMatchObject({ canvas: null });
+    expect(button()).toHaveTextContent('1280×720 · 24 fps');
+  });
+
+  it('does not send the rate of a clip above the limit with a chosen size', async () => {
+    api.history = [{ ...api.history[0], fps: 300 }];
+    api.project = project({ segments: [clipSegment], canvas: WIDE.canvas });
+    await renderEditor();
+    expect(button()).toHaveTextContent('1920×1080 · 300 fps');
+    fireEvent.click(button());
+    choose('Aspect', '1:1');
+    const sent = await saves(1);
+    expect(sent).toMatchObject({ canvas: { width: 1080, height: 1080 } });
+    expect(sent).not.toHaveProperty('fps');
+  });
+
+  it('keeps a size and rate that are not in the lists as a choice, and Keep my version sends the chosen ones again', async () => {
+    api.project = project({ segments: [clipSegment], canvas: { width: 1504, height: 1040 }, fps: 30000 / 1001 });
+    await renderEditor();
+    expect(button()).toHaveTextContent('1504×1040 · 29.97 fps');
+    fireEvent.click(button());
+    expect(field('Aspect')).toHaveDisplayValue('Other (1.45:1)');
+    expect(field('Height')).toHaveDisplayValue('1040p');
+    expect(field('Frame rate')).toHaveDisplayValue('29.97 fps');
+    choose('Height', '720');
+    const chosen = { canvas: { width: 1042, height: 720 } };
+    expect(await saves(1)).toMatchObject(chosen);
+    api.updateTimelineProject.mockRejectedValueOnce(Object.assign(new Error('Project was modified by another writer'), { code: 'CONFLICT', context: { current: 'u9' } }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove A dramatic sunrise from timeline' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Keep my version' }, { timeout: 1500 }));
+    expect(await saves(3)).toMatchObject({ ...chosen, segments: [] });
+  });
+
+  it('only says where they come from while Film manages the cut, and Escape goes back to the button', async () => {
+    const source = { kind: 'film', workId: 'wr-work-1', draftId: 'wr-draft-1', contentHash: 'a'.repeat(64), chapterId: null, managed: true };
+    api.project = project({ segments: [clipSegment], ...WIDE, source });
+    await renderEditor();
+    fireEvent.click(button());
+    const panel = screen.getByRole('group', { name: 'Frame' });
+    expect(panel).toHaveTextContent('This cut still follows its film.');
+    expect(panel).not.toHaveTextContent('Update cut in Film');
+    expect(within(panel).queryByRole('combobox')).not.toBeInTheDocument();
+    fireEvent.keyDown(panel, { key: 'Escape' });
+    expect(screen.queryByRole('group', { name: 'Frame' })).not.toBeInTheDocument();
+    expect(button()).toHaveFocus();
+
+    // The server makes an edited cut independent.
+    api.updateTimelineProject.mockResolvedValueOnce({ ...api.project, source: { ...source, managed: false }, updatedAt: 'u2' });
+    fireEvent.click(screen.getByRole('button', { name: 'Remove A dramatic sunrise from timeline' }));
+    // A film keeps its size and rate without a clip.
+    expect(await saves(1)).not.toHaveProperty('canvas');
+    fireEvent.click(button());
+    expect(field('Frame rate')).toHaveDisplayValue('24 fps');
+    expect(screen.getByRole('group', { name: 'Frame' })).toHaveTextContent('Update cut in Film refreshes this timeline from the film and replaces them.');
+  });
+});
+
 describe('route and refresh ownership', () => {
   it('keeps B lanes and its save token after a late A read completes', async () => {
     const oldRead = deferred();
