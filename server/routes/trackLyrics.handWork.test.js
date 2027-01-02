@@ -194,7 +194,8 @@ describe('hand corrections to synced lyrics', () => {
     ['the next line from below', 1, 12, [3, 7, 11, 15], []],
     ['the line before from above', 1, 12, [13, 14, 18, 22], []],
     ['two lines after a hand-set first line', 0, 9.5, [1, 5, 9, 13], []],
-    ['the lines before a hand-set last line', 3, 5.75, [1, 5, 9, 13], []],
+    ['the lines before a hand-set last line', 3, 5.75, [1, 8, 9, 13], []],
+    ['a line after one whose late word fills the room', 3, 5.75, [1, 5, 9, 13], [2]],
     ['a line with no room before the next one', 1, 12, [3, 7, 11, 12.1], [2]],
   ])('keeps the lyric order when a hand-set start is crossed: %s', async (_name, index, startSec, heard, flagged) => {
     await align(1);
