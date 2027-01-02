@@ -902,6 +902,10 @@ still or take. It only reads and calls no model.
   editor and the Film look panel, and their tooltip names the edit. The keys are
   Cmd/Ctrl+Z and Cmd/Ctrl+Shift+Z (also Ctrl+Y outside macOS). They also work
   while a list or checkbox has the focus, and always undo the newest step.
+- An agent can shorten, split, join, move, add and remove shots as you do. An
+  open Film page shows it at once, or a notice while you have unsaved script
+  text. Undo does not reverse an agent's edits: open the version from before them
+  instead.
 - One drag of a slider is one step, and so are quick clicks on the same setting.
   Saved prompts, motion text, references, 3D blocking and the soundtrack are not
   steps.

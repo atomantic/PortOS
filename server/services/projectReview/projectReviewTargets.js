@@ -95,7 +95,7 @@ const film = {
   async prepareFindings(id, findings) {
     if (!findings.some(({ edit }) => edit?.type === 'shot-settings')) return findings;
     const [{ draftTextPending, getWork, readActiveDraftText }, { unknownShotMessage }, { filmScript }] = await Promise.all([
-      import('../writersRoom/workManifest.js'), import('../writersRoom/drafts.js'), import('../../lib/film/filmScript.js'),
+      import('../writersRoom/workManifest.js'), import('../../lib/film/shotEditRefusal.js'), import('../../lib/film/filmScript.js'),
     ]);
     const work = await getWork(id);
     const { body, textPending } = await readActiveDraftText(work);

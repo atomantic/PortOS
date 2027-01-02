@@ -323,7 +323,7 @@ describe('a synced script whose text is still on its way', () => {
     await expect(assertMediaDeletable('image:unused.png')).resolves.toBeUndefined();
   });
 
-  it('does not cache a Film read that the text arrival overtook', async () => {
+  it.each(['body', 'all'])('does not cache a Film read that a changed text overtook (%s)', async (part) => {
     let release;
     const gate = new Promise((resolve) => { release = resolve; });
     film.listFilmTakeUsageRows.mockClear();
@@ -331,7 +331,7 @@ describe('a synced script whose text is still on its way', () => {
     const inFlight = getMediaUsageIndex();
     await vi.waitFor(() => expect(film.listFilmTakeUsageRows).toHaveBeenCalled());
     film.rows = [{ ...original[0], data: { shots: [{ shotId: 's1', file: 'arrived.png', earlier: false }] } }];
-    writersRoomEvents.emit('work-changed', { workId: 'wr-work-1', draftId: 'd', part: 'body' });
+    writersRoomEvents.emit('work-changed', { workId: 'wr-work-1', draftId: 'd', part });
     release();
     expect((await inFlight)['image:arrived.png']).toBeUndefined();
     expect((await getMediaUsageIndex())['image:arrived.png']).toHaveLength(1);

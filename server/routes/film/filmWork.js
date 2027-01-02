@@ -19,6 +19,7 @@ import { filmCuePreviewSchema, filmCueActionSchema, filmVoiceReadSchema } from '
 import { filmCreditsShotSchema } from '../../lib/film/filmCreditsValidation.js';
 import { filmChapterCutSchema, filmCopyQuerySchema, filmCutUpdateSchema, filmEditableCutSchema, filmPreviewSchema } from '../../lib/film/filmChapterValidation.js';
 import { writersRoomPrevizSchema } from '../../lib/film/filmPrevizValidation.js';
+import { filmShotEditsSchema } from '../../lib/film/shotEditsValidation.js';
 import { takeRepairCheckSchema, takeRepairCompareSchema, takeRepairPinWriteSchema } from '../../lib/film/takeRepair/takeRepairPinValidation.js';
 import { compareTakeRepairPin, readTakeRepairPins, recordTakeRepairCheck, writeTakeRepairPin } from '../../services/musicVideo/shots/takeRepairPins.js';
 import { filmClipProvenanceQuerySchema, filmClipRefinementQuerySchema, filmClipRefinementSchema, filmShotIdParamSchema } from '../../lib/video/clipRefinementValidation.js';
@@ -444,6 +445,13 @@ router.put('/works/:id/versions/:draftId/finishing', writeOriginScope, asyncHand
 router.patch('/works/:id/versions/:draftId/finishing', asyncHandler(async (req, res) => {
   const data = validateRequest(writersRoomFinishingPatchSchema, req.body ?? {});
   res.json(await patchDraftFinishing(req.params.id, req.params.draftId, data));
+}));
+
+// Cut edits to the active version: its script and everything set on those shots, all together or none (#28334).
+router.post('/works/:id/versions/:draftId/shot-edits', asyncHandler(async (req, res) => {
+  const input = validateRequest(filmShotEditsSchema, req.body ?? {});
+  const { editFilmShots } = await import('../../services/writersRoom/film/shotEdits.js');
+  res.json(await editFilmShots(req.params.id, req.params.draftId, input));
 }));
 
 // Agent-designed titles over a shot. Preview calls no model; a design is one request per click (and one correction when

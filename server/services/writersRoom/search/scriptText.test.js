@@ -47,18 +47,19 @@ describe('readScriptText', () => {
 });
 
 describe('readScriptText after a draft body write', () => {
-  const arrive = (workId) => writersRoomEvents.emit('work-changed', { workId, draftId: `${workId}-d1`, part: 'body' });
+  const arrive = (workId, part = 'body') => writersRoomEvents.emit('work-changed', { workId, draftId: `${workId}-d1`, part });
   beforeEach(() => {
     _resetScriptTextCache();
     readDraftFile.mockReset();
   });
 
-  it('drops only that work', async () => {
+  it.each(['body', 'all'])('drops only that work when its text changed (%s)', async (part) => {
     readDraftFile.mockResolvedValue('old');
     await readScriptText(work('a'));
     await readScriptText(work('b'));
     readDraftFile.mockResolvedValue('new');
-    arrive('a');
+    arrive('b', 'finishing');
+    arrive('a', part);
     expect(await readScriptText(work('a'))).toBe('new');
     expect(await readScriptText(work('b'))).toBe('old');
   });

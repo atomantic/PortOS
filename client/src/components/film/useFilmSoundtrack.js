@@ -6,9 +6,11 @@ import { fieldChanges, restoreChanges } from './undo/settingChanges.js';
 import useMounted from '../../hooks/useMounted';
 import { useSingleFlight } from '../../hooks/useSingleFlight';
 import useVideoAudioTrackLimit from '../../hooks/useVideoAudioTrackLimit.js';
-import { cuePlaceFrom, reversedCuts, rolledCue } from '../../../../server/lib/film/retime/rolledCutPatch.js';
+import { cuePlaceFrom, reversedCuts, rolledCue, rollShotTracks } from '../../../../server/lib/film/retime/rolledCutPatch.js';
+import { mergeShotTrack } from '../../../../server/lib/film/shotMergeCarry.js';
+import { splitShotTrack } from '../../../../server/lib/film/shotSplitCarry.js';
 import { audioTrackLimitMessage } from '../../../../server/lib/video/videoTimelineConstraints.js';
-import { keepTrackTake, mergeFollowPiece, removeTrackTake, selectTrackTake, soundtrackTrackKey, splitFollowPiece, takeLimitReason } from '../../lib/filmScript.js';
+import { keepTrackTake, removeTrackTake, selectTrackTake, soundtrackTrackKey, takeLimitReason } from '../../lib/filmScript.js';
 import { renderFilmVoiceLines, saveWritersRoomSoundtrack } from '../../services/apiFilm';
 import { uploadMusicLibraryFile } from '../../services/apiTracks';
 import toast from '../ui/Toast';
@@ -346,28 +348,17 @@ export default function useFilmSoundtrack({ work, plan, onChange, ownSave, onCon
     patch: (key, fields) => update((tracks) => tracks.map((track) => (soundtrackTrackKey(track) === key ? { ...track, ...fields } : track))),
     // `shot` and `entry` are the split shot and its finishing as they were; a track that follows shots keeps sounding across the new cut.
     // Returns the fields it changed by track key, for the undo entry of the split (undo/settingChanges.js).
-    splitShot: (shot, entry, split) => editTracks((entries) => Object.fromEntries(Object.entries(entries).map(([key, track]) => (
-      [key, track.followShots ? { ...track, followShots: splitFollowPiece(track.followShots, shot, entry, split) } : track])))),
-    // `keptId` now covers `first` and `second` (`{ shot, entry }` as they were) and `removedId` left the script. A track that
-    // follows shots joins their parts, and a cue of either shot keeps its film second, now counted from the kept shot.
-    // Returns the changed fields, as `splitShot` does, and `silenced` when a part of a followed sound was left out.
-    mergeShot: (merge) => {
-      const { first, second, merged, keptId, removedId } = merge;
-      const ofEither = (track) => track.anchorShotId === keptId || track.anchorShotId === removedId;
+    splitShot: (shot, entry, split) => editTracks((entries) => byTrackKey(Object.values(entries).map((track) => splitShotTrack(track, shot, entry, split)))),
+    // `sound` is `mergedSound` (server/lib/film/shotMergeCarry.js). Returns the changed fields, as `splitShot` does, and `silenced`
+    // when a part of a followed sound was left out.
+    mergeShot: (sound) => {
       let changes = {};
       let silenced = false;
-      if (tracks.some((track) => track.followShots || ofEither(track))) {
+      if (tracks.some((track) => track.followShots || [sound.keptId, sound.removedId].includes(track.anchorShotId))) {
         commit((body) => {
-          const next = body.tracks.map((track) => {
-            if (track.followShots) {
-              const joined = mergeFollowPiece(track.followShots, merge);
-              silenced ||= joined.silenced;
-              return joined.followShots === track.followShots ? track : { ...track, followShots: joined.followShots };
-            }
-            if (!ofEither(track)) return track;
-            const laterSec = track.anchorShotId === second.shot.sceneId ? first.shot.endSec - first.shot.startSec : 0;
-            return { ...track, anchorShotId: keptId, offsetSec: Math.round((track.offsetSec + laterSec) * 1000) / 1000, anchorAtSec: merged.shot.startSec };
-          });
+          const joined = body.tracks.map((track) => mergeShotTrack(track, sound));
+          const next = joined.map(({ track }) => track);
+          silenced = joined.some((item) => item.silenced);
           changes = soundChanges(byTrackKey(body.tracks), byTrackKey(next));
           return { ...body, tracks: next };
         }, { base });
@@ -377,12 +368,12 @@ export default function useFilmSoundtrack({ work, plan, onChange, ownSave, onCon
     // Cues stay at their film second when `cuts` moved in the script whose shots are now `scenes` (server/lib/film/retime/
     // rolledCutPatch.js). Returns the changed fields, and the shots whose cue could not and now starts with them.
     rollCuts: (cuts, scenes) => {
-      const lost = [];
-      const changes = editTracks((entries) => Object.fromEntries(Object.entries(entries).map(([key, track]) => {
-        const rolled = rolledCue(track, cuts, scenes);
-        if (rolled.lost) lost.push({ shotId: track.anchorShotId, kind: 'cue' });
-        return [key, rolled.cue];
-      })));
+      let lost = [];
+      const changes = editTracks((entries) => {
+        const rolled = rollShotTracks(Object.values(entries), cuts, scenes);
+        lost = rolled.lost;
+        return byTrackKey(rolled.tracks);
+      });
       return { changes, lost };
     },
     restoreFields: (changes, direction, step) => editTracks((entries) => restoreSound(entries, changes, direction, step)),

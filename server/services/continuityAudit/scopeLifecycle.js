@@ -64,6 +64,16 @@ export async function copyFilmDraftBindings(workId, fromDraftId, toDraftId, shot
     ON CONFLICT DO NOTHING`, [workId, fromDraftId, toDraftId, shotIds]);
 }
 
+/** Every shot id that Film `workId`'s continuity names in any version: where facts start and end, clip check settings and reports. */
+export async function filmContinuityShotIds(workId) {
+  if (isFileBackend()) return [];
+  const { rows } = await query(`SELECT shot_id FROM shot_continuity_bindings WHERE project_kind = 'film' AND project_id = $1
+    UNION SELECT data->'range'->>'shotId' FROM shot_continuity_bindings WHERE project_kind = 'film' AND project_id = $1
+    UNION SELECT shot_id FROM continuity_shot_settings WHERE project_kind = 'film' AND project_id = $1
+    UNION SELECT shot_id FROM continuity_reports WHERE project_kind = 'film' AND project_id = $1`, [workId]);
+  return rows.flatMap((row) => row.shot_id ?? []);
+}
+
 /** Drop the Film bindings of draft versions the work no longer has (for example a copy whose version was never saved). */
 export async function pruneFilmDraftBindings(workId, keepDraftIds, execute) {
   await execute(`DELETE FROM shot_continuity_bindings

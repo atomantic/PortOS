@@ -158,6 +158,15 @@ describe('GET /api/api-docs/internal/openapi.json — one call at a time (#28338
     }
   });
 
+  it('describes every field of each Film shot edit', async () => {
+    const path = '/api/writers-room/works/{id}/versions/{draftId}/shot-edits';
+    const body = (await get({ path })).body.paths[path].post.requestBody.content['application/json'].schema;
+    const edits = body.properties.edits.items.oneOf ?? body.properties.edits.items.anyOf;
+    expect(edits).toHaveLength(8);
+    const fields = [body, ...edits].flatMap(({ properties }) => Object.entries(properties));
+    expect(fields.filter(([, field]) => !field.description).map(([name]) => name)).toEqual([]);
+  });
+
   it('answers a path prefix or a tag, and the filters combine', async () => {
     const full = (await get()).body;
     const prefix = (await get({ prefix: '/api/writers-room/works/:id/versions' })).body;

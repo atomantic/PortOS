@@ -40,7 +40,7 @@ export { countWords, contentHash, buildSegmentIndex, segmentEvidenceRefs, render
 export { getWork, getWorkForEditor, getWorkWithBody, draftTextPending, ERR_DRAFT_TEXT_PENDING } from './workManifest.js';
 export { listFolders, createFolder, deleteFolder, restoreFolder } from './folders.js';
 export {
-  ERR_DRAFT_CONFLICT, saveDraftBody, editActiveDraftBody, editDescendantDraftBody, announceFilmTakeSkipped, onceDraftTextArrives,
+  ERR_DRAFT_CONFLICT, saveDraftBody, editActiveDraft, editActiveDraftBody, editDescendantDraftBody, announceFilmTakeSkipped, onceDraftTextArrives,
   applyPulledDraftBody, snapshotDraft, setActiveDraft, saveDraftSoundtrack, saveDraftFinishing, patchDraftFinishing, saveDraftShotTakes, updateDraftShotFinishing, saveDraftPreviz,
 } from './drafts.js';
 export {

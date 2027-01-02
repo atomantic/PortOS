@@ -9,6 +9,7 @@ import { getWritersRoomWork, saveWritersRoomDraft, listWritersRoomAnalyses, getW
 import { saveWritersRoomFinishing, listFilmStills, previewFilmStills, queueFilmStills, cancelQueuedFilmStills, retryFailedFilmStills, listFilmClips, previewFilmClips, queueFilmClips, cancelQueuedFilmClips, retryFailedFilmClips } from '../services/apiFilm.js';
 import { runMediaJobNext } from '../services/apiMediaJobs.js';
 import toast from '../components/ui/Toast';
+import { applyFilmShotEdits } from '../../../server/lib/film/shotEdits.js';
 
 describe('Film changes made elsewhere', () => {
   const finishing = (revision) => ({ revision, filmLook: null, shots: {} });
@@ -215,6 +216,21 @@ describe('Film changes made elsewhere', () => {
     await waitFor(editButton);
     editShot();
     await waitFor(() => expect(shotText().value).toContain('A boat sinks.'));
+  });
+
+  it('keeps unsaved text when shots are edited through the API, and takes the settings of that edit', async () => {
+    await openScript(base);
+    typeInShot('A boat sails.');
+    const split = applyFilmShotEdits({ body: draft.activeDraftBody, shots: {}, tracks: [], previz: { cast: [], shots: {} } }, [{ op: 'split', shotId: 'pier', atSec: 1 }]).version;
+    getWritersRoomWork.mockResolvedValue({ ...base, activeDraftBody: split.body, drafts: [{ id: 'one', contentHash: 'b'.repeat(64), finishing: { ...finishing('f2'), shots: split.shots } }] });
+    await pushWorkChanged({ draftId: 'one', part: 'all' });
+    expect(await findChangedElsewhere()).toBeInTheDocument();
+    expect(shotText()).toHaveValue('A boat sails.');
+    expect(saveWritersRoomDraft).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reload (discard mine)' }));
+    await waitFor(() => expect(changedElsewhere()).not.toBeInTheDocument());
+    await waitFor(() => expect(shotList().getByText(/pier-2/)).toBeInTheDocument());
   });
 
   it('replays a render filed as a TAKE note onto unsaved text, so the next save carries the new baseline', async () => {
