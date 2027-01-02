@@ -20,6 +20,7 @@ import OwnershipNote from '../components/catalog/OwnershipNote';
 import CharacterCard from '../components/catalog/CharacterCard';
 import CatalogImageAction from '../components/catalog/CatalogImageAction';
 import StoryDraftDrawer from '../components/catalog/StoryDraftDrawer';
+import { CATALOG_RESTORED_EVENT } from '../components/catalog/catalogRestore';
 import CatalogFamilyPicker from '../components/catalog/CatalogFamilyPicker';
 import { addFamilyItem, familyRelations, removeFamilyItem } from '../lib/catalogFamily';
 import IngredientPicker from '../components/IngredientPicker';
@@ -170,6 +171,12 @@ export default function CreativeLibrary({ libraryId }) {
     return { items, nextCursor: items.length === PAGE_SIZE ? offset + items.length : null };
   }, [library.type, urlQ, scope, storyParam?.kind, storyParam?.id]);
   const page = usePagedCollection(fetchPage);
+  // The Undo on a delete toast can restore an item after its record page returned here.
+  const { reconcileFirst } = page;
+  useEffect(() => {
+    window.addEventListener(CATALOG_RESTORED_EVENT, reconcileFirst);
+    return () => window.removeEventListener(CATALOG_RESTORED_EVENT, reconcileFirst);
+  }, [reconcileFirst]);
   const cards = useCatalogCards(library.type === 'character' ? page.items.map(item => item.id) : [], { initial: page.items });
 
   const [showForm, setShowForm] = useState(false);

@@ -111,6 +111,24 @@ describe('BlenderModelsPanel', () => {
     await waitFor(() => expect(api.updateMusicVideoBlenderModel).toHaveBeenCalledWith('p1', 'old', { silent: true }));
   });
 
+  it('prints why a library model or a copy\'s source cannot be used', async () => {
+    const api = {
+      ...emptyFilmApi(),
+      listMusicVideoBlenderModels: vi.fn(async () => ({ models: [
+        { slug: 'gone', sourceProblem: 'missing', sourceProblemMessage: 'The model file is not available on this machine' },
+        { slug: 'bad', sourceProblem: 'invalid', sourceProblemMessage: 'Export an uncompressed GLB.' },
+      ] })),
+      listMusicVideoBlenderCatalogModels: vi.fn(async () => ({ items: [
+        { kind: 'humanoid-avatar', id: 'x', name: 'Saved rig', detail: 'Saved humanoid GLB', available: false, unavailableReason: 'That model is too large to copy into a film' },
+      ] })),
+    };
+    renderPanel(api);
+    expect(await screen.findByText(/source missing: The model file is not available/)).toBeTruthy();
+    expect(screen.getByText(/source cannot be used: Export an uncompressed GLB/)).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: /Add 3D model/ }));
+    expect(await screen.findByText('That model is too large to copy into a film')).toBeTruthy();
+  });
+
   it('reports a failed model list with Retry instead of showing an empty film', async () => {
     const api = {
       listMusicVideoBlenderModels: vi.fn()

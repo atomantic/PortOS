@@ -41,6 +41,7 @@ import { composeYoutubeThumbnail } from './coverArtCompose.js';
 import { listCoverFonts, registerCoverFonts } from './coverFonts.js';
 import { defaultImageRoute, projectCoverArt, songCoverDesign, sourcePath } from './coverArtShared.js';
 import { promptAddition } from '../../lib/modelInput.js';
+import { THUMBNAIL_MADE_FIELDS } from '../../lib/musicVideo/publishKitFields.js';
 import { trimTo } from '../../lib/textUtils.js';
 import { musicVideoEvents } from './events.js';
 import { getProject, mutateProjectRecord, requireProject } from '../mediaPublish/owners.js';
@@ -51,7 +52,7 @@ const MAX_THUMBNAIL_TESTS = 3;
 // Asked for 16:9; the compose crops whatever size the backend returns to 1280x720.
 const PAINT_SIZE = { width: 1536, height: 864 };
 // The fields a thumbnail (or a test variant) is: what was made, from what.
-const MADE_FIELDS = ['filename', 'source', 'title', 'focusX', 'focusY', 'lettering', 'composedAt'];
+const MADE_FIELDS = [...THUMBNAIL_MADE_FIELDS, 'source'];
 const madeOf = (thumb) => Object.fromEntries(MADE_FIELDS.filter((k) => thumb[k] !== undefined).map((k) => [k, thumb[k]]));
 
 const defaults = { ...artworkImageDefaults, defaultRoute: defaultImageRoute };

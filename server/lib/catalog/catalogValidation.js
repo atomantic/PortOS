@@ -292,6 +292,12 @@ export const catalogPrimitiveForkSchema = catalogPrimitiveOwnerSchema.extend({
   operationKey: z.string().uuid(),
 }).strict();
 
+// /ingredients/deleted — paginated "Recently deleted" list.
+export const catalogDeletedQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(200).optional(),
+  offset: z.coerce.number().int().min(0).max(1000000).optional(),
+}).strict();
+
 // /ingredients/:id/revisions — paginated history list. Newest first.
 export const catalogRevisionQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(200).optional(),

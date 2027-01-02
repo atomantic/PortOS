@@ -274,7 +274,7 @@ async function processClaimedRequest(request, claim, activity, {
   await finishPreflightDispatch(cardId);
   if (userInitiated) {
     const preparationMs = Math.round(performance.now() - preparationStartedAt);
-    emitLog('info', `On-demand preparation finished: ${request.taskType} (${request.id}) — queue wait ${queueWaitMs ?? 'unknown'}ms, preparation ${preparationMs}ms, ${task ? 'task generated' : 'no task generated'}`, {
+    emitLog('info', `On-demand preparation finished: ${request.taskType} (${request.id}) — queue wait ${queueWaitMs ?? 'unknown'}ms, preparation ${preparationMs}ms, ${task ? 'task generated' : `no task generated${skip ? ` (${skip.reason || skip.gate})` : ''}`}`, {
       requestId: request.id,
       appId: targetApp?.id ?? null,
       queueWaitMs,

@@ -26,3 +26,13 @@ export default function RunReason({ reason, onFollow }) {
     </>
   );
 }
+
+/** Warns on an enabled commission whose next scheduled run the server already knows it will skip. */
+export function NextRunProblem({ commission, className = '' }) {
+  if (!commission.enabled || !commission.nextRunProblem) return null;
+  return (
+    <p className={`break-words text-port-warning ${className}`}>
+      The next run will be skipped: <RunReason reason={commission.nextRunProblem} />
+    </p>
+  );
+}

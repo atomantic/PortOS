@@ -113,6 +113,41 @@ describe('FilmShotInlineRender', () => {
     expect(mocks.queueFilmClips).not.toHaveBeenCalled();
   });
 
+  it('refills the form of a failed clip with its own motion text, on a shot with a clip, and queues nothing (#28320)', async () => {
+    const recipe = { lane: 'grok', model: null, startStill: 'shot18.png', motion: '  Move slowly.\n', houseRules: false };
+    const clipJobs = { rendering: new Set(), failed: new Map([['shot-18', { jobId: 'own', status: 'failed', error: 'timed out', recipe }]]), add: vi.fn() };
+    const view = shot => <FilmShotInlineRender workId="wr-1" shot={shot} revision={REVISION} stable take={SHOT.takes[1]} clipJobs={clipJobs} />;
+    const { rerender } = render(view(SHOT));
+    await screen.findByRole('option', { name: 'Grok' });
+    fireEvent.click(screen.getByRole('button', { name: 'Edit and retry' }));
+    expect(screen.getByLabelText('Render on')).toHaveValue('grok');
+    expect(screen.getByLabelText('Start frame')).toHaveValue('shot18.png');
+    expect(screen.getByRole('textbox', { name: 'Motion for this render only' })).toHaveValue(recipe.motion);
+    await waitFor(() => expect(mocks.previewFilmClips).toHaveBeenLastCalledWith('wr-1',
+      expect.objectContaining({ motionOverride: recipe.motion, houseRules: false, startStill: 'shot18.png' }), { silent: true }));
+    expect(mocks.queueFilmClips).not.toHaveBeenCalled();
+
+    // The start still has left the shot: the text stays and a frame is asked for.
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    rerender(view({ ...SHOT, takes: [{ filename: 'new.png', name: 'New frame', video: false }, SHOT.takes[1]] }));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit and retry' }));
+    expect(screen.getByRole('textbox', { name: 'Motion for this render only' })).toHaveValue(recipe.motion);
+    expect(screen.getByLabelText('Start frame')).toHaveValue('');
+    expect(screen.getByText('Choose an available frame to start this clip.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Queue clip' })).toBeDisabled();
+    expect(mocks.queueFilmClips).not.toHaveBeenCalled();
+  });
+
+  it('says a canceled clip and still were canceled, not that they failed', async () => {
+    const canceled = { rendering: new Set(), failed: new Map([['shot-18', { jobId: 'stopped', status: 'canceled', error: null }]]), add: vi.fn() };
+    render(<FilmShotInlineRender workId="wr-1" shot={SHOT} revision={REVISION} stable stillJobs={canceled} clipJobs={canceled} />);
+    await screen.findByRole('option', { name: 'Grok' });
+    expect(screen.getByText('Still canceled.')).toBeInTheDocument();
+    expect(screen.getByText('Clip canceled.')).toBeInTheDocument();
+    expect(screen.queryByText(/failed/)).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('previews and queues a single-shot still inline without leaving the Shot Studio', async () => {
     const addStill = vi.fn();
     render(

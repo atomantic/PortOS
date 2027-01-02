@@ -2,9 +2,11 @@
 
 import { join } from 'node:path';
 import { existsSync } from 'node:fs';
+import { stat } from 'node:fs/promises';
 import { PATHS, readJSONFile } from '../../lib/fileUtils.js';
+import { createRevisionCache, revisionFromStat } from '../../lib/fileRevisionCache.js';
 import { isPlainObject } from '../../lib/objects.js';
-import { getOrComputeImageSha256, sidecarGenParamsHash, sidecarMatchesGenParamsHash, imageLiveStamp } from '../../lib/assetHash.js';
+import { getOrComputeImageSha256, sidecarGenParamsHash, sidecarMatchesGenParamsHash, imageLiveStamp, sidecarPathForImage } from '../../lib/assetHash.js';
 import { collectAssetReferences } from './exporter.js';
 import { imageSidecarName, sanitizeAssetFilename } from './buckets.js';
 import { heldImageAdoptsOrigin } from './sidecarSync.js';
@@ -159,9 +161,48 @@ export async function hashImageForManifest(filename, { withCreatedAt = false, lo
   // posture (services/sharing/exporter.js); peer-sync needs to match.
   const safeName = sanitizeAssetFilename(filename);
   if (!safeName) return null;
-  const fullPath = join(PATHS.images, safeName);
-  const result = await getOrComputeImageSha256(fullPath, fileStat);
-  if (!result) return null;
+  const facts = await imageManifestFacts(join(PATHS.images, safeName), fileStat);
+  if (!facts) return null;
+  const { sha256, sidecarSha256 } = facts;
+  // A pulled copy without a sidecar stamp advertises none, so receivers keep a
+  // tombstoned name blocked rather than taking its pull time as new.
+  const createdAt = withCreatedAt ? imageLiveStamp(facts.stampFields, facts, { localInstanceId }) : null;
+  return { filename: safeName, kind: 'image', sha256, ...(sidecarSha256 ? { sidecarSha256 } : {}), ...(createdAt ? { createdAt } : {}) };
+}
+
+// Every badge and sync pass asks for the same pictures, so keep each answer while
+// neither file changed. Sized above a whole library: a cyclic pass over more
+// entries than the limit would miss every time.
+const imageFactsCache = createRevisionCache(20_000);
+
+const statOrNull = (path) => stat(path).catch(() => null);
+
+async function imageManifestFacts(fullPath, fileStat) {
+  const imageStat = fileStat ?? await statOrNull(fullPath);
+  if (!imageStat) return null;
+  const sidecarPath = sidecarPathForImage(fullPath);
+  // ctime catches a sidecar rewritten with its old length and modify time.
+  const revisionWith = (info) => info && `${revisionFromStat(imageStat)}|${revisionFromStat(info)}:${info.ctimeMs}`;
+  let revision = revisionWith(await statOrNull(sidecarPath));
+  const cached = revision && imageFactsCache.get(fullPath, revision);
+  if (cached) return cached;
+  // Two attempts: the first may itself write the checksum into the sidecar, and
+  // an answer is stored only when the sidecar held still while it was read.
+  for (let attempt = 0; ; attempt += 1) {
+    const result = await getOrComputeImageSha256(fullPath, imageStat);
+    if (!result) return null;
+    const facts = manifestFacts(result);
+    const after = revisionWith(await statOrNull(sidecarPath));
+    if (after && after === revision && !result.sidecarUnread) imageFactsCache.set(fullPath, revision, facts);
+    else if (after && after !== revision && attempt === 0) {
+      revision = after;
+      continue;
+    }
+    return facts;
+  }
+}
+
+function manifestFacts({ hash, sidecar, fileStat }) {
   // Advertise a sidecarSha256 only when the sidecar carries gen-params beyond
   // the `sha256` cache block. CRITICAL: we hash the GEN-PARAMS ONLY (sorted-key
   // canonical form, `sha256` cache key stripped) via `sidecarGenParamsHash` —
@@ -171,11 +212,14 @@ export async function hashImageForManifest(filename, { withCreatedAt = false, lo
   // re-pulling the sidecar every sync cycle). `sidecarGenParamsHash` returns
   // null when there are no gen-params, so we never advertise a hash for a
   // pure cache-only sidecar.
-  const sidecarSha256 = sidecarGenParamsHash(result.sidecar);
-  // A pulled copy without a sidecar stamp advertises none, so receivers keep a
-  // tombstoned name blocked rather than taking its pull time as new.
-  const createdAt = withCreatedAt ? imageLiveStamp(result.sidecar, result.fileStat, { localInstanceId }) : null;
-  return { filename: safeName, kind: 'image', sha256: result.hash, ...(sidecarSha256 ? { sidecarSha256 } : {}), ...(createdAt ? { createdAt } : {}) };
+  const { createdAt, originInstanceId, restoredAt } = isPlainObject(sidecar) ? sidecar : {};
+  // `stampFields` and `mtimeMs` are all imageLiveStamp reads.
+  return {
+    sha256: hash,
+    sidecarSha256: sidecarGenParamsHash(sidecar),
+    stampFields: { createdAt, originInstanceId, restoredAt },
+    mtimeMs: fileStat.mtimeMs,
+  };
 }
 
 // The receiver advertises the capability in its health details (see

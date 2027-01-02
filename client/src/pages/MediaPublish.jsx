@@ -3,7 +3,7 @@ import { releaseFrameMedia } from '../../../server/lib/musicVideo/musicVideoPubl
 import { Link, useParams } from '../lib/router/index.js';
 import { formatDateTime, formatDurationSec } from '../lib/formatters.js';
 import { useSocketResource } from '../hooks/useSocketResource.js';
-import { getMediaRelease, listMediaReleases, setMediaReleaseArchived } from '../services/apiImageVideo.js';
+import { carryEarlierMediaRelease, getMediaRelease, listMediaReleases, setMediaReleaseArchived } from '../services/apiImageVideo.js';
 import ListLoadError from '../components/ui/ListLoadError.jsx';
 import { ArrowRight, Check, Film } from '../components/icons';
 import { isHttpUrl } from '../lib/urlNormalize.js';
@@ -169,7 +169,18 @@ function ReleaseIndex() {
 }
 
 function ReleaseEditor({ project, replaceProject }) {
-  const { source } = project;
+  const { source, earlierRelease } = project;
+  const [carrying, setCarrying] = useState(false);
+  // The panels seed their form fields once, so filling the release remounts them.
+  const [carries, setCarries] = useState(0);
+  const carry = async () => {
+    setCarrying(true);
+    try {
+      replaceProject(await carryEarlierMediaRelease(project.id));
+      setCarries(count => count + 1);
+    } catch { /* request reports the refusal */ }
+    finally { setCarrying(false); }
+  };
   const frameMedia = releaseFrameMedia(project);
   const publishing = useMusicVideoPublishing({ project, replaceProject });
   const publishKit = useMusicVideoPublishKit({ project, replaceProject, reloadProject: getMediaRelease });
@@ -188,7 +199,15 @@ function ReleaseEditor({ project, replaceProject }) {
           </div>
         </div>
       </header>
-      <MediaPublishManager board={{ project, replaceProject, publishing, publishKit }} />
+      {earlierRelease && (
+        <div className="flex flex-wrap items-center gap-3 rounded-lg border border-port-border bg-port-card p-3 text-sm">
+          <button type="button" disabled={carrying} onClick={carry} className="port-btn port-btn-secondary">
+            {carrying ? 'Copying…' : 'Use text and artwork from the last release'}
+          </button>
+          <p className="min-w-0 break-words text-port-text-muted">{earlierRelease.name} · Rendered {formatDateTime(earlierRelease.renderedAt)}. Posted links and done marks stay with it.</p>
+        </div>
+      )}
+      <MediaPublishManager key={carries} board={{ project, replaceProject, publishing, publishKit }} />
     </>
   );
 }

@@ -29,6 +29,7 @@ vi.mock('../creativeDirector/local.js', () => ({
   getProjectStatusesByIds: async () => [], getProjectsByIds: async () => [], listProjectsByCommissionId: async () => f.projects,
 }));
 vi.mock('../creativeSketches/sketchWriter.js', () => ({ resolveSketchWriter: async () => ({}) }));
+vi.mock('../creativeDirector/agentBridge.js', () => ({ getStageAssignment: async () => ({}), stageProviderProblem: async () => null }));
 vi.mock('../creativeSketches/sketchSet.js', () => ({ runSketchSet: f.model, stopSketchSet: vi.fn(async () => {}) }));
 vi.mock('./surface.js', () => ({ surfaceCommissionBlocked: f.blocked, surfaceCommissionHistoryLoss: vi.fn(async () => {}) }));
 

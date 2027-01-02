@@ -18,6 +18,9 @@ vi.mock('../lib/db.js', async original => {
     if (sql.includes("WHERE data->>'trackId'")) {
       return { rows: Array.from(state.records).filter(([, data]) => data.trackId === id).map(([key, data]) => ({ id: key, name: data.name })) };
     }
+    if (sql.includes("data ? 'publishKit'")) {
+      return { rows: Array.from(state.records, ([key, data]) => ({ id: key, data: structuredClone(data) })).filter(row => row.data.publishKit) };
+    }
     if (sql.startsWith('SELECT id, data')) return { rows: Array.from(state.records, ([key, data]) => ({ id: key, name: data.name, source: data.source, archivedAt: data.archivedAt, unprepared: data.unprepared, posts: data.publishKit?.posts, skippedTargets: data.publishKit?.skippedTargets })) };
     throw new Error('Unexpected database operation');
   };
@@ -50,7 +53,7 @@ vi.mock('../lib/pgFileFacade.js', async original => {
   return { ...actual, isFileBackend: () => !state.pg && actual.isFileBackend() };
 });
 
-const { mkdir, rm, writeFile } = await import('node:fs/promises');
+const { mkdir, readFile, rm, writeFile } = await import('node:fs/promises');
 const { join } = await import('node:path');
 const { PATHS } = await import('../lib/paths.js');
 const { default: timeline } = await import('./videoTimeline.js');
@@ -443,6 +446,75 @@ describe('publishing a Film or Timeline render', () => {
     state.timelines = [];
     await rm(join(PATHS.videos, 'full.mp4'));
     expect((await request(app).get(`${releases}/mp-original`)).status).toBe(404);
+  });
+
+  it('carries the last release of a film into its next render in another shape, once, with its own artwork files', async () => {
+    const film = (id, chapterId) => ({ ...cut, id, source: { ...cut.source, ...(chapterId ? { chapterId } : {}) } });
+    state.timelines = [film('cut'), film('tall'), film('chapter', 'two')];
+    await mkdir(PATHS.videoThumbnails, { recursive: true });
+    await writeFile(join(PATHS.videoThumbnails, 'cover-old.jpg'), 'cover');
+    await writeFile(join(PATHS.videoThumbnails, 'thumb-old.jpg'), 'thumbnail');
+    await request(app).patch(copy).send({ youtube: { title: 'Episode one' }, notes: 'Cast and credits', links: { song: 'https://example.com/song' },
+      skippedTargets: ['x'], postOptions: { x: { xFollowupText: 'Watch', cutId: 'cut-1', xScheduleAt: '2026-01-05T00:00:00Z' } } });
+    const source = state.records.get('mp-original');
+    Object.assign(source.publishKit, {
+      posts: { youtube: { url: 'https://example.org/video', posted: true } }, chapters: [{ startSec: 0, title: 'Open' }],
+      buildOptions: { loudnessPreset: 'web', vertical: { mode: 'auto', span: 'full' } },
+      coverArt: { filename: 'cover-old.jpg', title: 'One', source: { kind: 'thumbnail', filename: 'frame.jpg' } },
+      youtubeThumbnail: { filename: 'thumb-old.jpg', title: 'One', source: { kind: 'image', filename: 'still.png' } },
+    });
+    Object.assign(source, { trackId: 'score', songTitle: 'Soundtrack' });
+    // Saved before releases stored their chapter: the chapter is read from its timeline.
+    delete source.source.chapterId;
+    const add = async (id, timelineProjectId) => {
+      state.history.push({ ...master, id, timelineProjectId, filename: `${id}.mp4`, width: 720, height: 1280, createdAt: '2026-01-02T00:00:00Z' });
+      await writeFile(join(PATHS.videos, `${id}.mp4`), id);
+    };
+    await add('vertical', 'tall');
+    await add('part', 'chapter');
+
+    expect((await request(app).get(`${releases}/mp-part`)).body.earlierRelease).toBeNull();
+    expect((await request(app).post(`${releases}/mp-part/carry`)).body.code).toBe('NO_EARLIER_RELEASE');
+    expect((await request(app).get(`${releases}/mp-vertical`)).body.earlierRelease)
+      .toEqual({ id: 'mp-original', name: 'Full cut', renderedAt: master.createdAt });
+
+    const carried = await request(app).post(`${releases}/mp-vertical/carry`);
+    expect(carried.status).toBe(200);
+    const { publishKit: kit } = carried.body;
+    expect(kit).toMatchObject({ copy: { youtube: { title: 'Episode one' } }, notes: 'Cast and credits',
+      links: { song: 'https://example.com/song' }, skippedTargets: ['x'] });
+    expect(kit.postOptions).toEqual({ x: { xFollowupText: 'Watch' } });
+    expect(kit.buildOptions).toEqual({ loudnessPreset: 'web', vertical: { mode: 'auto', span: 'full' } });
+    expect(carried.body).toMatchObject({ trackId: 'score', songTitle: 'Soundtrack' });
+    expect(kit).not.toHaveProperty('posts');
+    expect(kit).not.toHaveProperty('chapters');
+    expect(kit.coverArt).not.toHaveProperty('source');
+    expect(kit.youtubeThumbnail.source).toEqual({ kind: 'image', filename: 'still.png' });
+    expect(kit.coverArt.filename).not.toBe('cover-old.jpg');
+    expect(kit.youtubeThumbnail.filename).not.toBe('thumb-old.jpg');
+
+    expect((await request(app).get(`${releases}/mp-vertical`)).body.earlierRelease).toBeNull();
+    expect((await request(app).post(`${releases}/mp-vertical/carry`)).body.code).toBe('RELEASE_HAS_TEXT');
+
+    // Dropping the artwork in one release leaves the other's files.
+    expect((await request(app).delete('/api/music-video/mp-vertical/publish-kit/youtube-thumbnail')).status).toBe(200);
+    expect(await readFile(join(PATHS.videoThumbnails, 'thumb-old.jpg'), 'utf8')).toBe('thumbnail');
+    await expect(readFile(join(PATHS.videoThumbnails, kit.youtubeThumbnail.filename))).rejects.toThrow('ENOENT');
+    expect(await readFile(join(PATHS.videoThumbnails, kit.coverArt.filename), 'utf8')).toBe('cover');
+  });
+
+  it('offers nothing to a source with no earlier release that has text', async () => {
+    state.timelines = [{ ...cut, source: null }, { ...cut, id: 'other', source: null }];
+    await request(app).patch(copy).send({ skippedTargets: ['x'] });
+    state.history.push({ ...master, id: 'later', filename: 'next.mp4', createdAt: '2026-01-02T00:00:00Z' },
+      { ...master, id: 'elsewhere', timelineProjectId: 'other', filename: 'other.mp4' });
+    await writeFile(join(PATHS.videos, 'next.mp4'), 'new cut');
+    await writeFile(join(PATHS.videos, 'other.mp4'), 'other cut');
+    // The same timeline's release holds only destinations, which is not text to carry.
+    expect((await request(app).get(`${releases}/mp-later`)).body.earlierRelease).toBeNull();
+    await request(app).patch(copy).send({ x: { hook: 'Written' } });
+    expect((await request(app).get(`${releases}/mp-later`)).body.earlierRelease).toMatchObject({ id: 'mp-original' });
+    expect((await request(app).get(`${releases}/mp-elsewhere`)).body.earlierRelease).toBeNull();
   });
 
   it('rejects forged render pointers, unrelated history and missing files', async () => {

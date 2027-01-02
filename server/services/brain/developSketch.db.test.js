@@ -283,6 +283,18 @@ describe.runIf(runDb)('develop a sketch', () => {
     expect((await getProject(made['synth music-video'])).trackId ?? null).toBeNull();
   });
 
+  it('says which targets leave the clip or tune out', async () => {
+    const targets = ['screenplay', 'storyboard', 'story-builder', 'mood-board', 'track', 'music-video', 'catalog-idea'];
+    // One at a time: developing a sketch also keeps it.
+    const leftOut = async (kind) => {
+      const said = {};
+      for (const target of targets) said[target] = (await develop(kind, target)).leftOut;
+      return said;
+    };
+    expect(await leftOut('clip')).toEqual({ screenplay: 'clip', storyboard: 'clip', 'story-builder': 'clip', track: 'clip' });
+    expect(await leftOut('synth')).toEqual({ screenplay: 'tune', storyboard: 'tune', 'story-builder': 'tune', 'mood-board': 'tune' });
+  });
+
   it('opens the track a tune already is, gives a music video that song, and writes a track for a text', async () => {
     expect((await develop('synth', 'track')).target).toMatchObject({ id: sketches.trackId, openPath: `/music/tracks/${sketches.trackId}` });
     const { target, thread } = await develop('synth', 'music-video');

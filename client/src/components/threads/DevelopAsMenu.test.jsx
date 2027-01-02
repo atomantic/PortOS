@@ -41,6 +41,15 @@ describe('DevelopAsMenu', () => {
     expect(screen.getByRole('menuitem', { name: /Link to a project/ })).toBeEnabled();
   });
 
+  it('says that the clip was left out before it opens the project', async () => {
+    developIdea.mockResolvedValue({ leftOut: 'clip', target: { openPath: '/film/w1' } });
+    wrap(<DevelopAsMenu source={{ kind: 'creative.sketch', id: 's-1' }} />);
+    fireEvent.click(screen.getByRole('button', { name: /Develop as/ }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Screenplay/ }));
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith('/film/w1'));
+    expect(toast.warning).toHaveBeenCalledWith('The clip is not in it yet. It is in Media History.');
+  });
+
   it('offers Storyboard and opens the new board', async () => {
     developIdea.mockResolvedValue({ target: { openPath: '/storyboards/sb-1' } });
     wrap(<DevelopAsMenu source={{ kind: 'brain.idea', id: 'idea-1' }} />);

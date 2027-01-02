@@ -410,6 +410,17 @@ describe('CreativeCommissionDetail stop controls', () => {
     expect(toast.success).toHaveBeenCalledWith(expect.stringContaining('still making is stopped'));
   });
 
+  it('warns at the top that the next run will be skipped, until the commission is paused', async () => {
+    getCommission.mockResolvedValue({ ...COMMISSION, nextRunProblem: 'The plan provider is turned off.' });
+    await renderRouted();
+
+    expect(screen.getByText(/The next run will be skipped:/)).toHaveTextContent('The plan provider is turned off.');
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Pause commission/i }));
+    });
+    expect(screen.queryByText(/The next run will be skipped:/)).not.toBeInTheDocument();
+  });
+
   it('says which renders of a sketch set pausing cancels', async () => {
     getCommission.mockResolvedValue({ ...COMMISSION, targetAbility: 'image', sketchSet: { counts: { image: 2, clip: 0, synth: 0, text: 0 }, notes: [] } });
     await renderRouted();

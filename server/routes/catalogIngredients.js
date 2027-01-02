@@ -18,7 +18,7 @@ import {
   catalogEmbeddingsBackfillSchema, catalogRevisionQuerySchema, catalogRelatedImagesQuerySchema,
   catalogRevisionRestoreSchema, catalogBatchMediaQuerySchema, catalogMergeSchema,
   catalogMergeHistoryQuerySchema, catalogMergeRecoverSchema, catalogIncludeEmbeddingQuerySchema,
-  catalogIdeaRatingSchema, catalogIdeaReviewBatchSchema, catalogIdeaReviewQueueSchema,
+  catalogIdeaRatingSchema, catalogIdeaReviewBatchSchema, catalogIdeaReviewQueueSchema, catalogDeletedQuerySchema,
 } from '../lib/catalog/catalogValidation.js';
 import { resolveImageInputPath } from '../lib/fileUtils.js';
 import { embedIngredient, embedBatch, ingredientEmbedSeed, getEmbeddingsConfig } from '../services/embeddings.js';
@@ -115,6 +115,11 @@ router.get('/ingredients/media', asyncHandler(async (req, res) => {
   const { ids } = validateRequest(catalogBatchMediaQuerySchema, req.query);
   const byId = await catalogDB.listMediaForIngredients(ids);
   res.json(Object.fromEntries(ids.map((id) => [id, byId.get(id) ?? []])));
+}));
+
+// Registered before /:id so "deleted" is not read as an id.
+router.get('/ingredients/deleted', asyncHandler(async (req, res) => {
+  res.json(await catalogDB.listDeletedIngredients(validateRequest(catalogDeletedQuerySchema, req.query)));
 }));
 
 router.get('/ingredients/:id', asyncHandler(async (req, res) => {
@@ -337,6 +342,19 @@ router.delete('/ingredients/:id', asyncHandler(async (req, res) => {
   }
   await catalogDB.deleteIngredient(req.params.id);
   res.status(204).end();
+}));
+
+router.post('/ingredients/:id/restore', asyncHandler(async (req, res) => {
+  const restored = await catalogDB.restoreIngredient(req.params.id);
+  if (!restored) {
+    if (await catalogDB.getIngredient(req.params.id)) {
+      throw new ServerError('Ingredient is not deleted', { status: 409, code: 'CATALOG_INGREDIENT_NOT_DELETED' });
+    }
+    throw new ServerError('Ingredient not found', { status: 404 });
+  }
+  const { embedding: _embedding, ...item } = restored;
+  res.json(item);
+  catalogEvents.emit('primitive-changed', { ingredientId: item.id });
 }));
 
 router.post('/ingredients/:id/link', asyncHandler(async (req, res) => {

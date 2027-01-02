@@ -14,6 +14,7 @@ const svc = {
   listCommissionSummaries: vi.fn(),
   listCommissionSummariesPage: vi.fn(),
   getCommission: vi.fn(),
+  withNextRunProblem: async (rec) => rec,
   createCommission: vi.fn(),
   updateCommission: vi.fn(),
   deleteCommission: vi.fn(),

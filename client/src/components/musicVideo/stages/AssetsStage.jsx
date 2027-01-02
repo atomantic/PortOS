@@ -84,7 +84,8 @@ export default function AssetsStage({ board }) {
   );
   const [error, setError] = useState(null);
   const [query, setQuery] = useState('');
-  const [matches, setMatches] = useState(null);
+  // The server's prompt-search answer, with the query it answers: `{ query, keys }`.
+  const [found, setFound] = useState(null);
   const [filter, setFilter] = useState('all');
   const [shown, setShown] = useState(PAGE);
   const [confirmDelete, setConfirmDelete] = useState(null);
@@ -96,19 +97,22 @@ export default function AssetsStage({ board }) {
   const workingRef = useRef(false);
   const importSeq = useRef(0);
 
-  // Typing searches the prompts each file was made from, after a short pause.
+  // Typing searches the prompts each file was made from, after a short pause. It
+  // asks again when a file arrives or leaves, since only the server has whole prompts.
+  const listed = pool?.map(poolKey).join('|');
   useEffect(() => {
     const q = query.trim();
-    setMatches(null);
     if (!q) return undefined;
     let active = true;
     const timer = setTimeout(() => {
       searchMusicVideoMediaPool(projectId, q, { silent: true })
-        .then((res) => { if (active) setMatches(new Set((res.items || []).map(poolKey))); })
-        .catch(() => { if (active) setMatches(new Set()); });
+        .then((res) => { if (active) setFound({ query: q, keys: new Set((res.items || []).map(poolKey)) }); })
+        .catch(() => { if (active) setFound({ query: q, keys: new Set() }); });
     }, 300);
     return () => { active = false; clearTimeout(timer); };
-  }, [projectId, query]);
+  }, [projectId, query, listed]);
+  // An answer to earlier text is no answer.
+  const matches = found?.query === query.trim() ? found.keys : null;
 
   const order = (item) => (item.sceneId && shotNumbers.get(item.sceneId)) || Infinity;
   const searched = pool ? filterPool(pool, { kind, query, shotNumbers, matches }).sort((a, b) => order(a) - order(b)) : [];

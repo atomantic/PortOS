@@ -277,6 +277,38 @@ it('gives a track a fresh project after its project is deleted', async () => {
   expect((await open()).body).toMatchObject({ bpm: 101, revision: 4 });
 });
 
+it.skipIf(!ffmpeg || !ffprobe)('offers a named take an existing project does not hold, without changing the project', async () => {
+  await mkdir(PATHS.music, { recursive: true });
+  const names = ['pending-1.wav', 'pending-2.wav'];
+  for (const name of names) {
+    const tone = await runFfmpegProcess({
+      bin: ffmpeg,
+      args: ['-y', '-f', 'lavfi', '-i', 'sine=frequency=330:sample_rate=48000:duration=1', join(PATHS.music, name)],
+    });
+    expect(tone.ok).toBe(true);
+  }
+  const track = await createTrack({ title: 'Harbor Lights' });
+  const append = (audioFilename) => mutateTrackRenders(track.id, (current) => {
+    const { renders } = buildRenderAppend(current, { audioFilename, durationSec: 1 });
+    return { renders, patch: { audioFilename, durationSec: 1 } };
+  });
+  await append(names[0]);
+  const open = (renderId) => api('post', '/projects/open-track', { trackId: track.id, ...(renderId && { renderId }) });
+  const first = (await open()).body;
+  const { renders } = await append(names[1]);
+  const [held, added] = renders.map(({ id }) => id);
+
+  const offered = await open(added);
+  expect(offered.status).toBe(200);
+  expect(offered.body).toEqual({ ...first, pendingTake: { trackId: track.id, renderId: added, title: 'Harbor Lights' } });
+  expect((await open()).body).toEqual(first);
+  expect((await open(held)).body).toEqual(first);
+
+  // Once a lane plays the take there is nothing left to offer.
+  await api('post', `/sessions/${first.id}/import-track`, { trackId: track.id, renderId: added });
+  expect((await open(added)).body).not.toHaveProperty('pendingTake');
+});
+
 it.skipIf(!ffmpeg || !ffprobe)('places a generated take as the only clip of its own lane', async () => {
   await mkdir(PATHS.music, { recursive: true });
   const audioFilename = 'generated.wav';

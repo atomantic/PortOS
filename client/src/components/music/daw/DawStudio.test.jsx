@@ -557,6 +557,32 @@ describe('<DawStudio>', () => {
     expect(screen.queryByRole('form', { name: 'New DAW project' })).not.toBeInTheDocument();
   });
 
+  it('offers the named take the project lacks, and adds it as a lane or drops the offer', async () => {
+    const pendingTake = { trackId: 'track-fixture', renderId: 'render-2', title: 'Harbor Lights' };
+    openDawTrackProject.mockResolvedValue({ ...session(), pendingTake });
+    getDawSession.mockResolvedValue(session());
+    const [vocal] = session().lanes;
+    importDawTrack.mockResolvedValue({
+      ...session(),
+      lanes: [vocal, { ...vocal, id: 'lane-new', name: 'Harbor take', clips: [{ ...vocal.clips[0], id: 'clip-2', sourceRenderId: 'render-2' }] }],
+    });
+    const notice = 'New take of Harbor Lights is not in this project.';
+    renderAt('/music/daw/track/track-fixture?renderId=render-2');
+    expect(await screen.findByText(notice)).toBeInTheDocument();
+    expect(openDawTrackProject).toHaveBeenCalledWith('track-fixture', { renderId: 'render-2', silent: true });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add as a lane' }));
+    await waitFor(() => expect(screen.queryByText(notice)).not.toBeInTheDocument());
+    expect(importDawTrack).toHaveBeenCalledWith(SESSION_ID, { trackId: 'track-fixture', renderId: 'render-2' }, { silent: true });
+
+    cleanup();
+    importDawTrack.mockClear();
+    renderAt('/music/daw/track/track-fixture?renderId=render-2');
+    fireEvent.click(await screen.findByRole('button', { name: 'Dismiss' }));
+    await waitFor(() => expect(screen.queryByText(notice)).not.toBeInTheDocument());
+    expect(importDawTrack).not.toHaveBeenCalled();
+  });
+
   it('switches to another saved project directly from the DAW header browser', async () => {
     const nextId = 'daw-99999999-2222-4333-8444-555555555555';
     listDawSessions.mockResolvedValue([

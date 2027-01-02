@@ -4,7 +4,8 @@
  * An idea is `{ title, text, universeId?, ingredient? }`. A sketch adds what it already has: `prompt`,
  * `image` (a gallery filename), `video` (its Media History entry), `track`, and `boards` (the mood
  * boards it started from). A project that starts from a picture gets the first frame of a clip.
- * Each function resolves `{ id, label, openPath, truncated?, nextAction? }`.
+ * Resolves `{ id, label, openPath, truncated?, nextAction?, leftOut? }`; `leftOut` is `'clip'` or `'tune'`
+ * when the target does not hold the source's.
  */
 import { effectiveRecipe } from '../../lib/storyboard/storyboardRecipe.js';
 import { resolveGalleryVideo } from '../../lib/pathSafety.js';
@@ -188,7 +189,13 @@ async function clipStill({ filename }) {
   }
 }
 
+// The media each target holds on to; one that is missing here is reported as left out.
+const HOLDS = { 'music-video': ['video', 'track'], 'mood-board': ['video'], track: ['track'], 'catalog-idea': ['video', 'track'] };
+
 export async function createDevelopTarget(target, idea) {
   const still = idea.video && !idea.image && STARTS_FROM_A_PICTURE.includes(target) ? await clipStill(idea.video) : null;
-  return CREATE[target](still ? { ...idea, image: still } : idea);
+  const created = await CREATE[target](still ? { ...idea, image: still } : idea);
+  const holds = HOLDS[target] ?? [];
+  const leftOut = (idea.video && !holds.includes('video') && 'clip') || (idea.track && !holds.includes('track') && 'tune');
+  return leftOut ? { ...created, leftOut } : created;
 }
