@@ -284,7 +284,7 @@ describe('Film merge, Undo and what changed since (#28487)', () => {
     expect(wind).toMatchObject([{ shotId: 'pier', inSec: 4, durationSec: 6 }]);
   });
 
-  it('says when the other shot\'s followed sound is left silent', async () => {
+  it('says when a followed sound is left silent', async () => {
     vi.spyOn(toast, 'success');
     const followShots = { pieces: [pierPiece, { ...cabinPiece, inSec: 20 }] };
     await open({ tracks: [following('effects', 'sea.wav', followShots.pieces)] });
