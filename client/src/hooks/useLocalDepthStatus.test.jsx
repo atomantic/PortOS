@@ -1089,4 +1089,110 @@ describe('useLocalDepthStatus', () => {
     });
     expect(onCompleted).not.toHaveBeenCalled();
   });
+
+  it('invokes onCompleted exactly once when an authoritative epoch-transition snapshot delivers a newly observed completion', async () => {
+    const newCompleted = {
+      serverEpoch: 'epoch-new',
+      runId: 'run-new-1',
+      revision: 2,
+      ingredientId: 'ing-1',
+      mediaKey: 'front.png',
+      status: 'completed',
+      startedAt: 500,
+      filename: 'depth-new.png',
+      check: { ok: true, reasons: [] },
+    };
+    getCatalogLocalDepthStatus
+      .mockResolvedValueOnce({
+        serverEpoch: 'epoch-old',
+        revision: 40,
+        runs: [{
+          serverEpoch: 'epoch-old',
+          runId: 'run-old',
+          revision: 40,
+          ingredientId: 'ing-1',
+          mediaKey: 'front.png',
+          status: 'running',
+          startedAt: 100,
+        }],
+      })
+      .mockResolvedValueOnce({
+        serverEpoch: 'epoch-new',
+        revision: 2,
+        runs: [newCompleted],
+      })
+      .mockResolvedValueOnce({
+        serverEpoch: 'epoch-new',
+        revision: 2,
+        runs: [newCompleted],
+      });
+
+    const onCompleted = vi.fn();
+    const { result } = renderHook(() => useLocalDepthStatus('ing-1', { onCompleted }));
+    await waitFor(() => expect(result.current.isRunning('front.png')).toBe(true));
+
+    // Reconnect snapshot transitions to epoch-new with a terminal completed run (no socket event received).
+    await act(async () => {
+      await socketState.reconciles.at(-1)?.();
+    });
+    expect(result.current.isRunning('front.png')).toBe(false);
+    expect(result.current.getRun('front.png')).toEqual(newCompleted);
+    expect(onCompleted).toHaveBeenCalledTimes(1);
+    expect(onCompleted).toHaveBeenCalledWith(newCompleted);
+
+    // Subsequent reconcile and duplicate socket event for the same completion do not re-fire onCompleted.
+    await act(async () => {
+      await result.current.reconcile();
+      socketState.handlers.get('catalog:local-depth')?.(newCompleted);
+    });
+    expect(onCompleted).toHaveBeenCalledTimes(1);
+  });
+
+  it('invokes onCompleted once without duplicates when both a buffered new-epoch event and authoritative snapshot contain the completion', async () => {
+    const newCompleted = {
+      serverEpoch: 'epoch-new',
+      runId: 'run-new-1',
+      revision: 2,
+      ingredientId: 'ing-1',
+      mediaKey: 'front.png',
+      status: 'completed',
+      startedAt: 500,
+      filename: 'depth-new.png',
+      check: { ok: true, reasons: [] },
+    };
+    getCatalogLocalDepthStatus
+      .mockResolvedValueOnce({
+        serverEpoch: 'epoch-old',
+        revision: 40,
+        runs: [{
+          serverEpoch: 'epoch-old',
+          runId: 'run-old',
+          revision: 40,
+          ingredientId: 'ing-1',
+          mediaKey: 'front.png',
+          status: 'running',
+          startedAt: 100,
+        }],
+      })
+      .mockResolvedValueOnce({
+        serverEpoch: 'epoch-new',
+        revision: 2,
+        runs: [newCompleted],
+      });
+
+    const onCompleted = vi.fn();
+    const { result } = renderHook(() => useLocalDepthStatus('ing-1', { onCompleted }));
+    await waitFor(() => expect(result.current.isRunning('front.png')).toBe(true));
+
+    // Socket completion from epoch-new arrives and triggers authoritative reconciliation that also returns rev 2 completed.
+    await act(async () => {
+      socketState.handlers.get('catalog:local-depth')?.(newCompleted);
+    });
+    await waitFor(() => expect(getCatalogLocalDepthStatus).toHaveBeenCalledTimes(2));
+
+    expect(result.current.isRunning('front.png')).toBe(false);
+    expect(result.current.getRun('front.png')).toEqual(newCompleted);
+    expect(onCompleted).toHaveBeenCalledTimes(1);
+    expect(onCompleted).toHaveBeenCalledWith(newCompleted);
+  });
 });

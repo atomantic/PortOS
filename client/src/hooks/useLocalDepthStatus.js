@@ -156,7 +156,7 @@ export function useLocalDepthStatus(ingredientId, { enabled = true, onCompleted 
       mutationVersionRef.current += 1;
       const nextKeyVersions = new Map();
       const merged = new Map(snapshot);
-      const newlyCompleted = [];
+      const completedByKey = new Map();
 
       if (pendingForEpoch) {
         for (const [mediaKey, pendingEntry] of pendingForEpoch.runs.entries()) {
@@ -170,8 +170,14 @@ export function useLocalDepthStatus(ingredientId, { enabled = true, onCompleted 
             nextKeyVersions.set(mediaKey, mutationVersionRef.current);
           }
           if (pendingEntry.completedRun && (acceptPending || merged.has(mediaKey))) {
-            newlyCompleted.push(pendingEntry.completedRun);
+            completedByKey.set(mediaKey, pendingEntry.completedRun);
           }
+        }
+      }
+
+      for (const [mediaKey, run] of merged.entries()) {
+        if (run.status === 'completed') {
+          completedByKey.set(mediaKey, run);
         }
       }
 
@@ -179,7 +185,7 @@ export function useLocalDepthStatus(ingredientId, { enabled = true, onCompleted 
       const next = merged.size === 0 ? EMPTY_RUNS : merged;
       runsRef.current = next;
       setRunsByMediaKey(next);
-      for (const run of newlyCompleted) {
+      for (const run of completedByKey.values()) {
         onCompletedRef.current?.(run);
       }
       if (reconcileFollowupNeededRef.current) {
