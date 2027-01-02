@@ -53,9 +53,11 @@ describe.skipIf(!ffmpeg)('a zoomed and moving crop in the export', () => {
   });
 
   it('shows exactly the middle quarter of the take at 200%', () => {
-    const quarter = gray('-i', file('take.mp4'), '-vf', `crop=320:180:160:90,scale=${W}:${H}`, '-frames:v', '1')[0];
+    const quarter = (x, y) => gray('-i', file('take.mp4'), '-vf', `crop=320:180:${x}:${y},scale=${W}:${H}`, '-frames:v', '1')[0];
     const [shown] = render([clip('take.mp4', 0, 1, { crop: { x: 50, y: 50, zoom: 2 } })]);
-    expect(meanDifference(shown, quarter)).toBeLessThan(0.1);
+    // Versions of ffmpeg round the change to gray differently, by less than half a level. One pixel of the output away is more than one.
+    expect(meanDifference(shown, quarter(160, 90))).toBeLessThan(0.6);
+    expect(meanDifference(shown, quarter(160, 92))).toBeGreaterThan(1);
   });
 
   it('moves a 4 s still from 100% to 130% through the places framingAt gives', () => {
