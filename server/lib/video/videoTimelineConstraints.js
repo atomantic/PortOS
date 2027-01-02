@@ -9,7 +9,7 @@ export const AUDIO_ASSET_KINDS = ['audio', 'music'];
 const isPercent = value => Number.isFinite(value) && value >= 0 && value <= 100;
 export const isTimelineCrop = crop => isPercent(crop?.x) && isPercent(crop?.y);
 
-/** The same picture transform follows each segment from a saved cut into its dissolve handles. */
+/** The picture transform a segment keeps from a saved cut into its render. */
 export const timelinePictureFields = ({ mirror, crop } = {}) => ({
   ...(mirror === true ? { mirror: true } : {}),
   ...(isTimelineCrop(crop) ? { crop: { x: crop.x, y: crop.y } } : {}),
