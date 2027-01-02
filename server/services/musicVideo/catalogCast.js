@@ -89,18 +89,30 @@ async function projectUniverse(project, getUniverse) {
  * director to review; approving Cast & Sets passes none, so names alone never
  * link a subject without review.
  */
-async function planCatalogCast(project, candidates, deps, suggest = null) {
+async function planCatalogCast(project, candidates, deps, suggest = null, { universe, prefetched } = {}) {
   const { catalogDB, getUniverse } = deps;
-  const universe = await projectUniverse(project, getUniverse);
-  const plan = [];
-  for (const candidate of candidates) {
-    const canon = candidate.canonId && universe
-      ? (universe[UNIVERSE_FIELD[candidate.kind]] || []).find((e) => e.id === candidate.canonId && e.ingredientId)
+  const resolvedUniverse = universe !== undefined ? universe : await projectUniverse(project, getUniverse);
+  const prepared = candidates.map((candidate) => {
+    const canon = candidate.canonId && resolvedUniverse
+      ? (resolvedUniverse[UNIVERSE_FIELD[candidate.kind]] || []).find((e) => e.id === candidate.canonId && e.ingredientId)
       : null;
     const ownId = musicVideoCastIngredientId(project.id, { id: candidate.subjectId, kind: candidate.kind });
+    return { candidate, canon, ownId };
+  });
+  let records = prefetched;
+  if (!records) {
+    const ids = [];
+    for (const { canon, ownId } of prepared) {
+      if (canon) ids.push(canon.ingredientId);
+      ids.push(ownId);
+    }
+    records = ids.length ? await catalogDB.getIngredientsByRequestedIds(ids) : new Map();
+  }
+  const plan = [];
+  for (const { candidate, canon, ownId } of prepared) {
     // A canon entry keeps its ingredientId after its record is deleted.
-    const canonLive = canon ? await catalogDB.getIngredient(canon.ingredientId) : null;
-    const target = canonLive?.type === candidate.kind ? canonLive : await catalogDB.getIngredient(ownId);
+    const canonLive = canon ? records.get(canon.ingredientId) || null : null;
+    const target = canonLive?.type === candidate.kind ? canonLive : records.get(ownId) || null;
     const suggestion = !target && suggest ? await suggest(candidate, ownId) : null;
     if (target) {
       plan.push({ ...candidate, action: 'link', ingredientId: target.id, ingredientName: target.name, match: target === canonLive ? 'canon' : 'saved' });
@@ -191,9 +203,9 @@ async function buildNameIndex(projects, d) {
  * universe is never suggested, and the video's own universe is preferred.
  * `claimed` makes a name shared by videos of one world be added once.
  */
-async function nameSuggester(project, index, d, claimed) {
+async function nameSuggester(project, index, d, claimed, { members: cachedMembers, prefetched } = {}) {
   const universeId = project.concept?.universeId || null;
-  const members = new Set(universeId
+  const members = cachedMembers || new Set(universeId
     ? (await d.catalogDB.listIngredientsForRef('universe', universeId)).map(({ ingredient }) => ingredient?.id).filter(Boolean)
     : []);
   const pick = (kind, ids, { unique = false } = {}) => {
@@ -227,7 +239,9 @@ async function nameSuggester(project, index, d, claimed) {
     ];
     const [match, record] = tiers.find(([, r]) => r) || [];
     if (record) {
-      const full = k.qualifier ? index.rows.get(record.id) || await d.catalogDB.getIngredient(record.id) : null;
+      const full = k.qualifier
+        ? index.rows.get(record.id) || prefetched?.get(record.id) || (prefetched ? null : await d.catalogDB.getIngredient(record.id))
+        : null;
       const form = full ? formForQualifier(full, k.qualifier) : null;
       return { ingredientId: record.id, ingredientName: record.name, match, ...(form ? { formId: form.id, formLabel: form.label || String(form.age || '') } : {}) };
     }
@@ -240,15 +254,15 @@ async function nameSuggester(project, index, d, claimed) {
 
 // Creates the record and attaches its image. False when a row already sits at
 // the id but was deleted: the director removed it, so it is not brought back.
-async function createRecord(project, item, deps) {
+async function createRecord(project, item, deps, { universe } = {}) {
   const { catalogDB, getUniverse, createOwnedPrimitive } = deps;
   const payload = item.description ? { [PRIMARY_KEY[item.kind]]: trimTo(item.description, 4000) } : {};
   const tags = project.name ? [trimTo(project.name, 60)] : [];
   const input = { id: item.ingredientId, type: item.kind, name: item.name, payload, tags };
-  const universe = await projectUniverse(project, getUniverse);
+  const resolvedUniverse = universe !== undefined ? universe : await projectUniverse(project, getUniverse);
   // Only new records inherit the project's explicitly selected, live world.
   // Existing identities (including duplicate-key recovery) keep their owner.
-  const created = await (universe ? createOwnedPrimitive(input, universe.id) : catalogDB.createIngredient(input))
+  const created = await (resolvedUniverse ? createOwnedPrimitive(input, resolvedUniverse.id) : catalogDB.createIngredient(input))
     .then(() => true)
     .catch(async (err) => {
       if (err?.code !== '23505') throw err;
@@ -271,14 +285,27 @@ async function createRecord(project, item, deps) {
  * Stamps the subjects in one write and returns the saved project.
  */
 async function commitCatalogCast(projectId, decisions, deps) {
-  const { catalogDB, getProject, mutateProjectRecord, queueProjectCatalogLinkSync } = deps;
+  const { catalogDB, getProject, getUniverse, mutateProjectRecord, queueProjectCatalogLinkSync } = deps;
   const project = await getProject(projectId);
   if (!project || project.deleted || !decisions.length) return { project, created: 0, linked: 0, kept: 0 };
+  const subjectsById = new Map((project.concept?.subjects || []).map((s) => [s.id, s]));
   const images = new Map(catalogCastCandidates(project, { includeLocal: true }).map((c) => [c.subjectId, c.imageId]));
+  const linkIds = [...new Set(decisions
+    .filter((d) => {
+      const subject = subjectsById.get(d.subjectId);
+      return subject && !subject.ingredientId && d.action === 'link' && d.ingredientId;
+    })
+    .map((d) => d.ingredientId))];
+  const linkTargets = linkIds.length ? await catalogDB.getIngredientsByRequestedIds(linkIds) : new Map();
+  let universePromise = null;
+  const loadProjectUniverse = () => {
+    if (!universePromise) universePromise = projectUniverse(project, getUniverse);
+    return universePromise;
+  };
   const stamps = new Map();
   const stats = { created: 0, linked: 0, kept: 0 };
   for (const d of decisions) {
-    const subject = (project.concept?.subjects || []).find((s) => s.id === d.subjectId);
+    const subject = subjectsById.get(d.subjectId);
     if (!subject || subject.ingredientId) continue;
     if (d.action === 'local') {
       stamps.set(subject.id, { localOnly: true });
@@ -286,7 +313,7 @@ async function commitCatalogCast(projectId, decisions, deps) {
       continue;
     }
     if (d.action === 'link' && d.ingredientId) {
-      const target = await catalogDB.getIngredient(d.ingredientId);
+      const target = linkTargets.get(d.ingredientId) || null;
       if (target) {
         if (target.type !== subject.kind) continue;
         const form = d.formId ? (target.payload?.forms || []).find((f) => f?.id === d.formId) : null;
@@ -299,7 +326,8 @@ async function commitCatalogCast(projectId, decisions, deps) {
       // reviewed target belonging to another subject stays missing.
       if (d.ingredientId !== musicVideoCastIngredientId(projectId, subject)) continue;
       const item = { subjectId: subject.id, kind: subject.kind, name: subject.name, description: subject.description || '', imageId: images.get(subject.id) || null, ingredientId: d.ingredientId };
-      if (await createRecord(project, item, deps)) {
+      if (await createRecord(project, item, deps, { universe: await loadProjectUniverse() })) {
+        linkTargets.set(item.ingredientId, { id: item.ingredientId, type: item.kind, name: item.name, payload: {} });
         stamps.set(subject.id, { ingredientId: item.ingredientId });
         stats.created++;
       }
@@ -307,7 +335,8 @@ async function commitCatalogCast(projectId, decisions, deps) {
     }
     if (d.action !== 'create') continue;
     const item = { subjectId: subject.id, kind: subject.kind, name: subject.name, description: subject.description || '', imageId: images.get(subject.id) || null, ingredientId: musicVideoCastIngredientId(projectId, subject) };
-    if (await createRecord(project, item, deps)) {
+    if (await createRecord(project, item, deps, { universe: await loadProjectUniverse() })) {
+      linkTargets.set(item.ingredientId, { id: item.ingredientId, type: item.kind, name: item.name, payload: {} });
       stamps.set(subject.id, { ingredientId: item.ingredientId });
       stats.created++;
     } else {
@@ -350,19 +379,29 @@ async function refreshCheckinRecords(project, catalogDB, selectedKey = null) {
   if (!project?.castAndSets || project.castAndSets.source === 'catalog' || (!selectedKey && project.castAndSets.status !== 'approved')) return;
   const sheets = checkinImages(project, selectedKey);
   const keys = checkinImageKeys(project.castAndSets);
-  for (const subject of project.concept?.subjects || []) {
-    if (selectedKey && keys.get(subject.id) !== selectedKey) continue;
-    if (!subject.id?.startsWith(CAST_SETS_SUBJECT_PREFIX) || subject.localOnly || !TYPE_PREFIX[subject.kind]
-      || subject.ingredientId !== musicVideoCastIngredientId(project.id, subject)) continue;
-    const record = await catalogDB.getIngredient(subject.ingredientId);
-    // Consolidated identities and hand-linked records are no longer ours to refresh.
-    if (!record || record.id !== subject.ingredientId || record.type !== subject.kind) continue;
+  const eligible = (project.concept?.subjects || []).filter((subject) => (
+    (!selectedKey || keys.get(subject.id) === selectedKey)
+    && subject.id?.startsWith(CAST_SETS_SUBJECT_PREFIX)
+    && !subject.localOnly
+    && TYPE_PREFIX[subject.kind]
+    && subject.ingredientId === musicVideoCastIngredientId(project.id, subject)
+  ));
+  if (!eligible.length) return;
+  const records = await catalogDB.getIngredientsByRequestedIds(eligible.map((subject) => subject.ingredientId));
+  // Consolidated identities and hand-linked records are no longer ours to refresh.
+  const owned = eligible
+    .map((subject) => ({ subject, record: records.get(subject.ingredientId) || null }))
+    .filter(({ subject, record }) => record && record.id === subject.ingredientId && record.type === subject.kind);
+  if (!owned.length) return;
+  const mediaIds = owned.filter(({ subject }) => sheets.get(subject.id)).map(({ record }) => record.id);
+  const mediaByIngredient = mediaIds.length ? await catalogDB.listMediaForIngredients(mediaIds) : new Map();
+  for (const { subject, record } of owned) {
     await catalogDB.updateIngredientPayloadKeys(record.id, () => ({
       [PRIMARY_KEY[subject.kind]]: trimTo(subject.description || '', 4000),
     }), { source: 'sync' });
     const imageId = sheets.get(subject.id);
     if (!imageId) continue;
-    const media = await catalogDB.listMediaForIngredient(record.id);
+    const media = mediaByIngredient.get(record.id) || [];
     const current = media.find((image) => image.kind === 'reference' && image.mediaKey === imageId);
     // Attach first: a failed replacement must leave the previous reference available.
     if (!current) {
@@ -424,14 +463,52 @@ export async function syncCheckinImageToCatalog(projectId, key, deps = null) {
 export async function previewCatalogCastImport(deps = null) {
   const d = deps || await defaultDeps();
   const projects = (await d.listProjectFields('castCandidates')).filter((p) => p && !p.deleted);
+  const projectWork = projects
+    .map((project) => ({ project, candidates: catalogCastCandidates(project) }))
+    .filter(({ candidates }) => candidates.length > 0);
   const index = await buildNameIndex(projects, d);
+  const universeIds = [...new Set(projectWork.map(({ project }) => project.concept?.universeId).filter(Boolean))];
+  const [universeEntries, memberEntries] = await Promise.all([
+    Promise.all(universeIds.map(async (id) => [id, await projectUniverse({ concept: { universeId: id } }, d.getUniverse)])),
+    Promise.all(universeIds.map(async (id) => [
+      id,
+      new Set((await d.catalogDB.listIngredientsForRef('universe', id)).map(({ ingredient }) => ingredient?.id).filter(Boolean)),
+    ])),
+  ]);
+  const universes = new Map(universeEntries);
+  const membersByUniverse = new Map(memberEntries);
+  const prefetchedIds = new Set();
+  let hasQualifier = false;
+  for (const { project, candidates } of projectWork) {
+    const universe = project.concept?.universeId ? universes.get(project.concept.universeId) || null : null;
+    for (const candidate of candidates) {
+      if (candidate.canonId && universe) {
+        const canon = (universe[UNIVERSE_FIELD[candidate.kind]] || []).find((e) => e.id === candidate.canonId && e.ingredientId);
+        if (canon) prefetchedIds.add(canon.ingredientId);
+      }
+      prefetchedIds.add(musicVideoCastIngredientId(project.id, { id: candidate.subjectId, kind: candidate.kind }));
+      if (!hasQualifier && candidateKeys(candidate).qualifier) hasQualifier = true;
+    }
+  }
+  if (hasQualifier) {
+    for (const card of index.cards.values()) {
+      const recordId = card.canonicalId || card.id;
+      if (recordId && !index.rows.has(recordId)) prefetchedIds.add(recordId);
+    }
+  }
+  const prefetched = prefetchedIds.size ? await d.catalogDB.getIngredientsByRequestedIds([...prefetchedIds]) : new Map();
   const claimed = new Map();
   const out = [];
-  for (const project of projects) {
-    const candidates = catalogCastCandidates(project);
-    if (!candidates.length) continue;
-    const suggest = await nameSuggester(project, index, d, claimed);
-    out.push({ projectId: project.id, name: project.name || 'Untitled', items: await planCatalogCast(project, candidates, d, suggest) });
+  for (const { project, candidates } of projectWork) {
+    const universeId = project.concept?.universeId || null;
+    const universe = universeId ? universes.get(universeId) || null : null;
+    const members = universeId ? membersByUniverse.get(universeId) : new Set();
+    const suggest = await nameSuggester(project, index, d, claimed, { members, prefetched });
+    out.push({
+      projectId: project.id,
+      name: project.name || 'Untitled',
+      items: await planCatalogCast(project, candidates, d, suggest, { universe, prefetched }),
+    });
   }
   return { projects: out, projectCount: projects.length };
 }
@@ -498,24 +575,48 @@ export async function listVideoSubjectLinks(projectId, { type } = {}, deps = nul
   const project = d.getStoredProject ? await loadVideo(projectId, { ...d, getProject: d.getStoredProject }) : await loadVideo(projectId, d);
   const universeId = project.concept?.universeId || null;
   const subjects = (project.concept?.subjects || []).filter((s) => s?.id && TYPE_PREFIX[s.kind] && (!type || s.kind === type));
-  const records = new Map();
+  const linkedIds = [...new Set(subjects.map((s) => s.ingredientId).filter(Boolean))];
+  const namesByKind = new Map();
+  const unlinkedParts = new Map();
+  for (const subject of subjects) {
+    if (subject.ingredientId) continue;
+    const parts = subjectNameParts(subject.name);
+    const baseKey = nameKey(parts.base);
+    unlinkedParts.set(subject.id, { baseKey, qualifier: parts.qualifier });
+    if (!baseKey) continue;
+    if (!namesByKind.has(subject.kind)) namesByKind.set(subject.kind, new Set());
+    namesByKind.get(subject.kind).add(baseKey);
+  }
+  const [records, kindMatches] = await Promise.all([
+    linkedIds.length ? d.catalogDB.getIngredientsByRequestedIds(linkedIds) : Promise.resolve(new Map()),
+    Promise.all([...namesByKind].map(async ([kind, keys]) => [kind, keys, await d.catalogDB.findIngredientsByName(kind, [...keys])])),
+  ]);
+  const exactByKey = new Map();
+  for (const [kind, keys, rows] of kindMatches) {
+    for (const item of rows) {
+      const itemKey = nameKey(item.name);
+      if (keys.has(itemKey)) pushTo(exactByKey, `${kind}:${itemKey}`, item);
+    }
+  }
+  const ambiguousIds = universeId
+    ? [...new Set([...exactByKey.values()].filter((items) => items.length > 1).flatMap((items) => items.map((item) => item.id)))]
+    : [];
+  const ownersById = ambiguousIds.length
+    ? new Map((await d.catalogDB.getIngredientCards(ambiguousIds)).map((card) => [card.id, card.owningUniverse?.id || null]))
+    : new Map();
   const byName = new Map();
+  for (const [key, exact] of exactByKey) {
+    byName.set(key, (universeId ? exact.find((item) => ownersById.get(item.id) === universeId) : null) || exact[0] || null);
+  }
   const out = [];
   for (const subject of subjects) {
     if (subject.ingredientId) {
-      if (!records.has(subject.ingredientId)) records.set(subject.ingredientId, await d.catalogDB.getIngredient(subject.ingredientId));
-      const record = records.get(subject.ingredientId);
+      const record = records.get(subject.ingredientId) || null;
       out.push({ ...subject, linked: record && !record.deleted ? { id: record.id, name: record.name, forms: formOptions(record), appearance: catalogAppearance(record, subject.castForm?.id) } : null, suggestion: null });
       continue;
     }
-    const { base, qualifier } = subjectNameParts(subject.name);
-    const key = `${subject.kind}:${base.toLowerCase()}`;
-    if (!byName.has(key)) {
-      const { items } = await d.catalogDB.listIngredients({ type: subject.kind, query: base, limit: 20 });
-      const exact = items.filter((item) => item.name.trim().toLowerCase() === base.toLowerCase());
-      byName.set(key, exact.find((item) => item.owningUniverse?.id === universeId) || exact[0] || null);
-    }
-    const match = byName.get(key);
+    const { baseKey, qualifier } = unlinkedParts.get(subject.id) || { baseKey: '', qualifier: '' };
+    const match = baseKey ? byName.get(`${subject.kind}:${baseKey}`) || null : null;
     const form = match ? formForQualifier(match, qualifier) : null;
     out.push({ ...subject, linked: null, suggestion: match ? { ingredientId: match.id, name: match.name, forms: formOptions(match), ...(form ? { formId: form.id, formLabel: form.label } : {}) } : null });
   }
@@ -532,12 +633,14 @@ export async function linkVideoSubjects(projectId, links, deps = null) {
   const d = deps || await defaultDeps();
   const project = await loadVideo(projectId, d);
   const subjects = new Map((project.concept?.subjects || []).map((s) => [s.id, s]));
+  const ingredientIds = [...new Set(links.map((link) => link.ingredientId).filter(Boolean))];
+  const records = ingredientIds.length ? await d.catalogDB.getIngredientsByRequestedIds(ingredientIds) : new Map();
   const stamps = new Map();
   for (const link of links) {
     const subject = subjects.get(link.subjectId);
     if (!subject) throw new ServerError(`This video has no subject ${link.subjectId}.`, { status: 404, code: 'NOT_FOUND' });
     if (!link.ingredientId) { stamps.set(subject.id, null); continue; }
-    const record = await d.catalogDB.getIngredient(link.ingredientId);
+    const record = records.get(link.ingredientId) || null;
     if (!record || record.deleted) throw new ServerError('That catalog record no longer exists.', { status: 404, code: 'NOT_FOUND' });
     if (record.type !== subject.kind) throw new ServerError(`${record.name} is a ${record.type}, not a ${subject.kind}.`, { status: 400, code: 'SUBJECT_KIND_MISMATCH' });
     const form = link.formId ? (record.payload?.forms || []).find((f) => f.id === link.formId) : null;
