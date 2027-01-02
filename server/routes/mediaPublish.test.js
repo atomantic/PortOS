@@ -1319,3 +1319,28 @@ describe.skipIf(!portraitFfmpeg || !portraitFfprobe)('designed portrait release 
   },60_000);
 
 });
+
+// A teaser carries no chapter either, and must never be taken for the whole Film (#28339).
+describe('publishing a Film teaser', () => {
+  it('releases a teaser on its own and leaves the full Film release current', async () => {
+    const teaser = { ...cut, id: 'teaser', name: 'Example teaser', source: { ...cut.source, independent: true, copy: true, shotIds: ['a'] } };
+    state.timelines = [{ ...cut }, teaser];
+    state.history.push({ ...master, id: 'short', timelineProjectId: 'teaser', filename: 'short.mp4', createdAt: '2026-01-02T00:00:00Z', timelineCutHash: timelineCutHash(teaser), numFrames: 480 });
+    await writeFile(join(PATHS.videos, 'short.mp4'), 'short');
+    await request(app).patch(copy).set('x-portos-release-render', 'original').send({ youtube: { title: 'The whole film' } });
+
+    const saved = await request(app).patch('/api/music-video/mp-short/publish-kit/copy').set('x-portos-release-render', 'short').send({ youtube: { title: 'The teaser' } });
+    expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+    expect(state.records.get('mp-short').source).toMatchObject({ kind: 'timeline', timelineId: 'teaser', filename: 'short.mp4' });
+    expect(state.records.get('mp-short').source).not.toHaveProperty('workId');
+    expect(state.records.get('mp-short').filmCanonical).toBeUndefined();
+
+    const full = (await request(app).get(`${releases}/mp-original`)).body;
+    expect(full.filmVersion).toMatchObject({ canPublish: true, canonicalId: 'mp-original', conflict: false, state: 'current', historical: [] });
+    expect(full.filmVersion.currentRenders.map(render => render.releaseId)).toEqual(['mp-original']);
+    expect((await request(app).get(`${releases}/mp-short`)).body).not.toHaveProperty('filmVersion');
+    const { items } = (await request(app).get(releases)).body;
+    expect(items.map(item => [item.id, item.name, item.source.kind]).sort()).toEqual([['mp-original', 'Full cut', 'film'], ['mp-short', 'Example teaser', 'timeline']]);
+    expect((await request(app).post(`${releases}/mp-short/select-film-release`).send({})).body.error).toBe('Choose a full Film release.');
+  });
+});
