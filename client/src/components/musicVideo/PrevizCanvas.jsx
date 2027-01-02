@@ -338,9 +338,10 @@ const StaticSetGeometry = memo(function StaticSetGeometry({ greybox, dark }) {
  * clock (its marked practicals on after dark), each visible person as an avatar or proxy and each named prop as a proxy, seen through the
  * cut's camera at its lens and aspect. `labelPortal` is the DOM overlay for names. With `orbit`, a free
  * camera looks around the set instead and the taking camera is drawn where it stands; the cut's own
- * camera is never changed.
+ * camera is never changed. `children` mount last in a set's scene, after everything that the frame moves,
+ * and `onError` gets an error that stops that scene.
  */
-export default function PrevizCanvas({ frame, modelSrc = null, castModels = NO_CAST_MODELS, labelPortal, orbit = false, drawnAspect }) {
+export default function PrevizCanvas({ frame, modelSrc = null, castModels = NO_CAST_MODELS, labelPortal, orbit = false, drawnAspect, children = null, onError }) {
   const { greybox, camera } = frame;
   // With `drawnAspect`, the shape belongs to the drawn camera alone: the orbit view itself is wide.
   const viewAspect = orbit && drawnAspect ? '16:9' : camera.aspect;
@@ -361,7 +362,7 @@ export default function PrevizCanvas({ frame, modelSrc = null, castModels = NO_C
   // Practicals switch on with the streetlamps (worldSkyAt `lampsOn`); with no clock it is day.
   const dark = frame.clockMinutes != null && worldSkyAt(frame.clockMinutes, 'outdoor').lampsOn;
   return (
-    <WebGLCanvasGuard key={modelSrc || 'spec'} errorFallback={<p role="alert" className="p-4 text-sm text-port-text">The set's 3D model could not be drawn.</p>}>
+    <WebGLCanvasGuard key={modelSrc || 'spec'} onError={onError} errorFallback={<p role="alert" className="p-4 text-sm text-port-text">The set's 3D model could not be drawn.</p>}>
       <ThreeCanvas
         camera={{ position: camera.position, fov: fovFromFocalLength(camera.focalLengthMm), near: 0.1, far: 2000 }}
         gl={{ antialias: true, preserveDrawingBuffer: true }}
@@ -376,6 +377,7 @@ export default function PrevizCanvas({ frame, modelSrc = null, castModels = NO_C
         {(frame.props || []).map((prop) => <PropProxy key={prop.subjectId} prop={prop} dark={dark} labelPortal={labelPortal} />)}
         {frame.actors.filter((actor) => actor.visible || (orbit && actor.holder)).map((actor) => <Actor key={actor.subjectId} actor={actor} avatarKey={Object.hasOwn(castModels, actor.subjectId) ? castModels[actor.subjectId] : null} timeSec={frame.timeSec ?? 0} labelPortal={labelPortal} />)}
         {orbit ? <OrbitView frame={frame} drawnAspect={drawnAspect} /> : <CameraRig camera={camera} />}
+        {children}
       </ThreeCanvas>
     </WebGLCanvasGuard>
   );

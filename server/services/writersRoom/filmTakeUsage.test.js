@@ -236,6 +236,14 @@ describe('listFilmTakeUsageRows', () => {
   });
 });
 
+it('neither offers a 3D rehearsal as a spare take nor counts it as a failed try', async () => {
+  await seed({ [active]: script('[[TAKE still-a.png]]', '[[TAKE block.mp4 | 3D rehearsal 1 #rehearsal | rejected]]') });
+  expect((await listFilmTakeUsageRows())[0].data.shots).toEqual([
+    { shotId: 's1', file: 'still-a.png', earlier: false }, { shotId: 's1', file: 'block.mp4', earlier: false },
+  ]);
+  expect((await listFilmTakeOutcomes())[0].takes.map((take) => take.assetId)).toEqual(['still-a.png']);
+});
+
 it('says which takes the active version uses and why the others were rejected', async () => {
   await seed({
     [active]: script('[[TAKE dud.png | miss #extra-people | rejected]]', '[[TAKE still-a.png | first]]', '[[TAKE still-b.png]]', '[[TAKE clip-a.mp4 | clip | approved]]'),

@@ -1,7 +1,7 @@
 /** Prepare a Video Timeline from a saved screenplay or one of its chapters. */
 import { createHash, randomUUID } from 'node:crypto';
 import { ServerError } from '../../lib/errorHandler.js';
-import { filmDefaultTake, filmScript } from '../../lib/film/filmScript.js';
+import { filmDefaultTake, filmScript, isRejectedFilmTake } from '../../lib/film/filmScript.js';
 import { isFilmLookNeutral, normalizeFilmLook } from '../../lib/film/filmLook.js';
 import { filmShotRange } from '../../lib/film/soundtrack/cuePicture.js';
 import { resolveSoundtrackCues, cueWindow } from '../../lib/film/soundtrack/cues.js';
@@ -132,8 +132,8 @@ export function filmChapterCutPlan(work, body, input, history, soundtrack = null
   // Segment indexes that hold their last frame, so the probe pass below can hold instead of refusing.
   const held = [];
   const segments = shots.map((shot, shotIndex) => {
-    if (!shot.takes.length) throw invalid(`Shot ${shot.sceneId} has no saved take.`);
     const take = filmDefaultTake(shot);
+    if (!take && !shot.takes.some(isRejectedFilmTake)) throw invalid(`Shot ${shot.sceneId} has no saved take.`);
     if (!take) throw invalid(`Shot ${shot.sceneId} has only rejected takes. Approve one or add a take.`);
     const settings = cleanShotFinishing(active.finishing?.shots?.[shot.sceneId]) ?? {};
     const finish = shotFinish(active.finishing?.frame, settings, bare);

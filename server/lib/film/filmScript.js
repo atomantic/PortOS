@@ -21,10 +21,14 @@ export const FILM_TAKE_NOTE_MAX = 500;
 const cleanTakeNote = text => String(text ?? '').replace(/\s+/g, ' ').trim().slice(0, FILM_TAKE_NOTE_MAX).trim();
 const encodeTakeNote = text => text.replace(/[%|[\]#{}]/g, char => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
 const decodeTakeNote = text => text.replace(/%(23|25|5B|5D|7B|7C|7D)/gi, (_match, hex) => String.fromCharCode(parseInt(hex, 16)));
+// A frame or clip saved from a shot's 3D blocking, for a generator to follow. It is written as rejected, because that is
+// what keeps a take out of the cut on every version of PortOS. The tag in its label says that nobody turned it down.
+const rehearsalTag = /(?:^|\s+)#rehearsal(?=\s|$)/i;
 
 // The one writer of a saved take's line. A review is the third field, so a reviewed take with nothing else to say repeats its filename as the label.
-function takeLine({ filename, label = '', note = '', reasons = [], review = null }) {
-  const text = [label || (review && !note ? filename : ''), note ? `{next:${encodeTakeNote(note)}}` : '', ...reasons.map(id => `#${id}`)].filter(Boolean).join(' ');
+function takeLine({ filename, label = '', note = '', rehearsal = false, reasons = [], review = null }) {
+  const text = [label || (review && !note && !rehearsal ? filename : ''), note ? `{next:${encodeTakeNote(note)}}` : '',
+    rehearsal ? '#rehearsal' : '', ...reasons.map(id => `#${id}`)].filter(Boolean).join(' ');
   return `[[TAKE ${filename}${text ? ` | ${text}` : ''}${review ? ` | ${review}` : ''}]]`;
 }
 // A director's note: any `[[...]]` span that is not a reserved SHOT, SOUND, TAKE or CHAPTER marker.
@@ -168,7 +172,8 @@ export function filmScript(body) {
       const video = /^(mp4|mov|m4v|webm)$/i.test(media[2]);
       // `[[TAKE file | label | review]]`: only the optional last field is a review word.
       const [tagged = '', review, ...extra] = (media[3] ?? '').split('|').map(part => part.trim());
-      const label = tagged.replace(takeNotePart, '').replace(reasonTags, '').trim();
+      const named = tagged.replace(takeNotePart, '').replace(reasonTags, '');
+      const label = named.replace(rehearsalTag, '').trim();
       const takeNote = decodeTakeNote(tagged.match(takeNotePart)?.[1] ?? '').trim();
       const verdict = extra.length ? undefined : review?.toLowerCase();
       if (review !== undefined && !FILM_TAKE_REVIEWS.includes(verdict)) {
@@ -177,7 +182,8 @@ export function filmScript(body) {
       const start = lineStart + raw.indexOf(line);
       takes.push({
         name: label || media[1], video, src: `/data/${video ? 'videos' : 'images'}/${media[1]}`,
-        filename: media[1], label, ...(takeNote ? { note: takeNote } : {}), review: FILM_TAKE_REVIEWS.includes(verdict) ? verdict : null,
+        filename: media[1], label, ...(takeNote ? { note: takeNote } : {}), ...(rehearsalTag.test(named) ? { rehearsal: true } : {}),
+        review: FILM_TAKE_REVIEWS.includes(verdict) ? verdict : null,
         reasons: normalizeTakeReasons((tagged.match(reasonTags) ?? []).map(tag => tag.trim().slice(1).toLowerCase())), start, end: start + line.length,
       });
     } else if (/^\[\[(?:SHOT|SOUND|TAKE|CHAPTER)\b/i.test(line)) {
@@ -234,6 +240,12 @@ export const filmSpeakers = (scenes) => [...new Set(filmSpokenLines(scenes).map(
 export function filmDefaultTake(shot, { kind } = {}) {
   return (shot?.takes ?? []).find(item => item.review !== 'rejected' && (kind !== 'still' || !item.video)) ?? null;
 }
+
+/** Whether the director turned this take down. A 3D rehearsal is out of the cut too, but it is no failed try. */
+export const isRejectedFilmTake = take => take.review === 'rejected' && !take.rehearsal;
+
+/** Takes that a generator can start from or follow, with the 3D rehearsals first: they were made for that. */
+export const rehearsalsFirst = takes => [...takes].sort((a, b) => Number(Boolean(b.rehearsal)) - Number(Boolean(a.rehearsal)));
 
 /** A clip is also a picture; rejected takes never satisfy still coverage. */
 export const hasUsableFilmPicture = shot => (shot?.takes ?? []).some(take => take.review !== 'rejected');
@@ -307,28 +319,29 @@ const VIDEO_TAKE_FILE = /\.(mp4|mov|m4v|webm)$/i;
 
 /**
  * `Still 2 · flux2` tells a shot's takes apart: n counts the shot's takes of this kind (the new one included),
- * `detail` names an edit, and the model is the tail of its id.
+ * `detail` names an edit, and the model is the tail of its id. A 3D rehearsal has its own name and count.
  */
-export function filmTakeLabel(shot, { kind, modelId, detail = '' }) {
+export function filmTakeLabel(shot, { kind, modelId, detail = '', rehearsal = false }) {
   const wantVideo = kind === 'video';
-  const n = (shot?.takes ?? []).filter(item => VIDEO_TAKE_FILE.test(item.filename) === wantVideo).length + 1;
+  const n = (shot?.takes ?? []).filter(item => VIDEO_TAKE_FILE.test(item.filename) === wantVideo && Boolean(item.rehearsal) === rehearsal).length + 1;
   const model = typeof modelId === 'string' ? modelId.split(/[/\\]/).filter(Boolean).at(-1) : '';
-  return [`${TAKE_KIND_LABELS[kind]} ${n}`, detail, model].filter(Boolean).join(' · ');
+  return [`${rehearsal ? '3D rehearsal' : TAKE_KIND_LABELS[kind]} ${n}`, detail, model].filter(Boolean).join(' · ');
 }
 
 /**
  * Add `[[TAKE filename | label]]` after the last TAKE note of explicit shot `shotId`, or
  * directly under its SHOT note when it has none, so the shot's default (first) take never
- * changes. Returns `body` unchanged when the shot is not exactly one explicit shot, the
- * filename is not a gallery file, or the shot already lists that file.
+ * changes. `rehearsal` files it out of the cut, as a guide for a generator. Returns `body`
+ * unchanged when the shot is not exactly one explicit shot, the filename is not a gallery
+ * file, or the shot already lists that file.
  */
-export function insertFilmTake(body, shotId, filename, label = '') {
+export function insertFilmTake(body, shotId, filename, label = '', { rehearsal = false } = {}) {
   const shots = filmScript(body).scenes.filter(shot => shot.sceneId === shotId);
   if (shots.length !== 1 || shots[0].estimated) return body;
   const [shot] = shots;
   // A label can't carry the note's own delimiters or a review word slot.
   const cleanLabel = String(label ?? '').replace(/[|[\]\r\n]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
-  const note = `[[TAKE ${filename}${cleanLabel ? ` | ${cleanLabel}` : ''}]]`;
+  const note = takeLine({ filename, label: cleanLabel, ...(rehearsal ? { rehearsal, review: 'rejected' } : {}) });
   if (!take.test(note) || shot.takes.some(item => item.filename === filename)) return body;
   const last = shot.takes.at(-1);
   const at = last ? last.end : shot.markerStart + shot.markerText.length;
@@ -340,15 +353,15 @@ export function insertFilmTake(body, shotId, filename, label = '') {
 }
 
 /**
- * The takes `newBody` added to `oldBody` as `[{ shotId, filename, label }]`, in the order `insertFilmTake` replays them,
- * or null when anything besides plain added take lines differs (so a caller never rebases over a real edit).
+ * The takes `newBody` added to `oldBody` as `[{ shotId, filename, label, rehearsal? }]`, in the order `insertFilmTake` replays
+ * them, or null when anything besides added take lines differs (so a caller never rebases over a real edit).
  */
 export function filmTakeAdditions(oldBody, newBody) {
   const before = new Map(filmScript(oldBody).scenes.map(shot => [shot.sceneId, new Set(shot.takes.map(item => item.filename))]));
   const additions = filmScript(newBody).scenes.flatMap(shot => shot.takes
     .filter(item => !before.get(shot.sceneId)?.has(item.filename))
-    .map(item => ({ shotId: shot.sceneId, filename: item.filename, label: item.label })));
-  const replayed = additions.reduce((text, item) => insertFilmTake(text, item.shotId, item.filename, item.label), oldBody);
+    .map(item => ({ shotId: shot.sceneId, filename: item.filename, label: item.label, ...(item.rehearsal ? { rehearsal: true } : {}) })));
+  const replayed = additions.reduce((text, item) => insertFilmTake(text, item.shotId, item.filename, item.label, item), oldBody);
   return replayed === newBody ? additions : null;
 }
 
@@ -356,7 +369,7 @@ export function filmTakeAdditions(oldBody, newBody) {
 function rewriteTake(body, saved, fields) {
   const match = body.slice(saved.start, saved.end).match(take);
   if (!match || match[1] !== saved.filename) return null;
-  return body.slice(0, saved.start) + takeLine({ filename: saved.filename, label: saved.label, note: saved.note, ...fields }) + body.slice(saved.end);
+  return body.slice(0, saved.start) + takeLine({ filename: saved.filename, label: saved.label, note: saved.note, rehearsal: saved.rehearsal, ...fields }) + body.slice(saved.end);
 }
 
 /**
@@ -502,7 +515,7 @@ export function splitFilmShot(body, sceneId, atSec, { carryTake = true, reserved
   const marked = body.slice(0, shot.markerStart) + withShotLength(shot, first) + body.slice(shot.markerStart + shot.markerText.length);
   const shift = marked.length - body.length;
   const carried = carryTake ? filmDefaultTake(shot) : null;
-  const takeNote = carried ? `${eol}${indent}${takeLine({ filename: carried.filename, label: carried.label, note: carried.note })}` : '';
+  const takeNote = carried ? `${eol}${indent}${takeLine({ filename: carried.filename, label: carried.label, note: carried.note, rehearsal: carried.rehearsal })}` : '';
   return {
     body: `${marked.slice(0, at + shift)}${eol}${eol}${indent}[[SHOT ${newId} ${second}s]]${takeNote}${marked.slice(at + shift)}`,
     newId, firstSec: first, take: carried,
