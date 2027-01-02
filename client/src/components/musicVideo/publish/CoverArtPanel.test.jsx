@@ -33,6 +33,14 @@ const kit = (over = {}) => ({ composeCover: vi.fn(), designCover: vi.fn(), gener
 const project = (coverArt = {}) => ({ id: 'mv-1', name: 'Example Song', publishKit: { thumbnails: ['t1.jpg'], coverArt } });
 
 describe('CoverArtPanel', () => {
+  it('borders the chosen picture tile and dims a disabled one', () => {
+    const release = project({ source: { kind: 'thumbnail', filename: 't1.jpg' } });
+    release.publishKit.thumbnails = ['t1.jpg', 't2.jpg'];
+    render(<CoverArtPanel project={release} publishKit={kit()} />);
+    expect(screen.getByRole('button', { name: 'Make the cover from Video frame 1' })).toHaveClass('border-port-accent', 'disabled:opacity-60');
+    expect(screen.getByRole('button', { name: 'Make the cover from Video frame 2' })).toHaveClass('border-transparent', 'disabled:opacity-60');
+  });
+
   it('makes the cover from an image picked in history, with upload offered in the same picker', () => {
     const publishKit = kit();
     render(<CoverArtPanel project={project()} publishKit={publishKit} />);

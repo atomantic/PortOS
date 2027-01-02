@@ -35,6 +35,12 @@ describe('YoutubeThumbnailPanel', () => {
     expect(coverArtSources(withLook).map((s) => s.filename)).toContain('look.png');
   });
 
+  it('borders the chosen picture tile and dims a disabled one', () => {
+    render(<YoutubeThumbnailPanel project={project({ youtubeThumbnail: { source: { kind: 'thumbnail', filename: 'best.jpg' } } })} publishKit={hook()} />);
+    expect(screen.getByRole('button', { name: 'Make the thumbnail from Video frame 1 (best)' })).toHaveClass('border-port-accent', 'disabled:opacity-60');
+    expect(screen.getByRole('button', { name: 'Make the thumbnail from Video frame 2' })).toHaveClass('border-transparent', 'disabled:opacity-60');
+  });
+
   it('offers every shot still of a 60-shot board, under a Shot stills heading', () => {
     const scenes = Array.from({ length: 60 }, (_, i) => ({ sceneId: `s${i}`, referenceImageId: `still-${i}.png` }));
     render(<YoutubeThumbnailPanel project={{ ...project(), scenes }} publishKit={hook()} />);
