@@ -18,6 +18,11 @@ it('counts a film job as waiting until it runs, then as live work until it ends'
   expect(listActiveRenders()).toEqual([]);
 });
 
+it('links a Code Animation or World Builder scene film job to its own page', () => {
+  createBlenderJob({ kind: 'code-animation', id: 'film-1', emit: () => {} }, { kind: 'render', shotId: 'shot-1', quality: 'final' });
+  expect(listActiveRenders()).toEqual([expect.objectContaining({ to: '/code-animation/production/films/film-1' })]);
+});
+
 it('keeps why a shot failed through a long batch, until that shot is rendered again', () => {
   const owner = { kind: 'music-video', id: 'proj-1', emit: () => {} };
   const queue = (count, quality = 'final') => Array.from({ length: count }, (_, i) => createBlenderJob(owner, { kind: 'render', shotId: `s${i}`, quality }));

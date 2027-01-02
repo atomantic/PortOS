@@ -17,7 +17,7 @@ const registry = createBlenderJobRegistry({ keyOf: filmOwnerKey, label: 'Blender
 // Blender or browser work that runs or waits, for the idle verdict and the update warning.
 const liveJobs = trackedRenderMap('film', {
   noun: 'film job',
-  link: (_jobId, { owner }) => (owner.kind === 'music-video' ? `/music-video/${encodeURIComponent(owner.id)}` : null),
+  link: (_jobId, { owner }) => `${owner.kind === 'music-video' ? '/music-video' : '/code-animation/production/films'}/${encodeURIComponent(owner.id)}`,
   queued: (_jobId, { status }) => status === 'queued',
 });
 const track = ({ job, owner }) => liveJobs.set(job.id, { owner, status: job.status });
