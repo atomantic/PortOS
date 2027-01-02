@@ -499,10 +499,11 @@ export async function admitAutoApprovedSystemTasks(ctx, adapter) {
  * ordered not-runnable-here, approval, and max-spawn gates for pending user
  * tasks; the adapter only decides how an admitted task is emitted, how
  * per-cycle capacity is tracked, and (optionally) what happens when capacity
- * denies a candidate.
+ * denies a candidate. Its optional `holdReason` keeps a task queued because of
+ * the tasks that this pass already started.
  */
 export async function admitPendingUserTasks({ pendingUserTasks, instanceId }, adapter) {
-  const { capacityExhausted, canSpawn, emitSpawn, trackSpawn, isOwned = () => false, onDefer = async () => {} } = adapter;
+  const { capacityExhausted, canSpawn, emitSpawn, trackSpawn, isOwned = () => false, holdReason = () => null, onDefer = async () => {} } = adapter;
 
   const admitted = [];
   for (const task of pendingUserTasks) {
@@ -527,6 +528,11 @@ export async function admitPendingUserTasks({ pendingUserTasks, instanceId }, ad
     }
     if (exceedsMaxSpawns(task)) {
       await blockMaxSpawnsExceeded(task, 'user');
+      continue;
+    }
+    const held = holdReason(task);
+    if (held) {
+      emitLog('debug', `⏳ Queued user task ${task.id} - ${held}`, { taskId: task.id });
       continue;
     }
     const userTask = { ...task, taskType: 'user' };
