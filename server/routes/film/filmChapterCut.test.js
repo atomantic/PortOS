@@ -278,20 +278,43 @@ it('stores 24 fps with every cut of a film and exports at it, whatever rate the 
     expect(await resolveTimeline(project, { pictureOnly: true })).toMatchObject({ canonW: 1920, canonH: 1080, fps: 24 });
   }
 
-  // A cut from before the rate was stored has it at once, and keeps an export that had it already.
+  // Cuts from before the rate was stored have it at once. Their last exports stay the current ones at the rate of the first take.
   const file = join(ROOT(), 'video-projects.json');
   const projects = JSON.parse(await readFile(file, 'utf8')).map(({ fps: _fps, ...project }) => project);
+  // This one is older still: it has no size either.
+  delete projects.find(project => project.id === made[1].body.id).canvas;
   await writeFile(file, JSON.stringify(projects));
-  const { id } = made[0].body;
-  const export_ = { id: 'mp4', timelineProjectId: id, filename: 'film.mp4', createdAt: '2026-01-02T00:00:00.000Z', width: 1920, height: 1080,
-    timelineCutHash: timelineCutHash({ ...made[0].body, fps: undefined }) };
-  const listed = async () => (await request(app).get(`${base}/film-cuts`)).body.find(row => row.projectId === id).lastRender;
-  await saveHistory([...takes(24), { ...export_, fps: 24 }]);
-  expect(await listed()).toMatchObject({ historyId: 'mp4' });
-  expect(await listed()).not.toHaveProperty('olderCut');
-  await saveHistory([...takes(60), { ...export_, fps: 60 }]);
-  expect(await listed()).toMatchObject({ historyId: 'mp4', olderCut: true });
-  expect(await resolveTimeline(await getProject(id), { pictureOnly: true })).toMatchObject({ fps: 24 });
+  const exportOf = (project, over) => ({ id: `mp4-${project.id}`, timelineProjectId: project.id, filename: `${project.id}.mp4`, createdAt: '2026-01-02T00:00:00.000Z',
+    width: 1920, height: 1080, fps: 30, timelineCutHash: timelineCutHash({ ...project, fps: undefined }), ...over });
+  const older = async (id) => {
+    const { lastRender } = (await request(app).get(`${base}/film-cuts`)).body.find(row => row.projectId === id);
+    expect(lastRender).toMatchObject({ historyId: `mp4-${id}` });
+    return lastRender.olderCut ?? false;
+  };
+  const [managed, independent] = made.map(({ body: project }) => project);
+  const edit = (id, patch) => request(app).patch(`/api/video-timeline/projects/${id}`).send(patch);
+  const phone = { width: 1080, height: 1920 };
+  await saveHistory([...takes(30), exportOf(managed), exportOf({ ...independent, canvas: undefined }, phone)]);
+  expect([await older(managed.id), await older(independent.id)]).toEqual([false, false]);
+  expect(await resolveTimeline(await getProject(managed.id), { pictureOnly: true })).toMatchObject({ fps: 24 });
+
+  // A rate that somebody chose counts.
+  expect((await edit(independent.id, { fps: 60 })).status).toBe(200);
+  expect(await older(independent.id)).toBe(true);
+  await edit(independent.id, { fps: 24 });
+  expect(await older(independent.id)).toBe(false);
+
+  // So does the rate of an export made since. A new name, which stores the missing size, is no edit of the picture.
+  const { canvas: _canvas, ...unsized } = { ...independent, fps: 24 };
+  await saveHistory([...takes(30), exportOf(managed), exportOf(unsized, { ...phone, fps: 24, timelineCutHash: timelineCutHash(unsized) })]);
+  await writeFile(file, JSON.stringify(projects));
+  expect(await older(independent.id)).toBe(false);
+  expect((await edit(independent.id, { name: 'Renamed' })).body.canvas).toEqual(phone);
+  expect(await older(independent.id)).toBe(false);
+
+  const { audio } = await getProject(managed.id);
+  expect((await edit(managed.id, { audio: { ...audio, clipVolume: 0.5 } })).status).toBe(200);
+  expect(await older(managed.id)).toBe(true);
 });
 
 it('lists the cuts prepared from one film, with their source, and never another film\'s', async () => {

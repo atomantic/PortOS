@@ -1,6 +1,6 @@
 // Alternate release framing must preserve the complete saved Film's picture
-// order/timing, audio and finishing. A new aspect and shot crops are the only
-// permitted differences from the full-cut planner.
+// order/timing, audio and finishing. A new aspect, shot crops and the frame
+// rate are the only permitted differences from the full-cut planner.
 import { timelineDuration } from '../video/videoTimelineEdits.js';
 import { rendersTimelineCut, timelineCutHash } from '../video/timelineRenders.js';
 import { validTimelineCanvas, timelineCanvasDiffers } from '../video/videoTimelineConstraints.js';

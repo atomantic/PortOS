@@ -307,7 +307,7 @@ function TimelineProjectEditor({ projectId, workId }) {
                 <TimelineFrameControl
                   canvas={canvas}
                   fps={timelineFps(segments, metaFor, storedFps)}
-                  managedByFilm={!!project.source?.managed}
+                  source={project.source}
                   onChange={changeFrame}
                 />
               </div>

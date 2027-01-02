@@ -1,9 +1,11 @@
 /**
  * The picture size and frame rate a Video Timeline exports at: a header button that shows them, and the panel to change them.
  *
- * `onChange({ canvas, fps })` gets both with every choice. With `managedByFilm` the panel only says where they come from.
+ * `onChange` gets the one value that was chosen: `{ canvas }` or `{ fps }`. `source` is where the project came from: while Film
+ * manages the cut, the panel only says where the values come from.
  */
 import { useId, useRef, useState } from 'react';
+import { isFilmMadeCut } from '../../../../server/lib/film/filmCutStatus.js';
 import { filmSourceAspect, FRAME_ASPECTS, FRAME_HEIGHTS, frameSize, PORTRAIT_HEIGHTS } from '../../../../server/lib/film/filmFrame.js';
 import { validTimelineCanvas } from '../../../../server/lib/video/videoTimelineConstraints.js';
 
@@ -31,7 +33,7 @@ const atHeight = (canvas, aspect, height) => (aspect === 'other'
 const rateLabel = (fps) => `${Number(fps.toFixed(3))} fps`;
 const sizeLabel = ({ width, height }) => `${width}×${height}`;
 
-export default function TimelineFrameControl({ canvas, fps, managedByFilm = false, onChange }) {
+export default function TimelineFrameControl({ canvas, fps, source, onChange }) {
   const id = useId();
   const buttonRef = useRef(null);
   const [open, setOpen] = useState(false);
@@ -39,8 +41,6 @@ export default function TimelineFrameControl({ canvas, fps, managedByFilm = fals
   const heights = withCurrent(heightsOf(canvas), canvas.height)
     .filter((height) => height === canvas.height || validTimelineCanvas(atHeight(canvas, aspect, height)));
   const summary = `${sizeLabel(canvas)} · ${rateLabel(fps)}`;
-
-  const change = (patch) => onChange({ canvas, fps, ...patch });
 
   return (
     <>
@@ -68,30 +68,34 @@ export default function TimelineFrameControl({ canvas, fps, managedByFilm = fals
           className="flex min-w-0 basis-full flex-wrap items-end gap-2 rounded border border-port-border bg-port-bg/40 p-2 text-[11px] text-port-text-muted"
         >
           <legend className="px-1 font-medium text-port-text">Frame</legend>
-          {managedByFilm ? (
+          {source?.managed ? (
             <p>This cut still follows its film. The film&apos;s Project frame sets the size, and every film plays at {rateLabel(fps)}. Duplicate the cut to give the copy its own frame.</p>
           ) : (
             <>
               <label htmlFor={`${id}-aspect`} className="flex flex-col gap-1">
                 Aspect
-                <select id={`${id}-aspect`} className={FIELD} value={aspect} onChange={(event) => change({ canvas: inAspect(canvas, event.target.value) })}>
+                <select id={`${id}-aspect`} className={FIELD} value={aspect} onChange={(event) => onChange({ canvas: inAspect(canvas, event.target.value) })}>
                   {aspect === 'other' && <option value="other" disabled>Other ({Number((canvas.width / canvas.height).toFixed(2))}:1)</option>}
                   {FRAME_ASPECTS.map((choice) => <option key={choice} value={choice}>{choice}</option>)}
                 </select>
               </label>
               <label htmlFor={`${id}-height`} className="flex flex-col gap-1">
                 Height
-                <select id={`${id}-height`} className={FIELD} value={canvas.height} onChange={(event) => change({ canvas: atHeight(canvas, aspect, Number(event.target.value)) })}>
+                <select id={`${id}-height`} className={FIELD} value={canvas.height} onChange={(event) => onChange({ canvas: atHeight(canvas, aspect, Number(event.target.value)) })}>
                   {heights.map((height) => <option key={height} value={height}>{height}p</option>)}
                 </select>
               </label>
               <label htmlFor={`${id}-rate`} className="flex flex-col gap-1">
                 Frame rate
-                <select id={`${id}-rate`} className={FIELD} value={fps} onChange={(event) => change({ fps: Number(event.target.value) })}>
+                <select id={`${id}-rate`} className={FIELD} value={fps} onChange={(event) => onChange({ fps: Number(event.target.value) })}>
                   {withCurrent(RATES, fps).map((rate) => <option key={rate} value={rate}>{rateLabel(rate)}</option>)}
                 </select>
               </label>
-              <p className="basis-full">The export has this size and rate, whichever clip comes first. A clip of another shape that is not cropped gets black bars. At a new rate each cut moves to the nearest frame.</p>
+              <p className="basis-full">
+                The export has this size and rate, whichever clip comes first.
+                {isFilmMadeCut(source) && !source.copy && !source.shotIds && ' Update cut in Film refreshes this timeline from the film and replaces them.'}
+                {' '}A clip of another shape that is not cropped gets black bars. At a new rate each cut moves to the nearest frame.
+              </p>
             </>
           )}
         </fieldset>

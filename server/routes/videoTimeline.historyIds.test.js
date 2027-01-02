@@ -251,6 +251,44 @@ describe('Video Timeline — the size and frame rate of a cut (#28368)', () => {
     expect(frame(copy.body)).toEqual(WIDE);
   });
 
+  it('stores only what a clip states, so a clip without a size or rate, or one whose record is missing, fixes no default', async () => {
+    const [record, other] = h.history;
+    h.history = [{ ...record, fps: 30 }, { ...other, width: undefined, height: undefined, fps: undefined }];
+    const id = await createProject();
+    const send = async (segments) => {
+      const saved = await request(app).patch(url(id)).send({ segments });
+      expect(saved.status).toBe(200);
+      return frame(saved.body);
+    };
+    // A downloaded clip has no record of its size or rate.
+    expect(await send([phone])).toEqual(NONE);
+    expect(frame((await request(app).get(url(id))).body)).toEqual(NONE);
+    expect(await send([phone, wide])).toEqual({ ...WIDE, fps: 30 });
+    expect(await exported(stored())).toEqual({ ...WIDE, fps: 30 });
+
+    // An upload can have a size alone.
+    h.history[1] = { ...other, fps: undefined };
+    const { id: upload } = olderCut([phone]);
+    expect(frame((await request(app).patch(url(upload)).send({ name: 'Upload' })).body)).toEqual({ canvas: { width: 1080, height: 1920 }, fps: undefined });
+
+    // The first clip may state another size than the second while its record is missing.
+    h.history = [record];
+    const { id: missing } = olderCut([phone, wide]);
+    expect(frame((await request(app).patch(url(missing)).send({ name: 'Missing' })).body)).toEqual(NONE);
+    h.history = [record, other];
+    expect(await exported(stored())).toEqual({ canvas: { width: 1080, height: 1920 }, fps: 60 });
+  });
+
+  it('keeps saving a cut whose first clip has a rate above the limit', async () => {
+    h.history[1] = { ...h.history[1], fps: 300 };
+    const { id } = olderCut([phone]);
+    for (const change of [{ name: 'Fast' }, { canvas: { width: 1080, height: 1080 } }, { segments: [phone, wide] }]) {
+      const saved = await request(app).patch(url(id)).send(change);
+      expect(saved.status, JSON.stringify(change)).toBe(200);
+      expect(saved.body).not.toHaveProperty('fps');
+    }
+  });
+
   it('gives an older cut those it rendered with, also when the save that stores them moves the clips', async () => {
     const { id } = olderCut([wide, phone]);
     expect(frame((await request(app).get(url(id))).body)).toEqual(WIDE);

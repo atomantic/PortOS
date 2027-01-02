@@ -439,11 +439,14 @@ The button beside the length of the cut shows what it exports at, for example
 player, the frame steps, trims and snapping follow the choice, and Undo takes it
 back.
 
-- A timeline takes both from its first clip when you add that clip. Later
-  edits, such as a new clip at the front, do not change them.
+- A timeline takes each from the first clip that states it, such as a generated
+  clip. A downloaded one often does not. Later edits, such as a new clip at the
+  front, do not change them. When you remove the last clip, the next one gives
+  them again, unless you chose them yourself.
 - Film makes every cut at 24 fps, whatever rate its takes have. While Film
   still manages a cut, the panel only shows the values: set the size in
-  **Project frame**, or choose **Duplicate** to give a copy its own.
+  **Project frame**, or choose **Duplicate** to give a copy its own. **Update
+  cut** in Film replaces a size or rate that you chose in the timeline.
 - Clips keep their lengths in seconds. At a new frame rate each cut moves to the
   nearest frame. A clip shorter than one frame still shows for one frame, which
   comes off the clip after it.
@@ -451,8 +454,9 @@ back.
   render again.
 
 Film cuts whose first take was not 24 fps used to export at the rate of that
-take. Their last MP4 is now labeled as older, and **Render MP4** makes one at
-24 fps.
+take. Their last MP4 stays the current one until you edit the film, and its
+releases stay open. To get one at 24 fps now, choose **Check or rebuild MP4** in
+**Render & export**. The new file is then the current one.
 
 ### Start a new release
 

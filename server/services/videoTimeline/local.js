@@ -76,10 +76,10 @@ import { videoTimelineEditMap } from '../../lib/video/exportReviewMap.js';
 import { nativeFilmContentHash } from '../../lib/film/filmNativeRenderProof.js';
 import { timelineFinishingSchema, timelineSourceSchema } from '../../lib/video/videoTimelineValidation.js';
 import { timelineFinishing } from '../../lib/video/videoTimelineScenes.js';
-import { timelineCanvasDiffers, timelineFitFilter, timelinePictureFields, validTimelineCanvas, validTimelineFps, DEFAULT_CANVAS, TIMELINE_NAME_MAX } from '../../lib/video/videoTimelineConstraints.js';
+import { timelineFitFilter, timelinePictureFields, validTimelineCanvas, validTimelineFps, DEFAULT_CANVAS, TIMELINE_NAME_MAX } from '../../lib/video/videoTimelineConstraints.js';
 import { uniqueFilmCutName } from '../../lib/video/filmCutNames.js';
 import { renderedEntry } from '../../lib/video/videoTimelineAttachments.js';
-import { lastRenderOf, latestTimelineRenders, rendersTimelineCut, timelineCutHash } from '../../lib/video/timelineRenders.js';
+import { lastRenderOf, latestTimelineRenders, rendersTimelineCut, repeatsTimelineRender, timelineCutHash } from '../../lib/video/timelineRenders.js';
 import { timelineCanvas, timelineFps, timelineFrameToStore } from '../../lib/video/videoTimelineEdits.js';
 import { requireFfmpeg } from '../../lib/ffmpeg/missing.js';
 import { stillInputOptions } from '../../lib/ffmpeg/stillInput.js';
@@ -1040,8 +1040,7 @@ async function renderAdmittedProject(job, { posterSec, refuseUnchanged = false, 
   const cutHash = timelineCutHash(project);
   if (refuseUnchanged) {
     const last = latestTimelineRenders(await loadHistory()).get(projectId);
-    if (rendersTimelineCut(last, project) && !timelineCanvasDiffers(last, project.canvas)
-      && (!managed || (inputStamp === last.inputStamp && await usableFilmExport(last)))) {
+    if (repeatsTimelineRender(last, project) && (!managed || (inputStamp === last.inputStamp && await usableFilmExport(last)))) {
       throw new ServerError('This cut has not changed since its last render. Send { again: true } to render it again.', {
         status: 409, code: 'RENDER_UNCHANGED', context: lastRenderOf(last),
       });

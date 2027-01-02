@@ -43,6 +43,7 @@ import { sceneCutEffect } from '../../lib/musicVideo/musicVideoCutEffects.js';
 import { MUSIC_VIDEO_SHOT_GLITCH_LIMIT, MUSIC_VIDEO_TRANSITIONS } from '../../lib/musicVideo/musicVideoTransitions.js';
 import { isValidVideoHistoryId } from '../../lib/video/videoHistoryReadValidation.js';
 import { IMAGE_ASSET_KINDS, AUDIO_ASSET_KINDS, MAX_SEGMENTS, MAX_OVERLAYS, MAX_FADE_SEC, MAX_STILL_SEC, MAX_AUDIO_TRACK_SEC, MAX_VOLUME, MAX_HOLD_SEC, TRACK_LABEL_MAX, OVERLAY_PLACE, timelinePictureFields, validTimelineFps } from '../../lib/video/videoTimelineConstraints.js';
+import { isFilmMadeCut } from '../../lib/film/filmCutStatus.js';
 import { FILM_FPS } from '../../lib/film/filmFrame.js';
 import { isAttachment, isPlacementId, placementFields, withoutDanglingAttachments } from '../../lib/video/videoTimelineAttachments.js';
 export { IMAGE_ASSET_KINDS, AUDIO_ASSET_KINDS, MAX_SEGMENTS, MAX_OVERLAYS, MAX_FADE_SEC, MAX_STILL_SEC, MAX_VOLUME, MAX_HOLD_SEC, OVERLAY_PLACE } from '../../lib/video/videoTimelineConstraints.js';
@@ -400,7 +401,7 @@ const reconcileLegacyMirror = (segments, storedClips) => reconcileMirrorLane(seg
 /** A project's own frame rate as `{ fps }`. A film has one even when its cut is from before it was stored. Empty when the clips give it. */
 export const storedFps = ({ source, fps }) => {
   if (validTimelineFps(fps)) return { fps };
-  return source?.kind === 'film' && !source.adoptedTimeline ? { fps: FILM_FPS } : {};
+  return isFilmMadeCut(source) ? { fps: FILM_FPS } : {};
 };
 
 /**
