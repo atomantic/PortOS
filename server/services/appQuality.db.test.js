@@ -36,19 +36,20 @@ describe.skipIf(!runDb)('app quality persistence', () => {
     // This persistence fixture has no managed checkout or federation peers.
     const deps = { now, getPeers: async () => [], getAppById: async id => ({ id }) };
     const [app, other] = await enrichAppsWithQuality([{ id: appId }, { id: `${appId}-other` }], deps);
-    expect(app.quality).toMatchObject({ score: 65, ratedCategories: 1 });
+    // The stored rows keep what the agent sent; the page shows the table's score for severity 7.
+    expect(app.quality).toMatchObject({ score: 66, ratedCategories: 1 });
     const history = await getAppQualityHistory({ id: appId }, 30, deps);
     expect(history.additionalCategories.map(category => category.id)).toContain('better-complexity');
-    expect(history.points.at(-1)).toMatchObject({ score: 65, ratedCategories: 1, categories: {
-      'better-complexity': { score: 65 },
-      'code-simplification': { score: 65 },
+    expect(history.points.at(-1)).toMatchObject({ score: 66, ratedCategories: 1, categories: {
+      'better-complexity': { score: 66 },
+      'code-simplification': { score: 66 },
     } });
     const retained = await query('SELECT category, report FROM app_quality_measurements WHERE app_id = $1 ORDER BY assessed_at', [appId]);
     expect(retained.rows.map(row => [row.category, row.report.score])).toEqual([
       ['better-complexity', 30], ['better-complexity', 65],
     ]);
     expect(other.quality.score).toBeNull();
-    expect(app.quality.categories.find(category => category.id === 'code-simplification')).toMatchObject({ agentId: 'agent--1000', score: 65 });
+    expect(app.quality.categories.find(category => category.id === 'code-simplification')).toMatchObject({ agentId: 'agent--1000', score: 66 });
   });
 
   it('reads all local history in range while daily snapshot queries retain conflicting runs tied at the latest timestamp', async () => {
@@ -78,7 +79,7 @@ describe.skipIf(!runDb)('app quality persistence', () => {
       getPeers: async () => [],
     });
     expect(enriched.quality.categories.find(category => category.id === 'privacy')).toMatchObject({
-      agentId: 'tie-b', score: 80, stale: true,
+      agentId: 'tie-b', score: 84, stale: true,
     });
   });
 
@@ -100,7 +101,7 @@ describe.skipIf(!runDb)('app quality persistence', () => {
       coverage: 'broad', confidence: 'high', summary: 'Re-verified slice A.', scannedFiles: 50, totalFiles: 50,
     });
     await write('security', 'sec-day2-b', '2026-09-10T15:00:00Z', {
-      version: 2, category: 'security', slice: 'server/lib', sliceScore: 88, worstSeverity: 1,
+      version: 2, category: 'security', slice: 'server/lib', sliceScore: 88, worstSeverity: 5,
       coverage: 'broad', confidence: 'high', summary: 'Audited slice B.', scannedFiles: 50, totalFiles: 50,
     });
     await write('privacy', 'priv-day2-broad', '2026-09-10T09:00:00Z', {
@@ -132,21 +133,21 @@ describe.skipIf(!runDb)('app quality persistence', () => {
     const deps = { now, getOriginInfo, getPeers: async () => [], readFile: async () => snapshotBody };
 
     const [enriched] = await enrichAppsWithQuality([app], deps);
-    expect(enriched.quality).toMatchObject({ score: 89, ratedCategories: 2 });
+    expect(enriched.quality).toMatchObject({ score: 90, ratedCategories: 2 });
     expect(enriched.quality.categories.find(c => c.id === 'security')).toMatchObject({
-      score: 88, runScore: 88, window: { runs: 1, worstSeverity: 1 },
+      score: 80, runScore: 80, window: { runs: 1, worstSeverity: 5 },
     });
     expect(enriched.quality.categories.find(c => c.id === 'privacy')).toMatchObject({
-      score: 90, runScore: 40, coverage: 'partial', confidence: 'medium', worstSeverity: 7,
+      score: 100, runScore: 66, coverage: 'partial', confidence: 'medium', worstSeverity: 7,
       window: { runs: 1, worstSeverity: 0, coverage: 'broad', confidence: 'high' },
     });
 
     const history = await getAppQualityHistory(app, 30, deps);
     expect(history.points.at(-1)).toMatchObject({
-      score: 89, ratedCategories: 2,
+      score: 90, ratedCategories: 2,
       categories: {
-        security: { score: 88, coverage: 'broad' },
-        privacy: { score: 90, coverage: 'broad', confidence: 'high' },
+        security: { score: 80, coverage: 'broad' },
+        privacy: { score: 100, coverage: 'broad', confidence: 'high' },
       },
     });
   });

@@ -312,7 +312,7 @@ describe('buildAppQualityHistory incremental sweep equivalence', () => {
     };
 
     // Active window tied pair that expires mid-range (assessed 2026-08-05, expires on 2026-09-05)
-    const activeSecurity = makePartialPair('security', '2026-08-05T12:00:00Z', 62);
+    const activeSecurity = makePartialPair('security', '2026-08-05T12:00:00Z', 84);
     // Pre-window tied pair (older than 30d + 30d freshness window before 2026-09-10)
     const preWindowPrivacy = makePartialPair('privacy', '2026-05-01T12:00:00Z', 58);
     // Qualifying broad vs malformed exact tie that expires mid-range
@@ -344,7 +344,7 @@ describe('buildAppQualityHistory incremental sweep equivalence', () => {
 
     // While fresh (2026-08-10): stable newest-first picks the first exact tie
     expect(pointOn(histValidFirst, '2026-08-10').categories.security).toEqual({
-      score: 62, coverage: 'partial', confidence: 'medium',
+      score: 84, coverage: 'partial', confidence: 'medium',
     });
     expect(pointOn(histMalformedFirst, '2026-08-10').categories.security).toEqual({
       score: null, coverage: 'unavailable', confidence: null,

@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({ listMaintenanceRuns: vi.fn(), startMaintenance
 vi.mock('../apps.js', () => ({ getActiveApps: async () => apps }));
 vi.mock('../maintenanceRun.js', () => mocks);
 vi.mock('../appQuality.js', () => ({ enrichAppsWithQuality: mocks.enrichAppsWithQuality }));
+vi.mock('../appLaneHealth.js', () => ({ readLaneIssues: vi.fn() }));
 vi.mock('../appQualitySchedule.js', () => ({ inapplicableAuditReasons: vi.fn() }));
 
 import { run } from './qualityAuditBatch.js';
@@ -36,6 +37,8 @@ describe('scheduled quality batch', () => {
       appId: 'app-1', taskTypes, ...job, mode: 'fix', auditDepth: 'quick', prCompletion: 'draft',
       claimBetweenAudits: false, explicitCheck: selection === 'accessibility', exclusive: true,
     });
+    // A category whose findings are closed is healthy again and must not be picked for a low score.
+    expect(mocks.enrichAppsWithQuality.mock.lastCall[1]).toHaveProperty('readLaneIssues');
   });
 
   it.each([

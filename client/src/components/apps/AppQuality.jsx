@@ -11,7 +11,7 @@ import { formatDateShort, plural } from '../../lib/formatters';
 import { publishAppQualitySnapshot } from '../../services/apiApps';
 import toast from '../ui/Toast';
 import InfoTooltip from '../ui/InfoTooltip';
-import { QUALITY_HEALTHY_THRESHOLD, QUALITY_TARGET_MAX, QUALITY_SCORE_BANDS } from '../../../../server/lib/auditDomains.js';
+import { QUALITY_CLEAN_SCORE, QUALITY_HEALTHY_THRESHOLD, QUALITY_SCORE_BANDS } from '../../../../server/lib/auditDomains.js';
 import OverflowMenu from '../ui/OverflowMenu';
 import Drawer from '../Drawer';
 import useDrawerTab from '../../hooks/useDrawerTab';
@@ -125,6 +125,7 @@ export default function AppQuality({ app, detail = false, onRefresh }) {
       : []),
   ];
   const federation = quality?.federation;
+  const openStatus = overallOpenStatus(quality?.categories);
   const selectedId = params.get('qualityCategory');
   const selected = sortedCategories.find(category => category.id === selectedId) || null;
   // Tapping a tile charts that category; tapping it again returns to the overall line.
@@ -149,18 +150,17 @@ export default function AppQuality({ app, detail = false, onRefresh }) {
                 <span aria-hidden="true">{score ?? '—'}<span className="text-sm font-normal text-gray-500">/100</span></span>
               </h2>
               <div className="min-w-0 text-xs text-gray-400">
-                {score != null && score >= QUALITY_HEALTHY_THRESHOLD && <p className="flex flex-wrap items-center gap-1.5">
-                  <span className="rounded-full border border-port-success/40 bg-port-success/10 px-2 py-0.5 font-medium text-port-success">Target met ({QUALITY_HEALTHY_THRESHOLD}–{QUALITY_TARGET_MAX})</span>
+                {score === QUALITY_CLEAN_SCORE && <p className="flex flex-wrap items-center gap-1.5">
+                  <span className="rounded-full border border-port-success/40 bg-port-success/10 px-2 py-0.5 font-medium text-port-success">{NOTHING_OPEN}</span>
                 </p>}
                 <div className="flex flex-wrap items-center gap-x-1.5">
                   <span className="tabular-nums" title={`${quality?.ratedCategories ?? 0} of ${categoryCount} applicable categories contribute`}>
                     {quality?.ratedCategories ?? 0}/{categoryCount} rated{federation && ` · ${plural(federation.available ?? 0, 'peer')}`}
                   </span>
-                  {score != null && score < QUALITY_HEALTHY_THRESHOLD && <span>Target: {QUALITY_HEALTHY_THRESHOLD}–{QUALITY_TARGET_MAX}</span>}
+                  {openStatus && <span>{openStatus}</span>}
                   <InfoTooltip label="How the quality score works" placement="below" align="start" width={320}>
-                    <p>Equal-weight mean of the category scores. Each category uses its newest qualifying run from the last 30 days rather than a rolling average across older runs. Qualifying assessments have broad coverage, medium or high confidence, and a slice score (using the verified post-fix score, capped at {QUALITY_HEALTHY_THRESHOLD} until an independent re-audit, when an audit-and-fix run delivers a merged fix).</p>
-                    <p className="mt-1.5">Each run rates the whole slice it deep-reviewed using the severity, prevalence, and reach of verified defects. A re-check of a repaired slice confirms its repairs and does not search it again, so its score settles once the repairs hold. {QUALITY_SCORE_BANDS.map(([band, meaning]) => `${band} ${meaning}`).join(' · ')}.</p>
-                    <p className="mt-1.5">The target is {QUALITY_HEALTHY_THRESHOLD}–{QUALITY_TARGET_MAX}. A clean slice with zero material findings scores 90–{QUALITY_TARGET_MAX}. Verified over-engineering deducts points; extra hardening or micro-optimizations to chase 100 are unnecessary.</p>
+                    <p>Each category starts at 100 and drops to the score of the worst finding its newest scan left open. It returns to 100 when those findings are closed in the tracker, without a new scan. The overall score is the average of the categories.</p>
+                    <p className="mt-1.5">Worst severity and score: {QUALITY_SCORE_BANDS.map(({ severity, score: bandScore }) => `${severity} is ${bandScore}`).join(' · ')}.</p>
                     {federation && <p className="mt-1.5">Unified scores include eligible peer and release snapshot runs. A strictly newer peer or snapshot run can lead over an older local slice, and a newer local slice replaces older imported scores. Offline peers do not contribute.</p>}
                     {score == null && !hasAssessments && <p className="mt-1.5">Maintenance tasks only supply a score when they return a valid quality report. Earlier runs are not scored retroactively.</p>}
                   </InfoTooltip>
@@ -236,16 +236,35 @@ const isQualified = category => (category.window
   ? (category.window.runs ?? 0) > 0
   : !category.stale && category.coverage === 'broad' && category.confidence !== 'low');
 
+const NOTHING_OPEN = 'Nothing open';
+const TRACKER_UNKNOWN = 'Could not check the tracker';
+const isClean = category => category.applicable !== false && isQualified(category) && category.score === QUALITY_CLEAN_SCORE;
+
+/** What became of the findings behind a category's score, or null when there is nothing to say. */
+function findingsStatus(category) {
+  const { status, open, fixedAt } = category.findings || {};
+  if (status === 'open') return `${plural(open, 'finding')} open`;
+  if (status === 'fixed') return `Findings fixed ${formatDateShort(fixedAt)}`;
+  if (status === 'untracked') return 'No issue filed for this result';
+  if (status === 'unknown') return TRACKER_UNKNOWN;
+  return isClean(category) ? NOTHING_OPEN : null;
+}
+
+function overallOpenStatus(categories = []) {
+  const open = categories.reduce((sum, category) => sum + (category.findings?.open ?? 0), 0);
+  if (open) return `${plural(open, 'finding')} open`;
+  return categories.some(category => category.findings?.status === 'unknown') ? TRACKER_UNKNOWN : null;
+}
+
 /** One compact, tappable score tile; details live in CategoryDetail once selected. */
 function CategoryTile({ category, selected, below, onSelect }) {
   const inapplicable = category.applicable === false;
-  const targetMet = !inapplicable && isQualified(category) && category.score >= QUALITY_HEALTHY_THRESHOLD;
   const scoreTone = inapplicable || category.score == null ? 'text-gray-500'
-    : targetMet ? 'text-port-success' : below ? 'text-port-warning' : isQualified(category) ? 'text-white' : 'text-gray-400';
+    : isClean(category) ? 'text-port-success' : below ? 'text-port-warning' : isQualified(category) ? 'text-white' : 'text-gray-400';
   return (
     <li className="min-w-0">
       <button type="button" aria-pressed={selected} onClick={onSelect}
-        title={inapplicable ? `Not applicable · ${category.inapplicableReason}` : targetMet ? 'Target met' : undefined}
+        title={inapplicable ? `Not applicable · ${category.inapplicableReason}` : findingsStatus(category) ?? undefined}
         className={`flex w-full min-h-[36px] sm:min-h-[40px] pointer-coarse:min-h-11 items-center justify-between gap-2 rounded border px-2 py-1 text-left hover:border-port-accent ${selected ? 'border-port-accent bg-port-accent/10' : below ? 'border-port-warning/30 bg-port-warning/10' : 'border-port-border bg-port-bg/40'}${inapplicable ? ' text-gray-500' : ''}`}>
         <span className="min-w-0 text-[11px] leading-tight line-clamp-2 break-words">{category.label}</span>
         <span className={`shrink-0 text-sm font-semibold tabular-nums ${scoreTone}`}>{category.score ?? '—'}</span>
@@ -265,7 +284,7 @@ function CategoryDetail({ category, runLink }) {
     ...(category.sourcePeerId ? [{ id: 'instances', label: 'View instances', to: instancePeerLink(category.sourcePeerId) }] : []),
   ];
   const inapplicable = category.applicable === false;
-  const targetMet = !inapplicable && isQualified(category) && category.score >= QUALITY_HEALTHY_THRESHOLD;
+  const status = inapplicable ? null : findingsStatus(category);
   // A consolidated domain names each folded-in series that has a run, so a legacy
   // profile (e.g. one now inside a broader domain) stays visible by name.
   const measuredMembers = (category.members || []).filter(member => member.assessedAt);
@@ -280,11 +299,11 @@ function CategoryDetail({ category, runLink }) {
         <p className="inline-flex flex-wrap items-center gap-1.5 font-medium text-white">
           {category.label}
           <span className={`tabular-nums ${inapplicable ? 'text-gray-500' : ''}`}>{category.score == null ? '—' : `${category.score}/100`}</span>
-          {targetMet && <span className="font-medium text-port-success">Target met</span>}
+          {status && <span className={isClean(category) ? 'text-port-success' : 'text-gray-400'}>{status}</span>}
           {details && <InfoTooltip label={`${category.label} assessment details`} placement="below" align="start" width={288} panelClassName="font-normal">
             {category.summary && <p className="break-words">{category.summary}</p>}
             {category.slice && <p className="mt-1 break-words">Latest slice: {category.slice}{category.runScore != null && ` · rated ${category.runScore}/100`}</p>}
-            {showQualifyingScore && <p className="mt-1">Qualifying score: {category.score}/100 from newest qualifying run{category.window.worstSeverity != null && ` · worst severity: ${category.window.worstSeverity}/10`}</p>}
+            {showQualifyingScore && <p className="mt-1">Qualifying score: {category.window.score ?? category.score}/100 from newest qualifying run{category.window.worstSeverity != null && ` · worst severity: ${category.window.worstSeverity}/10`}</p>}
             {category.totalFiles > 0 && <p className="mt-1">{category.scannedFiles}/{category.totalFiles} files scanned · Worst severity: {category.worstSeverity}/10</p>}
             {category.id === 'better-dependency-freedom' && <p className="mt-1">Assesses whether packages earn their place; dependency count carries no automatic penalty.</p>}
           </InfoTooltip>}

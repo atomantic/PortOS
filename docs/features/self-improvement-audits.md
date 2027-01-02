@@ -161,6 +161,24 @@ The Quality tab plans and scores the same 16 audit domains that CoS Schedule con
 | `design-usability` | Design and usability | `ux`, `design-usability` | file |  |
 | `documentation-content` | Documentation and product copy | `documentation`, `documentation-content` | file |  |
 
+## How the quality score works
+
+A score of 100 means that no verified finding is open. The agent reports severities; PortOS sets the score from one table (`QUALITY_SCORE_BANDS` in `server/lib/auditDomains.js`), by the worst finding that the newest qualifying scan left open. A qualifying scan is at most 30 days old, with broad coverage and medium or high confidence.
+
+| Worst severity | 0–3 | 4 | 5 | 6 | 7 | 8 | 9–10 |
+|---|---|---|---|---|---|---|---|
+| Score | 100 | 84 | 80 | 74 | 66 | 58 | 40 |
+
+- **Polish costs nothing.** Severity 1 to 3 goes into one checklist issue per audit, marked `<!-- portos-audit:<category>:polish -->`. That issue can stay open at 100.
+- **The score follows the tracker.** When every issue the scan filed in its lane is closed, the category returns to 100 and shows "Findings fixed", with no new scan. An issue closed as not planned or duplicate counts as closed. When the scan filed nothing new, PortOS follows the lane issues that were already open. A new scan replaces this result.
+- **An unknown is not a fix.** When the tracker cannot be read, or no issue belongs to the result, the score stays and the page says so.
+- **Audit and fix runs** count the worst severity still open after their merged fixes. A run that does not report it keeps the result from before the fixes.
+- **The overall score** is the average of the rated categories.
+
+The Quality tab renews the saved tracker read when it is older than 30 minutes or than the newest scan. The Apps page uses the saved read as it is. The chart shows what the scans found, so it can stay below the score until the next scan.
+
+The table applies each time a score is shown, so scores from older releases and other machines use it too. Stored, published and synced records keep their original numbers.
+
 ## Deep audits
 
 Select **Deep** to spend more time investigating the selected checks, including callers, dependencies, and failure paths. A batch runs one agent per check in sequence. **File issues** and **Audit and fix** still determine delivery. The run summary records scope, findings, validation, delivery, and any untested areas.

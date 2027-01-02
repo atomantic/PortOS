@@ -1,14 +1,17 @@
 import { describe, it, expect, vi } from 'vitest';
 import { recordAuditQuality, enrichAppsWithQuality, getAppQualityHistory, readRecentAuditSlices, AUDIT_SLICE_HISTORY_RUNS } from './appQuality.js';
 import { AUDIT_DEFINITIONS } from '../lib/auditCatalog.js';
-import { AUDIT_DISCOVERY, auditQualityInstructions, parseAuditQualityReport, parseRecommendedAudits, summarizeAppQuality, AUDIT_FRESHNESS_MS, buildAppQualityHistory, dailyQualityRecords, numericQualityReport, parseAuditSlice, QUALITY_WINDOW_RUNS, QUALITY_HEALTHY_THRESHOLD, MAX_SLICE_CHARS } from '../lib/auditQuality.js';
+import { AUDIT_DISCOVERY, auditQualityInstructions, parseAuditQualityReport, parseRecommendedAudits, summarizeAppQuality, AUDIT_FRESHNESS_MS, buildAppQualityHistory, dailyQualityRecords, numericQualityReport, parseAuditSlice, qualityScore, QUALITY_WINDOW_RUNS, QUALITY_HEALTHY_THRESHOLD, MAX_SLICE_CHARS } from '../lib/auditQuality.js';
+import { QUALITY_SCORE_BANDS } from '../lib/auditDomains.js';
 import { buildQualitySnapshot, exportPortosQuality, readQualityRecords } from './appQualityFederation.js';
 import { classifyQualitySnapshot, serializeQualitySnapshot } from './appQualitySnapshotFormat.js';
 
-const report = (overrides = {}) => ({ version: 1, category: 'better-complexity', score: 35, worstSeverity: 8,
+// A run named by a score from the table alone carries the severity that gives it; 35 and the like stay severity 8.
+const severityFor = score => QUALITY_SCORE_BANDS.find(band => band.score === score)?.upTo ?? 8;
+const report = (overrides = {}) => ({ version: 1, category: 'better-complexity', score: 35, worstSeverity: severityFor(overrides.score),
   coverage: 'broad', confidence: 'high', summary: 'The checkout has a major branching hotspot in the job dispatcher.', scannedFiles: 100, totalFiles: 100, ...overrides });
 // The v2 shape (#12076): the agent names the slice it read and rates only that.
-const sliceReport = (overrides = {}) => ({ version: 2, category: 'better-complexity', slice: 'server/services', sliceScore: 35, worstSeverity: 8,
+const sliceReport = (overrides = {}) => ({ version: 2, category: 'better-complexity', slice: 'server/services', sliceScore: 35, worstSeverity: severityFor(overrides.sliceScore),
   coverage: 'broad', confidence: 'high', summary: 'The job dispatcher has a major branching hotspot.', scannedFiles: 100, totalFiles: 100, ...overrides });
 const sentinel = value => `Completed audit.\nQUALITY_AUDIT_JSON: ${JSON.stringify(value)}\n`;
 const task = { metadata: { app: 'portos-default' } };
@@ -206,31 +209,31 @@ describe('scheduled audit measurement workflow', () => {
     const now = Date.parse('2026-09-10T12:00:00Z');
     const daysAgo = n => new Date(now - n * 86400000).toISOString();
     const run = (n, sliceScore, overrides = {}) => ({ category: 'security', agentId: `run-${n}`, assessedAt: daysAgo(n),
-      report: sliceReport({ category: 'security', slice: `slice-${n}`, sliceScore, worstSeverity: 3, ...overrides }) });
+      report: sliceReport({ category: 'security', slice: `slice-${n}`, sliceScore, ...overrides }) });
     const records = [
-      run(0, 60, { coverage: 'partial', worstSeverity: 9 }), // newest: provisional, so it is the evidence row but does not replace the qualifying score
-      run(1, 80, { worstSeverity: 2 }), // newest qualifying run: becomes the category score directly
-      run(2, 40, { confidence: 'medium', worstSeverity: 7 }), // older qualifying run: does not drag down the newest score
-      run(3, 90, { confidence: 'low' }), // never contributes
-      { category: 'security', agentId: 'run-4', assessedAt: daysAgo(4), report: report({ category: 'security', score: 50, worstSeverity: 3 }) },
-      run(40, 0), // older than the freshness window
+      run(0, 66, { coverage: 'partial' }), // newest: provisional, so it is the evidence row but does not replace the qualifying score
+      run(1, 80), // newest qualifying run: becomes the category score directly
+      run(2, 40, { confidence: 'medium' }), // older qualifying run: does not drag down the newest score
+      run(3, 84, { confidence: 'low' }), // never contributes
+      { category: 'security', agentId: 'run-4', assessedAt: daysAgo(4), report: report({ category: 'security', score: 58 }) },
+      run(40, 40), // older than the freshness window
     ];
     expect(QUALITY_WINDOW_RUNS).toBe(1);
     const quality = summarizeAppQuality(records, now);
     expect(quality).toMatchObject({ score: 80, ratedCategories: 1 });
     expect(quality.categories.find(c => c.id === 'security')).toMatchObject({
-      score: 80, runScore: 60, slice: 'slice-0', coverage: 'partial', worstSeverity: 9, agentId: 'run-0', stale: false,
-      window: { runs: 1, worstSeverity: 2 },
+      score: 80, runScore: 66, slice: 'slice-0', coverage: 'partial', worstSeverity: 7, agentId: 'run-0', stale: false,
+      window: { runs: 1, worstSeverity: 5 },
     });
     // Stored v1 reports still qualify when they are the newest qualifying run.
     const v1Only = summarizeAppQuality([
-      { category: 'security', agentId: 'run-4', assessedAt: daysAgo(4), report: report({ category: 'security', score: 50, worstSeverity: 3 }) },
+      { category: 'security', agentId: 'run-4', assessedAt: daysAgo(4), report: report({ category: 'security', score: 58 }) },
     ], now);
-    expect(v1Only.categories.find(c => c.id === 'security')).toMatchObject({ score: 50, window: { runs: 1, worstSeverity: 3 } });
+    expect(v1Only.categories.find(c => c.id === 'security')).toMatchObject({ score: 58, window: { runs: 1, worstSeverity: 8 } });
     // No qualifying run: the row shows the newest run's own score beside its evidence label, and does not contribute.
-    const unqualified = summarizeAppQuality([run(3, 90, { confidence: 'low' }), run(40, 0)], now);
+    const unqualified = summarizeAppQuality([run(3, 84, { confidence: 'low' }), run(40, 40)], now);
     expect(unqualified).toMatchObject({ score: null, ratedCategories: 0 });
-    expect(unqualified.categories.find(c => c.id === 'security')).toMatchObject({ score: 90, runScore: 90, window: { runs: 0, worstSeverity: null } });
+    expect(unqualified.categories.find(c => c.id === 'security')).toMatchObject({ score: 84, runScore: 84, window: { runs: 0, worstSeverity: null } });
   });
 
   // #12090: the AUDIT_SLICE line is the lane's rotation record. A summary
@@ -250,8 +253,8 @@ describe('scheduled audit measurement workflow', () => {
 
     const read = vi.fn().mockResolvedValue({ rows: [{ assessed_at: new Date('2026-09-10T10:00:00Z'), slice: 'server/services', report: { version: 2, sliceScore: 62, worstSeverity: 5 } },
       { assessed_at: new Date('2026-09-09T10:00:00Z'), slice: 'server/routes', report: { version: 1, score: 90, worstSeverity: 0 } }] });
-    expect(await readRecentAuditSlices('portos-default', 'react-lifecycle', { query: read })).toEqual([{ assessedAt: '2026-09-10T10:00:00.000Z', slice: 'server/services', sliceScore: 62, worstSeverity: 5 },
-      { assessedAt: '2026-09-09T10:00:00.000Z', slice: 'server/routes', sliceScore: 90, worstSeverity: 0 }]);
+    expect(await readRecentAuditSlices('portos-default', 'react-lifecycle', { query: read })).toEqual([{ assessedAt: '2026-09-10T10:00:00.000Z', slice: 'server/services', sliceScore: 80, worstSeverity: 5 },
+      { assessedAt: '2026-09-09T10:00:00.000Z', slice: 'server/routes', sliceScore: 100, worstSeverity: 0 }]);
     expect(read.mock.calls[0][0]).toMatch(/slice IS NOT NULL/);
     expect(read.mock.calls[0][1]).toEqual(['portos-default', ['ui-lifecycle', 'react-lifecycle'], AUDIT_SLICE_HISTORY_RUNS]);
     await readRecentAuditSlices('portos-default', 'ui-runtime-bugs', { query: read });
@@ -261,10 +264,10 @@ describe('scheduled audit measurement workflow', () => {
   it('uses the newest qualifying score directly without averaging in older runs', () => {
     const now = Date.parse('2026-09-10T12:00:00Z');
     const mk = (daysAgo, score, agentId) => ({ category: 'security', agentId, assessedAt: new Date(now - daysAgo * 86400000).toISOString(),
-      report: { version: 2, category: 'security', slice: `slice-${agentId}`, sliceScore: score, worstSeverity: 1, coverage: 'broad', confidence: 'high', summary: 'x', scannedFiles: 1, totalFiles: 1 } });
-    const records = [mk(0, 90, 'a'), mk(7, 30, 'b')];
+      report: sliceReport({ category: 'security', slice: `slice-${agentId}`, sliceScore: score }) });
+    const records = [mk(0, 84, 'a'), mk(7, 40, 'b')];
     expect(summarizeAppQuality(records, now).categories.find(c => c.id === 'security')).toMatchObject({
-      score: 90, window: { runs: 1, worstSeverity: 1 },
+      score: 84, window: { runs: 1, worstSeverity: 4 },
     });
   });
 
@@ -287,9 +290,10 @@ describe('scheduled audit measurement workflow', () => {
     const day1 = { app_id: 'portos-default', category: 'security', agent_id: 'run-day1-a', assessed_at: '2026-09-09T10:00:00Z',
       slice: 'server/services', report: sliceReport({ category: 'security', slice: 'server/services', sliceScore: 55, worstSeverity: 8 }) };
     const day2a = { app_id: 'portos-default', category: 'security', agent_id: 'run-day2-a', assessed_at: '2026-09-10T09:00:00Z',
-      slice: 'server/services', report: sliceReport({ category: 'security', slice: 'server/services', sliceScore: 95, worstSeverity: 1 }) };
+      slice: 'server/services', report: sliceReport({ category: 'security', slice: 'server/services', sliceScore: 100 }) };
+    // A row an older release scored: the file and the peer still carry its 88, the page its table score.
     const day2b = { app_id: 'portos-default', category: 'security', agent_id: 'run-day2-b', assessed_at: '2026-09-10T15:00:00Z',
-      slice: 'server/lib', report: sliceReport({ category: 'security', slice: 'server/lib', sliceScore: 88, worstSeverity: 1 }) };
+      slice: 'server/lib', report: sliceReport({ category: 'security', slice: 'server/lib', sliceScore: 88, worstSeverity: 4 }) };
     const dailyRows = [day2b, day1];
     const allRows = [day2b, day2a, day1];
     const query = vi.fn(async sql => ({ rows: /rank\(\) OVER/i.test(sql) ? dailyRows : allRows }));
@@ -309,22 +313,22 @@ describe('scheduled audit measurement workflow', () => {
     const deps = { now, query, readFile, getOriginInfo, getPeers: async () => [] };
     const [enriched] = await enrichAppsWithQuality([{ id: 'portos-default', repoPath: '/repo' }], deps);
     const sec = enriched.quality.categories.find(c => c.id === 'security');
-    expect(sec).toMatchObject({ score: 88, runScore: 88, slice: 'server/lib', window: { runs: 1, worstSeverity: 1 } });
+    expect(sec).toMatchObject({ score: 84, runScore: 84, slice: 'server/lib', window: { runs: 1, worstSeverity: 4 } });
 
     const history = await getAppQualityHistory({ id: 'portos-default', repoPath: '/repo' }, 30, deps);
-    expect(history.points.at(-1)).toMatchObject({ score: 88, ratedCategories: 1, categories: { security: { score: 88, coverage: 'broad' } } });
+    expect(history.points.at(-1)).toMatchObject({ score: 84, ratedCategories: 1, categories: { security: { score: 84, coverage: 'broad' } } });
   });
 
   it('preserves same-day qualifying broad runs when followed by a partial or low-confidence run', async () => {
     const now = Date.parse('2026-09-10T16:00:00Z');
     const secBroad = { app_id: 'portos-default', category: 'security', agent_id: 'sec-broad', assessed_at: '2026-09-10T09:00:00Z',
-      slice: 'server/services', report: sliceReport({ category: 'security', slice: 'server/services', sliceScore: 90, worstSeverity: 1, confidence: 'medium' }) };
+      slice: 'server/services', report: sliceReport({ category: 'security', slice: 'server/services', sliceScore: 84, confidence: 'medium' }) };
     const secPartial = { app_id: 'portos-default', category: 'security', agent_id: 'sec-partial', assessed_at: '2026-09-10T15:00:00Z',
-      slice: 'server/lib', report: sliceReport({ category: 'security', slice: 'server/lib', sliceScore: 40, worstSeverity: 7, coverage: 'partial', scannedFiles: 10, totalFiles: 100 }) };
+      slice: 'server/lib', report: sliceReport({ category: 'security', slice: 'server/lib', sliceScore: 66, coverage: 'partial', scannedFiles: 10, totalFiles: 100 }) };
     const privBroad = { app_id: 'portos-default', category: 'privacy', agent_id: 'priv-broad', assessed_at: '2026-09-10T09:00:00Z',
-      slice: null, report: report({ category: 'privacy', score: 90, worstSeverity: 1 }) };
+      slice: null, report: report({ category: 'privacy', score: 84 }) };
     const privLow = { app_id: 'portos-default', category: 'privacy', agent_id: 'priv-low', assessed_at: '2026-09-10T15:00:00Z',
-      slice: null, report: report({ category: 'privacy', score: 30, worstSeverity: 6, confidence: 'low' }) };
+      slice: null, report: report({ category: 'privacy', score: 74, confidence: 'low' }) };
     const rows = [secPartial, secBroad, privLow, privBroad];
     const query = vi.fn(async sql => ({ rows: /rank\(\) OVER/i.test(sql) ? [secBroad, privBroad] : rows }));
     const getOriginInfo = async () => ({ host: 'github.com', fullName: 'owner/app' });
@@ -334,22 +338,22 @@ describe('scheduled audit measurement workflow', () => {
     const deps = { now, query, readFile: async () => snapshotFile, getOriginInfo, getPeers: async () => [] };
 
     const [enriched] = await enrichAppsWithQuality([{ id: 'portos-default', repoPath: '/repo' }], deps);
-    expect(enriched.quality).toMatchObject({ score: 90, ratedCategories: 2 });
+    expect(enriched.quality).toMatchObject({ score: 84, ratedCategories: 2 });
     expect(enriched.quality.categories.find(c => c.id === 'security')).toMatchObject({
-      score: 90, runScore: 40, coverage: 'partial', worstSeverity: 7, slice: 'server/lib', agentId: 'sec-partial',
-      window: { runs: 1, worstSeverity: 1, coverage: 'broad', confidence: 'medium' },
+      score: 84, runScore: 66, coverage: 'partial', worstSeverity: 7, slice: 'server/lib', agentId: 'sec-partial',
+      window: { runs: 1, worstSeverity: 4, coverage: 'broad', confidence: 'medium' },
     });
     expect(enriched.quality.categories.find(c => c.id === 'privacy')).toMatchObject({
-      score: 90, runScore: 30, coverage: 'broad', confidence: 'low', worstSeverity: 6, agentId: 'priv-low',
-      window: { runs: 1, worstSeverity: 1, coverage: 'broad', confidence: 'high' },
+      score: 84, runScore: 74, coverage: 'broad', confidence: 'low', worstSeverity: 6, agentId: 'priv-low',
+      window: { runs: 1, worstSeverity: 4, coverage: 'broad', confidence: 'high' },
     });
 
     const history = await getAppQualityHistory({ id: 'portos-default', repoPath: '/repo' }, 30, deps);
     expect(history.points.at(-1)).toMatchObject({
-      score: 90, ratedCategories: 2,
+      score: 84, ratedCategories: 2,
       categories: {
-        security: { score: 90, coverage: 'broad', confidence: 'medium' },
-        privacy: { score: 90, coverage: 'broad', confidence: 'high' },
+        security: { score: 84, coverage: 'broad', confidence: 'medium' },
+        privacy: { score: 84, coverage: 'broad', confidence: 'high' },
       },
     });
   });
@@ -359,23 +363,23 @@ describe('scheduled audit measurement workflow', () => {
     const daysAgo = n => new Date(now - n * 86400000).toISOString();
     const v2Run = (n, slice, sliceScore, extra = {}) => ({
       category: 'security', agentId: `run-${n}`, assessedAt: daysAgo(n),
-      report: sliceReport({ category: 'security', slice, sliceScore, worstSeverity: 2, ...extra }),
+      report: sliceReport({ category: 'security', slice, sliceScore, ...extra }),
     });
     const records = [
       // Partial re-audit does NOT displace the newest qualifying run.
-      v2Run(0, 'server/services/auth, server/lib/db.js', 95, { coverage: 'partial' }),
+      v2Run(0, 'server/services/auth, server/lib/db.js', 100, { coverage: 'partial' }),
       // Newest qualifying run decides the category score directly.
-      v2Run(1, '  Server/Lib/Db.js , server/services/auth  ', 90),
+      v2Run(1, '  Server/Lib/Db.js , server/services/auth  ', 84),
       // Older runs and older imported rows do not average into the score.
-      v2Run(2, 'client/src/pages', 86),
-      v2Run(3, 'server/services/auth, server/lib/db.js', 40, { worstSeverity: 8 }),
-      { category: 'security', agentId: 'peer-1', sourcePeerId: 'peer-a', assessedAt: daysAgo(4), report: report({ category: 'security', score: 88, worstSeverity: 2 }) },
-      { category: 'security', sourcePeerName: 'Release snapshot', assessedAt: daysAgo(5), report: report({ category: 'security', score: 84, worstSeverity: 2 }) },
-      { category: 'security', assessedAt: daysAgo(7), report: report({ category: 'security', score: 84, worstSeverity: 2 }) },
+      v2Run(2, 'client/src/pages', 80),
+      v2Run(3, 'server/services/auth, server/lib/db.js', 58),
+      { category: 'security', agentId: 'peer-1', sourcePeerId: 'peer-a', assessedAt: daysAgo(4), report: report({ category: 'security', score: 74 }) },
+      { category: 'security', sourcePeerName: 'Release snapshot', assessedAt: daysAgo(5), report: report({ category: 'security', score: 100 }) },
+      { category: 'security', assessedAt: daysAgo(7), report: report({ category: 'security', score: 100 }) },
     ];
     const row = summarizeAppQuality(records, now).categories.find(c => c.id === 'security');
-    expect(row.window).toEqual({ runs: 1, worstSeverity: 2, coverage: 'broad', confidence: 'high' });
-    expect(row.score).toBe(90);
+    expect(row.window).toEqual({ runs: 1, score: 84, assessedAt: daysAgo(1), worstSeverity: 4, coverage: 'broad', confidence: 'high' });
+    expect(row.score).toBe(84);
   });
 
   it.each([
@@ -387,35 +391,35 @@ describe('scheduled audit measurement workflow', () => {
   ])('lets strictly newer imported evidence lead the same-day score (%j, %s)', (source, importedAt, leads) => {
     const now = Date.parse('2026-09-10T16:00:00Z');
     const local = { category: 'security', assessedAt: '2026-09-10T10:00:00Z',
-      report: sliceReport({ category: 'security', sliceScore: 92, worstSeverity: 1 }) };
+      report: sliceReport({ category: 'security', sliceScore: 100 }) };
     const imported = { category: 'security', assessedAt: importedAt,
-      report: report({ category: 'security', score: 50 }), ...source };
+      report: report({ category: 'security', score: 58 }), ...source };
     const daily = dailyQualityRecords([local, imported]);
     const latest = leads ? imported : local;
-    const expectedScore = leads ? 50 : 92;
+    const expectedScore = leads ? 58 : 100;
     expect(summarizeAppQuality(daily, now).categories.find(c => c.id === 'security'))
       .toMatchObject({ assessedAt: latest.assessedAt, runScore: expectedScore,
         sourcePeerId: latest.sourcePeerId ?? null, sourcePeerName: latest.sourcePeerName ?? null,
-        score: expectedScore, window: { runs: 1, worstSeverity: leads ? 8 : 1 } });
+        score: expectedScore, window: { runs: 1, worstSeverity: leads ? 8 : 3 } });
     expect(buildAppQualityHistory(daily, 1, now).points[0].categories.security.score).toBe(expectedScore);
 
     // A partial local scan cannot displace a qualifying imported run.
     const partial = { ...local, report: { ...local.report, coverage: 'partial', scannedFiles: 50 } };
     expect(summarizeAppQuality(dailyQualityRecords([partial, imported]), now).categories.find(c => c.id === 'security'))
-      .toMatchObject({ score: 50, window: { runs: 1, worstSeverity: 8 } });
+      .toMatchObject({ score: 58, window: { runs: 1, worstSeverity: 8 } });
   });
 
   it('uses newer imported evidence on another UTC day until a qualifying local re-audit replaces it', () => {
     const now = Date.parse('2026-09-12T16:00:00Z');
     const local = { category: 'security', assessedAt: '2026-09-10T10:00:00Z',
-      report: sliceReport({ category: 'security', sliceScore: 92, worstSeverity: 1 }) };
+      report: sliceReport({ category: 'security', sliceScore: 84 }) };
     const peer = { category: 'security', assessedAt: '2026-09-11T11:00:00Z',
-      sourcePeerId: 'peer-a', report: report({ category: 'security', score: 50 }) };
-    const fixed = { ...local, assessedAt: '2026-09-12T12:00:00Z', report: { ...local.report, sliceScore: 95 } };
+      sourcePeerId: 'peer-a', report: report({ category: 'security', score: 58 }) };
+    const fixed = { ...local, assessedAt: '2026-09-12T12:00:00Z', report: sliceReport({ category: 'security', sliceScore: 100 }) };
     expect(summarizeAppQuality([local, peer], now).categories.find(c => c.id === 'security'))
-      .toMatchObject({ score: 50, window: { runs: 1, worstSeverity: 8 } });
+      .toMatchObject({ score: 58, window: { runs: 1, worstSeverity: 8 } });
     expect(summarizeAppQuality([local, peer, fixed], now).categories.find(c => c.id === 'security'))
-      .toMatchObject({ score: 95, window: { runs: 1, worstSeverity: 1 } });
+      .toMatchObject({ score: 100, window: { runs: 1, worstSeverity: 3 } });
   });
 
   it('isolates consolidated domain scores from pre-consolidation legacy member runs while preserving member history and legacy-only repos', () => {
@@ -423,40 +427,40 @@ describe('scheduled audit measurement workflow', () => {
     const daysAgo = n => new Date(now - n * 86400000).toISOString();
     const mk = (category, n, score, slice, overrides = {}) => ({
       category, agentId: `${category}-${n}`, assessedAt: daysAgo(n),
-      report: sliceReport({ category, slice, sliceScore: score, worstSeverity: 2, ...overrides }),
+      report: sliceReport({ category, slice, sliceScore: score, ...overrides }),
     });
 
     // Domain has a fresh qualifying native run at day 3; older legacy member runs (days 5, 10)
     // are retired, while a newer legacy member run (day 1) stays eligible and leads directly.
     const mixed = [
-      mk('app-bugs', 1, 86, 'server/routes'),
-      mk('ui-runtime-bugs', 3, 90, 'server/services'),
-      mk('app-bugs', 5, 45, 'server/lib', { worstSeverity: 8 }),
-      mk('ui-lifecycle', 10, 50, 'client/src/hooks', { worstSeverity: 7 }),
+      mk('app-bugs', 1, 84, 'server/routes'),
+      mk('ui-runtime-bugs', 3, 100, 'server/services'),
+      mk('app-bugs', 5, 58, 'server/lib'),
+      mk('ui-lifecycle', 10, 66, 'client/src/hooks'),
     ];
     const mixedRow = summarizeAppQuality(mixed, now).categories.find(c => c.id === 'ui-runtime-bugs');
-    expect(mixedRow.window).toEqual({ runs: 1, worstSeverity: 2, coverage: 'broad', confidence: 'high' });
-    expect(mixedRow.score).toBe(86);
+    expect(mixedRow.window).toEqual({ runs: 1, score: 84, assessedAt: daysAgo(1), worstSeverity: 4, coverage: 'broad', confidence: 'high' });
+    expect(mixedRow.score).toBe(84);
     // UI member history still surfaces the retired legacy member runs.
-    expect(mixedRow.members.find(m => m.id === 'ui-lifecycle')).toMatchObject({ score: 50, stale: false });
-    expect(mixedRow.members.find(m => m.id === 'app-bugs')).toMatchObject({ score: 86, stale: false });
+    expect(mixedRow.members.find(m => m.id === 'ui-lifecycle')).toMatchObject({ score: 66, stale: false });
+    expect(mixedRow.members.find(m => m.id === 'app-bugs')).toMatchObject({ score: 84, stale: false });
 
     // Legacy-only repo (and a partial/unqualified native run) uses the newest qualifying legacy member run.
     const legacyOnly = [
-      mk('ui-runtime-bugs', 1, 92, 'server/services', { coverage: 'partial' }),
-      mk('app-bugs', 5, 60, 'server/lib'),
-      mk('ui-lifecycle', 8, 70, 'client/src/hooks'),
+      mk('ui-runtime-bugs', 1, 100, 'server/services', { coverage: 'partial' }),
+      mk('app-bugs', 5, 66, 'server/lib'),
+      mk('ui-lifecycle', 8, 74, 'client/src/hooks'),
     ];
     const legacyRow = summarizeAppQuality(legacyOnly, now).categories.find(c => c.id === 'ui-runtime-bugs');
     expect(legacyRow.window.runs).toBe(1);
-    expect(legacyRow.score).toBe(60);
+    expect(legacyRow.score).toBe(66);
   });
 
   it('selects local slice columns for superseding without leaking slice through federation v1 or .quality.json v3', async () => {
     const now = Date.parse('2026-09-10T12:00:00Z');
     const dbRows = [
       { app_id: 'portos-default', category: 'security', agent_id: 'new-run', assessed_at: '2026-09-10T10:00:00Z',
-        slice: 'server/services/auth', report: report({ category: 'security', score: 90, worstSeverity: 1 }) },
+        slice: 'server/services/auth', report: report({ category: 'security', score: 84 }) },
       { app_id: 'portos-default', category: 'security', agent_id: 'old-run', assessed_at: '2026-09-05T10:00:00Z',
         slice: 'Server/Services/Auth', report: report({ category: 'security', score: 40, worstSeverity: 8 }) },
     ];
@@ -466,7 +470,7 @@ describe('scheduled audit measurement workflow', () => {
     });
     expect(query.mock.calls[0][0]).toMatch(/SELECT [^\n]*measurement\.report, measurement\.slice/);
     expect(query.mock.calls[0][0]).toMatch(/SELECT app_id, category, agent_id, assessed_at,\s+row_number\(\)/);
-    expect(enriched.quality.categories.find(c => c.id === 'security')).toMatchObject({ score: 90, window: { runs: 1, worstSeverity: 1 } });
+    expect(enriched.quality.categories.find(c => c.id === 'security')).toMatchObject({ score: 84, window: { runs: 1, worstSeverity: 4 } });
 
     const localRecords = await readQualityRecords('portos-default', 30, now, { query });
     expect(query.mock.calls[1][0]).toMatch(/SELECT category, agent_id, assessed_at, report, slice/);
@@ -484,7 +488,7 @@ describe('scheduled audit measurement workflow', () => {
     expect(compactV3).not.toMatch(/slice|server\/services\/auth/i);
   });
 
-  it('calibrates audit instructions for whole-slice scoring and below-target re-verification', () => {
+  it('asks for severities instead of a score, and re-verifies a slice with an open finding first', () => {
     const instructions = auditQualityInstructions('code-quality');
     expect(instructions).toContain(`Check \`audit-slice-history\` FIRST for any slice that scored below ${QUALITY_HEALTHY_THRESHOLD} whose filed issues or fix PRs have landed in the checkout`);
     // A re-check that searched the slice again found something every time, and no slice ever passed the target.
@@ -496,14 +500,12 @@ describe('scheduled audit measurement workflow', () => {
     expect(instructions).toContain('That does not lower permanent data loss, a leak of private data or unauthorized access to the host');
     expect(instructions).toContain('still complete the cheap Step 1 signal scan so the run qualifies as `broad` and supersedes the older slice');
     expect(instructions).toContain('Scope a new rotation to a cohesive feature or subsystem slice');
-    expect(instructions).toContain('A finding that led you to choose the slice is only one part of that evidence.');
-    expect(instructions).toContain('For a clean slice with worstSeverity 0, score 90–95.');
-    expect(instructions).toContain('75–84: Mostly healthy — localized moderate defects or unnecessary complexity/over-engineering in secondary paths');
-    expect(instructions).toContain('40–59: Systemic or recurring defects across core workflows');
-    expect(instructions).toContain('0–39: Severe core workflow breakage, data loss, or verified reachable exploits');
-    expect(instructions).toContain('Score the whole reviewed slice proportionally');
-    expect(instructions).toContain('The pragmatic target band is 85–95. Avoid speculative hardening');
-    expect(instructions).toContain('Incoming scores are calibrated against severity ceilings');
+    expect(instructions).toContain('report its verified defects and do not choose a score');
+    expect(instructions).toContain('0–3 → 100, 4 → 84, 5 → 80, 6 → 74, 7 → 66, 8 → 58, 9–10 → 40');
+    expect(instructions).toContain('speculative hardening, defensive layers, micro-optimizations and extra abstractions earn nothing');
+    expect(instructions).toContain('Severity 1 to 3 is polish: put such findings in one checklist issue at most, never in one issue each, and do not count them.');
+    expect(instructions).toContain('<!-- portos-audit:code-quality:polish -->');
+    expect(instructions).not.toMatch(/0–100|85–95|ceiling|calibrated/);
     expect(instructions).toContain('postFixSliceScore');
     expect(auditQualityInstructions('security')).toContain('host-local or conditional defense-in-depth gaps without a direct exploit path are severity 3–5');
     expect(auditQualityInstructions('privacy')).toContain('Privacy calibration:');
@@ -514,22 +516,21 @@ describe('scheduled audit measurement workflow', () => {
     expect(auditQualityInstructions('infrastructure-environment')).toContain('Testing strategy check:');
   });
 
-  it('retains postFixSliceScore only on verified fix-mode deliveries and projects it across summary, slice history, and federation', async () => {
+  it('counts a verified fix delivery with nothing left open as 100 in the summary, slice history and federation', async () => {
     const query = vi.fn().mockResolvedValue({ rows: [] });
     const ensureSchema = vi.fn();
     const fixReport = sliceReport({
       category: 'security', slice: 'server/services/voice', sliceScore: 66, worstSeverity: 7,
-      postFixSliceScore: 91, postFixWorstSeverity: 1,
+      postFixSliceScore: 100, postFixWorstSeverity: 1,
     });
     const runBase = { taskType: 'security', agentId: 'agent-fix', workspacePath: '/repo', success: true, assessedAt };
 
-    // 1. Authorized audit-and-fix run (fileIssues: false, default merge-on-green) keeps post-fix fields,
-    // calibrated to the 85 self-reported ceiling until an independent re-audit verifies 90–95.
+    // 1. Authorized audit-and-fix run (fileIssues: false, default merge-on-green) keeps the post-fix fields as sent.
     expect(await recordAuditQuality({
       ...runBase, task: { metadata: { app: 'portos-default', fileIssues: false } },
     }, { readFile: async () => sentinel(fixReport), query, ensureSchema })).toBe(true);
     const storedFix = JSON.parse(query.mock.calls[0][1][4]);
-    expect(storedFix).toMatchObject({ sliceScore: 66, worstSeverity: 7, postFixSliceScore: 85, postFixWorstSeverity: 1 });
+    expect(storedFix).toMatchObject({ sliceScore: 66, worstSeverity: 7, postFixSliceScore: 100, postFixWorstSeverity: 1 });
 
     // 2. File-issues mode strips postFixSliceScore/postFixWorstSeverity so pre-fix score stands.
     expect(await recordAuditQuality({
@@ -547,51 +548,123 @@ describe('scheduled audit measurement workflow', () => {
     const storedLeave = JSON.parse(query.mock.calls[2][1][4]);
     expect(storedLeave).not.toHaveProperty('postFixSliceScore');
 
-    // 4. Summary, numeric v1 federation projection, and slice history all use the calibrated post-fix values.
+    // 4. Summary, numeric v1 federation projection, and slice history all use the post-fix values.
     const now = Date.parse('2026-09-10T12:00:00Z');
     const summary = summarizeAppQuality([{ category: 'security', agentId: 'agent-fix', assessedAt: '2026-09-10T10:00:00Z', report: storedFix }], now);
     expect(summary.categories.find(c => c.id === 'security')).toMatchObject({
-      score: 85, runScore: 85, worstSeverity: 1, window: { runs: 1, worstSeverity: 1 },
+      score: 100, runScore: 100, worstSeverity: 1, window: { runs: 1, worstSeverity: 1 },
     });
-    expect(numericQualityReport(storedFix)).toMatchObject({ version: 1, score: 85, worstSeverity: 1 });
+    expect(numericQualityReport(storedFix)).toMatchObject({ version: 1, score: 100, worstSeverity: 1 });
     const slices = await readRecentAuditSlices('portos-default', 'security', {
       query: vi.fn().mockResolvedValue({ rows: [{ assessed_at: '2026-09-10T10:00:00Z', slice: 'server/services/voice', report: storedFix }] }),
     });
-    expect(slices).toEqual([{ assessedAt: '2026-09-10T10:00:00.000Z', slice: 'server/services/voice', sliceScore: 85, worstSeverity: 1 }]);
+    expect(slices).toEqual([{ assessedAt: '2026-09-10T10:00:00.000Z', slice: 'server/services/voice', sliceScore: 100, worstSeverity: 1 }]);
     // 5. Rejects a v2 report that supplies postFixSliceScore without a pre-fix sliceScore.
     expect(parseAuditQualityReport(`QUALITY_AUDIT_JSON: ${JSON.stringify(sliceReport({
       category: 'security', sliceScore: null, postFixSliceScore: 90,
     }))}`, 'security')).toBeNull();
-    // 6. Incoming reports are calibrated against severity ceilings so high-severity findings cannot inflate to target-met.
-    expect(parseAuditQualityReport(sentinel(sliceReport({ category: 'security', sliceScore: 98, worstSeverity: 0 })), 'security')?.sliceScore).toBe(95);
-    expect(parseAuditQualityReport(sentinel(sliceReport({ category: 'security', sliceScore: 92, worstSeverity: 5 })), 'security')?.sliceScore).toBe(82);
-    expect(parseAuditQualityReport(sentinel(sliceReport({ category: 'security', sliceScore: 86, worstSeverity: 8 })), 'security')?.sliceScore).toBe(68);
-    expect(parseAuditQualityReport(sentinel(sliceReport({ category: 'security', sliceScore: 70, worstSeverity: 9 })), 'security')?.sliceScore).toBe(45);
-    expect(parseAuditQualityReport(sentinel(sliceReport({ category: 'security', sliceScore: 60, worstSeverity: 7, postFixSliceScore: 88, postFixWorstSeverity: 5 })), 'security')?.postFixSliceScore).toBe(82);
+    // 6. A fix run that left something open, or did not say what it left, is not clean.
+    const leftOpen = report => summarizeAppQuality([{ category: 'security', assessedAt: '2026-09-10T10:00:00Z', report }], now).score;
+    expect(leftOpen({ ...storedFix, postFixWorstSeverity: 5 })).toBe(80);
+    const { postFixSliceScore: _score, postFixWorstSeverity: _severity, ...unsaid } = storedFix;
+    expect(leftOpen(unsaid)).toBe(66);
+  });
+
+  // The owner's rule: 100 means that no verified defect is open. Nothing else moves the number.
+  describe('100 means nothing open', () => {
+    const now = Date.parse('2026-09-10T12:00:00Z');
+    const scannedAt = '2026-09-08T09:00:00Z';
+    const scanned = (category, worstSeverity, extra = {}) => ({ app_id: 'app', category, agent_id: `${category}-run`, assessed_at: scannedAt,
+      slice: null, report: sliceReport({ category, worstSeverity, ...extra }) });
+    const issue = (number, overrides = {}) => ({ number, title: `Finding ${number}`, labels: ['plan', 'security'],
+      createdAt: '2026-09-08T09:30:00Z', closedAt: null, state: 'open', stateReason: null, url: null, linkedPullRequests: [], paths: [], keys: [], reverts: [], ...overrides });
+    const closed = { state: 'closed', stateReason: 'COMPLETED', closedAt: '2026-09-09T15:00:00Z' };
+    const read = async (rows, tracker, app = { id: 'app' }) => {
+      const readLaneIssues = vi.fn(tracker);
+      const [{ quality }] = await enrichAppsWithQuality([app], { now, query: async () => ({ rows }),
+        getPeers: async () => [], readFile: async () => null, readLaneIssues });
+      return { quality, security: quality.categories.find(c => c.id === 'security'), readLaneIssues };
+    };
+    const tracked = issues => async () => ({ ok: true, fetchedAt: '2026-09-10T11:50:00Z', truncated: false, partial: [], issues });
+
+    it('keeps the score while one finding is open, and returns it to 100 when the last one closes, with no new scan', async () => {
+      const rows = [scanned('security', 6), scanned('privacy', 0)];
+      const open = await read(rows, tracked([issue(1, closed), issue(2)]));
+      expect(open.security).toMatchObject({ score: 74, findings: { status: 'open', open: 1 }, window: { score: 74 } });
+      expect(open.quality.score).toBe(87);
+      expect(open.readLaneIssues).toHaveBeenCalledExactlyOnceWith({ id: 'app' }, { after: Date.parse(scannedAt) });
+
+      const fixed = await read(rows, tracked([issue(1, closed), issue(2, { ...closed, closedAt: '2026-09-10T08:00:00Z' })]));
+      expect(fixed.security).toMatchObject({ score: 100, findings: { status: 'fixed', fixedAt: '2026-09-10T08:00:00.000Z' }, window: { score: 74 } });
+      expect(fixed.quality.score).toBe(100);
+    });
+
+    it('does not lower the score for a rejected finding, for polish, or for another lane\'s issue', async () => {
+      const { security } = await read([scanned('security', 6)], tracked([
+        issue(1, { ...closed, stateReason: 'NOT_PLANNED' }),
+        issue(2, { keys: ['security:polish'] }),
+        issue(3, { labels: ['plan', 'privacy'] }),
+      ]));
+      expect(security).toMatchObject({ score: 100, findings: { status: 'fixed' } });
+      // Found, but not verified: the scan reports no severity for it, and no category loses a point.
+      const unverified = await read([scanned('security', 0), scanned('privacy', 3)], tracked([issue(4)]));
+      expect(unverified.quality.score).toBe(100);
+      expect(unverified.readLaneIssues).not.toHaveBeenCalled();
+    });
+
+    it('keeps the score and says so when the tracker cannot be read', async () => {
+      for (const tracker of [async () => ({ ok: false, reason: 'issues' }), async () => { throw new Error('offline'); }]) {
+        const { quality, security } = await read([scanned('security', 6)], tracker);
+        expect(security).toMatchObject({ score: 74, findings: { status: 'unknown' } });
+        expect(quality.score).toBe(74);
+      }
+    });
+
+    it('reads rows stored by an older release, and a new clean row, by the same table in the summary and the history', async () => {
+      const older = { app_id: 'app', category: 'security', agent_id: 'older', assessed_at: '2026-09-01T09:00:00Z', slice: null,
+        report: report({ category: 'security', score: 92, worstSeverity: 0 }) };
+      const rows = [older, scanned('privacy', 0, { sliceScore: 100 })];
+      const { quality } = await read(rows, tracked([]));
+      expect(quality.score).toBe(100);
+      expect(quality.categories.filter(c => c.score !== null).map(c => c.score)).toEqual([100, 100]);
+      const { points } = await getAppQualityHistory({ id: 'app' }, 30, { now, query: async () => ({ rows }), getPeers: async () => [], readFile: async () => null });
+      expect([...new Set(points.filter(p => p.score !== null).map(p => p.score))]).toEqual([100]);
+      // A row that never carried a severity keeps the score it was stored with.
+      expect(qualityScore({ version: 1, score: 71 })).toBe(71);
+    });
+
+    it('sends an older install the report and the sync row it already reads', () => {
+      const clean = sliceReport({ category: 'security', sliceScore: 100, worstSeverity: 0 });
+      // The strict report shape of an older install, which refuses any field it does not know.
+      expect(Object.keys(parseAuditQualityReport(sentinel(clean), 'security')).sort()).toEqual(['category', 'confidence', 'coverage',
+        'scannedFiles', 'slice', 'sliceScore', 'summary', 'totalFiles', 'version', 'worstSeverity']);
+      expect(numericQualityReport(clean)).toEqual({ version: 1, category: 'security', score: 100, worstSeverity: 0,
+        coverage: 'broad', confidence: 'high', scannedFiles: 100, totalFiles: 100 });
+    });
   });
 
   it('retains both same-day profile scores across snapshot serialization and counts their domain once', () => {
     const timestamp = '2026-09-10T10:00:00Z';
     const rows = ['better-complexity', 'simplify'].map((category, index) =>
-      ({ category, assessedAt: timestamp, report: report({ category, score: index ? 80 : 20 }) }));
+      ({ category, assessedAt: timestamp, report: report({ category, score: index ? 80 : 40 }) }));
     const saved = classifyQualitySnapshot(serializeQualitySnapshot('a'.repeat(64),
       rows.map(row => ({ ...row.report, assessedAt: timestamp }))));
-    expect(saved.records.map(row => [row.category, row.score]).sort()).toEqual([['better-complexity', 20], ['simplify', 80]]);
+    expect(saved.records.map(row => [row.category, row.score]).sort()).toEqual([['better-complexity', 40], ['simplify', 80]]);
     const history = buildAppQualityHistory(rows, 1, Date.parse(timestamp));
     expect(history.points[0]).toMatchObject({ score: 80, ratedCategories: 1, categories: {
-      'better-complexity': { score: 20 }, simplify: { score: 80 }, 'code-simplification': { score: 80 },
+      'better-complexity': { score: 40 }, simplify: { score: 80 }, 'code-simplification': { score: 80 },
     } });
   });
 
   it('names every legacy series a consolidated domain row folds in, measured or not', () => {
     const now = Date.parse('2026-09-10T12:00:00Z');
     const rows = [
-      ['ux', 70, '2026-09-10T09:00:00Z'], ['ux', 50, '2026-09-09T09:00:00Z'],
-      ['design', 90, '2026-07-01T09:00:00Z'], ['design-usability', 80, '2026-09-10T10:00:00Z'],
+      ['ux', 74, '2026-09-10T09:00:00Z'], ['ux', 58, '2026-09-09T09:00:00Z'],
+      ['design', 84, '2026-07-01T09:00:00Z'], ['design-usability', 80, '2026-09-10T10:00:00Z'],
     ].map(([category, score, at]) => ({ category, assessedAt: at, report: report({ category, score }) }));
     const row = summarizeAppQuality(rows, now).categories.find(c => c.id === 'design-usability');
     expect(row.members.map(({ id, score, stale }) => [id, score, stale])).toEqual([
-      ['design-usability', 80, false], ['design', 90, true], ['ux', 70, false], ['mobile-responsive', null, false],
+      ['design-usability', 80, false], ['design', 84, true], ['ux', 74, false], ['mobile-responsive', null, false],
     ]);
     expect(row.members.find(m => m.id === 'ux').label).toBe('UX');
     expect(summarizeAppQuality(rows, now).categories.find(c => c.id === 'security')).not.toHaveProperty('members');
@@ -600,7 +673,7 @@ describe('scheduled audit measurement workflow', () => {
   it('selects the same numeric winner for local and published records at an exact timestamp tie', () => {
     const at = '2026-09-10T10:00:00.000Z';
     const a = { category: 'security', assessedAt: at, agentId: 'a', report: report({ category: 'security', score: 40 }) };
-    const b = { category: 'security', assessedAt: at, agentId: 'z', report: report({ category: 'security', score: 90 }) };
+    const b = { category: 'security', assessedAt: at, agentId: 'z', report: report({ category: 'security', score: 84 }) };
     const compact = serializeQualitySnapshot('a'.repeat(64), [a, b].map(({ assessedAt, report: value }) => ({ ...value, assessedAt })));
     const saved = classifyQualitySnapshot(compact).records[0];
     const release = { category: saved.category, assessedAt: saved.assessedAt, sourcePeerName: 'Release snapshot',
@@ -627,10 +700,10 @@ describe('scheduled audit measurement workflow', () => {
   it('shows retired numeric history separately from the active overall score', () => {
     const now = Date.parse('2026-09-10T12:00:00Z');
     const active = { category: 'security', assessedAt: '2026-09-10T10:00:00Z', report: report({ category: 'security', score: 80 }) };
-    const retired = { category: 'retired-audit', assessedAt: '2026-09-10T09:00:00Z', report: report({ category: 'retired-audit', score: 20 }) };
+    const retired = { category: 'retired-audit', assessedAt: '2026-09-10T09:00:00Z', report: report({ category: 'retired-audit', score: 40 }) };
     const history = buildAppQualityHistory([active, retired], 1, now);
     expect(history.additionalCategories).toEqual([{ id: 'retired-audit', label: 'Retired audit' }]);
-    expect(history.points[0]).toMatchObject({ score: 80, ratedCategories: 1, categories: { 'retired-audit': { score: 20 } } });
+    expect(history.points[0]).toMatchObject({ score: 80, ratedCategories: 1, categories: { 'retired-audit': { score: 40 } } });
   });
 
   it.each([
@@ -648,7 +721,7 @@ describe('scheduled audit measurement workflow', () => {
     const stored = JSON.parse(query.mock.calls[0][1][4]);
     expect(stored).toEqual({ ...evidence, coverage });
     const summary = summarizeAppQuality([{ category: run.taskType, report: stored, assessedAt }], Date.parse(assessedAt));
-    expect(summary).toMatchObject(coverage === 'broad' ? { score: 35, ratedCategories: 1 } : { score: null, ratedCategories: 0 });
+    expect(summary).toMatchObject(coverage === 'broad' ? { score: 58, ratedCategories: 1 } : { score: null, ratedCategories: 0 });
     expect(summary.categories.find(category => category.id === 'code-simplification'))
       .toMatchObject({ coverage, scannedFiles, totalFiles });
     expect(numericQualityReport(stored)).toMatchObject({
@@ -666,7 +739,7 @@ describe('scheduled audit measurement workflow', () => {
   it('excludes stale, partial, low-confidence and inapplicable assessments while retaining their breakdown', () => {
     const now = Date.now();
     const records = [
-      ['better-complexity', 0, 'broad', 'high', now],
+      ['better-complexity', 40, 'broad', 'high', now],
       ['code-quality', 80, 'broad', 'medium', now],
       ['security', 100, 'partial', 'high', now],
       ['ux', 100, 'broad', 'high', now - AUDIT_FRESHNESS_MS - 1],
@@ -674,7 +747,7 @@ describe('scheduled audit measurement workflow', () => {
       ['performance', 100, 'broad', 'low', now],
     ].map(([category, score, coverage, confidence, date]) => ({ category, report: report({ category, score, coverage, confidence }), assessedAt: new Date(date).toISOString() }));
     const quality = summarizeAppQuality(records, now);
-    expect(quality).toMatchObject({ score: 40, ratedCategories: 2, totalCategories: Object.keys(AUDIT_DEFINITIONS).length });
+    expect(quality).toMatchObject({ score: 60, ratedCategories: 2, totalCategories: Object.keys(AUDIT_DEFINITIONS).length });
     expect(quality.categories.find(c => c.id === 'design-usability')).toMatchObject({ score: 100, stale: true });
     expect(summarizeAppQuality().score).toBeNull();
   });
@@ -686,7 +759,7 @@ describe('scheduled audit measurement workflow', () => {
     const records = [
       ['code-quality', 80, 'broad', 'high'],
       ['privacy', null, 'not-applicable', 'low'],
-      ['mobile-responsive', 60, 'broad', 'high'],
+      ['mobile-responsive', 58, 'broad', 'high'],
     ].map(([category, score, coverage, confidence]) => ({ category, report: report({ category, score, coverage, confidence }), assessedAt: new Date(now).toISOString() }));
     const quality = summarizeAppQuality(records, now, { inapplicable: { accessibility: 'no user interface found', 'design-usability': 'no user interface found' } });
     const byId = Object.fromEntries(quality.categories.map(c => [c.id, c]));
@@ -695,7 +768,7 @@ describe('scheduled audit measurement workflow', () => {
     // Detected as UI-less, but a fresh broad assessment exists: it counts.
     expect(byId['design-usability']).toMatchObject({ applicable: true, inapplicableReason: null });
     expect(quality.applicableCategories).toBe(Object.keys(AUDIT_DEFINITIONS).length - 2);
-    expect(quality.score).toBe(70);
+    expect(quality.score).toBe(69);
   });
 
   it('surfaces previously stored lifecycle scores under the renamed category', () => {
@@ -703,13 +776,13 @@ describe('scheduled audit measurement workflow', () => {
     const legacy = {
       category: 'react-lifecycle',
       assessedAt: new Date(now).toISOString(),
-      report: report({ category: 'react-lifecycle', score: 73 }),
+      report: report({ category: 'react-lifecycle', score: 74 }),
     };
 
     expect(summarizeAppQuality([legacy], now).categories.find(category => category.id === 'ui-runtime-bugs'))
-      .toMatchObject({ score: 73, coverage: 'broad', stale: false });
+      .toMatchObject({ score: 74, coverage: 'broad', stale: false });
     expect(buildAppQualityHistory([legacy], 1, now).points.at(-1).categories['ui-lifecycle'])
-      .toMatchObject({ score: 73, coverage: 'broad', confidence: 'high' });
+      .toMatchObject({ score: 74, coverage: 'broad', confidence: 'high' });
   });
 
   it('makes database unavailability explicit without failing app management', async () => {
@@ -772,13 +845,13 @@ describe('scheduled audit measurement workflow', () => {
     ];
     const dbRows = [
       { app_id: 'app-beta', category: 'privacy', agent_id: 'b-1', assessed_at: '2026-09-09T10:00:00Z',
-        slice: 'server/routes', report: sliceReport({ category: 'privacy', slice: 'server/routes', sliceScore: 72, worstSeverity: 4 }) },
+        slice: 'server/routes', report: sliceReport({ category: 'privacy', slice: 'server/routes', sliceScore: 84 }) },
       { app_id: 'app-alpha', category: 'security', agent_id: 'a-1', assessed_at: '2026-09-08T10:00:00Z',
-        slice: 'server/services', report: sliceReport({ category: 'security', slice: 'server/services', sliceScore: 60, worstSeverity: 6 }) },
+        slice: 'server/services', report: sliceReport({ category: 'security', slice: 'server/services', sliceScore: 74 }) },
       { app_id: 'app-alpha', category: 'security', agent_id: 'a-2', assessed_at: '2026-09-10T10:00:00Z',
-        slice: 'server/lib', report: sliceReport({ category: 'security', slice: 'server/lib', sliceScore: 90, worstSeverity: 1 }) },
+        slice: 'server/lib', report: sliceReport({ category: 'security', slice: 'server/lib', sliceScore: 84 }) },
       { app_id: 'app-beta', category: 'security', agent_id: 'b-2', assessed_at: '2026-09-10T08:00:00Z',
-        slice: 'server/auth', report: sliceReport({ category: 'security', slice: 'server/auth', sliceScore: 84, worstSeverity: 2 }) },
+        slice: 'server/auth', report: sliceReport({ category: 'security', slice: 'server/auth', sliceScore: 66 }) },
     ];
     const deps = {
       now,
@@ -797,8 +870,8 @@ describe('scheduled audit measurement workflow', () => {
     }));
 
     expect(batched).toEqual(individual);
-    expect(batched[0].quality).toMatchObject({ score: 90, ratedCategories: 1 });
-    expect(batched[1].quality).toMatchObject({ score: 78, ratedCategories: 2 });
+    expect(batched[0].quality).toMatchObject({ score: 84, ratedCategories: 1 });
+    expect(batched[1].quality).toMatchObject({ score: 75, ratedCategories: 2 });
     expect(batched[2].quality).toMatchObject({ score: null, ratedCategories: 0 });
   });
 
@@ -837,20 +910,20 @@ describe('scheduled audit measurement workflow', () => {
 it('retains historical scores without hindsight, expires old evidence, and rolls each day the same way as the live summary', () => {
   const now = Date.parse('2026-09-10T12:00:00Z');
   const rows = [
-    { category: 'better-complexity', assessedAt: '2026-08-01T12:00:00Z', report: report({ score: 20 }) },
-    { category: 'better-complexity', assessedAt: '2026-09-08T12:00:00Z', report: sliceReport({ sliceScore: 30 }) },
-    { category: 'better-complexity', assessedAt: '2026-09-09T12:00:00Z', report: report({ score: 70 }) },
-    { category: 'security', assessedAt: '2026-09-10T10:00:00Z', report: report({ category: 'security', score: 90 }) },
+    { category: 'better-complexity', assessedAt: '2026-08-01T12:00:00Z', report: report({ score: 40 }) },
+    { category: 'better-complexity', assessedAt: '2026-09-08T12:00:00Z', report: sliceReport({ sliceScore: 58 }) },
+    { category: 'better-complexity', assessedAt: '2026-09-09T12:00:00Z', report: report({ score: 74 }) },
+    { category: 'security', assessedAt: '2026-09-10T10:00:00Z', report: report({ category: 'security', score: 84 }) },
   ];
   const { points } = buildAppQualityHistory(rows, 90, now);
   expect(points.find(p => p.date === '2026-07-31').score).toBeNull();
-  expect(points.find(p => p.date === '2026-08-01')).toMatchObject({ score: 20, ratedCategories: 1 });
+  expect(points.find(p => p.date === '2026-08-01')).toMatchObject({ score: 40, ratedCategories: 1 });
   expect(points.find(p => p.date === '2026-09-01').score).toBeNull();
-  expect(points.find(p => p.date === '2026-09-08')).toMatchObject({ score: 30, ratedCategories: 1 });
-  // 09-09 uses the newest qualifying run (70) directly (08-01 has expired); the next day adds security (90).
-  expect(points.find(p => p.date === '2026-09-09')).toMatchObject({ score: 70, ratedCategories: 1 });
-  expect(points.at(-1)).toMatchObject({ score: 80, ratedCategories: 2 });
-  expect(points.at(-1).categories['better-complexity']).toMatchObject({ score: 70, coverage: 'broad', confidence: 'high' });
+  expect(points.find(p => p.date === '2026-09-08')).toMatchObject({ score: 58, ratedCategories: 1 });
+  // 09-09 uses the newest qualifying run (74) directly (08-01 has expired); the next day adds security (84).
+  expect(points.find(p => p.date === '2026-09-09')).toMatchObject({ score: 74, ratedCategories: 1 });
+  expect(points.at(-1)).toMatchObject({ score: 79, ratedCategories: 2 });
+  expect(points.at(-1).categories['better-complexity']).toMatchObject({ score: 74, coverage: 'broad', confidence: 'high' });
 });
 
 

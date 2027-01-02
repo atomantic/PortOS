@@ -6,7 +6,7 @@ import { mockPathsDataRoot } from '../lib/mockPathsDataRoot.js';
 const { cleanup, makeProxy } = mockPathsDataRoot();
 vi.mock('../lib/paths.js', async (original) => makeProxy(await original()));
 const { resolveTaskDataInputs } = await import('./taskDataInputs.js');
-const { collectLaneHealth, getAppLaneHealth } = await import('./appLaneHealth.js');
+const { collectLaneHealth, getAppLaneHealth, readLaneIssues } = await import('./appLaneHealth.js');
 const { laneHealthFile } = await import('./appLaneHealthStore.js');
 const { emitToOperators } = await import('./socketIo.js');
 vi.mock('./socketIo.js', () => ({ emitToOperators: vi.fn() }));
@@ -190,6 +190,31 @@ describe('appLaneHealth', () => {
     deps.resolveTracker.mockResolvedValueOnce({ forge: 'jira' });
     expect(await getAppLaneHealth(APP, deps)).toEqual({ available: false, reason: 'forge-unavailable' });
   });
+
+  it('serves the lane issues a score follows from the saved read, and renews one that predates the scan', async () => {
+    const issue = { number: 5, title: 'Hole', labels: ['security'], createdAt: iso(1), state: 'OPEN' };
+    const deps = { now: NOW, resolveTracker: vi.fn().mockResolvedValue({ forge: 'gh' }), resolveTokenEnv: vi.fn().mockResolvedValue({}),
+      exec: forgeExec({ issues: [issue] }), runGit: gitLog([]) };
+    // A list of apps never reads the forge: nothing saved is an unknown, not an empty tracker.
+    expect(await readLaneIssues(APP, { ...deps, saved: true })).toEqual({ ok: false, reason: 'not-read-yet' });
+    expect(deps.exec).not.toHaveBeenCalled();
+    expect(await readLaneIssues(APP, deps)).toMatchObject({ ok: true, fetchedAt: iso(0), truncated: false, issues: [{ number: 5, state: 'open' }] });
+    expect(await readLaneIssues(APP, { ...deps, saved: true })).toMatchObject({ ok: true, issues: [{ number: 5 }] });
+    expect(deps.exec).toHaveBeenCalledTimes(1);
+
+    // Ten minutes later the saved read is young enough, unless a scan started after it.
+    deps.now += 10 * 60_000;
+    await readLaneIssues(APP, { ...deps, after: NOW });
+    expect(deps.exec).toHaveBeenCalledTimes(1);
+    deps.exec = forgeExec({ issues: [{ ...issue, state: 'CLOSED', closedAt: iso(0) }] });
+    expect(await readLaneIssues(APP, { ...deps, after: NOW + 60_000 })).toMatchObject({ ok: true, fetchedAt: iso(0), issues: [{ state: 'open' }] });
+    await vi.waitFor(() => expect(emitToOperators).toHaveBeenCalledWith('app:lane-health', expect.objectContaining({ appId: APP.id })));
+    expect(await readLaneIssues(APP, { ...deps, after: NOW + 60_000 })).toMatchObject({ ok: true, issues: [{ state: 'closed' }] });
+
+    // An upstream snapshot is bound to an identity that only a forge read confirms.
+    expect(await readLaneIssues({ ...APP, contributionMode: 'upstream' }, { ...deps, saved: true })).toEqual({ ok: false, reason: 'not-read-yet' });
+  });
+
   it('skips the pull request forge read entirely when no revert commit is in the window', async () => {
     const exec = forgeExec({ issues: [{ number: 5, title: 'Hotspot', labels: ['complexity'], createdAt: iso(10), state: 'OPEN' }] });
     // The grep prefilter matches a body line; only a Revert subject counts.

@@ -5,13 +5,13 @@ import { pluralize } from '../../lib/textUtils.js';
 async function plan(params, job) {
   const settings = qualityAuditBatchSchema.parse(params?.qualityAuditBatch ?? {});
   if (!job?.providerId || !job.model) return { batches: [], reason: 'Choose a provider and model on the Quality audit batch task' };
-  const [{ getActiveApps }, { enrichAppsWithQuality }, { inapplicableAuditReasons }, { listMaintenanceRuns }] = await Promise.all([
-    import('../apps.js'), import('../appQuality.js'), import('../appQualitySchedule.js'), import('../maintenanceRun.js'),
+  const [{ getActiveApps }, { enrichAppsWithQuality }, { readLaneIssues }, { inapplicableAuditReasons }, { listMaintenanceRuns }] = await Promise.all([
+    import('../apps.js'), import('../appQuality.js'), import('../appLaneHealth.js'), import('../appQualitySchedule.js'), import('../maintenanceRun.js'),
   ]);
   const apps = (await getActiveApps()).filter(app => app.repoPath && (settings.appId === 'all' || app.id === settings.appId));
   const active = new Set((await listMaintenanceRuns()).filter(run => run.status === 'running').map(run => run.appId));
   const eligible = apps.filter(app => !active.has(app.id));
-  const enriched = await enrichAppsWithQuality(eligible, { resolveApplicability: inapplicableAuditReasons });
+  const enriched = await enrichAppsWithQuality(eligible, { resolveApplicability: inapplicableAuditReasons, readLaneIssues });
   const batches = enriched.flatMap(app => {
     if (app.quality?.unavailable) return [];
     const taskTypes = selectQualityCategories(app.quality, settings.selection).map(category => category.id);
