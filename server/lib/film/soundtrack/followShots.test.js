@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { filmScript } from '../filmScript.js';
-import { canFollowShots, followShotsLayout, followShotsPieces, followShotsTrack, splitFollowPiece } from './followShots.js';
+import { canFollowShots, followShotsLayout, followShotsPieces, followShotsTrack, mergeFollowPiece, splitFollowPiece } from './followShots.js';
 
 // `a 4 | b 3`: shots of those lengths, each playing its own clip.
 const plan = (text, take = (id) => `${id}.mp4`) => filmScript(text.split('|').map((item) => {
@@ -105,4 +105,29 @@ it('plays the built file from the film start and only for a film-wide stem', () 
     .toEqual({ role: 'score', filename: 'built.flac', gain: 0.5, muted: false, offsetSec: 0 });
   expect([{ role: 'score' }, { role: 'effects', id: 'x' }, { role: 'effects', anchorShotId: 'a' }, { role: 'master' }].map(canFollowShots))
     .toEqual([true, true, false, false]);
+});
+
+describe('mergeFollowPiece (#28487)', () => {
+  const side = (from, id) => ({ shot: from.scenes.find((shot) => shot.sceneId === id), entry: undefined });
+  const merge = (followShots, merged, [first, second], keptId, before = original) => mergeFollowPiece(followShots, {
+    first: side(before, first), second: side(before, second), merged: side(plan(merged, () => `${keptId}.mp4`), keptId),
+    keptId, removedId: keptId === first ? second : first, ownerId: keptId,
+  }).pieces;
+  const piece = (shotId, inSec, durationSec) => ({ shotId, inSec, durationSec, clipStartSec: 0, take: `${shotId}.mp4` });
+
+  it('joins two parts that run on in the source, under either shot', () => {
+    expect(merge(follow, 'a 7 | c 5', ['a', 'b'], 'a')).toEqual([piece('c', 7, 5), piece('a', 0, 7)]);
+    expect(merge(follow, 'b 7 | c 5', ['a', 'b'], 'b')).toEqual([piece('c', 7, 5), piece('b', 0, 7)]);
+  });
+
+  it('keeps the kept shot\'s sound in place and runs it through a part from elsewhere', () => {
+    const swapped = plan('b 3 | a 4 | c 5');
+    expect(merge(follow, 'b 7 | c 5', ['b', 'a'], 'b', swapped)).toEqual([piece('c', 7, 5), piece('b', 4, 7)]);
+    expect(merge(follow, 'a 7 | c 5', ['b', 'a'], 'a', swapped)).toEqual([piece('c', 7, 5), piece('a', -3, 7)]);
+  });
+
+  it('changes nothing when neither shot has sound', () => {
+    const bare = { pieces: [] };
+    expect(mergeFollowPiece(bare, { first: side(original, 'a'), second: side(original, 'b'), merged: side(original, 'a'), keptId: 'a', removedId: 'b', ownerId: 'a' })).toBe(bare);
+  });
 });

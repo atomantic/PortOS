@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  buildFilmPreviz, filmPrevizFrameAt, filmPrevizProblems, filmPrevizProject, keyFilmBlocking, keyFilmCamera, removeFilmBlockingKey, removeFilmCameraKey,
+  buildFilmPreviz, filmPrevizFrameAt, filmPrevizProblems, filmPrevizProject, joinFilmPrevizShot, keyFilmBlocking, keyFilmCamera, removeFilmBlockingKey, removeFilmCameraKey,
   pruneFilmPrevizShots, relinkFilmPrevizShot, sampleFilmBlocking, sampleFilmCamera, splitFilmPrevizShot,
 } from './filmPreviz.js';
 import { filmScript } from './filmScript.js';
@@ -374,5 +374,36 @@ describe('side-lying poses and hand gestures', () => {
     expect(keyed.blocking[0].keys.find((key) => key.at === 0.45).hands).toEqual({ right: [0.2, 1.1, 0.3] });
     const cleared = keyFilmBlocking(shot, 'i-ana', 0.4, { hands: {} });
     expect(cleared.blocking[0].keys[1].hands).toEqual({});
+  });
+});
+
+describe('joinFilmPrevizShot (#28487)', () => {
+  const key = (at, x) => ({ at, position: [x, 0, 0], facingDegrees: 0, pose: 'stand' });
+  const shot = (keys, extra = {}) => ({ set: { kind: 'builtin', id: 'floor' }, blocking: [{ instanceId: 'i-ana', keys }], ...extra });
+  const joined = (a, b, fraction = 0.5, side = 'next') => joinFilmPrevizShot(
+    { cast: [], shots: { a, b } }, { keptId: 'a', removedId: 'b', side, fraction },
+  ).shots.a;
+
+  it('gives a split shot its old marks back', () => {
+    const original = shot([key(0, 0), key(0.25, 2), key(0.7, 3), key(1, 10)]);
+    for (const fraction of [0.1, 0.4, 0.55, 0.9]) {
+      const { a, 'a-2': b } = splitFilmPrevizShot({ cast: [], shots: { a: original } }, 'a', 'a-2', fraction).shots;
+      expect(joined(a, b, fraction)).toEqual(original);
+    }
+  });
+
+  it('keeps each shot\'s marks at their film time, jumping at the cut as the two shots did', () => {
+    const track = joined(shot([key(0, 0), key(1, 2)]), shot([key(0, 8), key(1, 10)]), 0.4).blocking[0];
+    const xAt = (at) => sampleFilmBlocking(track, at).position[0];
+    expect([xAt(0), xAt(0.2), xAt(0.397), xAt(0.4), xAt(0.7), xAt(1)]).toEqual([0, expect.closeTo(1, 1), expect.closeTo(2, 1), 8, 9, 10]);
+    // Keeping the later shot lays the same film out in the same order.
+    expect(joined(shot([key(0, 8), key(1, 10)]), shot([key(0, 0), key(1, 2)]), 0.4, 'previous').blocking[0]).toEqual(track);
+  });
+
+  it('holds the kept marks over a shot that was blocked on another set or not at all', () => {
+    const kept = shot([key(0, 0), key(1, 4)]);
+    const squeezed = [key(0, 0), key(0.5, 4)];
+    expect(joined(kept, shot([key(0, 9)], { set: { kind: 'builtin', id: 'room' } })).blocking[0].keys).toEqual(squeezed);
+    expect(joined(kept, undefined).blocking[0].keys).toEqual(squeezed);
   });
 });

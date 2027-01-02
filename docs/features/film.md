@@ -77,6 +77,17 @@ itself, as a split does; **Save script** keeps a removal.
 
 A merged shot takes its settings from both sides, whichever shot you keep:
 
+- 3D blocking joins both shots' marks and camera keys at their film times, so
+  nothing stretches. The set, saved view, point of view and aim are the kept
+  shot's. When the two shots use different sets, the other shot's marks are left
+  out and the kept shot's marks hold over its part.
+- A track with **Follow shots** on plays both parts. Parts that follow each other
+  in the source join up; otherwise the kept shot's sound keeps its time and runs
+  on through the other part.
+- A soundtrack cue placed at either shot keeps its film time.
+- When the kept shot has no take of its own that you can use, it plays the other
+  shot's take with that clip's start, speed, reverse, volume and framing.
+
 - The earlier shot gives the way in (its transition and wipe in).
 - The later shot gives the way out (its fade, transition or wipe out and the
   effect on the cut) and the end frame.

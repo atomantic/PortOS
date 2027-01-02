@@ -8,6 +8,15 @@ import { useCallback, useEffect, useRef } from 'react';
 import { filmScript, stableFilmShotIds } from '../../../lib/filmScript.js';
 import { moveBlocking } from './blockingSplits.js';
 
+// The server refuses changed blocking for a shot its saved script does not have: such a shot stays as it is stored, or goes.
+function asAccepted(next, stored, ids) {
+  const shots = Object.entries(next.shots).flatMap(([id, shot]) => {
+    if (ids.has(id)) return [[id, shot]];
+    return Object.hasOwn(stored.shots, id) ? [[id, stored.shots[id]]] : [];
+  });
+  return { ...next, shots: Object.fromEntries(shots) };
+}
+
 /**
  * `track(settings, redo, text)` notes that an edit was made or made again (`redo`), or undone, and left the script as
  * `text`. `revert(savedText)` is for dropping the unsaved script: it takes back, through `applySettings(settings, redo)`,
@@ -30,34 +39,38 @@ export default function useUnsavedSettings({ draft, autosaving, previz, applySet
     sends.current.findLast((sent) => sent.text === text)?.count ?? 0,
     unsaved.current.findLastIndex((edit) => edit.text === text) + 1,
   );
-  // Takes the first `count` edits off the list: `text` is saved and has them.
-  const land = (count, text) => {
+  // Takes the first `count` edits off the list: they are saved.
+  const land = (count) => {
     const landed = unsaved.current.splice(0, count).filter(({ settings }) => settings.blocking);
     sends.current = [];
-    if (!landed.length) return;
-    const ids = stableFilmShotIds(filmScript(text).scenes);
     for (const { settings: { blocking }, redo } of landed) {
       const last = ready.current.at(-1);
-      if (last?.blocking === blocking && last.redo !== redo) { ready.current.pop(); continue; }
-      // `text` can lack a new shot: the split was undone, or the shot typed away, before the save. The move is listed even
-      // with no split left, so that its undo cancels it here and not a later redo.
-      const splits = redo ? blocking.splits.filter(({ toId }) => ids.has(toId)) : blocking.splits;
-      ready.current.push({ blocking, splits, redo });
+      if (last?.blocking === blocking && last.redo !== redo) ready.current.pop();
+      else ready.current.push({ blocking, redo });
     }
   };
   const carry = () => {
     const moves = ready.current;
     if (!moves.length) return;
     ready.current = [];
-    // A later save can have removed a new shot again (a merge), and the server refuses blocking for a shot it does not have.
     const ids = stableFilmShotIds(filmScript(savedScript.current).scenes);
-    previz.commit((current) => moves.reduce((state, { blocking, splits: all, redo }) => {
-      const splits = redo ? all.filter(({ toId }) => ids.has(toId)) : all;
-      if (!splits.length) return state;
-      const next = moveBlocking(state, splits, redo, carried.current.get(blocking) ?? null);
-      if (next.changes) carried.current.set(blocking, next.changes);
-      return next.previz;
-    }, current));
+    previz.commit((current) => {
+      const moved = moves.reduce((state, { blocking, redo }, index) => {
+        let move = blocking;
+        if (blocking.splits && redo) {
+          // The saved script can lack a new shot: the split was undone, or the shot typed away, before the save. A shot a
+          // later merge took is still split, so the merge joins both halves and its undo has the second one to bring back.
+          const splits = blocking.splits.filter(({ toId }) => ids.has(toId)
+            || moves.slice(index + 1).some((later) => later.redo && later.blocking.merge?.removedId === toId));
+          if (!splits.length) return state;
+          move = { splits };
+        }
+        const next = moveBlocking(state, move, redo, carried.current.get(blocking) ?? null);
+        if (next.changes) carried.current.set(blocking, next.changes);
+        return next.previz;
+      }, current);
+      return moved === current ? current : asAccepted(moved, current, ids);
+    });
   };
 
   useEffect(() => { savedScript.current = savedBody; }, [savedBody]);
@@ -70,7 +83,7 @@ export default function useUnsavedSettings({ draft, autosaving, previz, applySet
     }
     sending.current = false;
     const count = body === savedBody ? unsaved.current.length : savedCount(savedBody);
-    if (count || body === savedBody) land(count, savedBody);
+    if (count || body === savedBody) land(count);
     if (!autosaving && !switchingDraft) carry();
   }, [body, savedBody, saving, switchingDraft, autosaving]);
 
@@ -78,7 +91,7 @@ export default function useUnsavedSettings({ draft, autosaving, previz, applySet
     track: useCallback((settings, redo, text) => { unsaved.current.push({ settings, redo, text }); }, []),
     revert:(savedText = null) => {
       if (savedText !== null) savedScript.current = savedText;
-      land(savedText === null ? 0 : savedCount(savedText), savedText);
+      land(savedText === null ? 0 : savedCount(savedText));
       const dropped = unsaved.current.splice(0).reverse();
       for (const { settings, redo } of dropped) applySettings(settings, !redo);
     },
