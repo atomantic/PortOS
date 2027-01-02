@@ -153,6 +153,7 @@ export default function TrackSyncedLyricsPanel({ trackId, audioFilename, hasLyri
                   >
                     <span className="font-mono text-xs text-gray-500 shrink-0 w-14">{seekable ? formatTimecode(cue.startSec) : '--:--'}</span>
                     <span className="min-w-0">{cue.text}</span>
+                    {seekable ? null : <span className="ml-auto shrink-0 text-xs text-port-warning">Needs a start</span>}
                   </button>
                   <button type="button" onClick={() => retime(cue)} aria-label={`Set start of line ${index + 1} to playhead`}
                     title="Set this line's start to the playhead" className="shrink-0 px-2 text-[11px] text-gray-400 hover:text-white hover:bg-port-card min-w-[44px]">

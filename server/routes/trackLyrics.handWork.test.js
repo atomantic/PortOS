@@ -28,6 +28,7 @@ const { musicVideoLyricCueSchema } = await import('../lib/musicVideo/musicVideoV
 const { importTrackLyrics } = await import('../services/musicVideo/trackLyrics.js');
 const { listActiveRenders } = await import('../services/renderActivity.js');
 const { getLyricCues } = await import('../services/tracks/lyricCuesStore.js');
+const { parseLyricCues } = await import('../services/musicVideo/timedText.js');
 const { startTrackLyricAlign } = await import('../services/tracks/trackLyricAlignJob.js');
 const { default: router } = await import('./trackLyrics.js');
 
@@ -40,13 +41,15 @@ const LYRICS = '[Verse 1]\nwalking home alone\n\nunder nylon lights\n\n[Chorus â
 const stem = encodePcm16Wav(16000 * 40);
 for (let i = 44; i < stem.length; i += 2) stem.writeInt16LE(5000, i);
 
-// Line n is heard at `offset + 4n` seconds, half a second a word.
+// Line n is heard at `offset + 4n` seconds (or `offset[n]`), half a second a word.
 const aligner = (offset) => vi.fn((options) => alignLyricsToAudio({
   ...options,
   deps: {
     decodeAudio: async () => stem,
-    forceAlign: async (_wav, cues) => cues.map((cue, line) => cue.text.split(' ').map((w, i) => (
-      { w, startSec: offset + line * 4 + i * 0.5, endSec: offset + line * 4 + i * 0.5 + 0.4, conf: 'matched' }))),
+    forceAlign: async (_wav, cues) => cues.map((cue, line) => cue.text.split(' ').map((w, i) => {
+      const at = (Array.isArray(offset) ? offset[line] : offset + line * 4) + i * 0.5;
+      return { w, startSec: at, endSec: at + 0.4, conf: 'matched' };
+    })),
   },
 }));
 
@@ -185,6 +188,42 @@ describe('hand corrections to synced lyrics', () => {
     await settled();
     expect((await getLyricCues(trackId, 'r2')).cues).toEqual(own);
     expect((await getLyricCues(trackId, 'r1')).cues.map((cue) => cue.text)).toHaveLength(4);
+  });
+
+  it.each([
+    ['the next line from below', 1, 12, [3, 7, 11, 15], []],
+    ['the line before from above', 1, 12, [13, 14, 18, 22], []],
+    ['two lines after a hand-set first line', 0, 9.5, [1, 5, 9, 13], []],
+    ['the lines before a hand-set last line', 3, 5.75, [1, 5, 9, 13], []],
+    ['a line with no room before the next one', 1, 12, [3, 7, 11, 12.1], [2]],
+  ])('keeps the lyric order when a hand-set start is crossed: %s', async (_name, index, startSec, heard, flagged) => {
+    await align(1);
+    await editLine(index, { startSec });
+    await align(heard);
+    const cues = await read();
+    expect(cues[index]).toMatchObject({ startSec, startSet: true });
+    expect(cues.flatMap((cue, at) => (cue.startSec === null ? [at] : []))).toEqual(flagged);
+    const timed = cues.filter((cue) => cue.startSec !== null);
+    for (let i = 1; i < timed.length; i++) expect(timed[i].startSec).toBeGreaterThan(timed[i - 1].startSec);
+    const words = timed.flatMap((cue) => cue.words ?? []);
+    for (const [i, word] of words.entries()) {
+      expect(Math.round((word.endSec - word.startSec) * 1000)).toBeGreaterThanOrEqual(50);
+      if (i) expect(word.startSec).toBeGreaterThan(words[i - 1].startSec);
+    }
+    for (const format of ['lrc', 'srt']) {
+      const { text } = await request(app).get(`/api/tracks/${trackId}/lyrics/export?format=${format}`);
+      const exported = parseLyricCues(text).cues.map((cue) => cue.text);
+      expect(exported).toEqual(timed.map((cue) => cue.text));
+    }
+  });
+
+  it('splits a two-stamp LRC line so a corrected copy survives Re-align', async () => {
+    await updateTrack(trackId, { lyrics: '[00:10.00][00:30.00]stay here\n[00:20.00]bye now' });
+    await align(1);
+    await editLine(2, { text: 'stay near' });
+    expect((await getTrack(trackId)).lyrics).toBe('[00:10.00]stay here\n[00:30.00]stay near\n[00:20.00]bye now');
+    await align(2);
+    expect((await read()).map((cue) => [cue.text, cue.startSec])).toEqual([['stay here', 10], ['bye now', 20], ['stay near', 30]]);
   });
 
   it('refuses a correction the sheet would read as structure and changes nothing', async () => {
