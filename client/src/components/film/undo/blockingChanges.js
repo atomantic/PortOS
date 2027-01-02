@@ -44,7 +44,8 @@ function isAsLeft(shot, from, to) {
   if (!shot || !from || !to) return sameSample(shot, from);
   const changed = Object.keys(changesOf(from, to).record?.after ?? {});
   const counted = BLOCKING_FIELDS.filter((group) => group.some((field) => changed.includes(field))).flat();
-  return [...changed, ...counted].every((field) => sameSample(shot[field], from[field]));
+  // Nothing is left to restore when a cut took all of the change out of the shot.
+  return changed.length > 0 && [...changed, ...counted].every((field) => sameSample(shot[field], from[field]));
 }
 
 // A person whom one side does not have comes or goes whole. Otherwise each field that is still as `from` has it becomes the one of `to`.
