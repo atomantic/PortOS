@@ -64,4 +64,17 @@ describe.skipIf(!bin || !probe)('real FFmpeg portrait proof', () => {
     const rejected = join(fixture,'reject'); await mkdir(rejected);
     await expect(renderPortraitPresentation({sourcePath:source,source:facts,artwork:{top:'symlink.png',bottom:'bottom.png'},directory:rejected,output:join(rejected,'bad.mp4')})).rejects.toThrow(/regular file/);
   }, 60_000);
+  it('checks exact decoded frames and presentation timing, rejecting a delayed copied audio stream', async () => {
+    const { verifyAuthoredPortrait } = await import('./portraitImportProof.js');
+    const directory=join(fixture,'authored-clock'); await mkdir(directory);
+    const facts=await portraitMediaFacts(source);
+    const reference=join(directory,'reference.mp4');
+    await renderPortraitPresentation({sourcePath:source,source:facts,plan,directory,output:reference});
+    const verified=await verifyAuthoredPortrait({sourcePath:source,candidatePath:reference,referencePath:reference,frameCount:facts.frames});
+    expect(verified).toMatchObject({method:'exact-decoded-replay-v1',frames:24,maxPresentationDriftSec:0});
+    const delayed=join(directory,'delayed.mp4');
+    expect((await runFfmpegProcess({bin,args:['-v','error','-i',reference,'-itsoffset','0.030','-i',reference,'-map','0:v:0','-map','1:a:0','-c','copy','-n',delayed]})).ok).toBe(true);
+    await expect(verifyAuthoredPortrait({sourcePath:source,candidatePath:delayed,referencePath:reference,frameCount:facts.frames})).rejects.toThrow(/timing/);
+  },60_000);
+
 });

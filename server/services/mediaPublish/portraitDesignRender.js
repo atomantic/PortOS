@@ -1,7 +1,7 @@
 /** Composes exact master picture with separately designed native bands. */
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { lstat, realpath, writeFile } from 'node:fs/promises';
+import { lstat, realpath, writeFile, readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import sharp from 'sharp';
 import { ServerError } from '../../lib/errorHandler.js';
@@ -52,7 +52,7 @@ export function assertPortraitMediaMatch(source, result, geometry) {
   }
 }
 
-async function artworkStrip(filename, height) {
+async function artworkStrip(filename, height, preserveBytes = false) {
   const path = safeUnder(PATHS.images, filename);
   if (!path) throw portraitError('Artwork must name a gallery PNG, not a path.');
   const stamp = await portraitFileStamp(path, PATHS.images);
@@ -60,16 +60,16 @@ async function artworkStrip(filename, height) {
   if (input.format !== 'png' || input.width !== 1080 || input.height !== height || (input.pages ?? 1) !== 1) {
     throw portraitError(`Artwork strips must be single PNGs at exactly 1080 × ${height}.`);
   }
-  const bytes = await sharp(path, { limitInputPixels: 10_000_000 }).flatten({ background: '#101010' }).png().toBuffer();
+  const bytes = preserveBytes ? await readFile(path) : await sharp(path, { limitInputPixels: 10_000_000 }).flatten({ background: '#101010' }).png().toBuffer();
   if (stamp !== await portraitFileStamp(path, PATHS.images)) throw portraitError('Artwork changed while it was being read.');
   return bytes;
 }
 
-export async function renderPortraitPresentation({ sourcePath, source, plan, artwork, directory, output }) {
+export async function renderPortraitPresentation({ sourcePath, source, plan, artwork, directory, output, profile = 'portos-standard' }) {
   const geometry = portraitGeometry(source);
   if (!geometry) throw portraitError('A portrait presentation requires a horizontal or square source.');
   const { width, height, pictureHeight, top, bottom } = geometry;
-  const [upper, lower] = artwork ? await Promise.all([artworkStrip(artwork.top, top), artworkStrip(artwork.bottom, bottom)])
+  const [upper, lower] = artwork ? await Promise.all([artworkStrip(artwork.top, top, profile !== 'portos-standard'), artworkStrip(artwork.bottom, bottom, profile !== 'portos-standard')])
     : await Promise.all([sharp(portraitBandSvg(plan.top, top)).png().toBuffer(), sharp(portraitBandSvg(plan.bottom, bottom)).png().toBuffer()]);
   const topImage = join(directory, 'top.png');
   const bottomImage = join(directory, 'bottom.png');
@@ -81,9 +81,14 @@ export async function renderPortraitPresentation({ sourcePath, source, plan, art
   // Map all original audio streams without decoding or remixing in the encoder.
   // Start from the master, pad only to establish its exact timeline, and use
   // the binary plan image only outside the protected central rectangle.
+  // The authored export profile is a fixed audited replay, not caller-controlled
+  // encoder flags. It is only used to make a disposable verification reference.
+  const encoding = profile === 'h264-fast-crf17-6threads'
+    ? ['-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '17', '-preset', 'fast', '-threads', '6']
+    : H264_ENCODE_ARGS;
   const filter = `[0:v]scale=${width}:${pictureHeight}:flags=lanczos,setsar=1,format=yuv444p,pad=${width}:${height}:0:${top}:color=black[canvas];[1:v]format=yuv444p[upper];[2:v]format=yuv444p[lower];[canvas][upper]overlay=0:0:format=yuv444:eof_action=repeat[withTop];[withTop][lower]overlay=0:${top + pictureHeight}:format=yuv444:eof_action=repeat,format=yuv420p[v]`;
   const result = await runFfmpegProcess({ bin, args: ['-hide_banner', '-loglevel', 'error', '-xerror', '-i', sourcePath, '-i', topImage, '-i', bottomImage,
-    '-filter_complex', filter, '-map', '[v]', '-map', '0:a?', '-c:a', 'copy', ...H264_ENCODE_ARGS, ...BT709_CONTAINER_ARGS, ...STRIP_METADATA_ARGS,
+    '-filter_complex', filter, '-map', '[v]', '-map', '0:a?', '-c:a', 'copy', ...encoding, ...(profile === 'portos-standard' ? BT709_CONTAINER_ARGS : []), ...STRIP_METADATA_ARGS,
     '-fps_mode', 'passthrough', '-movflags', '+faststart', '-n', output] });
   if (!result.ok) throw portraitError('Portrait compositor could not finish the render.');
   const facts = await portraitMediaFacts(output);

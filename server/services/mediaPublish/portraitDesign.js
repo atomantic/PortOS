@@ -19,6 +19,8 @@ import { resolveRenderVideoFile } from '../musicVideo/render/finalRenderFile.js'
 import { reserveFilmReleaseRequest } from './filmCanonical.js';
 import { portraitError, portraitFileHash, portraitFileStamp, portraitMediaFacts, assertPortraitMediaMatch, renderPortraitPresentation } from './portraitDesignRender.js';
 
+import { verifyAuthoredPortrait } from './portraitImportProof.js';
+
 const active = admittedRenderMap('film-portrait-design', { noun: 'Film portrait design', link: id => `/media/publish/${encodeURIComponent(id)}` });
 const releaseIdValid = id => /^mp-[a-zA-Z0-9_-]{1,128}$/.test(id);
 const runIdValid = id => /^[a-f0-9-]{36}$/.test(id);
@@ -44,7 +46,7 @@ const matchesEntry = (source, entry) => entry?.id === source.renderHistoryId && 
   && entry?.filename === source.filename && entry?.createdAt === source.renderedAt && entry?.timelineCutHash === source.timelineCutHash && !entry.pendingDelete;
 const publicStatus = record => record && ({ runId: record.runId, status: record.status, brief: record.brief, createdAt: record.createdAt,
   providerId: record.providerId, model: record.model, effort: record.effort, providerRunId: record.providerRunId,
-  error: record.error, sourceRenderHistoryId: record.source.renderHistoryId, plan: record.plan, artwork: record.artwork,
+  error: record.error, importedVideo: record.importedVideo, authoredProof: record.authoredProof, sourceRenderHistoryId: record.source.renderHistoryId, plan: record.plan, artwork: record.artwork,
   ...(record.status === 'ready' && { render: record.candidate }) });
 
 async function sourceFile(source, stamp) {
@@ -105,6 +107,10 @@ async function verifyRecord(record, source, entry) {
       || entry.fps !== record.proof.result.fps || entry.numFrames !== record.proof.result.frames
       || entry.durationSec !== record.proof.result.duration || candidate.durationSec !== entry.durationSec) return null;
     assertPortraitMediaMatch(record.proof.source, record.proof.result, record.proof.geometry);
+    if (record.importedVideo && (record.importedVideo.sha256 !== record.outputSha256
+      || record.authoredProof?.method !== 'exact-decoded-replay-v1' || !/^[a-f0-9]{64}$/.test(record.authoredProof.frameDigest || '')
+      || record.authoredProof.frames !== record.proof.result.frames || !Number.isFinite(record.authoredProof.maxPresentationDriftSec)
+      || record.authoredProof.maxPresentationDriftSec < 0 || record.authoredProof.maxPresentationDriftSec > 0.002)) return null;
     await sourceFile(source, record.sourceStamp);
     const path = safeUnder(PATHS.videos, entry.filename);
     if (!path || await portraitFileStamp(path, PATHS.videos) !== record.outputStamp) return null;
@@ -166,6 +172,19 @@ export async function getLatestPortraitDesign(id) {
   return publicStatus(record);
 }
 
+async function stageAuthoredVideo(record, directory) {
+  const entry = await getHistoryItem(record.importedVideo.videoHistoryId);
+  if (entry?.source !== 'upload' || !entry.filename?.endsWith('.mp4') || entry.pendingDelete) throw portraitError('Choose a local uploaded MP4 from the gallery.');
+  const path = safeUnder(PATHS.videos, entry.filename);
+  if (!path) throw portraitError('The uploaded MP4 is not a local gallery file.');
+  const stamp = await portraitFileStamp(path, PATHS.videos);
+  const staged = join(directory, 'authored.mp4');
+  await copyFile(path, staged, constants.COPYFILE_EXCL);
+  const sha = await portraitFileHash(staged);
+  if (sha !== record.importedVideo.sha256 || await portraitFileStamp(path, PATHS.videos) !== stamp) throw portraitError('The uploaded MP4 bytes do not match the supplied original SHA-256.');
+  return staged;
+}
+
 async function finishDesign(record, provider, model, release) {
   const directory = directoryFor(record.releaseId, record.runId);
   let destination, thumbnail;
@@ -175,33 +194,41 @@ async function finishDesign(record, provider, model, release) {
     const source = await portraitMediaFacts(input.path);
     if (input.entry.width !== source.width || input.entry.height !== source.height || !portraitGeometry(source)) throw portraitError('Master metadata does not match measured source geometry.');
     record.sourceSha256 = await portraitFileHash(input.path);
+    const authoredPath = record.importedVideo ? await stageAuthoredVideo(record, directory) : null;
     if (!record.artwork) {
       record.status = 'designing'; await persist(record);
       Object.assign(record, await createPlan(record, directory, source, input.path, provider, model));
     }
     record.status = 'rendering'; await persist(record);
     const output = join(directory, 'portrait.mp4');
-    const { facts, geometry } = await renderPortraitPresentation({ sourcePath: input.path, source, plan: record.plan, artwork: record.artwork, directory, output });
+    const { facts: replayFacts, geometry } = await renderPortraitPresentation({ sourcePath: input.path, source, plan: record.plan, artwork: record.artwork, directory, output, profile: record.importedVideo?.profile });
+    const facts = authoredPath ? await portraitMediaFacts(authoredPath) : replayFacts;
     record.status = 'verifying'; await persist(record);
+    if (authoredPath) {
+      assertPortraitMediaMatch(source, facts, geometry);
+      record.authoredProof = await verifyAuthoredPortrait({ sourcePath: input.path, candidatePath: authoredPath, referencePath: output, frameCount: source.frames });
+      record.authoredProof.artworkSha256 = { top: await portraitFileHash(join(directory, 'top.png')), bottom: await portraitFileHash(join(directory, 'bottom.png')) };
+    }
+    const finished = authoredPath || output;
     const latest = await currentSource(record.releaseId, record.source.renderHistoryId);
     if (!same(latest.source, record.source) || await portraitFileStamp(input.path, PATHS.videos) !== record.sourceStamp || await portraitFileHash(input.path) !== record.sourceSha256) throw portraitError('Film changed while designing the portrait.', 409);
     const renderId = randomUUID();
     const filename = `film-portrait-${renderId}.mp4`;
     destination = join(PATHS.videos, filename);
     const renderedAt = new Date().toISOString();
-    const candidate = { kind: 'designed-portrait', name: `${record.name} · Designed portrait`, renderHistoryId: renderId,
+    const candidate = { kind: 'designed-portrait', name: `${record.name} · ${record.importedVideo ? 'Verified authored portrait' : 'Designed portrait'}`, renderHistoryId: renderId,
       source: { ...latest.project.source, filename, renderedAt }, width: facts.width, height: facts.height, durationSec: facts.duration };
     await withBackupAssetPublication(async () => {
-      await copyFile(output, destination, constants.COPYFILE_EXCL);
+      await copyFile(finished, destination, constants.COPYFILE_EXCL);
       thumbnail = await generateThumbnail(destination, renderId);
       record.outputSha256 = await portraitFileHash(destination);
-      if (record.outputSha256 !== await portraitFileHash(output)) throw portraitError('Portrait copy verification failed.');
+      if (record.outputSha256 !== await portraitFileHash(finished) || (record.importedVideo && record.outputSha256 !== record.importedVideo.sha256)) throw portraitError('Portrait copy verification failed.');
       record.outputStamp = await portraitFileStamp(destination, PATHS.videos);
       record.candidate = candidate;
       record.proof = { source, result: facts, geometry };
       const current = await currentSource(record.releaseId, record.source.renderHistoryId);
       if (!same(current.source, record.source) || await portraitFileStamp(input.path, PATHS.videos) !== record.sourceStamp) throw portraitError('Film changed before the portrait was stored.', 409);
-      await mutateVideoHistory(history => { history.unshift({ id: renderId, filename, thumbnail, createdAt: renderedAt, modelId: 'film-portrait-design', width: facts.width,
+      await mutateVideoHistory(history => { history.unshift({ id: renderId, filename, thumbnail, createdAt: renderedAt, modelId: record.importedVideo ? 'film-portrait-import' : 'film-portrait-design', width: facts.width,
         height: facts.height, fps: facts.fps, numFrames: facts.frames, durationSec: facts.duration, portraitDesign: { releaseId: record.releaseId, runId: record.runId } }); return history; });
       historyOwns = true;
       record.status = 'ready'; await persist(record);
@@ -214,7 +241,7 @@ async function finishDesign(record, provider, model, release) {
     if (!historyOwns && thumbnail) await rm(join(PATHS.videoThumbnails, thumbnail), { force: true }).catch(() => {});
     // The authoritative proof/plan and finished history file persist; never
     // retain an unnecessary second full-length encoded video in scratch.
-    await rm(join(directory, 'portrait.mp4'), { force: true }).catch(() => {});
+    await Promise.all(['portrait.mp4', 'authored.mp4'].map(filename => rm(join(directory, filename), { force: true }).catch(() => {})));
     release(); await active.release(record.releaseId);
   }
 }
@@ -236,7 +263,7 @@ export async function startPortraitDesign(id, expected, input) {
     if (active.has(id)) throw portraitError('A portrait design is already running for this Film.', 409);
     const runId = randomUUID();
     const record = { runId, releaseId: id, createdAt: new Date().toISOString(), status: 'preparing', source, sourceStamp: inputFile.stamp,
-      name: project.name, brief: input.brief, providerId: provider?.id, model: selectedModel, effort: input.effort, artwork: input.artwork };
+      name: project.name, brief: input.brief, providerId: provider?.id, model: selectedModel, effort: input.effort, artwork: input.artwork, importedVideo: input.importedVideo };
     active.set(id, runId); admitted = true;
     await mkdir(directoryFor(id, runId), { recursive: true });
     await persist(record);

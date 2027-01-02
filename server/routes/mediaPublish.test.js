@@ -1161,4 +1161,56 @@ describe.skipIf(!portraitFfmpeg || !portraitFfprobe)('designed portrait release 
     expect(portraitModel.verifyImages).toHaveBeenCalled();
     expect(state.records.size).toBe(0);
   },60_000);
+  it('verifies exact uploaded MP4 bytes against a fixed trusted replay and refuses changed picture or wrong SHA', async () => {
+    await realMaster();
+    const { portraitFileHash, portraitMediaFacts, renderPortraitPresentation } = await import('../services/mediaPublish/portraitDesignRender.js');
+    const directory = join(PATHS.data,'authored-fixture');
+    await mkdir(directory,{recursive:true});
+    const sourcePath = join(PATHS.videos,'full.mp4');
+    const source = await portraitMediaFacts(sourcePath);
+    const replay = join(directory,'reference.mp4');
+    const profile = 'h264-fast-crf17-6threads';
+    await renderPortraitPresentation({sourcePath,source,artwork,directory,output:replay,profile});
+    const filename = 'upload-fixture.mp4', original = join(PATHS.videos,filename);
+    // The original mux differs in metadata bytes, not decoded picture or mix.
+    expect((await runFfmpegProcess({bin:portraitFfmpeg,args:['-v','error','-i',replay,'-map','0','-c','copy','-metadata','title=Original authored export','-n',original]})).ok).toBe(true);
+    const sha256 = await portraitFileHash(original);
+    expect(sha256).not.toBe(await portraitFileHash(replay));
+    state.history.push({id:'upload-fixture',source:'upload',filename,createdAt:'2026-01-01T00:00:00Z',width:1080,height:1920});
+    const requestInput = {brief:'Reviewed exact export',artwork,importedVideo:{videoHistoryId:'upload-fixture',sha256,profile}};
+    const before=structuredClone(state.records);
+    const waitError = async () => {
+      for(let count=0;count<150;count++){
+        const status=(await request(app).get(path)).body;
+        if(status?.status==='error') return status.error;
+        if(status?.status==='ready') throw new Error('Unexpected unverified ready portrait');
+        await new Promise(resolve=>setTimeout(resolve,100));
+      }
+      throw new Error('Import did not settle');
+    };
+    expect((await request(app).post(path).set(header,'original').send({...requestInput,importedVideo:{...requestInput.importedVideo,sha256:'a'.repeat(64)}})).status).toBe(202);
+    expect(await waitError()).toMatch(/SHA-256/);
+    expect(state.history).toHaveLength(2);
+    // Same geometry/raster/frame count/audio, different visual content.
+    const bad=join(PATHS.videos,'upload-changed.mp4');
+    expect((await runFfmpegProcess({bin:portraitFfmpeg,args:['-v','error','-i',replay,'-vf','drawbox=x=20:y=600:w=300:h=300:color=black:t=fill:enable=eq(n\\,12)','-c:v','libx264','-c:a','copy','-n',bad]})).ok).toBe(true);
+    state.history.push({id:'upload-changed',source:'upload',filename:'upload-changed.mp4',createdAt:'2026-01-01T00:00:00Z'});
+    expect((await request(app).post(path).set(header,'original').send({...requestInput,importedVideo:{...requestInput.importedVideo,videoHistoryId:'upload-changed',sha256:await portraitFileHash(bad)}})).status).toBe(202);
+    expect(await waitError()).toMatch(/does not exactly match/);
+    expect(state.history).toHaveLength(3);
+    expect((await request(app).post(path).set(header,'original').send(requestInput)).status).toBe(202);
+    const result=await ready();
+    expect(result.importedVideo).toEqual(requestInput.importedVideo);
+    expect(result.authoredProof).toMatchObject({method:'exact-decoded-replay-v1',frames:24,maxPresentationDriftSec:expect.any(Number)});
+    expect(await portraitFileHash(join(PATHS.videos,result.render.source.filename))).toBe(sha256);
+    expect(state.records).toEqual(before);
+    expect(state.history).toHaveLength(4);
+    const {timelineId,filename:stored,renderedAt,timelineCutHash}=result.render.source;
+    const expected={timelineId,filename:stored,renderedAt,timelineCutHash,width:1080,height:1920};
+    const attached=await request(app).post(`${releases}/mp-original/native-renders`).set(header,'original').send({renderHistoryId:result.render.renderHistoryId,expected});
+    expect(attached.status).toBe(200);
+    expect(attached.body.renderHistoryId).toBe('original');
+    expect(attached.body.nativeRenders).toEqual([result.render]);
+  },60_000);
+
 });
