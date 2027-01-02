@@ -64,6 +64,7 @@ import {
 import { AUDIO_NORM, buildAudioBedMix, fmtSec } from './audioBedMix.js';
 import { planTimelineFinish } from './finish.js';
 import { verifiedFilmExport } from './filmRenderVerification.js';
+import { nativeRenderCurrent } from '../../lib/musicVideo/releaseVariants.js';
 import { removeTimelineProposals } from './proposalStore.js';
 import { historySourceDuration, resolveClipSpan, resolveStillFades, resolveAudioSpan, minTrimSec, timelineFrameBoundaries } from '../../lib/video/videoTimelineSourceSpans.js';
 import { roundingPadFrames, trimEndSec } from '../../lib/video/videoTimelineCutFrames.js';
@@ -391,21 +392,22 @@ async function boundFilmReplacement(releaseId, replacementId) {
   const { readRelease } = await import('../mediaPublish/releases.js');
   const release = await readRelease(releaseId);
   if (!release.filmVersion?.canPublish || release.filmVersion.canonicalId !== releaseId || release.source.chapterId !== null) return null;
-  const binding = release.renderHistoryId === replacementId
+  const primary = release.renderHistoryId === replacementId;
+  const binding = primary
     ? { renderHistoryId: replacementId, source: release.source, ...release.renderMedia }
     : release.nativeRenders?.find(item => item.renderHistoryId === replacementId);
   if (!binding) return null;
   // Native slots are valid only with the current-release candidate proof. The
   // legacy canonical primary is already fenced by filmVersion.canPublish.
-  if (release.renderHistoryId !== replacementId && !release.filmVersion.currentRenders?.some(item =>
-    item.renderHistoryId === replacementId && item.timelineId === binding.source?.timelineId && item.filename === binding.source?.filename
-    && item.width === binding.width && item.height === binding.height)) return null;
+  if (!primary && (!binding.source?.timelineCutHash || !binding.source?.renderedAt || !nativeRenderCurrent(release, binding))) return null;
   const entry = (await loadHistory()).find(item => item.id === replacementId);
   const project = entry && await getProject(entry.timelineProjectId);
   if (!project || project.source?.kind !== 'film' || project.source.workId !== release.source.workId || project.source.chapterId !== null
     || !(project.source.managed === true && !project.source.independent || project.source.nativeReleaseId === releaseId)
     || entry.timelineProjectId !== binding.source.timelineId || entry.filename !== binding.source.filename
     || entry.width !== binding.width || entry.height !== binding.height || entry.timelineCutHash !== timelineCutHash(project)
+    || (binding.source.timelineCutHash && binding.source.timelineCutHash !== entry.timelineCutHash)
+    || (binding.source.renderedAt && binding.source.renderedAt !== entry.createdAt)
     || !await usableFilmExport(entry)) return null;
   return { release, project, entry };
 }

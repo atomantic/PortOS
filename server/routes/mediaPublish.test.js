@@ -9,7 +9,7 @@ import { timelineCutHash } from '../lib/video/timelineRenders.js';
 // upload; the independent location-sanitizer suite covers decoding metadata.
 vi.mock('../lib/sharing/withoutLocation.js', async original => ({ ...await original(), withoutLocation: vi.fn(async source => source) }));
 vi.mock('../lib/paths.js', async original => makePathsProxy(await original(), { dataRoot: () => lazyTempDataRoot('media-publish-') }));
-const state = vi.hoisted(() => ({ records: new Map(), history: [], currentHistory: null, timelines: [], platforms: {}, corruptSettings: false, revision: null, emit: vi.fn(), retire: vi.fn(async () => {}) }));
+const state = vi.hoisted(() => ({ records: new Map(), history: [], currentHistory: null, timelines: [], platforms: {}, corruptSettings: false, revision: null, emit: vi.fn(), retire: vi.fn(async () => {}), createNativeCut: vi.fn() }));
 vi.mock('../lib/db.js', async original => {
   const query = async (sql, [id, json] = []) => {
     if (sql.includes('pg_advisory_xact_lock')) return { rows: [] };
@@ -42,6 +42,7 @@ vi.mock('../services/videoGen/history.js', async original => ({
 vi.mock('../services/videoTimeline/local.js', async original => ({
   ...await original(), listProjects: async () => state.timelines, getProject: async id => state.timelines.find(t => t.id === id), retireFilmReleaseRenderStorage: state.retire,
 }));
+vi.mock('../services/writersRoom/filmChapterCut.js', async original => ({ ...await original(), createFilmChapterCut: state.createNativeCut }));
 vi.mock('../services/writersRoom/workManifest.js', async original => ({
   ...await original(), getWork: async () => ({ activeDraftVersionId: state.revision.id, drafts: [state.revision] }),
 }));
@@ -588,6 +589,43 @@ describe('publishing a Film or Timeline render', () => {
     expect(state.records.get('mp-original')).toMatchObject({ renderHistoryId: 'later', inheritedReceiptFrom: 'mp-later', publishKit: retained.publishKit, versionHistory: [old] });
     expect(state.records.get('mp-later')).toEqual(retained);
     expect((await request(app).get(`${releases}/mp-later`)).body.filmVersion).toMatchObject({ canPublish: false, canonicalId: 'mp-original' });
+  });
+
+  it('releases the release writer before native draft creation waits on the project writer', async () => {
+    await request(app).patch(copy).set('x-portos-release-render', 'original').send({ shorts: { title: 'Portrait' } });
+    const entered = Promise.withResolvers();
+    const projectWriter = Promise.withResolvers();
+    state.createNativeCut.mockClear().mockImplementation(async (_workId, _input, options) => {
+      entered.resolve();
+      await projectWriter.promise;
+      const draft = { ...cut, id: 'native-draft', source: { ...cut.source, independent: true, nativeReleaseId: options.nativeReleaseId }, canvas: options.canvas };
+      state.timelines.push(draft);
+      return draft;
+    });
+    const open = () => request(app).post(`${releases}/mp-original/native-edit`).set('x-portos-release-render', 'original')
+      .send({ orientation: 'vertical' }).then(result => result);
+    const first = open();
+    await entered.promise;
+    const second = open();
+    const { withReleaseWrite } = await import('../services/mediaPublish/releaseWrite.js');
+    const { hasActiveFilmReleaseRequest } = await import('../services/mediaPublish/filmCanonical.js');
+    // Simulate cleanup already holding the project writer and requesting this
+    // release. It must be able to inspect the reservation and leave bytes alone.
+    const checked = vi.fn();
+    const retirement = withReleaseWrite('mp-original', async () => {
+      expect(hasActiveFilmReleaseRequest('mp-original')).toBe(true);
+      expect(state.records.get('mp-original').renderHistoryId).toBe('original');
+      checked();
+    });
+    try {
+      await vi.waitFor(() => expect(checked).toHaveBeenCalledTimes(1), { timeout: 1000 });
+      await retirement;
+    } finally { projectWriter.resolve(); }
+    expect((await first).body.draft).toMatchObject({ timelineId: 'native-draft', orientation: 'vertical' });
+    expect((await second).body.draft).toMatchObject({ timelineId: 'native-draft', orientation: 'vertical' });
+    expect(state.createNativeCut).toHaveBeenCalledTimes(1);
+    expect(hasActiveFilmReleaseRequest('mp-original')).toBe(false);
+    expect(await readFile(join(PATHS.videos, 'full.mp4'), 'utf8')).toBe('full cut');
   });
 
   it('retires only the exact previous native slot after the new binding commits', async () => {

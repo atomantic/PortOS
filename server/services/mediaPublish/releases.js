@@ -8,6 +8,7 @@ import { MUSIC_VIDEO_PUBLISH_TARGETS } from '../../lib/musicVideo/musicVideoVali
 import { includedPublishTargets, hasPublishReceipt } from '../../lib/musicVideo/musicVideoPublishExports.js';
 import { getPublishPlatformsSnapshot } from '../musicVideo/publish/platforms.js';
 import { withReleaseWrite } from './releaseWrite.js';
+import { createRecordWriteQueue } from '../../lib/fileWriteQueue.js';
 import { query, withTransaction } from '../../lib/db.js';
 import { toPgJson } from '../../lib/pgJson.js';
 import { isFileBackend } from '../../lib/pgFileFacade.js';
@@ -18,7 +19,7 @@ import { filmSourceAspect } from '../../lib/film/filmFrame.js';
 import { getHistoryItem, readHistorySnapshot } from '../videoGen/history.js';
 import { resolveRenderVideoFile } from '../musicVideo/render/finalRenderFile.js';
 import { filmReleaseVersion } from './filmReleaseVersion.js';
-import { assertCurrentFilmRelease, filmCanonicalOwner, filmReleaseError, filmReleaseRows, hasActiveFilmReleaseRequest, isFilmRelease, resolveFilmOwner } from './filmCanonical.js';
+import { assertCurrentFilmRelease, filmCanonicalOwner, filmReleaseError, filmReleaseRows, hasActiveFilmReleaseRequest, holdFilmReleaseRequest, isFilmRelease, resolveFilmOwner } from './filmCanonical.js';
 import { createNativeEdit, nativeCandidates, nativeDrafts, resolveNativeBinding } from './variants.js';
 import { nativeOrientation, releaseNativeRenders, nativeRenderForTarget, nativeTargetUsesVideo, nativeTargetAcceptsRender, NATIVE_VIDEO_TARGETS } from '../../lib/musicVideo/releaseVariants.js';
 import { getProject, listProjects } from '../videoTimeline/local.js';
@@ -234,15 +235,25 @@ export async function listReleaseNativeCandidates(id) {
   return nativeCandidates(await readRelease(id));
 }
 
-export async function createReleaseNativeEdit(id, orientation, expectedRenderHistoryId) {
-  return withReleaseWrite(id, async () => {
-    const project = await readRelease(id);
-    if (!project.filmVersion || project.filmVersion.canonicalId !== id || project.filmVersion.conflict
-      || project.renderHistoryId !== expectedRenderHistoryId) throw filmReleaseError('Open the active Film release and review its current version.');
-    const { rows } = await query('SELECT data FROM media_releases WHERE id = $1', [id]);
-    if (!rows.length) await saveRelease(id, current => ({ project: current }));
-    const draft = await createNativeEdit(project, orientation);
-    return { project: await readRelease(id), draft };
+// This lane serializes draft creation/deduplication without keeping the
+// release writer while Film's project writer creates the timeline. Cleanup
+// takes the project writer first, and observes the reservation under the
+// release writer instead of deadlocking on opposite lock order.
+const nativeEditWrites = createRecordWriteQueue();
+export function createReleaseNativeEdit(id, orientation, expectedRenderHistoryId) {
+  return nativeEditWrites(id, async () => {
+    const { project, release } = await withReleaseWrite(id, async () => {
+      const project = await readRelease(id);
+      if (!project.filmVersion || project.filmVersion.canonicalId !== id || project.filmVersion.conflict
+        || project.renderHistoryId !== expectedRenderHistoryId) throw filmReleaseError('Open the active Film release and review its current version.');
+      const { rows } = await query('SELECT data FROM media_releases WHERE id = $1', [id]);
+      if (!rows.length) await saveRelease(id, current => ({ project: current }));
+      return { project, release: holdFilmReleaseRequest(id) };
+    });
+    try {
+      const draft = await createNativeEdit(project, orientation);
+      return { project: await readRelease(id), draft };
+    } finally { release(); }
   });
 }
 

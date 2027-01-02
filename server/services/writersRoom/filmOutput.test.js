@@ -205,12 +205,20 @@ it('retires an explicitly replaced native binding but keeps another independent 
   const unrelated = await makeNative();
   const current = await makeNative();
   const binding = { renderHistoryId: current.jobId, width: current.entry.width, height: current.entry.height, source: {
-    kind: 'film', workId: 'native-slots', chapterId: null, timelineId: current.owner.id, filename: current.entry.filename,
+    kind: 'film', workId: 'native-slots', chapterId: null, timelineId: current.owner.id, filename: current.entry.filename, timelineCutHash: current.entry.timelineCutHash, renderedAt: current.entry.createdAt,
   } };
-  releaseProof.current = { id: releaseId, renderHistoryId: wide.jobId, source: { kind: 'film', workId: 'native-slots', chapterId: null },
+  releaseProof.current = { id: releaseId, renderHistoryId: wide.jobId, source: { kind: 'film', workId: 'native-slots', chapterId: null, timelineId: wide.project.id },
     nativeRenders: [binding], filmVersion: { canonicalId: releaseId, canPublish: true, currentRenders: [{ renderHistoryId: current.jobId,
-      timelineId: current.owner.id, filename: current.entry.filename, width: current.entry.width, height: current.entry.height }] } };
+      timelineId: current.owner.id, filename: current.entry.filename, timelineCutHash: current.entry.timelineCutHash, renderedAt: current.entry.createdAt, width: current.entry.width, height: current.entry.height }] } };
   try {
+    const correct = releaseProof.current;
+    releaseProof.current = { ...correct, nativeRenders: [{ ...binding, source: { ...binding.source, renderedAt: '2026-01-01T00:00:00Z' } }] };
+    await retireFilmReleaseRenderStorage(releaseId, current.jobId, previous.jobId);
+    expect(existsSync(previous.path)).toBe(true);
+    releaseProof.current = { ...correct, nativeRenders: [{ ...binding, source: { ...binding.source, timelineCutHash: 'a'.repeat(64) } }] };
+    await retireFilmReleaseRenderStorage(releaseId, current.jobId, previous.jobId);
+    expect(existsSync(previous.path)).toBe(true);
+    releaseProof.current = correct;
     await retireFilmReleaseRenderStorage(releaseId, current.jobId, previous.jobId);
     expect(existsSync(previous.path)).toBe(false);
     expect(existsSync(unrelated.path)).toBe(true);
