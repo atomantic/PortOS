@@ -82,6 +82,7 @@ Per-shot fields live in `finishing.shots[<shot ID>]`, are cleaned by `server/lib
 - **Video Timeline player.** It previews crop, mirror, speed, reverse, hold and volume only.
 - **OTIO export.** `server/services/writersRoom/filmOtioExport.js` bakes speed, reverse, mirror, crop and hold. It carries no other effect.
 - **Older paired machines.** `finishingShotVersion` in `server/lib/film/soundtrack/wireVersion.js` is a hand-written list of what an older peer would erase, paired with `writersRoomWorks` in `server/lib/schemaVersions/storyCanon.js`.
+- **Shot preview for agents.** `POST /api/writers-room/works/:id/film/preview` draws some shots through the export's own two passes, so an effect added to the export is in it. `server/services/writersRoom/film/previewPlan.js` adds the neighbours a cut effect needs and keeps the film's frame numbers. An effect that reaches more than 2 seconds into a shot needs its `NEIGHBOUR_SEC` raised. `preview.js` runs one at a time and never beside an export. Raise `PREVIEW_VERSION` when a change makes the same settings draw differently.
 
 To add a glitch style:
 
