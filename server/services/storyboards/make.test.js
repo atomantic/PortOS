@@ -217,6 +217,22 @@ describe('storyboard panel maker', () => {
     });
   });
 
+  it('gives the panel the take of a retried frame and clears the failure it replaces', async () => {
+    const { id, panelId } = await boardWithPanel({ action: 'Doors' }, { writer: false });
+    expect((await api('post', `/${id}/panels/${panelId}/make/node-image/run`)).status).toBe(200);
+    const tag = enqueue.mock.calls[0][0].params.storyboardPanelRender;
+    await failPanelFrame({ ...tag, jobId: 'job-1' }, 'failed', 'Out of quota');
+    // The retry fails too, then its own retry lands.
+    await failPanelFrame({ ...tag, jobId: 'job-2', job: { params: { retryOf: ['job-1'] } } }, 'failed', 'Still out');
+    expect(nodeState((await api('get', `/${id}`)).body, 'node-image')).toMatchObject({ status: 'failed', failedJobIds: ['job-2'] });
+
+    await attachPanelFrame({ ...tag, jobId: 'job-3', filename: 'retried.png', job: { params: { retryOf: ['job-1', 'job-2'] } } });
+
+    const { body: board } = await api('get', `/${id}`);
+    expect(board.beats[0].panels[0].takes.map((t) => t.image)).toEqual(['retried.png']);
+    expect(nodeState(board, 'node-image')).toMatchObject({ status: 'done', error: '', failedJobIds: [], completedJobIds: ['job-3'] });
+  });
+
   // Uniquely catches a Codex draw sending more refs than its tool accepts, or the cap dropping the set first (#14381).
   it('caps a Codex draw at five references, keeping the place ahead of the cast', async () => {
     const castIds = Array.from({ length: 6 }, (_, i) => `cat-example-${i + 1}`);

@@ -17,6 +17,7 @@
 import { parseStoryboardsShotOwner } from './owners.js';
 import { resolveStoryboardTarget } from '../../lib/storyboard/storyboardScenes.js';
 import { createFilenameHook } from './filenameHookFactory.js';
+import { isJobOrItsRetry } from '../mediaJobQueue/jobOrigin.js';
 
 const hook = createFilenameHook({
   name: 'storyboards',
@@ -30,12 +31,12 @@ const hook = createFilenameHook({
     const shots = Array.isArray(scene.shots) ? scene.shots : [];
     const shotHit = resolveStoryboardTarget(shots, { id: parsed.shotId, index: parsed.shotIndex });
     const shot = shotHit.record;
-    // Skip if THIS job isn't the shot's active render — a re-render that
-    // landed between enqueue and this event would otherwise be overwritten
-    // with the older filename.
-    if (!shot || shot.startFrameJobId !== job.id) return null;
+    // Skip if this job (or one it replaced through Retry) isn't the shot's
+    // active render — a re-render that landed between enqueue and this event
+    // would otherwise be overwritten with the older filename.
+    if (!shot || !isJobOrItsRetry(job, shot.startFrameJobId)) return null;
     const nextShots = [...shots];
-    nextShots[shotHit.index] = { ...shot, startFrameFilename: filename };
+    nextShots[shotHit.index] = { ...shot, startFrameJobId: job.id, startFrameFilename: filename };
     const nextScenes = [...scenes];
     nextScenes[sceneHit.index] = { ...scene, shots: nextShots };
     return {

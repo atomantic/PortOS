@@ -44,6 +44,12 @@ export function jobOrigin(job) {
   return null;
 }
 
+// True when `jobId` is this job, or one that this job replaced through Retry.
+export function isJobOrItsRetry(job, jobId) {
+  if (!jobId) return false;
+  return job?.id === jobId || (Array.isArray(job?.params?.retryOf) && job.params.retryOf.includes(jobId));
+}
+
 // List/clear filter: a job matches when its origin carries every requested id.
 export function jobMatchesOrigin(job, { projectId, sceneId, workId } = {}) {
   if (!projectId && !sceneId && !workId) return true;

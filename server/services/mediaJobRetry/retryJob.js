@@ -178,5 +178,7 @@ export async function buildRetryJob(job, body) {
   const keepArchived = attachReplayReceipt(job, params);
   await validateRetryTarget(job, params, rawOverrides);
   resetRetryTransientState(job, params, clearEffort);
+  // The notes, slots and panels that wait for a render remember its job id; this lets them accept the retry (`isJobOrItsRetry`).
+  params.retryOf = [...(job.params?.retryOf || []), job.id].slice(-20);
   return { kind: job.kind, params, owner: job.owner, keepArchived };
 }

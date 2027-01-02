@@ -76,7 +76,7 @@ describe('retry admission guards', () => {
     await expectRejected('j-esrgan', original, { width: 512 }, 400, 'VALIDATION_ERROR');
     await expectRejected('j-esrgan', original, { prompt: 'other' }, 400, 'VALIDATION_ERROR');
     expect((await post('j-esrgan', '/retry')).status).toBe(200);
-    expect(enqueuedParams()).toEqual(original.params);
+    expect(enqueuedParams()).toEqual({ ...original.params, retryOf: ['j-esrgan'] });
   });
 
   describe.each([

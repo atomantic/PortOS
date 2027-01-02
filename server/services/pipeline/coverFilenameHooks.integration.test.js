@@ -406,3 +406,47 @@ describe('comicPagesFilenameHook — universe collection auto-file', () => {
     expect(linked).toBeNull();
   });
 });
+
+describe('a render retried from the Render Queue', () => {
+  const emitRetry = (id, replaced, owner) => mediaJobEvents.emit('completed', {
+    id, kind: 'image', params: { retryOf: [replaced] }, result: { filename: `${id}.png` }, owner,
+  });
+
+  it('fills the failed season cover, comic cover and page slots, and no slot rendered again since', async () => {
+    seasonStore.set('ser-r::season-r', {
+      cover: { proofImage: { jobId: 'failed-season' } },
+      backCover: { proofImage: { jobId: 'newer-season' } },
+    });
+    issuesStore.set('iss-r', {
+      id: 'iss-r',
+      stages: { comicPages: {
+        cover: { proofImage: { jobId: 'failed-cover' } },
+        backCover: { imageJobId: 'old-legacy', proofImage: { jobId: 'newer-back' } },
+        pages: [{ proofImage: { jobId: 'failed-page' } }, { imageJobId: 'failed-legacy' }],
+      } },
+    });
+    const season = (target) => buildSeasonCoverOwner({ seriesId: 'ser-r', seasonId: 'season-r', target, variant: 'proof' });
+    const comic = (target, pageIndex = 0) => buildComicPagesOwner({ issueId: 'iss-r', target, pageIndex, variant: 'proof' });
+
+    for (const [id, replaced, owner] of [
+      ['r-season', 'failed-season', season('cover')],
+      ['r-season-old', 'old-season', season('backCover')],
+      ['r-cover', 'failed-cover', comic('cover')],
+      ['r-back-old', 'old-legacy', comic('backCover')],
+      ['r-page', 'failed-page', comic('page', 0)],
+      ['r-legacy', 'failed-legacy', comic('page', 1)],
+    ]) {
+      emitRetry(id, replaced, owner);
+      await drainHooks();
+    }
+
+    const stored = seasonStore.get('ser-r::season-r');
+    expect(stored.cover.proofImage).toMatchObject({ jobId: 'r-season', filename: 'r-season.png' });
+    expect(stored.backCover.proofImage).toEqual({ jobId: 'newer-season' });
+    const { cover, backCover, pages } = issuesStore.get('iss-r').stages.comicPages;
+    expect(cover.proofImage).toMatchObject({ jobId: 'r-cover', filename: 'r-cover.png' });
+    expect(backCover.proofImage).toEqual({ jobId: 'newer-back' });
+    expect(pages[0].proofImage).toMatchObject({ jobId: 'r-page', filename: 'r-page.png' });
+    expect(pages[1].proofImage).toMatchObject({ jobId: 'r-legacy', filename: 'r-legacy.png' });
+  });
+});

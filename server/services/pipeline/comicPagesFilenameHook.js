@@ -17,6 +17,7 @@ import { join } from 'node:path';
 import { GALLERY_IMAGE_EXTENSIONS, PATHS, isSafeFilename } from '../../lib/fileUtils.js';
 import { parseComicPagesOwner, slotKeyForVariant } from './owners.js';
 import { createFilenameHook } from './filenameHookFactory.js';
+import { isJobOrItsRetry } from '../mediaJobQueue/jobOrigin.js';
 import { buildRenderSlot } from '../../lib/renderSlot.js';
 import { getIssue } from './issues.js';
 import { fileCoverIntoAutoCollection } from './coverUniverseFiler.js';
@@ -35,6 +36,11 @@ const legacySlotRecord = (slotKey, job, filename, legacyPrompt) =>
     width: job.params?.width,
     height: job.params?.height,
   });
+
+// A new render leaves the legacy root `imageJobId` in place, so a Retry of that
+// old job may only land while nothing has been rendered into the slot since.
+const ownsLegacyRender = (record, slotKey, job) => isJobOrItsRetry(job, record.imageJobId)
+  && (record.imageJobId === job.id || !(record[slotKey]?.jobId || record[slotKey]?.filename));
 
 // A requested canvas is only a hint to some image providers. Stamp the
 // decoded dimensions when available, leaving the original request on the job.
@@ -66,13 +72,13 @@ const hook = createFilenameHook({
       const record = currentStage?.[field];
       if (!record) return null;
       // New shape: the route stamped { jobId, …, filename: null } into
-      // record[slotKey] at enqueue. Only stamp the filename if THIS job
-      // is still the slot's active render — a re-render that landed
-      // between enqueue and this event would otherwise be overwritten
-      // with the older filename.
-      if (record[slotKey]?.jobId === job.id) {
+      // record[slotKey] at enqueue. Only stamp the filename if this job (or
+      // one it replaced through Retry) is still the slot's active render — a
+      // re-render that landed between enqueue and this event would otherwise
+      // be overwritten with the older filename.
+      if (isJobOrItsRetry(job, record[slotKey]?.jobId)) {
         return {
-          patch: { [field]: { ...record, [slotKey]: { ...record[slotKey], ...size, filename } } },
+          patch: { [field]: { ...record, [slotKey]: { ...record[slotKey], ...size, jobId: job.id, filename } } },
           label: `${field}.${slotKey}`,
         };
       }
@@ -80,7 +86,7 @@ const hook = createFilenameHook({
       // Stamp the result into the matching new slot AND clear the
       // legacy imageJobId/filename so the UI reads exclusively from
       // the slot.
-      if (record.imageJobId === job.id) {
+      if (ownsLegacyRender(record, slotKey, job)) {
         return {
           patch: {
             [field]: {
@@ -99,14 +105,14 @@ const hook = createFilenameHook({
     const page = pages[parsed.pageIndex];
     if (!page) return null;
     const nextPages = [...pages];
-    if (page[slotKey]?.jobId === job.id) {
+    if (isJobOrItsRetry(job, page[slotKey]?.jobId)) {
       nextPages[parsed.pageIndex] = {
         ...page,
-        [slotKey]: { ...page[slotKey], ...size, filename },
+        [slotKey]: { ...page[slotKey], ...size, jobId: job.id, filename },
       };
       return { patch: { pages: nextPages }, label: `page${parsed.pageIndex}.${slotKey}` };
     }
-    if (page.imageJobId === job.id) {
+    if (ownsLegacyRender(page, slotKey, job)) {
       // Same migration pattern as cover, but pages have a pass-through
       // sanitizer — divergent legacy field names would be missed here, so
       // the clear is inlined for visibility rather than hidden in a helper.

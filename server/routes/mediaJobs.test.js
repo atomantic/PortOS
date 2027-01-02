@@ -272,12 +272,22 @@ describe('mediaJobs routes', () => {
     expect(r.body.jobId).toBe('new-job');
     expect(r.body.retriedFrom).toBe('j-img');
     expect(stubs.enqueueJob).toHaveBeenCalledWith({
-      kind: 'image', owner: 'cd-1', params: { prompt: 'a cat', mode: 'codex' },
+      kind: 'image', owner: 'cd-1', params: { prompt: 'a cat', mode: 'codex', retryOf: ['j-img'] },
     });
     // The original failed row is dropped from the archive so the UI doesn't
     // keep a clickable Retry button next to a job whose work was already
     // inherited by the freshly-enqueued one.
     expect(stubs.removeArchivedJob).toHaveBeenCalledWith('j-img');
+  });
+
+  it('POST /:id/retry keeps the whole chain of replaced jobs, for a remote job too', async () => {
+    jobStore.set('j-chain', {
+      id: 'j-chain', kind: 'image', owner: null, status: 'failed', error: 'interrupted by restart',
+      params: { prompt: '', modelId: null, remoteMedia: { peerId: 'example-peer' }, retryOf: ['j-first'] },
+    });
+    const r = await request(makeApp()).post('/api/media-jobs/j-chain/retry').send({});
+    expect(r.status).toBe(200);
+    expect(stubs.enqueueJob.mock.calls.at(-1)[0].params.retryOf).toEqual(['j-first', 'j-chain']);
   });
 
   it('POST /:id/retry preserves prior chain receipts and seeds while respecting explicit setting overrides', async () => {
@@ -329,7 +339,7 @@ describe('mediaJobs routes', () => {
       params: {
         prompt: 'new prompt', negativePrompt: 'old neg',
         mode: 'codex', model: 'gpt-image-1', width: 1024, height: 512, steps: 30,
-        codexPath: '/usr/local/bin/codex',
+        codexPath: '/usr/local/bin/codex', retryOf: ['j-edit'],
       },
     });
   });
@@ -560,7 +570,7 @@ describe('mediaJobs routes', () => {
         width: 1024, height: 576, numFrames: 121, fps: 24, steps: 25,
         guidanceScale: 3, seed: 42, imageStrength: 0.5, tiling: 'spatial',
         disableAudio: true, textEncoderId: 'stock', chunks: 2,
-        chunkPrompts: ['opening', 'climax'], contextFrames: 12,
+        chunkPrompts: ['opening', 'climax'], contextFrames: 12, retryOf: ['j-video-edit'],
         continuation: { requestedStrategy: 'auto', effectiveStrategy: 'window', contextFrames: 12,
           actualHistoryFrames: null, runtime: 'ltx25', capability: true, backendPin: null, unavailableReason: null },
       },
@@ -617,7 +627,7 @@ describe('mediaJobs routes', () => {
       .send({ params: { speedProfileId: null, steps: 20 } });
     expect(r.status).toBe(200);
     expect(stubs.enqueueJob.mock.calls[0][0].params)
-      .toEqual({ prompt: 'old', modelId: 'ltx25_mlx_q8', steps: 20 });
+      .toEqual({ prompt: 'old', modelId: 'ltx25_mlx_q8', steps: 20, retryOf: ['j-video-profile'] });
   });
 
   it('POST /:id/retry can switch a speed profile, and inherits it when untouched', async () => {
@@ -662,7 +672,7 @@ describe('mediaJobs routes', () => {
       .send({ params: { streamingMode: 'stream' } });
     expect(response.status).toBe(200);
     expect(stubs.enqueueJob.mock.calls[0][0].params).toEqual({
-      prompt: 'an invented retry', mode: 'extend', streamingMode: 'stream', steps: 20, pythonPath: '/private/python',
+      prompt: 'an invented retry', mode: 'extend', streamingMode: 'stream', steps: 20, pythonPath: '/private/python', retryOf: ['memory-retry'],
     });
   });
 
@@ -676,7 +686,7 @@ describe('mediaJobs routes', () => {
         .send({ params: overrides });
       expect(response.status).toBe(200);
       expect(stubs.enqueueJob.mock.calls.at(-1)[0].params).toEqual({
-        prompt: 'an invented retry', steps: 20,
+        prompt: 'an invented retry', steps: 20, retryOf: ['memory-retry'],
         ...(Object.hasOwn(overrides, 'streamingMode') ? {} : { streamingMode: 'resident' }),
       });
     }
@@ -704,7 +714,7 @@ describe('mediaJobs routes', () => {
       .post('/api/media-jobs/j-video-clear/retry')
       .send({ params: { steps: null, seed: null, guidanceScale: null, imageStrength: null } });
     expect(r.status).toBe(200);
-    expect(stubs.enqueueJob.mock.calls[0][0].params).toEqual({ prompt: 'old' });
+    expect(stubs.enqueueJob.mock.calls[0][0].params).toEqual({ prompt: 'old', retryOf: ['j-video-clear'] });
   });
 
   it('GET /:id surfaces the Codex reasoning effort a job used (allowlisted)', async () => {
