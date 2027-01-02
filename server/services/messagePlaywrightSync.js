@@ -256,10 +256,41 @@ export async function syncPlaywright(account, cache, io, options = {}) {
   console.log(`📧 Found ${extracted.length} conversations in list view`);
 
   // Phase 2: Click into each conversation to get full body + thread messages
-  // Only fetch detail for messages we haven't already cached with full body
-  const fullMessages = cache.messages.filter(m => m.externalId && m.bodyFull);
+  // Only fetch detail for messages we haven't already cached with full body.
+  // Pre-index cached full-body messages in one pass (preserving cache order) and
+  // precompute extracted summary hashes/counts so matching stays O(M + E).
+  const byProviderKey = new Map();
+  const byLegacyExtId = new Map();
   // A row that shows no date keeps the time it was first seen, so it is not new activity on every sync.
-  const firstSeen = new Map(cache.messages.map(m => [m.externalId, m.date]));
+  const firstSeen = new Map();
+  const providerCacheKey = (providerRowId, summaryExtId) => JSON.stringify([providerRowId, summaryExtId]);
+  const pushToBucket = (map, key, item) => {
+    let bucket = map.get(key);
+    if (!bucket) {
+      bucket = [];
+      map.set(key, bucket);
+    }
+    bucket.push(item);
+  };
+  for (const m of cache.messages) {
+    firstSeen.set(m.externalId, m.date);
+    if (!m.externalId || !m.bodyFull) continue;
+    if (m.providerRowId) {
+      if (m.browserSummaryExternalId) {
+        pushToBucket(byProviderKey, providerCacheKey(m.providerRowId, m.browserSummaryExternalId), m);
+      }
+    } else {
+      pushToBucket(byLegacyExtId, m.externalId, m);
+    }
+  }
+  const extIds = new Array(extracted.length);
+  const extIdCounts = new Map();
+  for (let i = 0; i < extracted.length; i++) {
+    const row = extracted[i];
+    const extId = browserSummaryId(row.date || '', row.from || '', row.subject || '');
+    extIds[i] = extId;
+    extIdCounts.set(extId, (extIdCounts.get(extId) || 0) + 1);
+  }
   const messages = [];
   let detailsFetched = 0;
 
@@ -291,15 +322,14 @@ export async function syncPlaywright(account, cache, io, options = {}) {
 
   for (let i = 0; i < extracted.length; i++) {
     const msg = extracted[i];
-    const extId = browserSummaryId(msg.date || '', msg.from || '', msg.subject || '');
+    const extId = extIds[i];
     emitToOperatorsOn(io, 'messages:sync:progress', { accountId: account.id, current: i + 1, total: extracted.length });
 
     // Skip detail fetch if we already have full body cached
-    const cached = fullMessages.filter(m => msg.providerRowId
-      ? m.providerRowId === msg.providerRowId && m.browserSummaryExternalId === extId
-      : !m.providerRowId && m.externalId === extId);
-    if (cached.length && (msg.providerRowId || (cached.length === 1
-      && extracted.filter(row => browserSummaryId(row.date || '', row.from || '', row.subject || '') === extId).length === 1))) {
+    const cached = msg.providerRowId
+      ? byProviderKey.get(providerCacheKey(msg.providerRowId, extId))
+      : byLegacyExtId.get(extId);
+    if (cached?.length && (msg.providerRowId || (cached.length === 1 && extIdCounts.get(extId) === 1))) {
       const batch = cached.map(m => ({ ...m,
         isRead: msg.isUnread === null ? null : !(msg.isUnread ?? false),
         isUnread: msg.isUnread === null ? null : (msg.isUnread ?? false),
