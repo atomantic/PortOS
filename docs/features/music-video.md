@@ -217,7 +217,9 @@ run takes the oldest open Brain idea, and gives it back if the run fails or is
 stopped or canceled.
 
 A run stays on the machine that started it. New songs come from Suno by default,
-which needs you signed in to the PortOS Browser.
+which needs you signed in to the PortOS Browser. If Suno asks you to verify you
+are human after Create, PortOS sends a notification that opens that tab; pass the
+check within about a minute and the run goes on. PortOS never passes it itself.
 
 ## Composition documents and finishing
 

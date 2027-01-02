@@ -183,6 +183,12 @@ describe('Music video Assets page', () => {
     expect(screen.getByRole('tab', { name: /Clips/ })).toBeTruthy();
   });
 
+  // Uniquely catches a tile whose mark is only visible, not spoken.
+  it('says a tile is marked bad in its spoken name', async () => {
+    renderPage();
+    expect(await screen.findByRole('button', { name: 'still from shot 1: Out of focus, bad' })).toBeVisible();
+  });
+
   // Uniquely catches a mark that skips the shots' take update, or Open shot losing which shot a file was made for.
   it('marks a still bad, updates the shots, and opens the shot it was made for', async () => {
     const applyPoolMarks = vi.fn();

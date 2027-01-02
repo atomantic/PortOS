@@ -72,7 +72,12 @@ and back.
      Suno shows a CAPTCHA or challenge (`SUNO_CAPTCHA`), asks you to sign in
      (`SUNO_SIGN_IN_REQUIRED` or `PUBLISH_LOGIN_REQUIRED`), reports too few
      credits (`SUNO_CREDITS`) or refuses on content policy
-     (`SUNO_CONTENT_POLICY`). It never tries to get past a challenge. If Suno
+     (`SUNO_CONTENT_POLICY`). It never tries to get past a challenge, and
+     presses Create at most once. After Create it keeps watching for 90
+     seconds, so a "verify you are human" check you pass in that time still
+     yields the drafts. If no draft appears, the error says either that Suno did
+     not receive the request (trying again is safe) or that it may have (check
+     your Suno library first). If Suno
      never shows the audio as attached (`SUNO_UPLOAD_NOT_ATTACHED`), finish by
      hand. Sending the same request again after its drafts were recorded returns
      those drafts instead of creating more.

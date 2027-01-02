@@ -1,7 +1,7 @@
 import { stepButtonClass as STEP } from '../controlClasses.js';
 import { useState } from 'react';
 import { Crosshair, Minus, Plus } from '../../icons';
-import { CLIP_OFFSET_FRAMES_RANGE, CLIP_SPEED_FPS_RANGE, CLIP_TIMING_FPS, clipMirrored, clipReversed, clipSpeedRate } from '../../../lib/musicVideoLayers.js';
+import { CLIP_OFFSET_FRAMES_RANGE, CLIP_SPEED_FPS_RANGE, CLIP_TIMING_FPS, clipMirrored, clipOffsetFramesAt, clipReversed, clipSpeedRate } from '../../../lib/musicVideoLayers.js';
 import { pluralize } from '../../../lib/textUtils.js';
 import { CutWindowScrubber } from '../../shotStudio/ShotClipTimingBar.jsx';
 import { commitOnEnter } from '../../../lib/a11yKeyboard.js';
@@ -71,7 +71,7 @@ export default function SceneClipTiming({
           disabled={disabled}
           onPreviewStartSec={onPreviewClipSec && ((_offsetSec, fileSec) => onPreviewClipSec(fileSec))}
           onChangeStartSec={(nextSec) => {
-            const nextFrames = Math.min(CLIP_OFFSET_FRAMES_RANGE.max, Math.max(CLIP_OFFSET_FRAMES_RANGE.min, Math.round(nextSec * CLIP_TIMING_FPS)));
+            const nextFrames = clipOffsetFramesAt(nextSec);
             if (nextFrames !== offset) onChange({ offsetFrames: nextFrames || null });
           }}
         />

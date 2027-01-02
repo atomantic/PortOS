@@ -62,6 +62,9 @@ const logReadRecovery = (read, label) => {
   console.log(`✅ Codex ${label} recovered`);
 };
 
+/** A sign-in lives inside the shared child, so that child must not be closed while one is open. */
+export const isCodexLoginPending = () => startingLogin || pendingLogin !== null;
+
 /** Settle a pending login once, clearing its deadline. */
 export const settleLogin = (reason, loginId) => {
   if (!pendingLogin) return;
