@@ -92,6 +92,9 @@ it('lints browser bindings, timers, formats, hand-drawn meters, and bare click t
       '<div className={`overflow-hidden rounded-full ${tone}`}><i /><span style={{ background: color, width: `${percent}%` }}></span></div>;',
       'fileURLToPath(import.meta.url);',
       'fileURLToPath(new URL("./fixture.js", import.meta.url));',
+      'fileURLToPath(new URL("./fixture.js", import.meta.url).href);',
+      'const urlRef = new URL("./fixture.js", import.meta.url); fileURLToPath(urlRef);',
+      'function scopedHref() { const hrefRef = new URL("./fixture.js", import.meta.url).href; return fileURLToPath(hrefRef); }',
       'const __dirname = import.meta.dirname;',
       'const __filename = import.meta.filename;',
       '<div role="tabpanel">Panel</div>;',
@@ -246,6 +249,9 @@ it('lints browser bindings, timers, formats, hand-drawn meters, and bare click t
       [
         'fileURLToPath(import.meta.url);',
         'fileURLToPath(new URL("./fixture.js", import.meta.url));',
+        'fileURLToPath(new URL("./fixture.js", import.meta.url).href);',
+        'const urlRef = new URL("./fixture.js", import.meta.url); fileURLToPath(urlRef);',
+        'function scopedHref() { const hrefRef = new URL("./fixture.js", import.meta.url).href; return fileURLToPath(hrefRef); }',
         'const __dirname = import.meta.dirname;',
         'let __filename = import.meta.filename;',
         'function scoped() { var __dirname = import.meta.dirname; }',
@@ -271,6 +277,9 @@ it('lints browser bindings, timers, formats, hand-drawn meters, and bare click t
       ['plugin', 'error', 3],
       ['plugin', 'error', 4],
       ['plugin', 'error', 5],
+      ['plugin', 'error', 6],
+      ['plugin', 'error', 7],
+      ['plugin', 'error', 8],
     ]);
 
     for (const extension of ['js', 'jsx']) {

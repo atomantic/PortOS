@@ -1,11 +1,68 @@
 language js
 
+pattern importMetaUrlInit() {
+  or {
+    `new URL($_, import.meta.url)`,
+    `new URL($_, import.meta.url).href`
+  }
+}
+
+pattern constUrlDecl($id) {
+  JsVariableDeclaration(
+    declarators = some JsVariableDeclarator(
+      id = $id,
+      initializer = JsInitializerClause(expression = importMetaUrlInit())
+    )
+  ) as $decl where {
+    $decl <: r"(?s)^\s*const\b.*"
+  }
+}
+
+pattern constUrlStmt($id) {
+  JsVariableStatement(declaration = constUrlDecl($id))
+}
+
+pattern lexicalScope() {
+  or { JsBlockStatement(), JsFunctionBody(), JsSwitchStatement() }
+}
+
+pattern scopeHasConstUrl($id) {
+  or {
+    JsBlockStatement(statements = some constUrlStmt($id)),
+    JsFunctionBody(statements = some constUrlStmt($id)),
+    JsSwitchStatement(cases = some or {
+      JsCaseClause(consequent = some constUrlStmt($id)),
+      JsDefaultClause(consequent = some constUrlStmt($id))
+    })
+  }
+}
+
 // Node 24+ provides import.meta.dirname and import.meta.filename natively.
 or {
   JsCallExpression(
     callee = or { `fileURLToPath`, `$_.fileURLToPath` },
-    arguments = JsCallArguments(args = [or { `import.meta.url`, `new URL($_, import.meta.url)` }])
+    arguments = JsCallArguments(args = [or { `import.meta.url`, importMetaUrlInit() }])
   ) as $call where {
+    register_diagnostic(
+      span = $call,
+      message = "Use import.meta.dirname or import.meta.filename (with node:path join/resolve) instead of fileURLToPath(..., import.meta.url).",
+      severity = "error"
+    )
+  },
+  JsCallExpression(
+    callee = or { `fileURLToPath`, `$_.fileURLToPath` },
+    arguments = JsCallArguments(args = [JsIdentifierExpression() as $id])
+  ) as $call where {
+    $call <: or {
+      within (lexicalScope() as $scope where { $scope <: scopeHasConstUrl($id) }) until lexicalScope(),
+      and {
+        not within lexicalScope(),
+        within JsModule(items = some or {
+          constUrlStmt($id),
+          JsExport(export_clause = JsVariableDeclarationClause(declaration = constUrlDecl($id)))
+        })
+      }
+    },
     register_diagnostic(
       span = $call,
       message = "Use import.meta.dirname or import.meta.filename (with node:path join/resolve) instead of fileURLToPath(..., import.meta.url).",
