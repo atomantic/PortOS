@@ -11,6 +11,12 @@ import PublishPostingPanel from './PublishPostingPanel.jsx';
 
 vi.mock('./PostReminder.jsx', () => ({ default: () => null }));
 vi.mock('../../media/MediaJobsQueue.jsx', () => ({ default: () => null }));
+// The thumbnail card reads the remembered lettering choice; unanswered unless a test needs it.
+const settingsApi = vi.hoisted(() => ({ getSettings: () => new Promise(() => {}) }));
+vi.mock('../../../services/apiAppShell.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getSettings: () => settingsApi.getSettings(),
+}));
 
 // Publish cards and platform rows fold when done; open everything so a test sees the whole page.
 const expandAll = () => { for (let b = screen.queryAllByRole('button', { expanded: false }); b.length; b = screen.queryAllByRole('button', { expanded: false })) b.forEach((x) => fireEvent.click(x)); };

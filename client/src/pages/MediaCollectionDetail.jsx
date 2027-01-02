@@ -18,6 +18,7 @@ import VideoUpscaleDrawer from '../components/media/VideoUpscaleDrawer';
 import CollectionSelectToolbar from '../components/media/CollectionSelectToolbar';
 import { normalizeMediaRow } from '../components/media/normalize';
 import { useMediaAnnotations } from '../hooks/useMediaAnnotations';
+import { ITEM_KINDS } from '../../../server/lib/mediaItemKey.js';
 import { useAsyncAction } from '../hooks/useAsyncAction';
 import useGalleryPreviewResolver from '../hooks/useGalleryPreviewResolver';
 import { UNSORTED_ID, buildUnsortedCollection } from '../lib/unsorted';
@@ -137,7 +138,7 @@ function MediaCollectionDetailContent() {
   const [pickerMode, setPickerMode] = useState(null);
   const pageFocusRef = useRef(null);
   const returningBulkFocus = useRef(false);
-  const { annotations, toggleStar, updateAnnotation, updateAnnotationsBulk, getCardProps } = useMediaAnnotations();
+  const { annotations, toggleStar, updateAnnotation, updateAnnotationsBulk, getCardProps } = useMediaAnnotations({ kinds: ITEM_KINDS });
 
   // Compact rows (#8292): the full record is read when a card is opened or handed to a generator.
   // `summary` adds the count of each kind.

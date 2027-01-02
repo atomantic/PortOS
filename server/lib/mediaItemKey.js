@@ -8,8 +8,13 @@
  * maximum ref length, or how `:` is rejected inside refs.
  */
 
-export const ITEM_KINDS = ['image', 'video'];
+export const ITEM_KINDS = Object.freeze(['image', 'video']);
 export const ITEM_KIND = new Set(ITEM_KINDS);
+export const IMAGE_REF_KIND = 'image-ref';
+export const MEDIA_ANNOTATION_KINDS = Object.freeze([...ITEM_KINDS, IMAGE_REF_KIND]);
+export const IMAGE_ANNOTATION_KINDS = Object.freeze([ITEM_KINDS[0]]);
+export const VIDEO_ANNOTATION_KINDS = Object.freeze([ITEM_KINDS[1]]);
+export const IMAGE_AND_REF_ANNOTATION_KINDS = Object.freeze([ITEM_KINDS[0], IMAGE_REF_KIND]);
 export const REF_MAX_LENGTH = 256;
 export const MEDIA_COLLECTION_ITEMS_MAX = 5000;
 // Most items one bulk add or remove request may name.
@@ -71,7 +76,7 @@ export function htmlPageAnnotationRef(runId, index, page) {
   const slot = `${runId}${ANNOTATION_REF_SEPARATOR}${index}`;
   return Number.isFinite(at) ? `${slot}${ANNOTATION_REF_SEPARATOR}${at.toString(36)}` : slot;
 }
-export const ANNOTATION_KINDS = [...ITEM_KINDS, 'image-ref', ...Object.values(CREATIVE_ANNOTATION_KINDS)];
+export const ANNOTATION_KINDS = [...MEDIA_ANNOTATION_KINDS, ...Object.values(CREATIVE_ANNOTATION_KINDS)];
 const ANNOTATION_KIND = new Set(ANNOTATION_KINDS);
 
 const parseAnnotationKey = parseKeyOf(ANNOTATION_KIND);

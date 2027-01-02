@@ -131,11 +131,11 @@ export default function useIdeas({ source, kind, statuses, openId, setOpenId }) 
         // A draft that waits for its text has nothing to bring back.
         showBoardUndoToast('Parked', undo, !!statusBeforePark(sketch));
       },
-      /** Renders a failed picture or clip again. It is off the page until there is something to see, or a new reason. */
+      /** Tries a failed picture, clip or tune again. It is off the page until there is something to see, or a new reason. */
       retry: async (sketch) => {
         own.current.add(sketch.id);
         drop(sketch.id);
-        store(sketch.id, { status: 'queued' });
+        store(sketch.id, { status: sketch.kind === 'synth' ? 'running' : 'queued' });
         const now = await decideSketch(sketch.id, { action: 'retry' }, { silent: true }).then(listed, (error) => {
           own.current.delete(sketch.id);
           toast.error(error?.message || 'This could not be started again');

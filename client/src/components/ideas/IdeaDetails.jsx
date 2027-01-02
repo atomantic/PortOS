@@ -5,6 +5,7 @@ import { formatDateTime } from '../../lib/formatters';
 import { threadRefUrl } from '../../lib/threadRefKinds';
 import { RunFeedback } from '../creative-commission/RunFeedback.jsx';
 import SketchSeed from '../creative-commission/SketchSeed.jsx';
+import CodePrompts from './CodePrompts.jsx';
 import SentPromptPanel from '../media/SentPromptPanel';
 import DevelopAsMenu from '../threads/DevelopAsMenu';
 import DevelopedAsLinks from '../threads/DevelopedAsLinks';
@@ -139,10 +140,11 @@ export default function IdeaDetails({ sketch, onToggleKeep, onRestore, onPark, o
       {revisable && <Revision key={`revise-${id}`} onRevise={(feedback) => onRevise(sketch, feedback)} />}
       {sketch.sent_prompt && (
         <details className="text-xs">
-          <summary className="cursor-pointer py-2 text-sm text-port-accent">{ideaPicture(sketch) ? 'Exact prompt behind the idea' : 'Exact prompt'}</summary>
+          <summary className="cursor-pointer py-2 text-sm text-port-accent">{ideaPicture(sketch) || sketch.request?.codePrompts ? 'Exact prompt behind the idea' : 'Exact prompt'}</summary>
           <SentPromptPanel sentPrompt={sketch.sent_prompt} additions={sketch.request?.promptAdditions} alwaysShowFull initiallyExpanded />
         </details>
       )}
+      <CodePrompts prompts={sketch.request?.codePrompts} />
     </div>
   );
 }

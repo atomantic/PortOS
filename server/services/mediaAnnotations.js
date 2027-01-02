@@ -151,14 +151,36 @@ function projectForLocal(authorsMap, localInstanceId) {
   return { own, others };
 }
 
+function projectSummaryForLocal(authorsMap, localInstanceId) {
+  const own = authorsMap?.[localInstanceId] ?? null;
+  let hasNote = Boolean(own?.note);
+  if (!hasNote && authorsMap && typeof authorsMap === 'object') {
+    for (const [id, entry] of Object.entries(authorsMap)) {
+      if (id !== localInstanceId && entry?.note) {
+        hasNote = true;
+        break;
+      }
+    }
+  }
+  return {
+    starred: Boolean(own?.starred),
+    rating: own?.rating ?? null,
+    hasNote,
+    updatedAt: own?.updatedAt ?? null,
+  };
+}
+
 export async function listAnnotations(filters) {
   const [all, localInstanceId] = await Promise.all([
     readAnnotations(filters),
     getInstanceId().catch(() => UNKNOWN_INSTANCE_ID),
   ]);
+  const summary = filters?.summary === true;
   const out = {};
   for (const [key, { authors }] of Object.entries(all)) {
-    out[key] = projectForLocal(authors, localInstanceId);
+    out[key] = summary
+      ? projectSummaryForLocal(authors, localInstanceId)
+      : projectForLocal(authors, localInstanceId);
   }
   return out;
 }

@@ -4,6 +4,7 @@ import useHydratedPreviewRoute from '../../hooks/useHydratedPreviewRoute';
 import useGalleryPreviewResolver from '../../hooks/useGalleryPreviewResolver';
 import useMediaPreviewActions from '../../hooks/useMediaPreviewActions';
 import { useMediaAnnotations } from '../../hooks/useMediaAnnotations';
+import { IMAGE_AND_REF_ANNOTATION_KINDS } from '../../../../server/lib/mediaItemKey.js';
 import { PreviewContext, SequenceContext, catalogImageItem, safeBasename } from './CatalogImagePreview';
 
 // A single route host serves every tile, including a direct link to a related
@@ -57,7 +58,7 @@ export function CatalogImagePreviewProvider({ children, ingredientId, onQuickEdi
     return record?.kind === 'image' ? record : catalogImageItem('images', filename);
   }, [galleryResolver]);
   const [preview, setPreview] = useHydratedPreviewRoute(items, { resolveItem });
-  const { annotations, updateAnnotation } = useMediaAnnotations();
+  const { annotations, updateAnnotation } = useMediaAnnotations({ kinds: IMAGE_AND_REF_ANNOTATION_KINDS });
   const actions = useMediaPreviewActions();
   const previewKey = sequenceKeyOf(preview);
   const index = sequence && previewKey ? sequence.keys.indexOf(previewKey) : -1;
