@@ -18,10 +18,9 @@ vi.mock('../IngredientPicker', () => ({ default: ({ open, onSelect }) => (open
 vi.mock('../../services/apiMoodBoard.js', () => ({
   listMoodBoardNames: vi.fn(async () => [{ id: 'board-1', name: 'Example board' }]),
 }));
-vi.mock('../imageGen/GalleryImagePicker', () => ({ default: ({ open, allowUpload, onSelect }) => (open
-  ? <button type="button" onClick={() => onSelect({ filename: 'gallery-face.png' })}>gallery pick{allowUpload ? ' with upload' : ''}</button> : null) }));
-vi.mock('../storyboards/MoodBoardPinPicker', () => ({ default: ({ open, moodBoardId, onSelect, onClose }) => (open
-  ? <button type="button" onClick={() => { onSelect({ filename: `${moodBoardId}-face.png` }); onClose(); }}>board pick</button> : null) }));
+vi.mock('../imageGen/GalleryImagePicker', () => ({ default: ({ allowUpload, moodBoardId, onSelect, onClose }) => (moodBoardId
+  ? <button type="button" onClick={() => { onSelect({ filename: `${moodBoardId}-face.png` }); onClose(); }}>board pick</button>
+  : <button type="button" onClick={() => onSelect({ filename: 'gallery-face.png' })}>gallery pick{allowUpload ? ' with upload' : ''}</button>) }));
 import CatalogDesignPanel from './CatalogDesignPanel';
 import { getCatalogIngredientDetails, renderCatalogDesign, spreadCatalogDesign, updateCatalogIngredientMediaLibrary } from '../../services/apiCatalog';
 import { getActiveProvider } from '../../services/apiDefaultModel.js';

@@ -164,7 +164,10 @@ export default function GalleryImagePicker({
   };
 
   // A catalog or mood-board pick has no gallery record; normalize it to the same item shape.
-  const handleSourcePick = ({ filename, label }) => handleSelectCard(normalizeImage({ filename, prompt: label }));
+  // A mood-board pick also names its board and full caption, so a host can tell it from a gallery pick.
+  const handleSourcePick = ({ filename, label, caption, moodBoardId: boardId }) => handleSelectCard({
+    ...normalizeImage({ filename, prompt: label }), ...(boardId ? { caption, moodBoardId: boardId } : {}),
+  });
 
   const filters = (
     <>
