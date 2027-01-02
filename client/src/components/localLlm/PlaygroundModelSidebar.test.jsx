@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
 import PlaygroundModelSidebar from './PlaygroundModelSidebar.jsx';
 import { localLlmTargetKey } from '../../lib/localLlmTargetKey';
@@ -25,5 +25,34 @@ describe('PlaygroundModelSidebar', () => {
     expect(screen.getByRole('button', { name: /^Example 7B/ })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('button', { name: /^Example 14B/ })).toHaveAttribute('aria-pressed', 'false');
     expect(screen.getByRole('link', { name: / MTPLX$/ })).toBeInTheDocument();
+  });
+
+  it('shows a spinner in the collapsed narrow header while models are running', () => {
+    const props = {
+      backends: ['ollama'],
+      backendLabel: () => 'Ollama',
+      installedTargets: targets,
+      selectedTargets: [targets[0]],
+      toggleTarget: vi.fn(),
+      getLoadedOllamaModel: () => null,
+      loadingStatus: false,
+      managedListingErrors: [],
+      onRetry: vi.fn(),
+      offlineRuntimes: [],
+    };
+    const { rerender } = render(
+      <MemoryRouter>
+        <PlaygroundModelSidebar {...props} runningKeys={new Set()} />
+      </MemoryRouter>,
+    );
+    const toggle = () => screen.getByRole('button', { name: /Change models/ });
+    expect(within(toggle()).queryByRole('status')).toBeNull();
+
+    rerender(
+      <MemoryRouter>
+        <PlaygroundModelSidebar {...props} runningKeys={new Set([localLlmTargetKey(targets[0])])} />
+      </MemoryRouter>,
+    );
+    expect(within(toggle()).getByRole('status')).toBeInTheDocument();
   });
 });

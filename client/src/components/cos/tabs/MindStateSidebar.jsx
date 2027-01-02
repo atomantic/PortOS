@@ -3,10 +3,21 @@ import { Brain, Database, Eraser, Inbox, Wrench } from '../../icons';
 import { PROVIDERS_PAGE_BREADCRUMB, PROVIDERS_PAGE_PATH } from '../../../../../server/lib/navManifest.js';
 import PersistentMindRoutePanel from '../PersistentMindRoutePanel';
 import { formatCount, formatDateTime, timeUntil } from '../../../lib/formatters';
-import { MindStateButton } from './MindPanelParts.jsx';
+import { MindStateButton, useLiveTurnProgress } from './MindPanelParts.jsx';
+
+function MindTurnProgressDetail({ progress, sampleReceivedAt = null }) {
+  const liveProgress = useLiveTurnProgress(progress, sampleReceivedAt);
+  if (!liveProgress?.detail) return null;
+  return (
+    <p data-testid="mind-turn-progress-detail" className={`mt-1 text-xs ${liveProgress.phase === 'stalled' || liveProgress.phase === 'blocked' ? 'text-port-warning' : 'text-port-text-muted'}`}>
+      {liveProgress.detail}
+    </p>
+  );
+}
 
 export default function MindStateSidebar({
   turnProgress,
+  sampleReceivedAt = null,
   state,
   isPaused,
   openPanel,
@@ -85,11 +96,7 @@ export default function MindStateSidebar({
             </Link>
           </div>
         )}
-        {turnProgress.detail && (
-          <p data-testid="mind-turn-progress-detail" className={`mt-1 text-xs ${turnProgress.phase === 'stalled' || turnProgress.phase === 'blocked' ? 'text-port-warning' : 'text-port-text-muted'}`}>
-            {turnProgress.detail}
-          </p>
-        )}
+        <MindTurnProgressDetail progress={turnProgress} sampleReceivedAt={sampleReceivedAt} />
         {turnProgress.retryAt && (
           <p className="mt-1 text-xs text-port-warning">
             Next retry <time dateTime={turnProgress.retryAt} className="font-medium">{formatDateTime(turnProgress.retryAt)}</time> · {timeUntil(turnProgress.retryAt)}

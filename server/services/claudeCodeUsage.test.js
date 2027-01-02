@@ -74,6 +74,26 @@ Current week (Fable): 2% used · resets Jul 7 at 1pm (America/Los_Angeles)`;
     ]);
   });
 
+  it.each(['2h 15m of 5h', '45m of 5h', '4h of 5h'])('keeps an exhausted session with an elapsed counter (%s)', counter => {
+    const reading = `You are currently using your subscription to power your Claude Code usage
+Current session: 100% used · ${counter} · resets Jul 6 at 8pm (America/Los_Angeles)
+Current week (all models): 23% used · day 4 of 7 · resets Jul 7 at 1pm (America/Los_Angeles)
+Current week (Fable): 8% used · resets Jul 7 at 1pm (America/Los_Angeles)`;
+    const { limits } = parseUsageOutput(reading, { now });
+    expect(limits).toMatchObject([
+      { key: 'session', label: 'Current session', percentUsed: 100, percentRemaining: 0, resetsAt: '2026-07-07T03:00:00.000Z', timezone: 'America/Los_Angeles' },
+      { key: 'week:all-models', percentUsed: 23, percentRemaining: 77, resetsAt: '2026-07-07T20:00:00.000Z' },
+      { key: 'week:fable', percentUsed: 8, percentRemaining: 92, resetsAt: '2026-07-07T20:00:00.000Z' },
+    ]);
+  });
+
+  it('does not invent a missing session window or reset from elapsed text', () => {
+    const noSession = parseUsageOutput('Current week (all models): 23% used · day 4 of 7', { now });
+    expect(noSession.limits.map(limit => limit.key)).toEqual(['week:all-models']);
+    const elapsedOnly = parseUsageOutput('Current session: 0% used · 0m of 5h', { now });
+    expect(elapsedOnly.limits).toMatchObject([{ key: 'session', percentUsed: 0, percentRemaining: 100, resetsAt: null }]);
+  });
+
   it('parses activity blocks with comma-separated counts and detail notes', () => {
     const { activity } = parseUsageOutput(SAMPLE);
     expect(activity).toHaveLength(2);

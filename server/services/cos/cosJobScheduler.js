@@ -105,7 +105,7 @@ function armJobTimer(jobId, delayMs, description, handler = () => executeSchedul
  * promptly on the scheduler's next tick instead of waiting a full interval
  * (for example, a daily 05:00 job with `lastRun: null` enabled at 06:00).
  */
-export function isOverdueMaintenanceJob(job, now = Date.now()) {
+function isOverdueMaintenanceJob(job, now = Date.now()) {
   if (!job?.maintenance || !job.enabled) return false;
   if (!Number.isFinite(job.intervalMs) || job.intervalMs <= 0) return false;
   if (!job.lastRun) return true;

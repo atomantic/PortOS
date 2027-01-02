@@ -49,7 +49,7 @@ const input = { mediaKey: 'front.png', kind: 'reference', type: 'normals', mode:
 beforeEach(() => {
   vi.clearAllMocks();
   state.localModel = null;
-  __testing.localRuns.clear();
+  __testing.resetLocalDepthRuns();
   state.writable.mockResolvedValue('prop');
   state.get.mockResolvedValue({ id: 'prop', name: 'Example prop', type: 'object', payload: {} });
   state.media.mockResolvedValue([front]);
@@ -87,7 +87,14 @@ describe('catalog surface maps boundary', () => {
     state.estimate.mockResolvedValue({ ok: true });
     state.check.mockResolvedValue({ ok: false, reasons: ['Too flat.'] });
     const res = await request(app).post('/ingredients/prop/media/maps').send({ ...input, type: 'depth', mode: 'local-depth' });
-    expect(res.body).toEqual({ started: true, local: true });
+    expect(res.body).toEqual({
+      started: true,
+      local: true,
+      serverEpoch: expect.any(String),
+      runId: expect.any(String),
+      revision: expect.any(Number),
+      startedAt: expect.any(Number),
+    });
     await vi.waitFor(() => expect(state.emit).toHaveBeenCalledWith('primitive-changed', { ingredientId: 'prop' }));
     // A map is saved hidden, so it stays out of Media History and the pickers.
     expect(state.save).toHaveBeenCalledWith(null, expect.any(String), null, expect.objectContaining({ hidden: true }));
@@ -95,6 +102,63 @@ describe('catalog surface maps boundary', () => {
       map: { type: 'depth', source: { mode: 'local-depth', model: expect.any(String) }, check: { ok: false, reasons: ['Too flat.'] } },
       review: { status: 'bad', feedback: 'Too flat.' },
     }) }));
+  });
+
+  it('exposes active and recent local depth runs on GET /media/maps/local-depth and rejects unknown records or queries', async () => {
+    let finishEstimate;
+    state.estimate.mockImplementation(() => new Promise((resolve) => { finishEstimate = resolve; }));
+    state.check.mockResolvedValue({ ok: true, reasons: [] });
+
+    const start = await request(app).post('/ingredients/prop/media/maps').send({ ...input, type: 'depth', mode: 'local-depth' });
+    expect(start.body).toEqual({
+      started: true,
+      local: true,
+      serverEpoch: expect.any(String),
+      runId: expect.any(String),
+      revision: expect.any(Number),
+      startedAt: expect.any(Number),
+    });
+
+    const active = await request(app).get('/ingredients/prop/media/maps/local-depth');
+    expect(active.status).toBe(200);
+    expect(active.body.serverEpoch).toBe(start.body.serverEpoch);
+    expect(active.body.revision).toBe(start.body.revision);
+    expect(active.body.runs).toEqual([
+      expect.objectContaining({
+        serverEpoch: start.body.serverEpoch,
+        runId: start.body.runId,
+        revision: start.body.revision,
+        ingredientId: 'prop',
+        mediaKey: 'front.png',
+        status: 'running',
+        startedAt: start.body.startedAt,
+      }),
+    ]);
+
+    finishEstimate({ ok: true });
+    await vi.waitFor(() => expect(state.emit).toHaveBeenCalledWith('local-depth', expect.objectContaining({ status: 'completed' })));
+
+    const settled = await request(app).get('/ingredients/prop/media/maps/local-depth');
+    expect(settled.status).toBe(200);
+    expect(settled.body.serverEpoch).toBe(start.body.serverEpoch);
+    expect(settled.body.revision).toBeGreaterThan(start.body.revision);
+    expect(settled.body.runs).toEqual([
+      expect.objectContaining({
+        serverEpoch: start.body.serverEpoch,
+        runId: start.body.runId,
+        revision: settled.body.revision,
+        ingredientId: 'prop',
+        mediaKey: 'front.png',
+        status: 'completed',
+        filename: 'depth-out.png',
+        check: { ok: true, reasons: [] },
+        endedAt: expect.any(Number),
+      }),
+    ]);
+
+    expect((await request(app).get('/ingredients/prop/media/maps/local-depth?extra=1')).status).toBe(400);
+    state.get.mockResolvedValueOnce(null);
+    expect((await request(app).get('/ingredients/missing/media/maps/local-depth')).status).toBe(404);
   });
 
   it('rechecks a retained candidate, preserves the human review and fences the exact source', async () => {

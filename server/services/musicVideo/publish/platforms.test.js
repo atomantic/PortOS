@@ -13,7 +13,7 @@ vi.mock('../../../lib/paths.js', async (importOriginal) => makePathsProxy(await 
   dataRoot: () => lazyTempDataRoot('portos-mv-platforms-'),
 }));
 
-const { getPublishPlatforms, updatePublishPlatforms, assertAccount, assertPlatformEnabled, publishHistory } = await import('./platforms.js');
+const { getPublishPlatforms, updatePublishPlatforms, assertAccount, assertPlatformEnabled, publishHistory, uniqueReleaseReceipts } = await import('./platforms.js');
 
 afterAll(() => cleanupTempDataRoots());
 
@@ -53,6 +53,17 @@ describe('publishing platforms (#9287)', () => {
     expect(() => assertAccount(platforms, 'x', '@ANTIC')).not.toThrow();
     expect(() => assertAccount(platforms, 'x', null)).not.toThrow(); // the adapter can't tell
     expect(() => assertAccount(platforms, 'tiktok', 'anyone')).not.toThrow(); // no account configured
+  });
+
+  it('deduplicates inherited version receipts regardless of row order, preserving the newest rating', async () => {
+    const old = { url: 'https://example.org/posted', postedAt: '2026-01-01', ratedAt: '2026-01-02', reception: 'poor' };
+    const original = { id: 'legacy', name: 'Original', posts: { youtube: old } };
+    const canonical = { id: 'owner', name: 'Current', posts: { youtube: { ...old, ratedAt: '2026-01-03', reception: 'good' } }, inherited: 'legacy',
+      versions: [{ name: 'Older', publishKit: { posts: { youtube: { url: 'https://example.org/older', postedAt: '2025-01-01' } } } }] };
+    for (const rows of [[original, canonical], [canonical, original]]) {
+      const history = await publishHistory(uniqueReleaseReceipts(rows));
+      expect(history.youtube).toMatchObject({ posts: 2, good: 1, poor: 0 });
+    }
   });
 
   it('rolls post ratings up per platform, newest notes first', async () => {

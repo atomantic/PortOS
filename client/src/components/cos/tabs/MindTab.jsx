@@ -1,7 +1,6 @@
 import { countCapabilityGrants } from '../mindCapabilityGrants.js';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from '../../../lib/router/index.js';
-import { useTimeTick } from '../../../hooks/useTimeTick.js';
 import useProviderModels from '../../../hooks/useProviderModels';
 import { useSocket } from '../../../hooks/useSocket';
 import {
@@ -26,6 +25,14 @@ import useMindRuntime from '../mind/useMindRuntime.js';
 import useMindTrajectory from '../mind/useMindTrajectory.js';
 
 const MIND_PANELS = new Set(['context', 'inputs', 'journal', 'memories', 'maintenance', 'tools', 'models', 'settings']);
+
+// Panel-scoped selections (the open preset editor, the inspected session) are
+// dropped whenever the panel they render in goes away; the composer's armed
+// preset is NOT — it belongs to the message being written, not to a panel.
+const clearPanelSelections = (params) => {
+  params.delete('presetEdit');
+  params.delete('turn');
+};
 
 export default function MindTab() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -90,25 +97,17 @@ export default function MindTab() {
   };
 
   const state = mind?.state;
-  const activeTurnId = state?.activeTurnId;
-  // Start from the server's elapsed measurement and add only time measured
-  // locally since receipt, so clock differences between machines do not matter.
-  const now = useTimeTick(1000, { enabled: Boolean(activeTurnId) });
-  const snapshotAgeMs = runtimeSample ? Math.max(0, now - runtimeSample.receivedAt) : 0;
-  const turnProgress = describeMindTurnProgress({ state, runtime, events, snapshotAgeMs });
+  const sampleReceivedAt = runtimeSample?.receivedAt ?? null;
+  const turnProgress = useMemo(
+    () => describeMindTurnProgress({ state, runtime, events }),
+    [state, runtime, events],
+  );
   const isPaused = state?.status === 'paused';
   const profileReady = mind?.profile?.ready === true;
   const grantedCapabilityCount = countCapabilityGrants(mind?.capabilities);
   const setupSaving = drafts.anySaving;
   const setupDirty = drafts.anyDirty;
 
-  // Panel-scoped selections (the open preset editor, the inspected session) are
-  // dropped whenever the panel they render in goes away; the composer's armed
-  // preset is NOT — it belongs to the message being written, not to a panel.
-  const clearPanelSelections = (params) => {
-    params.delete('presetEdit');
-    params.delete('turn');
-  };
   const openPanel = (panel, view) => setSearchParams((current) => {
     const next = new URLSearchParams(current);
     next.set('panel', panel);
@@ -126,7 +125,7 @@ export default function MindTab() {
     clearPanelSelections(next);
     return next;
   });
-  const selectEvent = (eventId) => setSearchParams((current) => {
+  const selectEvent = useCallback((eventId) => setSearchParams((current) => {
     const next = new URLSearchParams(current);
     next.set('event', eventId);
     next.delete('panel');
@@ -134,7 +133,7 @@ export default function MindTab() {
     next.delete('view');
     clearPanelSelections(next);
     return next;
-  });
+  }), [setSearchParams]);
   const setMindParam = (key, value) => setSearchParams((current) => {
     const next = new URLSearchParams(current);
     if (value === null) next.delete(key);
@@ -183,6 +182,7 @@ export default function MindTab() {
           isPaused={isPaused}
           mind={mind}
           turnProgress={turnProgress}
+          sampleReceivedAt={sampleReceivedAt}
           runtime={runtime}
           profileReady={profileReady}
           lifecyclePending={lifecyclePending}
@@ -212,6 +212,7 @@ export default function MindTab() {
           />
           <MindTrajectoryFeed
             turnProgress={turnProgress}
+            sampleReceivedAt={sampleReceivedAt}
             activeTurnId={state?.activeTurnId}
             messageListRef={messageListRef}
             loading={loading}
@@ -232,6 +233,7 @@ export default function MindTab() {
         </div>
         <MindStateSidebar
           turnProgress={turnProgress}
+          sampleReceivedAt={sampleReceivedAt}
           state={state}
           isPaused={isPaused}
           openPanel={openPanel}

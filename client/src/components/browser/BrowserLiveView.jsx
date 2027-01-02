@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import useSwapFocus from '../../hooks/useSwapFocus.js';
 import { textInput } from '../../lib/browserLiveInput.js';
-import { Link, useNavigate } from '../../lib/router/index.js';
+import { Link, useLocation, useNavigate } from '../../lib/router/index.js';
 import { navigateBrowser } from '../../services/apiSystem.js';
 import { liveTabPath } from '../../../../server/lib/browser/liveTabPath.js';
 import BrailleSpinner from '../BrailleSpinner';
@@ -39,7 +39,7 @@ export function BrowserLiveStatus({ status }) {
 }
 
 /** The picture, and while `controlling` the surface that takes the mouse, touch and keys for the tab. */
-function BrowserLivePicture({ view, controlling }) {
+function BrowserLivePicture({ view, controlling, onFocusTake }) {
   const { status, title, url, frameUrl, page, control } = view;
   const [pasting, setPasting] = useState(false);
   useEffect(() => { if (!controlling) setPasting(false); }, [controlling]);
@@ -49,6 +49,11 @@ function BrowserLivePicture({ view, controlling }) {
   const closePaste = () => {
     setPasting(false);
     input.fieldRef.current.focus({ preventScroll: true });
+  };
+  const canActivate = !controlling && status === 'live';
+  const activate = () => {
+    if (control.holder === 'other') onFocusTake?.();
+    else control.take(false);
   };
   return (
     <>
@@ -75,10 +80,20 @@ function BrowserLivePicture({ view, controlling }) {
         )}
         {frameUrl
           ? (
-            <img
-              ref={input.imageRef} src={frameUrl} alt={`Live picture of ${title || 'the tab'}`} draggable={false}
-              className={`block h-auto max-w-full ${controlling ? 'max-h-[75dvh] object-contain' : ''} ${status === 'paused' ? 'opacity-50' : ''}`}
-            />
+            <>
+              <img
+                ref={input.imageRef} src={frameUrl} alt={`Live picture of ${title || 'the tab'}`} draggable={false}
+                className={`block h-auto max-h-[75dvh] max-w-full object-contain ${status === 'paused' ? 'opacity-50' : ''}`}
+              />
+              {canActivate && (
+                <button
+                  type="button"
+                  onClick={activate}
+                  aria-label={control.holder === 'other' ? 'Focus take over control' : 'Start controlling this tab'}
+                  className="absolute inset-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-port-accent"
+                />
+              )}
+            </>
           )
           : <BrailleSpinner text="Connecting to the tab" />}
       </div>
@@ -87,15 +102,21 @@ function BrowserLivePicture({ view, controlling }) {
 }
 
 /** Opens the closed tab's site in a new tab and shows that one. The address comes from the link that led here. */
-function ReopenSite({ site, requestId }) {
+function ReopenSite({ site, requestId, autoControl }) {
   const navigate = useNavigate();
+  const location = useLocation();
   const [opening, setOpening] = useState(false);
   if (!/^https?:/.test(site ?? '') || !URL.canParse(site)) return null;
   const reopen = async () => {
     setOpening(true);
     const tab = await navigateBrowser(site).catch(() => null);
     setOpening(false);
-    if (tab?.id) navigate(liveTabPath(tab.id, { site, request: requestId }), { replace: true });
+    if (tab?.id) {
+      navigate(liveTabPath(tab.id, { site, request: requestId, control: autoControl }), {
+        replace: true,
+        state: location.state,
+      });
+    }
   };
   return (
     <button type="button" onClick={reopen} disabled={opening} className="port-btn port-btn-primary">
@@ -104,7 +125,7 @@ function ReopenSite({ site, requestId }) {
   );
 }
 
-export function BrowserLiveView({ view, site, requestId }) {
+export function BrowserLiveView({ view, site, requestId, autoControl = false }) {
   const { status, url, title, visible, end, retry, control } = view;
   const controlling = control.holder === 'you';
   const takeRef = useSwapFocus(controlling);
@@ -116,7 +137,7 @@ export function BrowserLiveView({ view, site, requestId }) {
         <p>{text}</p>
         <div className="flex flex-wrap items-center gap-3">
           {canRetry && <button type="button" onClick={retry} className="port-btn port-btn-primary">Try again</button>}
-          {canReopen && <ReopenSite site={site} requestId={requestId} />}
+          {canReopen && <ReopenSite site={site} requestId={requestId} autoControl={autoControl} />}
           <Link to="/browser" className="text-port-accent hover:underline">Back to open pages</Link>
         </div>
       </div>
@@ -138,7 +159,7 @@ export function BrowserLiveView({ view, site, requestId }) {
         </Banner>
       )}
       {!controlling && <BrowserLiveTakeControl control={control} disabled={status !== 'live'} buttonRef={takeRef} />}
-      <BrowserLivePicture view={view} controlling={controlling} />
+      <BrowserLivePicture view={view} controlling={controlling} onFocusTake={() => takeRef.current?.focus()} />
       <p className="text-xs text-port-text-muted">
         {controlling
           ? 'The mouse and keys act in the tab while its picture has the focus ring. On a touch screen, tap to click, swipe to scroll and pinch to enlarge. Escape goes to the tab. Shift+Tab returns to these controls.'

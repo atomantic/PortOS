@@ -8,7 +8,7 @@ import { summarizeHealthIssues } from './constants';
 
 export default function useCosSocketSync({
   avatar, liveStore, appsReadRef, needsRef, agentReadRef, applyAgents, applyStatus, applyHealth, setTasks,
-  fetchData, fetchQueue, refreshLearningSummary, readAgentsSlice, readApps, readProviders,
+  fetchData, fetchQueue, refreshLearningSummary, readAgentsSlice, readPermissionRequests, readApps, readProviders,
 }) {
   const { agentStateRef, setActiveAgentMeta, setAgentState, setStatusMessage, setSpeakingFor, settleAgentState } = avatar;
   const [completedRevision, setCompletedRevision] = useState(0);
@@ -62,6 +62,8 @@ export default function useCosSocketSync({
     // slice kept across tab switches no longer gets a fresh read to hide that.
     const refreshAgents = coalesce(() => { if (needsRef.current.agents) readAgentsSlice(); }, 400);
     const stopAgentsChanged = subscribeSocketEvent('cos:agents:changed', refreshAgents, socket);
+    const refreshPermissions = coalesce(() => { if (needsRef.current.agents) readPermissionRequests(); }, 100);
+    const stopPermissionsChanged = subscribeSocketEvent('cos:permission-requests:changed', refreshPermissions, socket);
     const handleTaskMutation = data => {
       if (data?.completedChanged || data?.task?.status === 'completed' || data?.previousStatus === 'completed' || ['deleted', 'peer-merged'].includes(data?.action)) {
         setTaskHistoryRevision(value => value + 1);
@@ -81,6 +83,7 @@ export default function useCosSocketSync({
         });
       }
       refreshQueue();
+      refreshPermissions();
     };
     const stopTasksChanged = subscribeSocketEvent('cos:tasks:changed', handleTaskMutation, socket);
 
@@ -151,6 +154,7 @@ export default function useCosSocketSync({
         liveStore.evictAgentOutput(id);
       }
       fetchQueue();
+      refreshPermissions();
     };
     const stopAgentCompleted = subscribeSocketEvent('cos:agent:completed', handleAgentCompleted, socket);
 
@@ -218,11 +222,13 @@ export default function useCosSocketSync({
       stopLearningChanged();
       stopAgentsChanged();
       refreshAgents.cancel();
+      stopPermissionsChanged();
+      refreshPermissions.cancel();
       stopAppsChanged();
       refreshQueue.cancel();
       refreshLearning.cancel();
     };
-  }, [socket, liveStore, fetchData, fetchQueue, refreshLearningSummary, readAgentsSlice, readApps, readProviders,
+  }, [socket, liveStore, fetchData, fetchQueue, refreshLearningSummary, readAgentsSlice, readPermissionRequests, readApps, readProviders,
     appsReadRef, needsRef, agentReadRef, agentStateRef, applyAgents, applyStatus, applyHealth,
     setTasks, setActiveAgentMeta, setAgentState, setStatusMessage, setSpeakingFor, settleAgentState]);
 

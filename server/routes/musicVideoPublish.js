@@ -56,10 +56,14 @@ router.get('/:id/publish-kit/video', asyncHandler(async (req, res) => {
 const verticalUpload = uploadSingle('video', { limits: { fileSize: 2 * 1024 ** 3, parts: 1 } });
 router.post('/:id/publish-kit/vertical', verticalUpload, asyncHandler(async (req, res) => {
   if (!req.file) throw new ServerError('Choose a vertical MP4', { status: 400, code: 'VALIDATION_ERROR' });
-  const result = await import('../services/musicVideo/publish/importVertical.js')
-    .then(({ importVertical }) => importVertical(req.params.id, req.file.path))
-    .finally(() => unlink(req.file.path).catch(() => {}));
-  res.status(201).json(result);
+  try {
+    const { reserveFilmReleaseRequest } = await import('../services/mediaPublish/filmCanonical.js');
+    const release = await reserveFilmReleaseRequest(req.params.id, req.get('x-portos-release-render'));
+    try {
+      const { importVertical } = await import('../services/musicVideo/publish/importVertical.js');
+      res.status(201).json(await importVertical(req.params.id, req.file.path));
+    } finally { release(); }
+  } finally { await unlink(req.file.path).catch(() => {}); }
 }));
 
 router.get('/:id/publish-kit/crop-preview', asyncHandler(async (req, res) => {
@@ -67,7 +71,7 @@ router.get('/:id/publish-kit/crop-preview', asyncHandler(async (req, res) => {
   res.json(await getPublishKitCropPreview(req.params.id));
 }));
 
-router.post('/:id/publish-kit/frame', asyncHandler(async (req, res) => {
+router.post('/:id/publish-kit/frame', boundFilmPublish(async (req, res) => {
   const { atSec, sceneId } = validateRequest(musicVideoPublishFrameSchema, req.body ?? {});
   const { project } = await capturePublishKitFrame(req.params.id, atSec, { sceneId });
   res.json({ project });
@@ -79,7 +83,16 @@ router.get('/:id/publish-kit/frame-source', asyncHandler(async (req, res) => {
   res.json(await describePublishFrameSource(req.params.id, sceneId));
 }));
 
-router.post('/:id/publish-kit/build', asyncHandler(async (req, res) => {
+function boundFilmPublish(handler) {
+  return asyncHandler(async (req, res) => {
+    const { reserveFilmReleaseRequest } = await import('../services/mediaPublish/filmCanonical.js');
+    const release = await reserveFilmReleaseRequest(req.params.id, req.get('x-portos-release-render'));
+    try { await handler(req, res); }
+    finally { release(); }
+  });
+}
+
+router.post('/:id/publish-kit/build', boundFilmPublish(async (req, res) => {
   const input = validateRequest(musicVideoPublishKitBuildSchema, req.body ?? {});
   res.json(await startPublishKitBuild(req.params.id, input));
 }));
@@ -93,14 +106,14 @@ router.post('/publish-kit/:jobId/cancel', (req, res) => {
   res.json(assertCancelResult(cancelPublishKitBuild(req.params.jobId), { notFoundMessage: 'Publish kit job not found' }));
 });
 
-router.post('/:id/publish-kit/copy', asyncHandler(async (req, res) => {
+router.post('/:id/publish-kit/copy', boundFilmPublish(async (req, res) => {
   const input = validateRequest(musicVideoPublishCopyDraftSchema, req.body || {});
   const { project } = await draftPublishKitCopy(req.params.id, input);
   res.json({ project });
 }));
 
 // What "Draft copy" would send: the same builder as the draft, no provider call.
-router.post('/:id/publish-kit/copy/preview', asyncHandler(async (req, res) => {
+router.post('/:id/publish-kit/copy/preview', boundFilmPublish(async (req, res) => {
   const input = validateRequest(musicVideoPublishCopyDraftSchema, req.body || {});
   res.json(await previewPublishKitCopy(req.params.id, input));
 }));
@@ -112,7 +125,7 @@ router.get('/:id/publish/promotion-plan', asyncHandler(async (req, res) => {
 }));
 
 // Turn the release into dated steps only the artist can take, with reminders.
-router.post('/:id/publish/promotion-plan', asyncHandler(async (req, res) => {
+router.post('/:id/publish/promotion-plan', boundFilmPublish(async (req, res) => {
   const input = validateRequest(musicVideoPromotionPlanSchema, req.body || {});
   const { planMusicVideoPromotion } = await import('../services/musicVideo/promotionPlan.js');
   res.status(201).json(await planMusicVideoPromotion(req.params.id, input));
@@ -125,7 +138,7 @@ router.post('/:id/publish/promotion-plan/preview', asyncHandler(async (req, res)
   res.json(await previewMusicVideoPromotion(req.params.id, input));
 }));
 
-router.patch('/:id/publish-kit/copy', asyncHandler(async (req, res) => {
+router.patch('/:id/publish-kit/copy', boundFilmPublish(async (req, res) => {
   const patch = validateRequest(musicVideoPublishCopyPatchSchema, req.body || {});
   const { project } = await updatePublishKitCopy(req.params.id, patch);
   res.json({ project });
@@ -133,14 +146,14 @@ router.patch('/:id/publish-kit/copy', asyncHandler(async (req, res) => {
 
 // The YouTube thumbnail: a source cropped 16:9 with the title set in the
 // cover's lettering. DELETE goes back to the picked video frame.
-router.post('/:id/publish-kit/youtube-thumbnail', asyncHandler(async (req, res) => {
+router.post('/:id/publish-kit/youtube-thumbnail', boundFilmPublish(async (req, res) => {
   const input = validateRequest(musicVideoYoutubeThumbnailComposeSchema, req.body ?? {});
   const { composeProjectYoutubeThumbnail } = await import('../services/musicVideo/youtubeThumbnail.js');
   const { project } = await composeProjectYoutubeThumbnail(req.params.id, input);
   res.json({ project });
 }));
 
-router.delete('/:id/publish-kit/youtube-thumbnail', asyncHandler(async (req, res) => {
+router.delete('/:id/publish-kit/youtube-thumbnail', boundFilmPublish(async (req, res) => {
   const { clearProjectYoutubeThumbnail } = await import('../services/musicVideo/youtubeThumbnail.js');
   const { project } = await clearProjectYoutubeThumbnail(req.params.id);
   res.json({ project });
@@ -154,7 +167,7 @@ router.post('/:id/publish-kit/youtube-thumbnail/paint/preview', asyncHandler(asy
   res.json(buildThumbnailPaintPrompt(input));
 }));
 
-router.post('/:id/publish-kit/youtube-thumbnail/paint', asyncHandler(async (req, res) => {
+router.post('/:id/publish-kit/youtube-thumbnail/paint', boundFilmPublish(async (req, res) => {
   const input = validateRequest(musicVideoYoutubeThumbnailPaintSchema, req.body ?? {});
   const { paintYoutubeThumbnail } = await import('../services/musicVideo/youtubeThumbnail.js');
   const { project } = await paintYoutubeThumbnail(req.params.id, input);
@@ -162,13 +175,13 @@ router.post('/:id/publish-kit/youtube-thumbnail/paint', asyncHandler(async (req,
 }));
 
 // Variants kept for YouTube's Test & Compare (up to three): add the made thumbnail, or drop one.
-router.post('/:id/publish-kit/youtube-thumbnail/tests', asyncHandler(async (req, res) => {
+router.post('/:id/publish-kit/youtube-thumbnail/tests', boundFilmPublish(async (req, res) => {
   const { addYoutubeThumbnailTest } = await import('../services/musicVideo/youtubeThumbnail.js');
   const { project } = await addYoutubeThumbnailTest(req.params.id);
   res.json({ project });
 }));
 
-router.delete('/:id/publish-kit/youtube-thumbnail/tests/:filename', asyncHandler(async (req, res) => {
+router.delete('/:id/publish-kit/youtube-thumbnail/tests/:filename', boundFilmPublish(async (req, res) => {
   const { removeYoutubeThumbnailTest } = await import('../services/musicVideo/youtubeThumbnail.js');
   const { project } = await removeYoutubeThumbnailTest(req.params.id, req.params.filename);
   res.json({ project });
@@ -177,14 +190,14 @@ router.delete('/:id/publish-kit/youtube-thumbnail/tests/:filename', asyncHandler
 // Release cover art: the song's own design (drafted, or adjusted from the
 // director's direction), compose from a chosen image, or queue a fresh cover
 // photo whose completion hook composes the cover.
-router.post('/:id/publish-kit/cover-art', asyncHandler(async (req, res) => {
+router.post('/:id/publish-kit/cover-art', boundFilmPublish(async (req, res) => {
   const input = validateRequest(musicVideoCoverArtComposeSchema, req.body || {});
   const { composeProjectCoverArt } = await import('../services/musicVideo/coverArt.js');
   const { project } = await composeProjectCoverArt(req.params.id, input);
   res.json({ project });
 }));
 
-router.post('/:id/publish-kit/cover-art/design', asyncHandler(async (req, res) => {
+router.post('/:id/publish-kit/cover-art/design', boundFilmPublish(async (req, res) => {
   const input = validateRequest(musicVideoCoverArtDesignSchema, req.body || {});
   const { designCoverArt } = await import('../services/musicVideo/coverArt.js');
   const { project } = await designCoverArt(req.params.id, input);
@@ -199,7 +212,7 @@ router.post('/:id/publish-kit/cover-art/design/preview', asyncHandler(async (req
 }));
 
 // #10345: the Lettering controls set the design directly, with no AI call.
-router.put('/:id/publish-kit/cover-art/design', asyncHandler(async (req, res) => {
+router.put('/:id/publish-kit/cover-art/design', boundFilmPublish(async (req, res) => {
   const { design } = validateRequest(musicVideoCoverDesignSaveSchema, req.body ?? {});
   const { saveCoverDesign } = await import('../services/musicVideo/coverArt.js');
   const { project } = await saveCoverDesign(req.params.id, design);
@@ -213,7 +226,7 @@ router.post('/:id/publish-kit/cover-art/preview', asyncHandler(async (req, res) 
   res.json(await previewCoverArtRequest(req.params.id, input));
 }));
 
-router.post('/:id/publish-kit/cover-art/generate', asyncHandler(async (req, res) => {
+router.post('/:id/publish-kit/cover-art/generate', boundFilmPublish(async (req, res) => {
   const input = validateRequest(musicVideoCoverArtGenerateSchema, req.body || {});
   const { generateCoverArtSource } = await import('../services/musicVideo/coverArt.js');
   const { project } = await generateCoverArtSource(req.params.id, input);
@@ -287,33 +300,33 @@ router.delete('/publish/cover-fonts/:fontId', asyncHandler(async (req, res) => {
 }));
 
 // Record a post made by hand, or rate one: its link, reception and notes.
-router.put('/:id/publish/posts/:target', asyncHandler(async (req, res) => {
+router.put('/:id/publish/posts/:target', boundFilmPublish(async (req, res) => {
   const target = validateRequest(musicVideoPublishTargetSchema, req.params.target);
   const input = validateRequest(musicVideoPublishPostSchema, req.body || {});
   res.json(await recordPublishPost(req.params.id, target, input));
 }));
 
 // Undo a platform's "done" (the post record only; nothing on the platform changes).
-router.delete('/:id/publish/posts/:target', asyncHandler(async (req, res) => {
+router.delete('/:id/publish/posts/:target', boundFilmPublish(async (req, res) => {
   const target = validateRequest(musicVideoPublishTargetSchema, req.params.target);
   res.json(await removePublishPost(req.params.id, target));
 }));
 
 // What Fill draft would post, read-only: the rows of text and files, or what is still missing.
-router.post('/:id/publish/:target/preview', asyncHandler(async (req, res) => {
+router.post('/:id/publish/:target/preview', boundFilmPublish(async (req, res) => {
   const target = validateRequest(musicVideoPublishTargetSchema, req.params.target);
   const options = validateRequest(musicVideoPublishPrepareSchema, req.body || {});
   res.json(await previewPublishPost(req.params.id, target, options));
 }));
 
 // Whether new drafts list the release's other posts (cross-links).
-router.put('/:id/publish/cross-links', asyncHandler(async (req, res) => {
+router.put('/:id/publish/cross-links', boundFilmPublish(async (req, res) => {
   const { enabled } = validateRequest(musicVideoPublishCrossLinksSchema, req.body || {});
   res.json(await setPublishCrossLinks(req.params.id, enabled));
 }));
 
 // Fill a posted platform's edit form (or a reply under it) with the links it lacks; the director saves it.
-router.post('/:id/publish/:target/cross-links', asyncHandler(async (req, res) => {
+router.post('/:id/publish/:target/cross-links', boundFilmPublish(async (req, res) => {
   const target = validateRequest(musicVideoCrossLinkTargetSchema, req.params.target);
   await requireProductionReviewer(req);
   const { password: _password, ...body } = req.body || {};
@@ -321,7 +334,7 @@ router.post('/:id/publish/:target/cross-links', asyncHandler(async (req, res) =>
   res.json(await prepareCrossLinkEdit(req.params.id, target));
 }));
 
-router.post('/:id/publish/:target/prepare', asyncHandler(async (req, res) => {
+router.post('/:id/publish/:target/prepare', boundFilmPublish(async (req, res) => {
   const target = validateRequest(musicVideoPublishTargetSchema, req.params.target);
   await requireProductionReviewer(req);
   const { password: _password, ...body } = req.body || {};

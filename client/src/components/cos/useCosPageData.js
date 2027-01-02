@@ -18,6 +18,7 @@ import {
 } from '../../services/apiAgents.js';
 import { getProviders } from '../../services/apiProviders.js';
 import { getApps } from '../../services/apiApps.js';
+import { getPermissionRequests } from '../../services/apiPermissionRequests.js';
 import { mergeAgentRecords } from '../../lib/mergeCosAgentRecords';
 import { sameJsonShape } from '../../lib/sameJsonShape';
 import useAssignableInstances from '../../hooks/useAssignableInstances';
@@ -156,6 +157,12 @@ function useCosPageSnapshot({ activeTab, selectedTask }) {
   const [agentsLoaded, setAgentsLoaded] = useState(false);
   const [agentsError, setAgentsError] = useState(null);
   const agentReadRef = useRef(null);
+  const [permissionRequests, setPermissionRequests] = useState([]);
+  const [permissionRequestsLoaded, setPermissionRequestsLoaded] = useState(false);
+  const [permissionRequestsError, setPermissionRequestsError] = useState(null);
+  const permissionControllerRef = useRef(null);
+  const permissionSeqRef = useRef(0);
+  const [permissionNow, setPermissionNow] = useState(() => Date.now());
   const [health, setHealth] = useState(null);
   const [healthLoaded, setHealthLoaded] = useState(false);
   const [healthError, setHealthError] = useState(null);
@@ -339,6 +346,66 @@ function useCosPageSnapshot({ activeTab, selectedTask }) {
     return data;
   }, [applyAgents]);
 
+  const readPermissionRequests = useCallback(async () => {
+    if (!needsRef.current.agents) return null;
+    permissionControllerRef.current?.abort();
+    const controller = new AbortController();
+    permissionControllerRef.current = controller;
+    const seq = ++permissionSeqRef.current;
+    const epoch = sliceEpochRef.current.agents;
+    const isCurrent = () => (
+      !controller.signal.aborted
+      && permissionSeqRef.current === seq
+      && needsRef.current.agents
+      && sliceEpochRef.current.agents === epoch
+    );
+    try {
+      const data = await getPermissionRequests({ silent: true, signal: controller.signal });
+      if (!isCurrent()) return null;
+      const next = Array.isArray(data?.requests) ? data.requests : [];
+      setPermissionRequests(prev => (sameJsonShape(prev, next) ? prev : next));
+      setPermissionRequestsLoaded(true);
+      setPermissionRequestsError(null);
+      setPermissionNow(Date.now());
+      return next;
+    } catch (error) {
+      if (!isCurrent()) return null;
+      setPermissionRequestsError(error);
+      return null;
+    } finally {
+      if (permissionControllerRef.current === controller) {
+        permissionControllerRef.current = null;
+      }
+    }
+  }, []);
+
+  const nextPermissionExpiry = Math.min(
+    ...permissionRequests
+      .filter(request => request.live)
+      .map(request => Date.parse(request.expiresAt))
+      .filter(at => at > permissionNow),
+  );
+  useEffect(() => {
+    if (!Number.isFinite(nextPermissionExpiry)) return undefined;
+    // Flip expired requests out of live state at the deadline without refetching.
+    const expiry = setTimeout(() => setPermissionNow(Date.now()), Math.max(0, nextPermissionExpiry - Date.now()) + 1);
+    return () => clearTimeout(expiry);
+  }, [nextPermissionExpiry]);
+
+  const livePermissionRequests = useMemo(
+    () => permissionRequests.filter(request => request.live && Date.parse(request.expiresAt) > permissionNow),
+    [permissionRequests, permissionNow],
+  );
+  const pendingPermissionByAgent = useMemo(() => {
+    const byAgent = {};
+    for (const request of livePermissionRequests) {
+      if (request.agentId && !byAgent[request.agentId]) {
+        byAgent[request.agentId] = request;
+      }
+    }
+    return byAgent;
+  }, [livePermissionRequests]);
+
   // The learning tile is shell data fed by two writers (the full read and an
   // agent completion), so the newest request wins and a failed refresh keeps
   // the last good summary instead of blanking the tile.
@@ -432,6 +499,9 @@ function useCosPageSnapshot({ activeTab, selectedTask }) {
       if (needs.tasks) {
         startInsightsRead({ queueSeq, tasksEpoch, parentSignal: controller.signal });
       }
+      if (needs.agents) {
+        readPermissionRequests();
+      }
       const secondaryRead = Promise.all([
         getCosLearningSummary({ silent: true }).catch(() => null),
         getCosLearningDurations({ silent: true }).then(value => ({ value }), () => null),
@@ -480,7 +550,7 @@ function useCosPageSnapshot({ activeTab, selectedTask }) {
       if (pending.dirty && !controller.signal.aborted) refreshPageData();
     });
     return pending.promise;
-  }, [setActiveAgentMeta, applyHealth, markHealthUnavailable, readApps, readAgents, awaitSlice, settleAgentState, readProviders, readStatus, applyStatusRead, readTasks, applyTasksRead, startInsightsRead]);
+  }, [setActiveAgentMeta, applyHealth, markHealthUnavailable, readApps, readAgents, readPermissionRequests, awaitSlice, settleAgentState, readProviders, readStatus, applyStatusRead, readTasks, applyTasksRead, startInsightsRead]);
 
   // Coalesce event bursts into a read of the visible queue and scalar shell
   // status. Insights use persisted health; invalidation never runs PM2 repair.
@@ -561,6 +631,7 @@ function useCosPageSnapshot({ activeTab, selectedTask }) {
       tasksSliceRef.current?.abort();
       agentsSliceRef.current?.abort();
       insightsControllerRef.current?.abort();
+      permissionControllerRef.current?.abort();
     };
   }, [fetchData]);
 
@@ -575,6 +646,7 @@ function useCosPageSnapshot({ activeTab, selectedTask }) {
       if (prev[kind] === next[kind]) continue;
       sliceEpochRef.current[kind] += 1;
       if (kind === 'tasks' && !next.tasks) insightsControllerRef.current?.abort();
+      if (kind === 'agents' && !next.agents) permissionControllerRef.current?.abort();
       for (const waiter of sliceWaitersRef.current) {
         if (waiter.kind !== kind) continue;
         sliceWaitersRef.current.delete(waiter);
@@ -582,7 +654,10 @@ function useCosPageSnapshot({ activeTab, selectedTask }) {
       }
     }
     if (next.tasks && !prev.tasks) readTasksSlice();
-    if (next.agents && !prev.agents) readAgentsSlice();
+    if (next.agents && !prev.agents) {
+      readAgentsSlice();
+      readPermissionRequests();
+    }
     // A provider read that failed is silent, so retry it on the next tab switch
     // that still needs providers; once loaded, providers:changed keeps it current.
     const tabChanged = lastTabRef.current !== activeTab;
@@ -594,7 +669,7 @@ function useCosPageSnapshot({ activeTab, selectedTask }) {
     if (next.providers && (!prev.providers || (tabChanged && !providersCurrentRef.current))) readProviders();
     // `readApps` serves its cached snapshot, so this only re-reads after a failure.
     if (next.apps && (!prev.apps || tabChanged)) readApps();
-  }, [activeTab, needsTasks, needsAgents, needsProviders, needsApps, readTasksSlice, readAgentsSlice, readProviders, readApps, settleAgentState, agentStateRef, retryLearningDurations]);
+  }, [activeTab, needsTasks, needsAgents, needsProviders, needsApps, readTasksSlice, readAgentsSlice, readPermissionRequests, readProviders, readApps, settleAgentState, agentStateRef, retryLearningDurations]);
 
   // The selection-dependent read. The mount read already carries `selected`,
   // so a deep link costs nothing extra; a later selection that is not in the
@@ -739,6 +814,13 @@ function useCosPageSnapshot({ activeTab, selectedTask }) {
     agents,
     agentsLoaded,
     agentsError,
+    permissionRequests,
+    permissionRequestsLoaded,
+    permissionRequestsError,
+    permissionNow,
+    livePermissionRequests,
+    pendingPermissionByAgent,
+    refreshPermissionRequests: readPermissionRequests,
     health,
     healthLoaded,
     healthError,
@@ -772,7 +854,7 @@ function useCosPageSnapshot({ activeTab, selectedTask }) {
     page,
     socketSync: {
       avatar, appsReadRef, needsRef, agentReadRef, applyAgents, applyStatus, applyHealth, setTasks,
-      fetchData, fetchQueue, refreshLearningSummary, readAgentsSlice, readApps, readProviders,
+      fetchData, fetchQueue, refreshLearningSummary, readAgentsSlice, readPermissionRequests, readApps, readProviders,
     },
     daemon: { avatar, fetchData, applyStatus },
   };

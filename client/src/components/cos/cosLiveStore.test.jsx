@@ -35,6 +35,7 @@ vi.mock('../../services/apiAgents.js', async (importOriginal) => {
 });
 vi.mock('../../services/apiProviders.js', () => ({ getProviders: vi.fn(async () => ({})) }));
 vi.mock('../../services/apiApps.js', () => ({ getApps: vi.fn(async () => ({})) }));
+vi.mock('../../services/apiPermissionRequests.js', () => ({ getPermissionRequests: vi.fn(async () => ({ requests: [] })) }));
 vi.mock('../ui/Toast', () => ({ default: { error: vi.fn(), success: vi.fn(), info: vi.fn() } }));
 vi.mock('../ThemeContext', () => ({
   useThemeContext: () => ({ theme: { mode: 'night' } }),

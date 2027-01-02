@@ -1,3 +1,4 @@
+// test-memo: never — crash-recovery phases depend on external disposable fixtures and SIGKILL orchestration.
 /** A disposable worker dies after history/files publish and before the work commit. */
 import { existsSync, writeFileSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';

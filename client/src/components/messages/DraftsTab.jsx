@@ -63,6 +63,40 @@ function draftToEditForm(draft) {
   };
 }
 
+// Fingerprint of the scheduled draft revision the operator reviewed before arming "Send now".
+// Any change to approval, content, recipients/destination, schedule time, or revision invalidates it.
+function sendNowSnapshot(draft) {
+  if (!draft || draft.status !== 'approved' || draft.needsDestinationApproval || !draft.sendAt) {
+    return null;
+  }
+  const dest = draft.destination;
+  return JSON.stringify({
+    id: draft.id,
+    accountId: draft.accountId ?? null,
+    sendVia: draft.sendVia ?? null,
+    status: draft.status,
+    needsDestinationApproval: Boolean(draft.needsDestinationApproval),
+    approvedChatId: draft.approvedChatId ?? null,
+    sendAt: draft.sendAt,
+    updatedAt: draft.updatedAt ?? null,
+    privacyErased: Boolean(draft.privacyErased),
+    to: Array.isArray(draft.to) ? draft.to : (draft.to ?? null),
+    cc: Array.isArray(draft.cc) ? draft.cc : (draft.cc ?? null),
+    subject: draft.subject ?? '',
+    body: draft.body ?? '',
+    replyToMessageId: draft.replyToMessageId ?? null,
+    threadId: draft.threadId ?? null,
+    destination: dest ? {
+      chatId: dest.chatId ?? null,
+      chatName: dest.chatName ?? null,
+      transport: dest.transport ?? null,
+      accountLabel: dest.accountLabel ?? null,
+      chatType: dest.chatType ?? null,
+      unresolved: Boolean(dest.unresolved),
+    } : null,
+  });
+}
+
 function DeliveryReconciliation({ draft, onReconciled }) {
   const startedAt = draft.sendAttempts?.find(attempt => attempt.id === draft.sendAttemptId)?.startedAt;
   const [checkedMailbox, setCheckedMailbox] = useState(false);
@@ -132,6 +166,7 @@ export default function DraftsTab({ accounts }) {
   const draftsRequestRef = useRef(0);
   const [copiedId, copy] = useCopied();
   const [pickingTimeId, setPickingTimeId] = useState(null);
+  const [confirmingSendNow, setConfirmingSendNow] = useState(null);
   const [editingId, setEditingId] = useState(null);
   const [editForm, setEditForm] = useState(EMPTY_EDIT_FORM);
   // Snapshot taken when Edit opens: a background refresh of the draft must not
@@ -160,6 +195,12 @@ export default function DraftsTab({ accounts }) {
     if (request !== draftsRequestRef.current) return;
     if (data) {
       setDrafts(data);
+      setConfirmingSendNow(prev => {
+        if (!prev) return null;
+        const current = data.find(d => d.id === prev.id);
+        const snapshot = sendNowSnapshot(current);
+        return snapshot && snapshot === prev.snapshot ? prev : null;
+      });
       setLoadError(null);
     }
     setLoading(false);
@@ -193,8 +234,23 @@ export default function DraftsTab({ accounts }) {
       return false;
     }
     setDrafts(prev => prev.map(d => d.id === id ? result : d));
+    setConfirmingSendNow(prev => {
+      if (!prev || prev.id !== id) return prev;
+      const snapshot = sendNowSnapshot(result);
+      return snapshot && snapshot === prev.snapshot ? prev : null;
+    });
     toast.success(message);
     return true;
+  };
+
+  const clearConfirmingSendNow = (id) => {
+    setConfirmingSendNow(prev => (prev?.id === id ? null : prev));
+  };
+
+  const isConfirmingSendNow = (draft) => {
+    if (!confirmingSendNow || confirmingSendNow.id !== draft.id) return false;
+    const snapshot = sendNowSnapshot(draft);
+    return snapshot !== null && snapshot === confirmingSendNow.snapshot;
   };
 
   const handleApprove = ({ id, destination }) => changeApproval(
@@ -202,18 +258,25 @@ export default function DraftsTab({ accounts }) {
     'Draft approved', { reloadOnFailure: Boolean(destination) }
   );
 
-  const handleWithdraw = (id) => changeApproval(id, () => updateMessageDraft(id, { status: 'draft' }), 'Approval withdrawn');
+  const handleWithdraw = (id) => {
+    clearConfirmingSendNow(id);
+    return changeApproval(id, () => updateMessageDraft(id, { status: 'draft' }), 'Approval withdrawn');
+  };
 
   const handleSchedule = async (id, date) => {
     const saved = await changeApproval(id, () => scheduleMessageDraft(id, date.toISOString()), 'Send time saved');
     if (saved) setPickingTimeId(null);
   };
 
-  const handleCancelSchedule = (id) => changeApproval(id, () => cancelMessageDraftSchedule(id), 'Scheduled send cancelled');
+  const handleCancelSchedule = (id) => {
+    clearConfirmingSendNow(id);
+    return changeApproval(id, () => cancelMessageDraftSchedule(id), 'Scheduled send cancelled');
+  };
 
   const openEdit = (draft) => {
     const form = draftToEditForm(draft);
     setPendingDiscard(null);
+    clearConfirmingSendNow(draft.id);
     setEditingId(draft.id);
     setEditForm(form);
     setEditBaseline(form);
@@ -270,6 +333,7 @@ export default function DraftsTab({ accounts }) {
       if (!result) return;
       // The response is the draft after the server drops approval when content changed.
       setDrafts(prev => prev.map(d => d.id === result.id ? result : d));
+      clearConfirmingSendNow(result.id);
       if (action === 'save') setEditingId(null);
       toast.success(action === 'restore' ? 'Original subject restored' : 'Draft updated');
     } finally {
@@ -314,8 +378,9 @@ export default function DraftsTab({ accounts }) {
 
   const handleSend = async (id) => {
     if (sendingRef.current.has(id)) return;
-    // A delete armed before the send must not come back once it settles.
+    // A delete or send-now confirm armed before the send must not come back once it settles.
     if (isConfirming(id)) cancelDelete();
+    clearConfirmingSendNow(id);
     sendingRef.current.add(id);
     setSendingIds(new Set(sendingRef.current));
     const result = await sendMessageDraft(id).catch(() => null).finally(() => {
@@ -336,6 +401,7 @@ export default function DraftsTab({ accounts }) {
     const ok = await deleteMessageDraft(id).then(() => true).catch(() => false);
     if (!ok) return;
     setDrafts(prev => prev.filter(d => d.id !== id));
+    clearConfirmingSendNow(id);
     toast.success('Draft deleted');
   };
 
@@ -371,9 +437,12 @@ export default function DraftsTab({ accounts }) {
 
   const renderDraft = (draft) => {
     const aiPrivate = isGmailMessage(draft, accounts.find(account => account.id === draft.accountId)) || undefined;
+    const canApprove = (APPROVABLE_DRAFT_STATUSES.includes(draft.status) || draft.needsDestinationApproval) && !isCopyOnly(draft) && editingId !== draft.id;
     const offersSend = draft.status === 'approved' && !draft.needsDestinationApproval && !isCopyOnly(draft) && editingId !== draft.id;
     const sendBlocked = sendingIds.has(draft.id) || approvingIds.has(draft.id) || needsTeamsRecipient(draft) || destinationUnavailable(draft);
     const isScheduled = draft.status === 'approved' && Boolean(draft.sendAt);
+    const showsDisabledSchedule = canApprove && !isScheduled;
+    const scheduleHintId = `draft-schedule-hint-${draft.id}`;
     return (
     <div
       key={draft.id}
@@ -395,22 +464,25 @@ export default function DraftsTab({ accounts }) {
               type="button"
               onClick={() => startEdit(draft)}
               disabled={savingEdit}
-              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-port-text-muted hover:text-port-text transition-colors disabled:opacity-50"
-              title="Edit" aria-label="Edit"
+              className="port-btn port-btn-secondary min-h-[44px]"
+              title="Edit"
             >
-              <Pencil size={16} />
+              <Pencil size={16} aria-hidden="true" />
+              <span>Edit</span>
             </button>
           )}
-          {(APPROVABLE_DRAFT_STATUSES.includes(draft.status) || draft.needsDestinationApproval) && !isCopyOnly(draft) && editingId !== draft.id && (
+          {canApprove && (
             <button
+              type="button"
               onClick={() => handleApprove(draft)}
               data-voice-guard="exclude"
               disabled={approvingIds.has(draft.id) || needsTeamsRecipient(draft) || destinationUnavailable(draft)}
               aria-busy={approvingIds.has(draft.id)}
-              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-port-text-muted hover:text-port-success transition-colors disabled:opacity-50"
-              title="Approve" aria-label="Approve"
+              className="port-btn port-btn-tint min-h-[44px]"
+              title="Approve"
             >
-              <Check size={16} />
+              <Check size={16} aria-hidden="true" />
+              <span>Approve</span>
             </button>
           )}
           {draft.status === 'approved' && editingId !== draft.id && (
@@ -419,10 +491,11 @@ export default function DraftsTab({ accounts }) {
               onClick={() => handleWithdraw(draft.id)}
               disabled={approvingIds.has(draft.id) || sendingIds.has(draft.id)}
               aria-busy={approvingIds.has(draft.id)}
-              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-port-text-muted hover:text-port-warning transition-colors disabled:opacity-50"
+              className="port-btn port-btn-secondary min-h-[44px]"
               title="Withdraw approval" aria-label="Withdraw approval"
             >
-              <Undo2 size={16} />
+              <Undo2 size={16} aria-hidden="true" />
+              <span>Withdraw</span>
             </button>
           )}
           {/* Review-only drafts (e.g. Tribe outreach for iMessage/Signal,
@@ -434,27 +507,43 @@ export default function DraftsTab({ accounts }) {
               index (ETHOS §4). Approving a draft by voice still works. */}
           {offersSend && !isScheduled && (
             <button
+              type="button"
               onClick={() => handleSend(draft.id)}
-              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-port-text-muted hover:text-port-accent transition-colors disabled:opacity-50"
-              title="Send" aria-label="Send"
+              className="port-btn port-btn-primary min-h-[44px]"
+              title="Send"
               disabled={sendBlocked}
               aria-busy={sendingIds.has(draft.id)}
               data-voice-guard="exclude"
             >
-              {sendingIds.has(draft.id) ? <RefreshCw size={16} className="animate-spin" /> : <Send size={16} />}
+              {sendingIds.has(draft.id) ? <RefreshCw size={16} aria-hidden="true" className="animate-spin" /> : <Send size={16} aria-hidden="true" />}
+              <span>Send</span>
             </button>
           )}
           {offersSend && !isScheduled && (
             <button
               type="button"
               onClick={() => setPickingTimeId(open => open === draft.id ? null : draft.id)}
-              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-port-text-muted hover:text-port-accent transition-colors disabled:opacity-50"
-              title="Send later" aria-label="Send later"
+              className="port-btn port-btn-secondary min-h-[44px]"
+              title="Send later"
               aria-expanded={pickingTimeId === draft.id}
               disabled={sendBlocked}
               data-voice-guard="exclude"
             >
-              <CalendarClock size={16} />
+              <CalendarClock size={16} aria-hidden="true" />
+              <span>Send later</span>
+            </button>
+          )}
+          {showsDisabledSchedule && (
+            <button
+              type="button"
+              disabled
+              aria-describedby={scheduleHintId}
+              className="port-btn port-btn-secondary min-h-[44px]"
+              title="Approve draft first to schedule sending"
+              data-voice-guard="exclude"
+            >
+              <CalendarClock size={16} aria-hidden="true" />
+              <span>Send later</span>
             </button>
           )}
           {isCopyOnly(draft) && (
@@ -463,6 +552,7 @@ export default function DraftsTab({ accounts }) {
                 {draft.sendVia === 'review' ? 'Review only' : "Sending from this account isn't supported yet — copy the draft"}
               </span>
               <button
+                type="button"
                 onClick={() => copy(draft.body || '', draft.id)}
                 className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-port-text-muted hover:text-port-accent transition-colors"
                 title="Copy message"
@@ -478,7 +568,11 @@ export default function DraftsTab({ accounts }) {
           )}
           {canDeleteDraft(draft) && (
             <button
-              onClick={() => requestDelete(draft.id)}
+              type="button"
+              onClick={() => {
+                clearConfirmingSendNow(draft.id);
+                requestDelete(draft.id);
+              }}
               disabled={sendingIds.has(draft.id)}
               className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-port-text-muted hover:text-port-error transition-colors disabled:opacity-50"
               title="Delete" aria-label="Delete"
@@ -488,6 +582,11 @@ export default function DraftsTab({ accounts }) {
           )}
         </div>
       </div>
+      {showsDisabledSchedule && (
+        <p id={scheduleHintId} className="text-xs text-port-text-muted">
+          Approve this draft first to unlock Send and Send later.
+        </p>
+      )}
       {isScheduled && (
         <ScheduledSend
           sendAt={draft.sendAt}
@@ -495,9 +594,39 @@ export default function DraftsTab({ accounts }) {
           canSend={offersSend}
           sendBlocked={sendBlocked}
           cancelBlocked={sendingIds.has(draft.id) || approvingIds.has(draft.id)}
-          onChange={() => setPickingTimeId(draft.id)}
+          confirmingSendNow={isConfirmingSendNow(draft)}
+          onChange={() => {
+            clearConfirmingSendNow(draft.id);
+            setPickingTimeId(draft.id);
+          }}
           onCancel={() => handleCancelSchedule(draft.id)}
-          onSendNow={() => handleSend(draft.id)}
+          onSendNow={() => {
+            if (isConfirming(draft.id)) cancelDelete();
+            setPickingTimeId(prev => prev === draft.id ? null : prev);
+            const snapshot = sendNowSnapshot(draft);
+            setConfirmingSendNow(snapshot ? { id: draft.id, snapshot } : null);
+          }}
+        />
+      )}
+      {isScheduled && offersSend && isConfirmingSendNow(draft) && (
+        <InlineConfirmRow
+          tone="warning"
+          question="Send this scheduled draft now? Once sent, the message cannot be recalled."
+          confirmText="Send now"
+          confirmTitle="Send scheduled draft now"
+          confirmDisabled={sendBlocked}
+          cancelText="Keep scheduled"
+          cancelDisabled={sendingIds.has(draft.id)}
+          onConfirm={() => {
+            const matches = isConfirmingSendNow(draft);
+            setConfirmingSendNow(null);
+            if (!matches) return;
+            void handleSend(draft.id);
+          }}
+          onCancel={() => setConfirmingSendNow(null)}
+          dismissOnEscape
+          data-voice-guard="exclude"
+          aria-label="Confirm sending scheduled draft now"
         />
       )}
       {offersSend && pickingTimeId === draft.id && (

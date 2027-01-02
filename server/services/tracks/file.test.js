@@ -89,13 +89,14 @@ describe('tracks file backend — CRUD', () => {
 });
 
 describe('tracks file backend — listTrackSummaries', () => {
-  it('returns picker rows without takes or lyrics, skipping tombstones', async () => {
+  it('returns picker rows with only selected take details and no lyrics, skipping tombstones', async () => {
     const kept = await createTrack({ title: 'Kept', artist: 'Fictional Band', lyrics: 'la la', audioFilename: 'kept.wav' });
     const gone = await createTrack({ title: 'Gone' });
     await file.deleteTrack(gone.id);
     const rows = await file.listTrackSummaries();
     expect(rows).toEqual([{
-      id: kept.id, title: 'Kept', artist: 'Fictional Band', durationSec: null, audioFilename: 'kept.wav', createdAt: kept.createdAt,
+      id: kept.id, title: 'Kept', artist: 'Fictional Band', durationSec: null, audioFilename: 'kept.wav', createdAt: kept.createdAt, updatedAt: kept.updatedAt,
+      activeTake: { audioFilename: 'kept.wav', createdAt: kept.renders[0].createdAt },
     }]);
   });
 });

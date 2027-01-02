@@ -11,7 +11,7 @@ import { readPinnedDbImage } from '../dbImageParser.js';
 import { isGuardTest } from '../guardScanners.js';
 import { workspaceOf } from '../workspaceTests.js';
 import {
-  GUARD_SUFFIX_REASON, JS_EXT, TEST_MEMO_ENV, TEST_MEMO_NEVER, TEST_MEMO_REQUIRED_TOOLS, WORKSPACE_BASE_INPUTS,
+  GUARD_SUFFIX_REASON, JS_EXT, TEST_MEMO_ENV, TEST_MEMO_NEVER, TEST_MEMO_NEVER_ENV, TEST_MEMO_REQUIRED_TOOLS, WORKSPACE_BASE_INPUTS,
   WORKSPACE_SELECTION_MODULES, WORKSPACE_SETUP_ENTRIES,
 } from './constants.js';
 import { sha256, outsideRepository, fileHash, tree } from './treeHash.js';
@@ -78,6 +78,9 @@ export function createTestMemoAnalyzer({ fs, workspaceRel, scope = workspaceRel,
     setupMembers: (entry) => closureOf(a, entry, null, null, { followMockOnly: false }).members,
     setupReplaced: null,
     environmentLines: environmentLinesFor(env, caseFilter, { nodeVersion, platform, arch, dbImage: dbImage.image }),
+    neverEnvReasons: Object.entries(TEST_MEMO_NEVER_ENV)
+      .filter(([name]) => Boolean(env[name]))
+      .map(([, reason]) => reason),
     testPython: env.PORTOS_TEST_PYTHON,
   };
   return {
@@ -147,6 +150,9 @@ function fixtureInputs(a, testRel) {
  * walk's `unresolved`, so a setup-phase problem fails both keys closed.
  */
 function workspaceBase(a, roots, setupEntries = []) {
+  if (a.neverEnvReasons.length) {
+    return { files: new Set(), directoryInputs: new Set(), packages: new Map(), unresolved: [], recorded: null };
+  }
   const full = walkWorkspaceBase(a, roots, []);
   const entries = setupEntries.filter((rel) => full.files.has(rel));
   if (!entries.length) return { ...full, recorded: null };
@@ -175,13 +181,14 @@ function walkWorkspaceBase(a, roots, setupStops) {
 }
 
 /** Why a test is not memoizable, in order; `declared` when the first reasons are a decision someone wrote down. */
-function verdictReasons(testRel, gathered, extra, baseClosure, requireEdges) {
+function verdictReasons(a, testRel, gathered, extra, baseClosure, requireEdges) {
   const reasons = [];
   if (getAlwaysRunTests().includes(testRel)) reasons.push('always-run guard');
   else if (isGuardTest(testRel)) reasons.push(GUARD_SUFFIX_REASON);
   if (TEST_MEMO_NEVER[testRel]) reasons.push(TEST_MEMO_NEVER[testRel]);
+  if (a.neverEnvReasons.length) reasons.push(...a.neverEnvReasons);
   if (gathered.never) reasons.push('test-memo: never marker');
-  // Set before the analyzer's own findings are appended: these three are a decision someone wrote down.
+  // Set before the analyzer's own findings are appended: these are decisions someone wrote down.
   const declared = reasons.length > 0;
   if (gathered.git) reasons.push(gitReason(gathered));
   if (baseClosure.unresolved.length) reasons.push(`workspace config: ${baseClosure.unresolved[0]}`);
@@ -191,7 +198,7 @@ function verdictReasons(testRel, gathered, extra, baseClosure, requireEdges) {
 }
 
 function verdict(a, testRel, gathered, extra, baseClosure, { requireEdges, readCoverage }) {
-  const { reasons, declared } = verdictReasons(testRel, gathered, extra, baseClosure, requireEdges);
+  const { reasons, declared } = verdictReasons(a, testRel, gathered, extra, baseClosure, requireEdges);
   if (reasons.length) return { key: null, memoizable: false, reason: reasons[0], reasons, declared };
   const lines = [...extra.lines];
   // Suites that key the same tree from inside it hash the same file set, and an
@@ -250,6 +257,15 @@ function verdict(a, testRel, gathered, extra, baseClosure, { requireEdges, readC
  * @returns {{ floor: Verdict, recorded: Verdict|null }}
  */
 function analyzeTest(a, testRel, { baseClosure, recorded = null, served = null, readCoverage = false }) {
+  if (a.neverEnvReasons.length) {
+    const reasons = [];
+    if (getAlwaysRunTests().includes(testRel)) reasons.push('always-run guard');
+    else if (isGuardTest(testRel)) reasons.push(GUARD_SUFFIX_REASON);
+    if (TEST_MEMO_NEVER[testRel]) reasons.push(TEST_MEMO_NEVER[testRel]);
+    reasons.push(...a.neverEnvReasons);
+    const refused = { key: null, memoizable: false, reason: reasons[0], reasons, declared: true };
+    return { floor: refused, recorded: recorded === null ? null : refused };
+  }
   const fixtures = fixtureInputs(a, testRel);
   let floor = null;
   return {

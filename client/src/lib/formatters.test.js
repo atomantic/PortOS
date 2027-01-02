@@ -683,6 +683,22 @@ describe('canonical date/time formatters (#3870)', () => {
     it('anchors a bare calendar date locally', () => {
       expect(formatDateTime('2026-03-05')).toBe(formatDateTime(new Date(2026, 2, 5)));
     });
+
+    it('formats render instants in the configured zone across local midnight and DST', () => {
+      const timeZone = 'America/Los_Angeles';
+      const utc = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' });
+      expect(formatDateTime('2026-07-01T06:30:00Z', undefined, { timeZone })).toBe(utc.format(new Date('2026-06-30T23:30:00Z')));
+      expect(formatDateTime('2026-01-01T07:30:00Z', undefined, { timeZone })).toBe(utc.format(new Date('2025-12-31T23:30:00Z')));
+      expect(formatDateTime('2026-03-08T09:59:00Z', undefined, { timeZone })).toBe(utc.format(new Date('2026-03-08T01:59:00Z')));
+      expect(formatDateTime('2026-03-08T10:00:00Z', undefined, { timeZone })).toBe(utc.format(new Date('2026-03-08T03:00:00Z')));
+    });
+
+    it('retains browser-local formatting for unknown zones and date-only values', () => {
+      const value = '2026-07-01T06:30:00Z';
+      expect(formatDateTime(value, undefined, { timeZone: 'invalid-zone' })).toBe(formatDateTime(value));
+      expect(formatDateTime('2026-03-05', undefined, { timeZone: 'America/Los_Angeles' })).toBe(formatDateTime('2026-03-05'));
+      expect(formatDateTime(null, '—', { timeZone: 'America/Los_Angeles' })).toBe('—');
+    });
   });
 });
 // @vitest-environment node

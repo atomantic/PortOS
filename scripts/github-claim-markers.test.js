@@ -140,6 +140,33 @@ git push`], {
       rmSync(temp, { recursive: true, force: true });
     }
   });
+
+  it.skipIf(process.platform === 'win32')('claims an unstarted self-assigned issue only when --allow-self-assignee is passed', () => {
+    const temp = mkdtempSync(join(tmpdir(), 'github-claim-markers-self-'));
+    try {
+      const mutations = join(temp, 'tracker-mutations');
+      const flag = join(temp, 'claim-flag');
+      writeFileSync(join(temp, 'gh'), ghFixture, { mode: 0o755 });
+      writeFileSync(join(temp, 'git'), gitFixture, { mode: 0o755 });
+      const result = spawnSync(process.execPath, [
+        join(root, 'scripts/github-claim-markers.js'), 'github.com', 'example/widget', '42', '--allow-self-assignee',
+      ], {
+        encoding: 'utf8',
+        cwd: temp,
+        env: { ...process.env, PATH: `${temp}${delimiter}${process.env.PATH}`,
+          CLAIM_SCENARIO: 'shared-login', CLAIM_MUTATIONS: mutations, CLAIM_FLAG: flag },
+      });
+      expect(result.status).toBe(0);
+      expect(result.stdout.trim()).toBe('claimed #42');
+      expect(readFileSync(mutations, 'utf8').trim().split('\n')).toEqual([
+        '--add-label in-progress',
+        '--remove-label help wanted',
+      ]);
+      expect(existsSync(flag)).toBe(true);
+    } finally {
+      rmSync(temp, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('ownership key storage against a real git repository', () => {
