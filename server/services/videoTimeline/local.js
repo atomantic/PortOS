@@ -62,7 +62,7 @@ import {
   segmentEffects,
 } from './segments.js';
 import { AUDIO_NORM, buildAudioBedMix, fmtSec } from './audioBedMix.js';
-import { planTimelineFinish } from './finish.js';
+import { dissolveHalfFilters, planTimelineFinish } from './finish.js';
 import { verifiedFilmExport } from './filmRenderVerification.js';
 import { nativeRenderCurrent } from '../../lib/musicVideo/releaseVariants.js';
 import { removeTimelineProposals } from './proposalStore.js';
@@ -687,8 +687,8 @@ export function buildFfmpegArgs(timeline, outputPath, { colorTagFilter = null, p
   const bounds = frameBounds ?? timelineFrameBoundaries(segments.map((seg) => seg.duration), fps);
   // The effects each segment sets on its cuts, placed on the joined lane's own frames.
   const finish = planTimelineFinish(segments, { bounds, fps, width: canonW, height: canonH });
-  const finished = finish.dissolves.length > 0 || finish.filters.length > 0;
   const wipes = new Map(finish.wipes?.map(wipe => [Number(wipe.toSceneId), wipe]));
+  const dissolves = new Map(finish.dissolves.map(dissolve => [dissolve.cutFrame, dissolve]));
 
   for (let i = 0; i < segments.length; i++) {
     const seg = segments[i];
@@ -722,21 +722,52 @@ export function buildFfmpegArgs(timeline, outputPath, { colorTagFilter = null, p
     const frameFit = `,tpad=stop_mode=clone:stop=${roundingPadFrames(seg)},trim=end_frame=${frames}`;
     const wipeIn = wipes.get(i);
     const wipeOut = wipes.get(i + 1);
-    const base = wipeIn ? `wbase${i}` : `v${i}`;
-    const output = wipeOut ? `,split[${base}][wtail${i}]` : `[${base}]`;
-    filters.push(
-      `[${vIdx}:v]${timelineFitFilter(seg, canonW, canonH)},format=yuv420p,fps=${fps},${trim},setpts=PTS-STARTPTS${reverseVideo}${speedVideo}${holdVideo}${frameFit}${fadeChain('fade', seg, interval)}${output}`
-    );
-    if (wipeOut) {
+    const dissolveIn = dissolves.get(bounds[i]);
+    const dissolveOut = dissolves.get(bounds[i + 1]);
+    // What each cut effect lays over this segment, in order, each taking the picture so far. A dissolve puts the
+    // segment before the cut over this one's first frames, and the segment after it over this one's last frames.
+    const layers = [
+      wipeIn && ((incoming, out) => musicVideoWipeFilter(wipeIn, { width: canonW, height: canonH, fps, outgoing: `held${i - 1}`, incoming, out, key: i })),
+      dissolveIn?.after && ((picture, out) => dissolveHalfFilters({
+        picture, other: `${dissolveIn.after.hold ? 'held' : 'past'}${i - 1}`, out, from: 0, frames: dissolveIn.after.frames, rising: false, fps, key: `din${i}`,
+      })),
+      dissolveOut?.before && ((picture, out) => dissolveHalfFilters({
+        picture, other: `lead${i + 1}`, out, from: frames - dissolveOut.before.frames, frames: dissolveOut.before.frames, rising: true, fps, key: `dout${i}`,
+      })),
+    ].filter(Boolean);
+    // What its neighbours' effects take from it, out of its own stream so no file is decoded twice: footage outside the
+    // trim, or its picture at a cut.
+    const footage = [
+      dissolveIn?.before && !dissolveIn.before.hold && { ...dissolveIn.before, label: `lead${i}` },
+      dissolveOut?.after && !dissolveOut.after.hold && { ...dissolveOut.after, label: `past${i}` },
+    ].filter(Boolean);
+    const heldFrames = wipeOut?.frames ?? (dissolveOut?.after?.hold ? dissolveOut.after.frames : 0);
+    const edges = [dissolveIn?.before?.hold && `first${i}`, heldFrames > 0 && `tail${i}`].filter(Boolean);
+    const split = (labels) => `${labels.length > 1 ? `,split=${labels.length}` : ''}[${labels.join('][')}]`;
+
+    const source = `[${vIdx}:v]${timelineFitFilter(seg, canonW, canonH)},format=yuv420p,fps=${fps}`;
+    const shown = `${trim},setpts=PTS-STARTPTS${reverseVideo}${speedVideo}${holdVideo}${frameFit}${fadeChain('fade', seg, interval)}`;
+    let picture = layers.length ? `base${i}` : `v${i}`;
+    if (footage.length) {
+      filters.push(`${source}${split([`src${i}`, ...footage.map(({ label }) => `${label}src`)])}`, `[src${i}]${shown}${split([picture, ...edges])}`);
+      for (const { label, startFrame, frames: count } of footage) {
+        // Padded for rounding like the segment itself: a file whose picture starts or ends a frame off would leave the blend a frame short.
+        filters.push(`[${label}src]trim=start=${fmt(startFrame / fps)}:end=${fmt((startFrame + count) / fps)},tpad=stop_mode=clone:stop=${roundingPadFrames(seg)}[${label}]`);
+      }
+    } else {
+      filters.push(`${source},${shown}${split([picture, ...edges])}`);
+    }
+    if (dissolveIn?.before?.hold) filters.push(`[first${i}]trim=end_frame=1,tpad=stop_mode=clone:stop=${dissolveIn.before.frames - 1}[lead${i}]`);
+    if (heldFrames) {
       // Give all frames the same timestamp on the held branch. The fps filter keeps the last
       // picture at that time even when retiming rounded the segment to a different frame count.
-      filters.push(`[wtail${i}]setpts=0,tpad=stop_mode=clone:stop=${wipeOut.frames + 1},fps=${fps}[wheld${i}]`);
+      filters.push(`[tail${i}]setpts=0,tpad=stop_mode=clone:stop=${heldFrames + 1},fps=${fps}[held${i}]`);
     }
-    if (wipeIn) {
-      filters.push(...musicVideoWipeFilter(wipeIn, {
-        width: canonW, height: canonH, fps, outgoing: `wheld${i - 1}`, incoming: base, out: `v${i}`, key: i,
-      }));
-    }
+    layers.forEach((layer, k) => {
+      const out = k === layers.length - 1 ? `v${i}` : `mix${i}x${k}`;
+      filters.push(...layer(picture, out));
+      picture = out;
+    });
 
     if (pictureOnly) {
       concatStreams.push(`[v${i}]`);
@@ -778,42 +809,12 @@ export function buildFfmpegArgs(timeline, outputPath, { colorTagFilter = null, p
   const tag = typeof colorTagFilter === 'string' && colorTagFilter ? colorTagFilter : null;
   const videoOut = tag ? '[vpre]' : '[outv]';
   const vFinishedOut = overlays.length > 0 ? '[cv]' : videoOut;
-  const vConcatOut = finished ? '[cat]' : vFinishedOut;
+  const vConcatOut = finish.filters.length ? '[cat]' : vFinishedOut;
   const aConcatOut = audioTracks.length > 0 ? '[ca]' : '[outa]';
   filters.push(`${concatStreams.join('')}concat=n=${segments.length}:v=1:a=${pictureOnly ? 0 : 1}${vConcatOut}${pictureOnly ? '' : aConcatOut}`);
 
-  // Cut effects over the joined picture, before the overlay lane so a logo is never faded or glitched.
-  // A dissolve blends a second picture over the lane: the incoming segment's fades in over the
-  // cut's last frames, then the outgoing segment's fades out over the next frames, each ramp
-  // half-way to full at the cut itself. Each side is the clip's footage past its trim, or its
-  // picture at the cut, held.
-  if (finished) {
-    let picture = '[cat]';
-    finish.dissolves.forEach((dissolve, k) => {
-      for (const [side, half] of [['before', dissolve.before], ['after', dissolve.after]]) {
-        if (!half) continue;
-        const label = `[dis${k}${side}]`;
-        const startFrame = side === 'before' ? dissolve.cutFrame - half.frames : dissolve.cutFrame;
-        const inIdx = inputIdx++;
-        inputs.push('-i', half.path);
-        const ramp = side === 'before' ? 'in' : 'out';
-        const fit = `${timelineFitFilter(half, canonW, canonH)},format=rgba`;
-        const from = half.hold ? Math.floor(half.atSec * fps) : half.startFrame;
-        const read = `trim=start=${fmt(from / fps)}:end=${fmt((from + (half.hold ? 1 : half.frames)) / fps)},setpts=PTS-STARTPTS`;
-        // A file can have no frame at the held time (a still has one in all, and a clip's picture can start late or
-        // end early): `start_time` and the first pad put its nearest picture there. Older tpad builds start the
-        // clones a tick late after a trim, so the repeated picture gets its clock rebuilt.
-        const shown = half.hold
-          ? `fps=${fps}:start_time=0,tpad=stop_mode=clone:stop=${from},${read},${fit},tpad=stop_mode=clone:stop=${half.frames - 1},setpts=round(N/(${fps}*TB))`
-          : `${fit},fps=${fps},${read}`;
-        filters.push(`[${inIdx}:v]${shown},colorchannelmixer=aa=0.5,fade=t=${ramp}:st=0:d=${fmt(half.frames / fps)}:alpha=1,setpts=PTS+${fmt(startFrame / fps)}/TB${label}`);
-        const out = `[dm${k}${side}]`;
-        filters.push(`${picture}${label}overlay=eof_action=pass:enable='between(t,${fmt(startFrame / fps)},${fmt((startFrame + half.frames) / fps)})'${out}`);
-        picture = out;
-      }
-    });
-    filters.push(`${picture}${finish.filters.length ? finish.filters.join(',') : 'null'}${vFinishedOut}`);
-  }
+  // Fades and glitches over the joined picture, before the overlay lane so a logo is never faded or glitched.
+  if (finish.filters.length) filters.push(`[cat]${finish.filters.join(',')}${vFinishedOut}`);
 
   // Overlay lane. Each overlay input is looped for the WHOLE timeline rather
   // than just its own window: overlay() blocks waiting on a secondary frame
@@ -866,6 +867,9 @@ export function buildFfmpegArgs(timeline, outputPath, { colorTagFilter = null, p
 
   const args = [
     ...inputs,
+    // Each scaler opens its own pool of one thread per core, and a dissolve adds one for each side. Small pools keep a
+    // long film under the system's threads-per-process limit (16,384 on macOS).
+    ...(finish.dissolves.length ? ['-filter_complex_threads', '4'] : []),
     '-filter_complex', filters.join(';'),
     '-map', '[outv]',
     ...(pictureOnly ? ['-an'] : ['-map', '[outa]']),
