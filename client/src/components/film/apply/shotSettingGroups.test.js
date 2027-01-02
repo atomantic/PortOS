@@ -62,6 +62,15 @@ describe('the settings that can be copied between shots', () => {
     expect(copyableSettings(cleanShotFinishing(SOURCE)).at(-1)).toMatchObject({ id: 'text', words: 'plate, font serif, position center' });
   });
 
+  it('copies the move of a split half as a move of its own, in the words as well (#28325)', () => {
+    const move = { fit: 'crop', x: 20, y: 50, zoom: 1.2, to: { x: 60, y: 50, zoom: 1.5 } };
+    const half = { framing: { ...move, part: { from: 0, to: 0.5 } } };
+    const words = (entry) => copyableSettings(cleanShotFinishing(entry)).find(({ id }) => id === 'framing').words;
+    expect(words(half)).toBe(words({ framing: move }));
+    const { shots } = copy({ b: half, d: { framing: { ...move, part: { from: 0.5, to: 1 } } } }, ['framing'], { to: ['c', 'd'] });
+    expect(shots).toEqual({ b: half, c: { framing: move }, d: { framing: move } });
+  });
+
   it('leaves the text style out for shots without text or with a title design, and does not offer it from such a shot', () => {
     const design = { active: 'v1', versions: [{ id: 'v1', code: 'function render(ctx, env) { ctx.fillText(env.title, 0, 0); }' }] };
     const designed = { textEffect: { text: 'The end', design } };
