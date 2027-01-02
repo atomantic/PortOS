@@ -19,6 +19,7 @@ vi.mock('../components/ui/Toast');
 
 import LocalLlmPlayground from './LocalLlmPlayground';
 import toast from '../components/ui/Toast';
+import socket from '../services/socket';
 import * as api from '../services/apiLocalLlm.js';
 
 const answer = (name, extra) => ({
@@ -282,5 +283,88 @@ describe('blind comparison', () => {
     expect(within(cardA).queryByText('Picked')).toBeNull();
     expect(cardA.className).not.toContain('border-port-accent');
     expect(screen.queryByRole('button', { name: 'Undo vote' })).toBeNull();
+  });
+
+  it('updates collapsed Your votes count on inline undo without triggering a lazy-violating fetch', async () => {
+    const oneVoteSummary = {
+      totalVotes: 1,
+      latestId: 'vote-collapsed-1',
+      minComparisonsToRank: 5,
+      latestVote: {
+        id: 'vote-collapsed-1',
+        outcome: 'winner',
+        winner: { backend: 'mtplx', modelId: 'secret-bravo' },
+        models: [
+          { backend: 'mtplx', modelId: 'secret-bravo' },
+          { backend: 'mtplx', modelId: 'secret-alpha' },
+        ],
+        at: '2027-01-01T00:00:00.000Z',
+      },
+      models: [
+        { backend: 'mtplx', modelId: 'secret-bravo', wins: 1, comparisons: 1, ranked: false },
+        { backend: 'mtplx', modelId: 'secret-alpha', wins: 0, comparisons: 1, ranked: false },
+      ],
+    };
+    api.recordPreferenceVote.mockResolvedValue(oneVoteSummary);
+    api.getPreferenceVotes.mockResolvedValue(oneVoteSummary);
+    api.deletePreferenceVote.mockResolvedValue(NONE);
+
+    await runBlind([ALPHA, BRAVO]);
+    expect(api.getPreferenceVotes).not.toHaveBeenCalled();
+
+    // Reveal via vote, open Your votes, then collapse it so the tally body unmounts.
+    fireEvent.click(screen.getByRole('button', { name: 'Pick Answer A' }));
+    await screen.findByText('Vote saved: Answer A was best.');
+
+    const votesToggle = screen.getByRole('button', { name: /Your votes/ });
+    expect(votesToggle.textContent).toContain('1 vote');
+    expect(api.getPreferenceVotes).not.toHaveBeenCalled();
+
+    fireEvent.click(votesToggle);
+    expect(await screen.findByText(/won 1 of 1/)).toBeTruthy();
+    expect(api.getPreferenceVotes).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(votesToggle);
+    expect(votesToggle).toHaveAttribute('aria-expanded', 'false');
+    expect(votesToggle.textContent).toContain('1 vote');
+
+    // Inline undo updates the collapsed tally count from the authoritative DELETE response.
+    fireEvent.click(screen.getByRole('button', { name: 'Undo vote' }));
+    await screen.findByText('Vote undone.');
+    expect(api.deletePreferenceVote).toHaveBeenCalledWith('vote-collapsed-1', { silent: true });
+    expect(votesToggle.textContent).toContain('0 votes');
+    expect(votesToggle.textContent).not.toContain('1 vote');
+    expect(api.getPreferenceVotes).toHaveBeenCalledTimes(1);
+  });
+
+  it('invalidates cached collapsed Your votes count on external socket change without refetching', async () => {
+    api.getPreferenceVotes.mockResolvedValue({
+      ...NONE,
+      totalVotes: 4,
+      latestId: 'vote-4',
+      models: [{ backend: 'ollama', modelId: 'example-alpha', wins: 3, comparisons: 4, ranked: false }],
+    });
+    renderPage();
+
+    const votesToggle = screen.getByRole('button', { name: /Your votes/ });
+    fireEvent.click(votesToggle);
+    expect(await screen.findByText(/won 3 of 4/)).toBeTruthy();
+    expect(api.getPreferenceVotes).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(votesToggle);
+    expect(votesToggle.textContent).toContain('4 votes');
+
+    const voteChangeListeners = socket.on.mock.calls
+      .filter(([event]) => event === 'localLlm:preference-votes:changed')
+      .map(([, handler]) => handler);
+    expect(voteChangeListeners.length).toBeGreaterThan(0);
+
+    act(() => {
+      for (const handler of voteChangeListeners) handler({});
+    });
+
+    expect(votesToggle.textContent).not.toContain('4 votes');
+    expect(votesToggle.textContent).toContain('your own blind comparisons, not benchmarks');
+    expect(api.getPreferenceVotes).toHaveBeenCalledTimes(1);
   });
 });

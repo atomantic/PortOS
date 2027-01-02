@@ -136,6 +136,7 @@ export default function LocalLlmPlayground({ random = Math.random }) {
   const [voting, setVoting] = useState(false);
   const [undoingVote, setUndoingVote] = useState(false);
   const [votesOpen, setVotesOpen] = useState(false);
+  const [knownTotalVotes, setKnownTotalVotes] = useState(null);
   // Set before any re-render, so a double click cannot send a second vote or undo.
   const votingRef = useRef(false);
   const undoingVoteRef = useRef(false);
@@ -445,6 +446,10 @@ export default function LocalLlmPlayground({ random = Math.random }) {
       }
     : previous));
 
+  const syncTotalVotes = (summary) => setKnownTotalVotes(
+    typeof summary?.totalVotes === 'number' ? summary.totalVotes : null,
+  );
+
   const castVote = (outcome, winner, answer) => {
     if (votingRef.current) return;
     votingRef.current = true;
@@ -455,6 +460,7 @@ export default function LocalLlmPlayground({ random = Math.random }) {
     recordPreferenceVote({ outcome, models: votableModels(compareResult.results), winner: picked ?? null }, { silent: true })
       .then((summary) => {
         if (!mountedRef.current) return;
+        syncTotalVotes(summary);
         reveal(key, `Vote saved: ${saved}.`, {
           voteId: summary?.latestId ?? null,
           outcome,
@@ -465,8 +471,10 @@ export default function LocalLlmPlayground({ random = Math.random }) {
       // The server's message is not shown: nothing may name a model before the vote.
       .catch((err) => {
         if (!mountedRef.current) return;
-        if (err?.code === 'ALREADY_VOTED') reveal(key, 'This comparison already has a vote.');
-        else toast.error("Couldn't save your vote. Try again, or reveal without voting.");
+        if (err?.code === 'ALREADY_VOTED') {
+          setKnownTotalVotes(null);
+          reveal(key, 'This comparison already has a vote.');
+        } else toast.error("Couldn't save your vote. Try again, or reveal without voting.");
       })
       .finally(() => {
         votingRef.current = false;
@@ -481,8 +489,9 @@ export default function LocalLlmPlayground({ random = Math.random }) {
     undoingVoteRef.current = true;
     setUndoingVote(true);
     deletePreferenceVote(voteId, { silent: true })
-      .then(() => {
+      .then((summary) => {
         if (!mountedRef.current) return;
+        syncTotalVotes(summary);
         setCompareResult((previous) => (previous?.blind?.key === key && previous.blind.voteId === voteId
           ? { ...previous, blind: { ...previous.blind, winner: null, undone: true, notice: 'Vote undone.' } }
           : previous));
@@ -517,6 +526,13 @@ export default function LocalLlmPlayground({ random = Math.random }) {
 
   // Your votes lists model names and win rates, so it waits until no blind run is open.
   const awaitingVote = Boolean(compareResult?.blind && !compareResult.blind.revealed) || (hideNames && busy);
+
+  // Invalidate any cached vote total if votes change externally while PreferenceVotes is unmounted.
+  useSocketEvent(
+    'localLlm:preference-votes:changed',
+    () => setKnownTotalVotes(null),
+    { enabled: (activeMode !== 'compare' || awaitingVote) && knownTotalVotes !== null },
+  );
 
   return (
     <PageLayout
@@ -726,6 +742,8 @@ export default function LocalLlmPlayground({ random = Math.random }) {
                 <PreferenceVotes
                   open={votesOpen}
                   onOpenChange={setVotesOpen}
+                  totalVotes={knownTotalVotes}
+                  onTotalVotesChange={setKnownTotalVotes}
                   onVoteDeleted={handleVoteDeleted}
                 />
               )}

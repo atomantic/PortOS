@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   clearPreferenceVotes,
   deletePreferenceVote,
   getPreferenceVotes,
 } from '../../services/apiLocalLlm.js';
+import { useSocketEvent } from '../../hooks/useSocketEvent.js';
 import { useSocketResource } from '../../hooks/useSocketResource.js';
 import useMounted from '../../hooks/useMounted';
 import CollapsibleSection from '../ui/CollapsibleSection';
@@ -35,8 +36,34 @@ function formatLatestVote(latestVote) {
 }
 
 // The user's own blind Playground votes. Closed until asked for, so nothing is read before then.
-export default function PreferenceVotes({ open, onOpenChange, onVoteDeleted } = {}) {
-  const [knownTotalVotes, setKnownTotalVotes] = useState(null);
+export default function PreferenceVotes({
+  open,
+  onOpenChange,
+  totalVotes: controlledTotalVotes,
+  onTotalVotesChange,
+  onVoteDeleted,
+} = {}) {
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
+  const isOpenControlled = typeof open === 'boolean';
+  const isOpen = isOpenControlled ? open : uncontrolledOpen;
+  const handleOpenChange = (next) => {
+    if (!isOpenControlled) setUncontrolledOpen(next);
+    onOpenChange?.(next);
+  };
+
+  const [uncontrolledTotalVotes, setUncontrolledTotalVotes] = useState(null);
+  const isTotalControlled = controlledTotalVotes !== undefined;
+  const knownTotalVotes = isTotalControlled ? controlledTotalVotes : uncontrolledTotalVotes;
+  const handleTotalChange = useCallback((next) => {
+    const normalized = typeof next === 'number' ? next : null;
+    if (!isTotalControlled) setUncontrolledTotalVotes(normalized);
+    onTotalVotesChange?.(normalized);
+  }, [isTotalControlled, onTotalVotesChange]);
+
+  // While collapsed, VoteTally is unmounted so its socket subscription cannot update the cached count.
+  // Clear the cached count on external changes without issuing a lazy-violating GET read.
+  useSocketEvent(EVENTS[0], () => handleTotalChange(null), { enabled: !isOpen && knownTotalVotes !== null });
+
   const summary = knownTotalVotes == null
     ? DEFAULT_SUMMARY
     : `${plural(knownTotalVotes, 'vote')} · ${DEFAULT_SUMMARY}`;
@@ -48,11 +75,11 @@ export default function PreferenceVotes({ open, onOpenChange, onVoteDeleted } = 
         label="Your votes"
         summary={summary}
         size="bar"
-        open={open}
-        onOpenChange={onOpenChange}
+        open={isOpen}
+        onOpenChange={handleOpenChange}
         bodyClassName="pb-4 space-y-2"
       >
-        <VoteTally onTotalChange={setKnownTotalVotes} onVoteDeleted={onVoteDeleted} />
+        <VoteTally onTotalChange={handleTotalChange} onVoteDeleted={onVoteDeleted} />
       </CollapsibleSection>
     </section>
   );
@@ -74,6 +101,7 @@ function VoteTally({ onTotalChange, onVoteDeleted }) {
     send()
       .then((next) => {
         updateData(next);
+        onTotalChange?.(typeof next?.totalVotes === 'number' ? next.totalVotes : null);
         if (success) toast.success(success);
         onSuccess?.(next);
       })
