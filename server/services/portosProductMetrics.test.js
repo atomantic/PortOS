@@ -260,6 +260,43 @@ describe('summarizeCreativeFeedback', () => {
     });
   });
 
+  const now = new Date(`${today}T12:00:00.000Z`);
+  const ranAt = '2026-08-23T02:00:00.000Z';
+
+  it('counts each picture of an idea-set run as one render, reviewed by its own reaction', () => {
+    const result = summarizeCreativeFeedback({
+      now,
+      commissions: [{
+        id: 'commission-example',
+        runs: [{ id: 'run-set', projectId: null, sketchIds: ['a', 'b', 'c'], ranAt, status: 'completed' }],
+        // The copy of the idea's rating must not count it a second time.
+        feedback: [{ runId: 'run-set', rating: 'up', at: ranAt }],
+      }],
+      sketches: [
+        { run_id: 'run-set', rating: 'good', note: null },
+        { run_id: 'run-set', rating: null, note: null },
+        { run_id: 'run-set', rating: null, note: null },
+      ],
+    });
+
+    expect(result).toMatchObject({ completedRenders: 3, reviewedRenders: 1, unreviewedRenders: 2, feedbackCoveragePercent: 33 });
+  });
+
+  it('counts a project run once when its finished work is also an idea', () => {
+    const result = summarizeCreativeFeedback({
+      now,
+      commissions: [{
+        id: 'commission-example',
+        runs: [{ id: 'run-project', projectId: 'project-one', ranAt, status: 'started' }],
+        // A reaction to the run and one to its idea.
+        feedback: [{ runId: 'run-project', rating: 'up', at: ranAt }, { runId: 'run-project', rating: 'down', at: ranAt }],
+      }],
+      projects: [{ id: 'project-one', status: 'complete' }],
+      sketches: [{ run_id: 'run-project', rating: 'bad', note: null }],
+    });
+
+    expect(result).toMatchObject({ completedRenders: 1, reviewedRenders: 1, unreviewedRenders: 0 });
+  });
 });
 
 describe('isPostBenchmarkDue', () => {

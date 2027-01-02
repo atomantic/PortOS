@@ -6,7 +6,7 @@ import { requireDbOrSkip } from '../../lib/dbTestGate.js';
 import {
   claimNightlyDraft, decideSketch, deleteCommissionSketch, failInterruptedSketches, insertFinishedSketches, insertSketches, listEarlierSketches, listLatestRatings, listSeedHistory, listSketches, listSketchTasteEvidence, listSketchVerdicts, markExpiredDrafts, queueIdeaDraft, rateSketch,
   readNewSketches, readSketch, requeueSketch, setSketchJob, settleSketch, takeMediaRating, updateRunningPrompt,
-  getSketchStates, listRunSketchStates,
+  getSketchStates, listRunSketchStates, listCommissionSketchOutputs,
 } from './store.js';
 
 const identity = vi.hoisted(() => ({ id: 'fixture-instance' }));
@@ -46,6 +46,24 @@ describe.runIf(runDb)('machine-local draft workbench', () => {
     ]);
     expect(await getSketchStates(ideas.map(({ id }) => id))).toEqual(expected);
     expect(await listRunSketchStates('run-1')).toEqual(expected);
+  });
+
+  it('lists the media of commission ideas, without failed, deleted or text ideas', async () => {
+    const base = { kind: 'image', source: 'commission', sourceId: 'commission-1', runId: 'run-1', status: 'ready' };
+    const [liked, removed] = await insertSketches([
+      { ...base, title: 'A', mediaKey: 'image:a.png' }, { ...base, title: 'B', mediaKey: 'image:b.png' },
+      { ...base, title: 'C', status: 'failed' }, { ...base, title: 'D', kind: 'story' },
+      { ...base, title: 'E', source: 'mind', mediaKey: 'image:e.png' },
+    ]);
+    await rateSketch(liked.id, { rating: 'good' });
+    await deleteCommissionSketch(removed.id);
+
+    expect(await listCommissionSketchOutputs()).toEqual([
+      expect.objectContaining({ run_id: 'run-1', media_key: 'image:a.png', rating: 'good', note: null }),
+    ]);
+    const all = await listCommissionSketchOutputs({ includeDeleted: true });
+    expect(all.map(row => row.media_key).sort()).toEqual(['image:a.png', 'image:b.png']);
+    expect(await listCommissionSketchOutputs({ since: new Date(Date.now() + 60_000) })).toEqual([]);
   });
 
   it('tells the seed picker where earlier sketches started and what the user said, without the failed ones', async () => {
