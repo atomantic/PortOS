@@ -21,8 +21,7 @@ export const STORY_CANON_SCHEMA_VERSIONS = Object.freeze({
   // v14 = tunable signal effects, including whole-shot treatments. v15 = a shot's kept start still. v16 = a shot's picked references and end frame. v17 = a shot's start frame used for layout only.
   // v18 = hidden shot text and placement of designed titles.
   // v19 = tape damage controls, effect placement and horizontal slit wipes.
-  // v20 = zoom of a shot's crop and its move during the shot.
-  // v21 = the take number of a Dialogue line that was spoken again.
+  // v20 = zoom of a shot's crop and its move during the shot. v21 = the take number of a Dialogue line spoken again.
   writersRoomWorks: 21,
   // Writers Room folders (body-less, tombstoned).
   writersRoomFolders: 1,
