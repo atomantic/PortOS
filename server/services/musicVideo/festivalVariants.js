@@ -139,7 +139,7 @@ export async function renderFestivalVariant(projectId, variantId, options = {}, 
 const truncate = (text, max) => (text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`);
 
 /** Upload through YouTube Studio in the PortOS Browser and save it Unlisted. */
-async function publishYoutubeUnlisted({ project, variant, videoPath, reserve, restoreReservation }, deps) {
+async function publishYoutubeUnlisted({ project, variant, videoPath, reserve, restoreReservation, beforeSubmit }, deps) {
   const disclosure = project.publishKit?.postOptions?.youtube?.youtubeAiDisclosure;
   if (disclosure !== 'yes' && disclosure !== 'no') {
     throw blocked('Choose the release’s truthful YouTube AI disclosure under Posting before automatic Unlisted publishing.');
@@ -171,6 +171,7 @@ async function publishYoutubeUnlisted({ project, variant, videoPath, reserve, re
         if (err?.code === 'PUBLISH_LOGIN_REQUIRED') await restoreReservation();
         throw err;
       });
+      await beforeSubmit();
       if (summary?.aiDisclosureNeedsReview) throw blocked('YouTube’s AI disclosure needs your review. Check the open Studio draft before publishing; do not start another upload.');
       if (summary?.visibility !== 'unlisted') throw new ServerError('YouTube did not confirm Unlisted visibility; nothing was saved', { status: 502, code: 'FESTIVAL_PUBLISH_FAILED' });
       const { url } = await adapter.submit(page, payload);
@@ -218,26 +219,49 @@ export async function publishFestivalVariant(projectId, variantId, destination, 
     if (!videoPath || !existsSync(videoPath)) throw blocked(`The ${variant.festival} render is missing on disk: render the variant again`);
     const historyId = variant.render.historyId;
     let previousReservation;
+    const reservation = { historyId, startedAt: new Date().toISOString(), attemptId: randomUUID() };
+    const sameReservation = pending => pending?.attemptId === reservation.attemptId
+      && pending.startedAt === reservation.startedAt && pending.historyId === reservation.historyId;
+    const exactSource = (current, entry) => festivalVariantRenderState(current, entry) === 'current'
+      && JSON.stringify(entry.render) === JSON.stringify(variant.render)
+      && entry.festival === variant.festival && festivalVariantFingerprint(entry) === festivalVariantFingerprint(variant)
+      && JSON.stringify(entry.published[destination]) === JSON.stringify(variant.published[destination])
+      && current.publishKit?.postOptions?.youtube?.youtubeAiDisclosure === project.publishKit?.postOptions?.youtube?.youtubeAiDisclosure;
     const reserve = () => mutateVariants(projectId, (variants, current) => {
       const entry = variants.find(item => item.id === variantId);
       if (!entry) throw notFound();
       assertAllowed(current, entry);
-      if (entry.render.historyId !== historyId || entry.render.filename !== variant.render.filename
-        || current.publishKit?.postOptions?.youtube?.youtubeAiDisclosure !== project.publishKit?.postOptions?.youtube?.youtubeAiDisclosure) {
+      if (!exactSource(current, entry)) {
         throw blocked('The render or AI disclosure changed. Review the festival variant before uploading.');
       }
       previousReservation = entry.pendingPublication?.[destination];
       return variants.map(item => item.id === variantId ? { ...item, pendingPublication: {
-        ...item.pendingPublication, [destination]: { historyId, startedAt: new Date().toISOString() },
+        ...item.pendingPublication, [destination]: reservation,
       } } : item);
     });
-    const restoreReservation = () => mutateVariants(projectId, variants => variants.map(item => item.id === variantId ? {
-      ...item, pendingPublication: { ...item.pendingPublication, [destination]: previousReservation },
-    } : item));
-    const { url, title } = await publish({ project, variant, videoPath, reserve, restoreReservation }, deps);
+    const restoreReservation = () => mutateVariants(projectId, variants => variants.map(item => (
+      item.id === variantId && sameReservation(item.pendingPublication?.[destination]) ? {
+        ...item, pendingPublication: { ...item.pendingPublication, [destination]: previousReservation },
+      } : item)));
+    const beforeSubmit = async () => {
+      const current = await requireProject(projectId);
+      const entry = findVariant(current, variantId);
+      if (entry && exactSource(current, entry) && sameReservation(entry.pendingPublication?.[destination])) return;
+      // A concurrent edit may have dropped the marker (for example, an old
+      // project snapshot). Retain our unresolved upload unless another marker
+      // already exists; never retarget it or restore stale content.
+      if (entry && !entry.pendingPublication?.[destination]) {
+        await mutateVariants(projectId, variants => variants.map(item => (
+          item.id === variantId && !item.pendingPublication?.[destination] ? {
+            ...item, pendingPublication: { ...item.pendingPublication, [destination]: reservation },
+          } : item)));
+      }
+      throw blocked('The festival render, AI disclosure, or upload reservation changed while preparing. Review the open Studio draft before publishing; do not start another upload.');
+    };
+    const { url, title } = await publish({ project, variant, videoPath, reserve, restoreReservation, beforeSubmit }, deps);
     console.log(`🎟️ ${FESTIVAL_DESTINATIONS[destination].label} published for music-video ${projectId.slice(0, 8)} festival variant ${variantId.slice(3, 11)}`);
     return await mutateVariants(projectId, (variants) => variants.map((entry) => (entry.id === variantId ? {
-      ...entry, pendingPublication: { ...entry.pendingPublication, [destination]: undefined },
+      ...entry, pendingPublication: sameReservation(entry.pendingPublication?.[destination]) ? { ...entry.pendingPublication, [destination]: undefined } : entry.pendingPublication,
       published: { ...entry.published, [destination]: { url, title, uploadedAt: new Date().toISOString(), historyId } },
     } : entry)));
   } finally {

@@ -173,6 +173,44 @@ describe('festival variant routes', () => {
     await expect(call('post', '/:id/festival-variants/:variantId/publish/:destination', params, { again: true })).rejects.toThrow(/previous upload may have left a Studio draft/);
   });
 
+  it.each(['disclosure', 'render', 'reservation'])('holds the upload if its exact %s changes during preparation', async changed => {
+    const { id } = await projects.createProject({ name: 'Synthetic deferred release' });
+    await projects.updateProject(id, { ...READY, publishKit: { postOptions: { youtube: { youtubeAiDisclosure: 'yes' } } } });
+    const created = await call('post', '/:id/festival-variants', { id }, { festival: 'Synthetic Festival' });
+    const variantId = created.variants[0].id;
+    const params = { id, variantId, destination: 'youtube-unlisted' };
+    await call('post', '/:id/festival-variants/:variantId/render', params);
+    await projects.mutateProjectRecord(id, current => ({ project: { ...current, ...h.variant.record(current, { jobId: 'job-variant-1', filename: 'deferred-variant.mp4', renderedAt: '2026-11-29T00:00:00.000Z' }) } }));
+    await mkdir(PATHS.videos, { recursive: true });
+    await writeFile(join(PATHS.videos, 'deferred-variant.mp4'), 'video');
+    const gate = Promise.withResolvers();
+    const entered = Promise.withResolvers();
+    youtubeAdapter.prepare.mockImplementationOnce(async () => {
+      entered.resolve();
+      await gate.promise;
+      return { visibility: 'unlisted' };
+    });
+    const submits = youtubeAdapter.submit.mock.calls.length;
+    const upload = call('post', '/:id/festival-variants/:variantId/publish/:destination', params);
+    const result = upload.catch(err => err);
+    let original;
+    try {
+      await entered.promise;
+      original = (await projects.getProject(id)).festivalVariants[0].pendingPublication['youtube-unlisted'];
+      expect(original.attemptId).toEqual(expect.any(String));
+      if (changed === 'disclosure') await projects.updateProject(id, { publishKit: { postOptions: { youtube: { youtubeAiDisclosure: 'studio' } } } });
+      if (changed === 'render') await projects.updateProject(id, { renderHistoryId: 'later-master' });
+      if (changed === 'reservation') await projects.mutateProjectRecord(id, current => ({ project: { ...current,
+        festivalVariants: current.festivalVariants.map(variant => ({ ...variant, pendingPublication: undefined })),
+      } }));
+    } finally { gate.resolve(); }
+    expect(await result).toMatchObject({ message: expect.stringContaining('changed while preparing') });
+    expect(youtubeAdapter.submit).toHaveBeenCalledTimes(submits);
+    const publication = (await call('get', '/:id/festival-variants', { id })).variants[0].publications['youtube-unlisted'];
+    expect(publication).toMatchObject({ state: 'none', pending: original });
+    await expect(call('post', '/:id/festival-variants/:variantId/publish/:destination', params)).rejects.toThrow(/previous upload may have left a Studio draft/);
+  });
+
   it('refuses a variant with no festival name', async () => {
     const project = await projects.createProject({ name: 'Example Film' });
     await expect(call('post', '/:id/festival-variants', { id: project.id }, { festival: '   ' })).rejects.toThrow(/Validation failed/);

@@ -15,7 +15,7 @@
  * `{ id, festival, titleCardLine, creditsRole, creditsLine, createdAt,
  * render: null | { historyId, filename, renderedAt, masterHistoryId, fingerprint },
  * published: { [destinationId]: { url, title, uploadedAt, historyId } },
- * pendingPublication?: { [destinationId]: { historyId, startedAt } } }`.
+ * pendingPublication?: { [destinationId]: { historyId, startedAt, attemptId } } }`.
  * A render is current while the master it was made beside is still the
  * project's final and its lines are unchanged; an upload is current while it
  * carried the variant's current render. Browser-safe.
@@ -86,7 +86,8 @@ function normalizePendingPublication(input) {
   return Object.fromEntries(FESTIVAL_DESTINATION_IDS.flatMap(destination => {
     const historyId = cleanString(input?.[destination]?.historyId, 128);
     const startedAt = cleanString(input?.[destination]?.startedAt, 64);
-    return historyId && startedAt ? [[destination, { historyId, startedAt }]] : [];
+    const attemptId = cleanString(input?.[destination]?.attemptId, 128);
+    return historyId && startedAt ? [[destination, { historyId, startedAt, ...(attemptId && { attemptId }) }]] : [];
   }));
 }
 
