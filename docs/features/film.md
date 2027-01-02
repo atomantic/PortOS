@@ -626,6 +626,20 @@ An agent can upload a clip or still made in another app and file it under a shot
 in one call; its skill has the command. Media History shows what the file was
 made from.
 
+### Suggestions you accept
+
+**Project → Request review** has an agent look at the whole film and suggest
+edits. An agent you are already talking to can add its own ideas to the same list;
+ask it to suggest instead of change. Nothing in the film changes until you choose
+**Accept edit**.
+
+A suggestion can rewrite a passage of the script or change how one shot plays: its
+speed, clip start, clip sound, look, effects, text or framing. Each setting shows
+its old and new value. If you changed that setting after the suggestion was made,
+**Accept edit** is refused and the shot stays as you left it. The editor's **Undo**
+does not cover an accepted edit, so start a **New version** first if you want a way
+back.
+
 ### Check the start stills
 
 Swapping in another clip can leave the shot's old still in place, and the next

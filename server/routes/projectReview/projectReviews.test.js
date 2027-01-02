@@ -5,10 +5,13 @@ import express from '../../lib/http/index.js';
 import { errorMiddleware } from '../../lib/errorHandler.js';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 import { closeLoopbackServer, request, startLoopbackServer } from '../../lib/testHelper.js';
+import { filmLookPreset } from '../../lib/film/filmLook.js';
+import { isHostControlRoute } from '../../lib/hostControlRoutes.js';
 
 const ROOT = () => lazyTempDataRoot('project-review-route-test-');
 vi.mock('../../lib/paths.js', async (importOriginal) => makePathsProxy(await importOriginal(), { dataRoot: ROOT }));
-const store = vi.hoisted(() => ({ project: null, work: null, body: '', saves: 0 }));
+vi.mock('../../lib/fileUtils.js', async (importOriginal) => makePathsProxy(await importOriginal(), { dataRoot: ROOT }));
+const store = vi.hoisted(() => ({ project: null }));
 const boardEdits = vi.hoisted(() => ({ updateScene: vi.fn(), deleteScene: vi.fn(), reorderProjectScenes: vi.fn() }));
 
 vi.mock('../../services/musicVideo/requireProject.js', () => ({
@@ -25,21 +28,10 @@ vi.mock('../../services/musicVideo/projects/projects.js', () => ({
   },
 }));
 vi.mock('../../services/musicVideo/projects/projectBoardEdits.js', () => boardEdits);
-vi.mock('../../services/writersRoom/_shared.js', () => ({ queueWorkWrite: (_id, work) => work() }));
-vi.mock('../../services/writersRoom/workManifest.js', () => ({
-  getWork: async () => store.work,
-  saveManifest: async (_id, manifest) => { store.work = manifest; store.saves += 1; },
-}));
-vi.mock('../../services/writersRoom/drafts.js', () => ({
-  editActiveDraftBody: async (_id, draftId, edit) => {
-    if (draftId !== store.work.activeDraftVersionId) return { status: 'inactive' };
-    const next = edit(store.body);
-    if (next === store.body) return { status: 'unchanged' };
-    store.body = next;
-    return { status: 'saved' };
-  },
-}));
 
+// Films use the real file store, so a stale or refused edit is checked against what was saved.
+const { createWork, getWorkWithBody, patchDraftFinishing, saveDraftBody, setActiveDraft, snapshotDraft } = await import('../../services/writersRoom/local.js');
+const { writersRoomEvents } = await import('../../services/writersRoomEvents.js');
 const { default: routes } = await import('./projectReviews.js');
 const { default: shotCodeRoutes } = await import('../musicVideoShotCode.js');
 const { deps, onReviewAgentFinished, onReviewAgentSpawned } = await import('../../services/projectReview/projectReviewService.js');
@@ -66,9 +58,6 @@ beforeEach(() => {
   vi.clearAllMocks();
   rmSync(codeFile(''), { recursive: true, force: true });
   store.project = { id: 'mv-1', name: 'Example Video', scenes: [{ sceneId: 's1' }, { sceneId: 's2' }] };
-  store.work = { id: 'wr-1', title: 'Example Film', activeDraftVersionId: 'd1', drafts: [{ id: 'd1' }] };
-  store.body = '[[SHOT one 2s | Wide]]\nA courier walks in.\n';
-  store.saves = 0;
   tasks = [];
   deps.getProviderById = vi.fn(async (id) => providers[id] || null);
   deps.getActiveProvider = vi.fn(async () => providers.claude);
@@ -80,6 +69,21 @@ beforeEach(() => {
 
 const base = '/api/project-reviews/music-video/mv-1';
 const report = (path, body) => request(app).post(`${path}/report`).send(body);
+
+const SCRIPT = 'INT. HALL - DAY\n\n[[SHOT one 2s | Wide]]\nA courier walks in.\n\n[[SHOT two 3s | Close]]\nShe looks up.\n';
+
+/** A saved film: its review path, its active version as stored, and what an editor saves on it. */
+async function newFilm(shots = null) {
+  const { id } = await createWork({ title: 'Example Film', kind: 'screenplay', body: SCRIPT });
+  const read = async () => {
+    const { manifest, body } = await getWorkWithBody(id);
+    const draft = manifest.drafts.find((entry) => entry.id === manifest.activeDraftVersionId);
+    return { body, draftId: draft.id, updatedAt: manifest.updatedAt, finishing: draft.finishing, shots: draft.finishing?.shots ?? {}, reviews: manifest.directorReviews };
+  };
+  const change = async (patch) => patchDraftFinishing(id, (await read()).draftId, { shots: patch });
+  if (shots) await change(shots);
+  return { id, path: `/api/project-reviews/film/${id}`, read, change };
+}
 
 describe('director review routes', () => {
   it('queues a review agent on the picked provider and stores the exact prompt it sent', async () => {
@@ -161,20 +165,184 @@ describe('director review routes', () => {
   });
 
   it('applies an accepted script edit to a film only when the passage is still there once', async () => {
-    const film = '/api/project-reviews/film/wr-1';
+    const { id, path: film, read } = await newFilm();
     const { review } = (await request(app).post(film).send({ mode: 'review' })).body;
-    expect(review.prompt).toContain('GET /api/writers-room/works/wr-1');
-    expect(store.work.directorReviews).toHaveLength(1);
+    expect(review.prompt).toContain(`GET /api/writers-room/works/${id}`);
+    expect((await read()).reviews).toHaveLength(1);
     await report(`${film}/${review.id}`, { findings: [
       { area: 'script', severity: 'high', title: 'Show it', recommendation: 'R', edit: { type: 'script-replace', find: 'A courier walks in.', replace: 'A courier shoulders the door open.' } },
       { area: 'script', severity: 'low', title: 'Gone', recommendation: 'R', edit: { type: 'script-replace', find: 'Not in the script', replace: 'x' } },
     ] });
     expect((await request(app).post(`${film}/${review.id}/findings/f1`).send({ decision: 'accept' })).status).toBe(200);
-    expect(store.body).toContain('A courier shoulders the door open.');
+    expect((await read()).body).toContain('A courier shoulders the door open.');
     const stale = await request(app).post(`${film}/${review.id}/findings/f2`).send({ decision: 'accept' });
     expect(stale.body.code).toBe('DIRECTOR_REVIEW_EDIT_STALE');
     expect((await request(app).post(`${film}/${review.id}/findings/f2`).send({ decision: 'dismiss' })).body.finding.status).toBe('dismissed');
     expect((await request(app).post(`${film}/${review.id}/findings/f2`).send({ decision: 'reopen' })).body.finding.status).toBe('open');
+  });
+
+  describe('of a film\'s shot settings', () => {
+    const idea = (shotId, set, more = {}) => ({
+      area: 'pacing', severity: 'medium', title: 'An idea', recommendation: 'R', edit: { type: 'shot-settings', shotId, set }, ...more,
+    });
+    const suggest = (film, ...findings) => request(app).post(`${film.path}/suggestions`).send({ findings });
+    const accept = (film, review, id = 'f1') => request(app).post(`${film.path}/${review.id}/findings/${id}`).send({ decision: 'accept' });
+
+    it('stores what a reported change replaces, and Accept changes only those fields of that shot', async () => {
+      const film = await newFilm({ one: { speedFps: 12, mirror: true, prompt: 'Fog', wipeIn: { style: 'iris', lengthSec: 0.5 } }, two: { clipVolume: 1 } });
+      const { review } = (await request(app).post(film.path).send({ mode: 'review' })).body;
+      expect(review.prompt).toContain('"type":"shot-settings"');
+      const posted = await report(`${film.path}/${review.id}`, {
+        findings: [idea('one', { speedFps: -12, clipStartSec: 1, mirror: null, wipeIn: { lengthSec: 0.25, style: 'iris' }, filmLook: { preset: 'vhs' } })],
+      });
+      expect(posted.status).toBe(200);
+      const { edit } = posted.body.review.findings[0];
+      expect(edit.before).toEqual({ speedFps: 12, clipStartSec: null, mirror: true, wipeIn: { style: 'iris', lengthSec: 0.5 }, filmLook: null });
+      // A look sent by preset name is kept with that preset's values, as the finishing save stores it.
+      expect(edit.set).toMatchObject({ speedFps: -12, clipStartSec: 1, mirror: null, filmLook: filmLookPreset('vhs') });
+      expect((await film.read()).shots.one).toMatchObject({ speedFps: 12, mirror: true });
+
+      const changed = vi.fn();
+      writersRoomEvents.on('work-changed', changed);
+      const accepted = await accept(film, review);
+      writersRoomEvents.off('work-changed', changed);
+      expect(accepted.body.finding.status).toBe('applied');
+      const { shots, draftId } = await film.read();
+      expect(shots).toEqual({
+        one: { speedFps: -12, clipStartSec: 1, prompt: 'Fog', wipeIn: { style: 'iris', lengthSec: 0.25 }, filmLook: filmLookPreset('vhs') },
+        two: { clipVolume: 1 },
+      });
+      // What an open Film page listens to.
+      expect(changed).toHaveBeenCalledWith({ workId: film.id, draftId, part: 'finishing' });
+    });
+
+    it.each([
+      ['a shot that is not in the script', idea('three', { speedFps: -12 }), 'findings.0.edit.shotId', 'There is no shot `three`.'],
+      ['a shot number', idea('2', { speedFps: -12 }), 'findings.0.edit.shotId', 'Shot number 2 is `two`.'],
+      ['a value out of range', idea('one', { speedFps: 100 }), 'findings.0.edit.set.speedFps', '48'],
+      ['a prompt', idea('one', { prompt: 'Brighter' }), 'findings.0.edit.set', 'prompt'],
+      ['a render input', idea('one', { camera: null }), 'findings.0.edit.set', 'camera'],
+      ['a misspelled key in an effect', idea('one', { wipeIn: { style: 'iris', lenghtSec: 1 } }), 'findings.0.edit.set.wipeIn', 'lenghtSec'],
+      ['title code', idea('one', { textEffect: { text: 'Now', design: null } }), 'findings.0.edit.set.textEffect', 'design'],
+      ['no setting', idea('one', {}), 'findings.0.edit.set', 'at least one'],
+      ['a field the shot already has', idea('one', { mirror: true }), 'findings.0.edit.set.mirror', 'changes nothing'],
+      ['a field that was never set', idea('one', { reverse: null }), 'findings.0.edit.set.reverse', 'changes nothing'],
+      ['a position without its transition', idea('one', { transitionInPlacement: { y: -25, height: 50 } }), 'findings.0.edit.set.transitionInPlacement', 'transitionIn'],
+      ['a text change on a shot without text', idea('one', { textEffect: { size: 120 } }), 'findings.0.edit.set.textEffect.text', 'no text yet'],
+      ['a text window that never shows', idea('one', { textEffect: { text: 'Now', startSec: 2, endSec: 1 } }), 'findings.0.edit.set.textEffect.endSec', 'after startSec'],
+      ['values it claims were there', { ...idea('one', { speedFps: -12 }), edit: { ...idea('one', { speedFps: -12 }).edit, before: {} } }, 'findings.0.edit', 'before'],
+    ])('refuses %s when it is filed, and says where', async (_name, finding, path, message) => {
+      const film = await newFilm({ one: { mirror: true } });
+      const res = await suggest(film, finding);
+      expect(res.status).toBe(400);
+      expect(res.body.context.details).toContainEqual({ path, message: expect.stringContaining(message) });
+      expect((await film.read()).reviews).toBeUndefined();
+    });
+
+    it('refuses Accept when a field changed since, and leaves the film as it is', async () => {
+      const film = await newFilm({ one: { glitches: [{ atSec: 1, style: 'camera-flash', strength: 0.5 }] } });
+      const { review } = (await suggest(film,
+        idea('one', { speedFps: -12 }), idea('one', { speedFps: -6 }), idea('one', { glitches: null }), idea('one', { clipStartSec: 1 }), idea('two', { mirror: true }))).body;
+      // The same glitch saved again with its keys in another order is not a change.
+      await film.change({ one: { glitches: [{ strength: 0.5, style: 'camera-flash', atSec: 1 }] }, two: { mirror: true } });
+      // Two ideas for different fields of one shot both fit. The second for the same field does not.
+      for (const id of ['f1', 'f3', 'f4']) expect((await accept(film, review, id)).status, id).toBe(200);
+      const before = await film.read();
+      expect(before.shots).toEqual({ one: { speedFps: -12, clipStartSec: 1 }, two: { mirror: true } });
+      for (const id of ['f2', 'f5']) {
+        const stale = await accept(film, review, id);
+        expect([stale.status, stale.body.code], id).toEqual([409, 'DIRECTOR_REVIEW_EDIT_STALE']);
+      }
+      const after = await film.read();
+      expect({ ...after, reviews: null }).toEqual({ ...before, reviews: null });
+      expect(after.reviews[0].findings.map((finding) => finding.status)).toEqual(['applied', 'open', 'applied', 'applied', 'open']);
+    });
+
+    it('applies to the version that is active at Accept, as a script edit does, while the shot is still in it', async () => {
+      const film = await newFilm({ one: { mirror: true } });
+      const { draftId: first } = await film.read();
+      const { review } = (await suggest(film, idea('one', { speedFps: -12 }), idea('two', { speedFps: 24 }))).body;
+      await snapshotDraft(film.id, { label: 'Second' });
+      expect((await accept(film, review)).status).toBe(200);
+      expect((await film.read()).shots.one).toEqual({ mirror: true, speedFps: -12 });
+      await saveDraftBody(film.id, SCRIPT.replace('[[SHOT two', '[[SHOT later'));
+      expect((await accept(film, review, 'f2')).body).toMatchObject({ code: 'DIRECTOR_REVIEW_EDIT_STALE', error: 'Shot two is no longer in the script.' });
+      await setActiveDraft(film.id, first);
+      expect((await film.read()).shots.one).toEqual({ mirror: true });
+    });
+
+    it('keeps a designed title through a change of its words, and its code out of the review', async () => {
+      const code = 'function render(ctx, env) { ctx.fillText(env.title, 0, 0); }';
+      const design = { active: 'v1', versions: [{ id: 'v1', code }] };
+      const film = await newFilm({ one: { textEffect: { text: 'Harbor Days', position: 'center', design } } });
+      const { review } = (await suggest(film, idea('one', { textEffect: { text: 'Harbor Nights' } }), idea('one', { textEffect: null }))).body;
+      expect(JSON.stringify(review)).not.toContain('fillText');
+      expect(review.findings[0].edit).toMatchObject({
+        before: { textEffect: { text: 'Harbor Days', design: { active: 'v1' } } }, set: { textEffect: { text: 'Harbor Nights', position: 'center', design: { active: 'v1' } } },
+      });
+      expect((await accept(film, review)).status).toBe(200);
+      expect((await film.read()).shots.one.textEffect).toMatchObject({ text: 'Harbor Nights', position: 'center', design });
+      expect((await accept(film, review, 'f2')).body.code).toBe('DIRECTOR_REVIEW_EDIT_STALE');
+    });
+  });
+
+  describe('suggestions of an outside session', () => {
+    const idea = { area: 'pacing', severity: 'low', title: 'Slower', recommendation: 'Half speed', edit: { type: 'shot-settings', shotId: 'one', set: { speedFps: -12 } } };
+
+    it('are kept as a finished review, with no agent, no model and no change to the film', async () => {
+      const film = await newFilm({ one: { mirror: true } });
+      const running = (await request(app).post(film.path).send({ mode: 'review' })).body.review;
+      const before = await film.read();
+      vi.clearAllMocks();
+      const changed = vi.fn();
+      const filmChanged = vi.fn();
+      projectReviewEvents.on('changed', changed);
+      writersRoomEvents.on('work-changed', filmChanged);
+      const res = await request(app).post(`${film.path}/suggestions`).send({ summary: 'One idea.', findings: [idea] });
+      projectReviewEvents.off('changed', changed);
+      writersRoomEvents.off('work-changed', filmChanged);
+
+      expect(res.status).toBe(201);
+      const { review } = res.body;
+      expect(review).toMatchObject({ mode: 'review', status: 'reported', origin: 'session', taskId: null, prompt: '', summary: 'One idea.', findings: [{ id: 'f1', status: 'open' }] });
+      expect(changed).toHaveBeenCalledWith({ kind: 'film', targetId: film.id, reviewId: review.id });
+      for (const name of ['addTask', 'getProviderById', 'getActiveProvider']) expect(deps[name], name).not.toHaveBeenCalled();
+      expect(filmChanged).not.toHaveBeenCalled();
+      const after = await film.read();
+      expect({ ...after, reviews: null }).toEqual({ ...before, reviews: null });
+      // It does not wait for the running review, and leaves it running.
+      expect((await request(app).get(film.path)).body.reviews.map(({ id, status }) => [id, status])).toEqual([[review.id, 'reported'], [running.id, 'queued']]);
+    });
+
+    it('take findings and a summary only, for a project that is there', async () => {
+      const film = await newFilm();
+      const send = (path, body) => request(app).post(`${path}/suggestions`).send(body);
+      expect((await send(film.path, {})).status).toBe(400);
+      expect((await send(film.path, { summary: 'Done', changes: [{ title: 'Moved a cut' }] })).status).toBe(400);
+      expect((await send(film.path, { findings: Array.from({ length: 31 }, () => idea) })).status).toBe(400);
+      expect((await send('/api/project-reviews/film/wr-work-00000000', { findings: [idea] })).status).toBe(404);
+      expect((await film.read()).reviews).toBeUndefined();
+      // A peer, or a caller without host control, is refused like on every /api write.
+      expect(isHostControlRoute('POST', `${film.path}/suggestions`)).toBe(true);
+    });
+
+    it('never push out a review the director asked for', async () => {
+      const film = await newFilm();
+      const { review } = (await request(app).post(film.path).send({ mode: 'review' })).body;
+      await report(`${film.path}/${review.id}`, { summary: 'Strong opening.' });
+      for (let i = 0; i < 8; i += 1) expect((await request(app).post(`${film.path}/suggestions`).send({ summary: `Idea ${i}` })).status).toBe(201);
+      const { reviews } = await film.read();
+      expect(reviews.map(({ summary }) => summary)).toEqual(['Idea 7', 'Idea 6', 'Idea 5', 'Idea 4', 'Idea 3', 'Idea 2', 'Strong opening.']);
+    });
+
+    it('work for a music video with its own edits, which shot settings are not one of', async () => {
+      const edit = { type: 'shot-text', sceneId: 's1', field: 'prompt', value: 'She turns.' };
+      const { review } = (await request(app).post(`${base}/suggestions`).send({ findings: [{ ...idea, edit }] })).body;
+      expect((await request(app).post(`${base}/${review.id}/findings/f1`).send({ decision: 'accept' })).status).toBe(200);
+      expect(boardEdits.updateScene).toHaveBeenCalledWith('mv-1', 's1', { prompt: 'She turns.' });
+      expect((await request(app).post(`${base}/suggestions`).send({ findings: [idea] })).status).toBe(400);
+      expect(tasks).toHaveLength(0);
+    });
   });
 
   it('cancels a queued run and removes its task, and refuses a late report', async () => {
@@ -328,7 +496,7 @@ describe('director review routes', () => {
       const refused = async (body, path = base) => { const res = await request(app).post(path).send({ mode: 'review', ...body }); return [res.status, res.body.code]; };
       expect(await refused({ scope: { type: 'code', sceneId: 's2' } })).toEqual([409, 'MUSIC_VIDEO_CODE_MISSING']);
       expect(await refused({ scope: { type: 'code', sceneId: 'gone' } })).toEqual([404, 'NOT_FOUND']);
-      expect(await refused({ scope: { type: 'code' } }, '/api/project-reviews/film/wr-1')).toEqual([400, 'VALIDATION_ERROR']);
+      expect(await refused({ scope: { type: 'code' } }, (await newFilm()).path)).toEqual([400, 'VALIDATION_ERROR']);
       expect(await refused({ scope: { type: 'song' } })).toEqual([400, 'VALIDATION_ERROR']);
       expect(tasks).toHaveLength(0);
       rmSync(codeFile(''), { recursive: true });
