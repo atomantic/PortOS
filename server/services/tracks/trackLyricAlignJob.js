@@ -32,9 +32,10 @@ const runner = createProjectJobRunner({
   onBusy: 'reuse',
   active,
   onError: (err, job) => {
-    // Unsupported lyric text and lyrics edited mid-run are the user's to handle, not an incident.
+    // Unsupported lyric text, and lyrics or a take changed mid-run, are the user's to handle, not an incident.
     if (err?.code === 'LYRIC_ALIGN_CTC_UNSUPPORTED_TEXT') console.log(`🚫 Track lyric alignment ${shortId(job.id)} refused unsupported text`);
     else if (err?.code === 'TRACK_LYRICS_CHANGED') console.log(`⏭️ Track lyric alignment ${shortId(job.id)} not saved: the lyrics changed meanwhile`);
+    else if (err?.code === 'TRACK_AUDIO_CHANGED') console.log(`⏭️ Track lyric alignment ${shortId(job.id)} not saved: the take changed or was removed meanwhile`);
     else console.error(`❌ Track lyric alignment ${shortId(job.id)} failed: ${err?.message || err}`);
   },
 });

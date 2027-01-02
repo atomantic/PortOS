@@ -90,6 +90,21 @@ describe('startTrackLyricAlign', () => {
     expect(listActiveRenders()).toEqual([]);
   });
 
+  it.each([
+    ['TRACK_AUDIO_CHANGED', false], ['TRACK_LYRICS_CHANGED', false], ['OTHER', true],
+  ])('logs %s as an error: %s', async (code, isError) => {
+    setup();
+    saveAlignedLyricCues.mockRejectedValue(Object.assign(new Error('not saved'), { code }));
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await startTrackLyricAlign('track-1', { align: async () => aligned });
+      await vi.waitFor(() => expect(listActiveRenders()).toEqual([]));
+      expect(error.mock.calls.length > 0).toBe(isError);
+    } finally {
+      error.mockRestore();
+    }
+  });
+
   it('cancels a running job without saving', async () => {
     setup();
     saveAlignedLyricCues.mockClear();

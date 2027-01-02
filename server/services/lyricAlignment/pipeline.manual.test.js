@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { applyLyricAlignment } from './pipeline.js';
+import { hasPlayableLyricWordTimings } from '../musicVideo/timedText.js';
 
 const w = (word, startSec, endSec, conf = 'matched') => ({ w: word, startSec, endSec, conf });
 const raw = (forcedWords) => ({ forcedWords, recognized: [], stemPcm: null, windowed: false, durationSec: 20 });
@@ -58,7 +59,8 @@ describe('applyLyricAlignment hand-set line starts', () => {
     const at = (startSec) => applyLyricAlignment(raw(heard), [{ id: 'a', text: 'I love you so', startSec, endSec: null, startSet: true }]).cues[0];
     expect(at(1.15)).toMatchObject({ startSec: 1.15, endSec: 2.4, matched: 0.75, suspect: true });
     expect(at(1.15).words).toEqual([w('I', 1.15, 1.3, 'interpolated'), ...heard[0].slice(1)]);
-    expect(at(1.65).words).toEqual([w('I', 1.65, 1.675, 'interpolated'), w('love', 1.675, 1.7, 'interpolated'), ...heard[0].slice(2)]);
+    // 50 ms before "you" is too short for two words, so "you" shares its time with them.
+    expect(at(1.65).words).toEqual([w('I', 1.65, 1.767, 'interpolated'), w('love', 1.767, 1.883, 'interpolated'), w('you', 1.883, 2, 'interpolated'), heard[0][3]]);
     // The last word is still being sung at the start, so every word shares what is left of it.
     const late = at(2.2).words;
     expect([late[0].startSec, late[3].endSec]).toEqual([2.2, 2.4]);
@@ -70,6 +72,30 @@ describe('applyLyricAlignment hand-set line starts', () => {
     expect(cue).toMatchObject({ startSec: 8, endSec: null, startSet: true });
     expect(cue.words).toBeUndefined();
     expect(cue.suspect).toBeUndefined();
+  });
+
+  const fit = (words, startSec) => applyLyricAlignment(raw([words]),
+    [{ id: 'a', text: words.map((word) => word.w).join(' '), startSec, endSec: null, startSet: true }]).cues[0];
+  it('takes the next word into the group when the start falls just before a word', () => {
+    const cue = fit([w('one', 1, 1.1), w('two', 1.15, 1.2), w('three', 1.201, 1.5)], 1.2);
+    expect(cue.words.map((word) => [word.startSec, word.endSec])).toEqual([[1.2, 1.3], [1.3, 1.4], [1.4, 1.5]]);
+    expect(hasPlayableLyricWordTimings(cue, 20)).toBe(true);
+  });
+
+  it('keeps the start without word times when the words cannot fit after it', () => {
+    const cue = fit([w('one', 10, 11), w('two', 11, 12), w('three', 12, 13), w('four', 13, 14.1)], 14);
+    expect(cue).toMatchObject({ startSec: 14, endSec: 14.1 });
+    expect(cue.words).toBeUndefined();
+  });
+
+  it('never returns a word shorter than 50 ms, wherever the start falls', () => {
+    const words = [w('one', 1, 1.1), w('two', 1.15, 1.2), w('three', 1.201, 1.5), w('four', 1.5, 1.56), w('five', 1.7, 2)];
+    for (let ms = 1001; ms < 2000; ms++) {
+      const cue = fit(words, ms / 1000);
+      expect(cue.startSec).toBe(ms / 1000);
+      if (!cue.words) { expect(ms).toBeGreaterThan(1750); continue; }
+      for (const word of cue.words) expect(Math.round((word.endSec - word.startSec) * 1000), `start ${ms}`).toBeGreaterThanOrEqual(50);
+    }
   });
 });
 

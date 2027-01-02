@@ -203,16 +203,23 @@ function keepManualWords(old, fresh) {
     suspect: compressedWords(words) || words.some((word) => !trusted(word)) };
 }
 
+// Shorter than this a word cannot be read, and a zero-length one makes the whole line unplayable.
+const MIN_FITTED_WORD_MS = 50;
+
 /**
  * Word times moved to begin at `startSec`. Words heard before it share the room up to the next
- * later word. Null when every word ends before it: they were measured somewhere the line is not.
+ * later word, and take later words into the group while that room is too short. Null when every
+ * word ends before it (they were measured somewhere the line is not) or the words cannot fit.
  */
 function fitWordsToStart(words, startSec) {
   if (words.at(-1).endSec <= startSec) return null;
-  const count = words.filter((word) => word.startSec <= startSec).length;
-  const lastEarly = words[count - 1];
-  if (count === 1 && lastEarly.endSec > startSec) return [{ ...lastEarly, startSec }, ...words.slice(1)];
-  const end = lastEarly.endSec > startSec ? lastEarly.endSec : words[count].startSec;
+  const endOf = (size) => (words[size - 1].endSec > startSec ? words[size - 1].endSec : words[size].startSec);
+  const tight = (size) => Math.round((endOf(size) - startSec) * 1000) / size < MIN_FITTED_WORD_MS;
+  let count = words.filter((word) => word.startSec <= startSec).length;
+  while (count < words.length && tight(count)) count++;
+  if (tight(count)) return null;
+  const end = endOf(count);
+  if (count === 1 && words[0].endSec > startSec) return [{ ...words[0], startSec }, ...words.slice(1)];
   const at = (index) => round3(startSec + (end - startSec) * index / count);
   return words.map((word, index) => (index < count
     ? { ...word, startSec: at(index), endSec: at(index + 1), conf: 'interpolated' } : word));
