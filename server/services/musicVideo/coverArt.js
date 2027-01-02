@@ -23,7 +23,6 @@ import { defaultArtworkTitle } from '../../lib/musicVideo/artworkTitle.js';
 import { randomUUID } from 'node:crypto';
 import { basename } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { ensureDir, PATHS } from '../../lib/fileUtils.js';
 import { safeUnder } from '../../lib/ffmpeg.js';
 import { resolveGalleryImage } from '../../lib/pathSafety.js';
@@ -34,8 +33,7 @@ import { listCoverFonts, registerCoverFonts } from './coverFonts.js';
 import { buildCoverDesignPrompt, parseCoverDesign } from './coverArtDesign.js';
 import { artworkImageDefaults, createArtworkImageRequest, publishArtwork as publish } from './artworkImageRequest.js';
 import { requireProject } from '../mediaPublish/owners.js';
-import { releaseKitFiles } from './publishKit.js';
-import { artistStyleFor, coverError, defaultImageRoute, defaultTag, projectCoverArt, songCoverDesign, sourcePath, writeCoverArt, __setCoverArtSharedDepsForTests } from './coverArtShared.js';
+import { artistStyleFor, commitKitArtwork, coverError, defaultImageRoute, defaultTag, projectCoverArt, songCoverDesign, sourcePath, writeCoverArt, __setCoverArtSharedDepsForTests } from './coverArtShared.js';
 
 export { defaultImageRoute, projectCoverArt, songCoverDesign, sourcePath };
 
@@ -104,18 +102,7 @@ export async function composeProjectCoverArt(projectId, { source = null, title, 
   const filename = `cover-${String(projectId).slice(3, 11)}-${randomUUID().slice(0, 8)}.jpg`;
   const design = next.lettering ? await songCoverDesign(projectId, art, { tag: next.tag }) : art.design || null;
   await deps.compose({ ...next, design, fonts, source: path, out: safeUnder(PATHS.videoThumbnails, filename) });
-  // The JPEG is written in place; the row that first names it and any superseded-file GC commit under one backup lease (#9982).
-  const out = await withBackupAssetPublication(async () => {
-    let previous = art;
-    const result = await writeCoverArt(projectId, (current) => {
-      previous = current;
-      return { ...next, filename, composedAt: new Date().toISOString(), lastError: null };
-    });
-    if (previous.filename && previous.filename !== filename) {
-      await releaseKitFiles([previous.filename, ...(previous.source?.kind === 'thumbnail' ? [previous.source.filename] : [])], [filename], projectId);
-    }
-    return result;
-  });
+  const out = await commitKitArtwork(projectId, 'coverArt', filename, next);
   console.log(`🖼️ Music Video cover art ${String(projectId).slice(3, 11)} ← ${next.source.filename}`);
   publish(projectId, out.project);
   return { project: out.project };

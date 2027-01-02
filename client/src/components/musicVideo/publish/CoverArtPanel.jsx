@@ -7,7 +7,8 @@ import GalleryImagePicker from '../../imageGen/GalleryImagePicker';
 import useMusicVideoCoverLettering from '../../../hooks/useMusicVideoCoverLettering.js';
 import CoverLetteringPanel from '../CoverLetteringPanel.jsx';
 import PublishCard from './PublishCard.jsx';
-import { groupSources } from './sourceGroups.js';
+import { artworkSources } from './sourceGroups.js';
+import { ArtworkSourceGrid, ArtworkTitleField } from './ArtworkFields.jsx';
 import MediaImage from '../../MediaImage';
 import SentPromptPanel from '../../media/SentPromptPanel';
 import PromptPreview from './PromptPreview.jsx';
@@ -16,25 +17,7 @@ import { previewMusicVideoCoverArt, previewMusicVideoCoverDesign } from '../../.
 const DIRECTION_LIMIT = 1500;
 
 /** Every image the cover can be made from, grouped: video frames, cover images, Cast & Sets renders, look references, then shot stills. */
-export function coverArtSources(project) {
-  const kit = project?.publishKit || {};
-  const seen = new Set();
-  const out = [];
-  const add = (group, kind, filename, label) => {
-    if (!filename || seen.has(`${kind}:${filename}`)) return;
-    seen.add(`${kind}:${filename}`);
-    out.push({ group, kind, filename, label, src: kind === 'thumbnail' ? `/data/video-thumbnails/${encodeURIComponent(filename)}` : `/data/images/${encodeURIComponent(filename)}` });
-  };
-  (kit.frames || []).forEach((f, i) => add('Video frames', 'thumbnail', f, `Taken frame ${i + 1}`));
-  // An image picked from history or uploaded is in none of the lists below.
-  if (kit.coverArt?.source?.kind === 'image') add('Cover images', 'image', kit.coverArt.source.filename, 'Current cover image');
-  for (const f of kit.coverArt?.generated || []) add('Cover images', 'image', f, 'Cover image');
-  for (const [key, img] of Object.entries(project?.castAndSets?.images || {})) add('Cast & Sets', 'image', img?.imageId, `Cast & Sets: ${key}`);
-  for (const ref of project?.visualSpec?.references || []) add('Look references', 'image', ref?.imageId, ref?.label || 'Look reference');
-  (project?.scenes || []).forEach((scene, i) => add('Shot stills', 'image', scene?.referenceImageId, `Shot ${i + 1}${scene?.sectionLabel ? ` (${scene.sectionLabel})` : ''}`));
-  (kit.thumbnails || []).forEach((f, i) => add('Video frames', 'thumbnail', f, `Video frame ${i + 1}`));
-  return out;
-}
+export const coverArtSources = (project) => artworkSources(project, ['takenFrames', 'currentCover', 'coverImages', 'castAndSets', 'lookReferences', 'shotStills', 'videoFrames']);
 
 /**
  * Release cover art: the square image DistroKid sends to the stores and Suno shows.
@@ -119,15 +102,8 @@ export default function CoverArtPanel({ project, publishKit }) {
             Set the title and artist on the image (off for a cover that already has its lettering)
           </label>
           {lettering && <div className="grid grid-cols-2 gap-2">
-            <div>
-              <div className="flex items-center justify-between gap-2">
-                <label htmlFor={idFor('title')} className="text-[11px] text-port-text-muted">Title on the cover</label>
-                <span className={`shrink-0 text-[10px] font-mono ${title.length > ARTWORK_TITLE_MAX ? 'text-port-error' : 'text-port-text-muted'}`}>{title.length}/{ARTWORK_TITLE_MAX}</span>
-              </div>
-              <input id={idFor('title')} value={title} maxLength={ARTWORK_TITLE_MAX} onChange={(e) => setTitle(e.target.value)}
-                className="w-full bg-port-bg border border-port-border rounded px-1.5 py-1 text-xs min-h-[44px] pointer-fine:sm:min-h-0" />
-              {initialTitle.truncated && title === initialTitle.text && <p className="text-xs text-port-text-muted">Artwork title shortened to fit; release name unchanged.</p>}
-            </div>
+            <ArtworkTitleField id={idFor('title')} label="Title on the cover" value={title} limit={ARTWORK_TITLE_MAX}
+              shortened={initialTitle.truncated && title === initialTitle.text} onChange={setTitle} />
             <div>
               <label htmlFor={idFor('tag')} className="block text-[11px] text-port-text-muted">Artist tag</label>
               <input id={idFor('tag')} value={tag ?? art.tag ?? ''} maxLength={24} placeholder="Artist name" onChange={(e) => setTag(e.target.value)}
@@ -158,22 +134,7 @@ export default function CoverArtPanel({ project, publishKit }) {
           </button>
         </div>
         {sources.length ? (
-          <div className="space-y-2">
-            {groupSources(sources).map(({ heading, items }) => (
-              <div key={heading} className="space-y-1">
-                <p className="text-[11px] text-port-text-muted">{heading}</p>
-                <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
-                  {items.map((s) => (
-                    <button key={`${s.kind}:${s.filename}`} type="button" onClick={() => compose(s)} disabled={busy || needsTitle}
-                      aria-pressed={chosen === `${s.kind}:${s.filename}`} aria-label={`Make the cover from ${s.label}`} title={s.label}
-                      className={`rounded overflow-hidden border-2 disabled:opacity-60 ${chosen === `${s.kind}:${s.filename}` ? 'border-port-accent' : 'border-transparent'}`}>
-                      <MediaImage thumbnail src={s.src} alt="" loading="lazy" className="w-full aspect-square object-cover" />
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ))}
-          </div>
+          <ArtworkSourceGrid sources={sources} chosen={chosen} label="Make the cover from" disabled={busy || needsTitle} onPick={compose} />
         ) : (
           <p className="text-port-text-muted">No images yet. Build the publishing kit for video frames, choose one from image history, or make one below.</p>
         )}

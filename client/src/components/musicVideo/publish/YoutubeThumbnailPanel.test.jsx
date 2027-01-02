@@ -6,6 +6,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import YoutubeThumbnailPanel, { thumbnailSources } from './YoutubeThumbnailPanel.jsx';
+import { coverArtSources } from './CoverArtPanel.jsx';
 
 vi.mock('../../../hooks/useMusicVideoCoverLettering.js', () => ({ default: () => ({ fonts: [], styles: [], fontState: 'ready', styleState: 'ready', uploading: false }) }));
 vi.mock('../../imageGen/GalleryImagePicker', () => ({ default: () => null }));
@@ -28,6 +29,16 @@ describe('YoutubeThumbnailPanel', () => {
 
   it('offers the best frames first, then shot stills', () => {
     expect(thumbnailSources(project()).map((s) => s.label)).toEqual(['Video frame 1 (best)', 'Video frame 2', 'Shot 1 (Verse 1)']);
+    // Look reference pictures are offered for the cover only.
+    const withLook = { ...project(), visualSpec: { references: [{ imageId: 'look.png', label: 'Example look' }] } };
+    expect(thumbnailSources(withLook).map((s) => s.filename)).not.toContain('look.png');
+    expect(coverArtSources(withLook).map((s) => s.filename)).toContain('look.png');
+  });
+
+  it('borders the chosen picture tile and dims a disabled one', () => {
+    render(<YoutubeThumbnailPanel project={project({ youtubeThumbnail: { source: { kind: 'thumbnail', filename: 'best.jpg' } } })} publishKit={hook()} />);
+    expect(screen.getByRole('button', { name: 'Make the thumbnail from Video frame 1 (best)' })).toHaveClass('border-port-accent', 'disabled:opacity-60');
+    expect(screen.getByRole('button', { name: 'Make the thumbnail from Video frame 2' })).toHaveClass('border-transparent', 'disabled:opacity-60');
   });
 
   it('offers every shot still of a 60-shot board, under a Shot stills heading', () => {
