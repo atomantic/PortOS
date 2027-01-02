@@ -58,7 +58,7 @@ import {
   ERR_NO_DRAFT_BODY,
   ERR_ATTACHED_UNIVERSE_MISSING,
 } from '../services/writersRoom/promoteToPipeline.js';
-import { scanProseForIngredientRefs } from '../services/catalog/catalogExtraction.js';
+import { draftIngredientRefs } from '../services/writersRoom/draftIngredients.js';
 import filmBundleRoutes from './filmBundle.js';
 import filmDevelopmentRoutes from './film/filmDevelopment.js';
 import filmWorkRoutes from './film/filmWork.js';
@@ -143,15 +143,8 @@ router.put('/works/:id/draft', asyncHandler(async (req, res) => {
   const { body, referencedIngredientIds, baseDraft, replacePendingText } = validateRequest(writersRoomDraftSaveSchema, req.body);
   // Capture which catalog ingredients this version references. The client may
   // pass the set explicitly; otherwise derive it by scanning the prose against
-  // the cast linked to this work. Best-effort — a catalog DB hiccup must not
-  // block a writer from saving prose, so a scan failure falls through to "no
-  // refs computed" (omitting the field preserves the prior version's snapshot).
-  const refs = Array.isArray(referencedIngredientIds)
-    ? referencedIngredientIds
-    : await scanProseForIngredientRefs(body, { workId: req.params.id }).catch((err) => {
-        console.error(`❌ wr: ingredient-ref scan failed: ${err.message}`);
-        return undefined;
-      });
+  // the cast linked to this work.
+  const refs = Array.isArray(referencedIngredientIds) ? referencedIngredientIds : await draftIngredientRefs(body, req.params.id);
   const { manifest, body: persisted } = await saveDraftBody(
     req.params.id, body, { referencedIngredientIds: refs, baseDraft, replacePendingText },
   );

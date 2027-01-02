@@ -68,6 +68,7 @@ afterAll(async () => {
     for (const id of works) {
       await query('DELETE FROM continuity_entities WHERE scope_id = $1', [id]);
       await query('DELETE FROM continuity_reports WHERE project_id = $1', [id]);
+      await query('DELETE FROM continuity_shot_settings WHERE project_id = $1', [id]);
       await query('DELETE FROM writers_room_draft_versions WHERE work_id = $1', [id]);
       await query('DELETE FROM writers_room_works WHERE id = $1', [id]);
     }
@@ -225,6 +226,23 @@ describe.skipIf(!runDb)('Film continuity ledger', () => {
       WHERE project_kind = 'film' AND project_id = $1 AND shot_id = 'front'`, [workId]);
     expect((await request(app).get(ledgerPath(workId))).body.rangeIssues)
       .toEqual(expect.arrayContaining([{ entityId: bag.id, shotId: 'front', endShotId: 'reverse', reason: 'end-before-start' }]));
+  });
+
+  it('gives a new shot no id that continuity still names for a removed one', async () => {
+    const kept = ['shot-3', 'shot-3-2', 'shot-3-3', 'shot-3-4'];
+    const { workId, draft } = await film(['INT. STATION - DAY', ...['shot-1', 'shot-2', ...kept].flatMap((id) => [`[[SHOT ${id} 2s]]`, 'She waits.'])].join('\n'));
+    const bag = await entity(workId, { name: 'Canvas bag', type: 'prop', ...details('A canvas bag') });
+    expect((await bind(workId, 'shot-1', bag.id, { range: { kind: 'through', shotId: 'shot-3-2' } })).status).toBe(200);
+    expect((await bind(workId, 'shot-3', bag.id, {})).status).toBe(200);
+    await query("INSERT INTO continuity_shot_settings VALUES ('film', $1, 'shot-3-3', '{}')", [workId]);
+    await saveContinuityReport({ kind: 'film', id: workId, draftId: draft.id, shotId: 'shot-3-4' }, {
+      jobId: randomUUID(), assetId: randomUUID(), status: 'pass', auditedAt: new Date().toISOString(), frames: [],
+    });
+    const edit = (contentHash, edits) => request(app).post(`/api/writers-room/works/${workId}/versions/${draft.id}/shot-edits`).send({ contentHash, edits });
+    const removed = await edit(draft.contentHash, kept.map((shotId) => ({ op: 'remove', shotId })));
+    expect(removed.status, JSON.stringify(removed.body)).toBe(200);
+    const added = await edit(removed.body.contentHash, [{ op: 'insert', afterShotId: 'shot-2', seconds: 2 }]);
+    expect(added.body.edits[0].newShotId).toBe('shot-3-5');
   });
 
   it('warns when a prop stops partway through a scene, and the reported range closes the gap', async () => {

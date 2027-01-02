@@ -13,7 +13,8 @@ import { filmShotEditsSchema } from '../../lib/film/shotEditsValidation.js';
 
 const isolated = { dataRoot: () => lazyTempDataRoot('portos-shot-edits-') };
 vi.mock('../../lib/fileUtils.js', async (importOriginal) => makePathsProxy(await importOriginal(), isolated));
-vi.mock('../../services/catalog/catalogExtraction.js', () => ({ scanProseForIngredientRefs: async () => [] }));
+const catalog = vi.hoisted(() => ({ scan: async () => [] }));
+vi.mock('../../services/catalog/catalogExtraction.js', () => ({ scanProseForIngredientRefs: (text) => catalog.scan(text) }));
 vi.mock('../../services/videoGen/history.js', async (importOriginal) => ({
   ...await importOriginal(), readHistoryById: async () => new Map([['boat', { id: 'boat', filename: 'boat.mp4', durationSec: 20 }]]),
 }));
@@ -26,6 +27,7 @@ vi.mock('../../services/pipeline/musicLibrary.js', async (importOriginal) => ({ 
 const { default: router } = await import('../writersRoom.js');
 const { writersRoomEvents } = await import('../../services/writersRoomEvents.js');
 const { writersRoomStore } = await import('../../services/writersRoom/store.js');
+const { getWork, saveManifest } = await import('../../services/writersRoom/workManifest.js');
 const app = express();
 app.use(express.json());
 app.use('/api/writers-room', router);
@@ -77,9 +79,10 @@ async function film({ body = SCRIPT, shots, tracks, previz } = {}) {
   return { base, read, edit, save: (text) => request(app).put(`${base}/draft`).send({ body: text }) };
 }
 const shotOf = (body, id) => filmScript(body).scenes.find(({ sceneId }) => sceneId === id);
+const named = (id) => `[[SHOT ${id} 2s]]\nText.\n`;
 
 describe('Film shot edits', () => {
-  beforeEach(() => { jobs.list = []; });
+  beforeEach(() => { jobs.list = []; catalog.scan = async () => []; });
   afterEach(() => { vi.restoreAllMocks(); });
 
   it.each([
@@ -183,6 +186,14 @@ describe('Film shot edits', () => {
     expect(res.body.context.rule).toBe(rule);
   });
 
+  it('says that a shot cannot be split when its id leaves no room for the new one', async () => {
+    const shotId = 'a'.repeat(127);
+    const { edit } = await film({ body: `INT. ROOM\n\n${named(shotId)}` });
+    const res = await edit([{ op: 'split', shotId, atSec: 1 }]);
+    // The answer hides an id this long, as it could be a key.
+    expect(res.body.context.rule).toMatch(/^The id of shot \S+ is too long to split it\. Give it a shorter one in Script\.$/);
+  });
+
   it('refuses to edit a shot that has no note of its own', async () => {
     const { edit } = await film({ body: 'INT. ROOM\n\nOne.\n\nINT. HALL\n\nTwo.\n' });
     const rule = async (input) => (await edit([{ shotId: 'auto-1', ...input }])).body.context.rule;
@@ -194,7 +205,6 @@ describe('Film shot edits', () => {
   });
 
   it('never gives a new shot the id of one that left settings, blocking, a sound, a render or another version behind', async () => {
-    const named = (id) => `[[SHOT ${id} 2s]]\nText.\n`;
     const body = `INT. ROOM\n\n${['shot-1', 'shot-2', 'shot-3', 'shot-3-2', 'shot-3-3', 'shot-3-4', 'shot-3-5'].map(named).join('\n')}`;
     const { base, read, edit, save } = await film({
       body, shots: { 'shot-3': { mirror: true } }, previz: { cast: [], shots: { 'shot-3-2': blocked } },
@@ -204,11 +214,50 @@ describe('Film shot edits', () => {
     await request(app).post(`${base}/versions`).send({});
     await save(`INT. ROOM\n\n${named('shot-1')}\n${named('shot-2')}`);
     const workId = base.split('/').pop();
+    // A render that just finished can still be on its way into the script.
     jobs.list = [{ status: 'failed', params: { filmShot: { workId, shotId: 'shot-3-6' } } }, { status: 'completed', params: { filmShot: { workId, shotId: 'shot-3-7' } } }];
     const res = await edit([{ op: 'insert', afterShotId: 'shot-2', seconds: 2 }, { op: 'split', shotId: 'shot-2', atSec: 1 }]);
-    expect(res.body.edits.map(({ newShotId }) => newShotId)).toEqual(['shot-3-7', 'shot-2-2']);
+    expect(res.body.edits.map(({ newShotId }) => newShotId)).toEqual(['shot-3-8', 'shot-2-2']);
     const { finishing, previz } = await read();
-    expect([finishing.shots, previz.shots].map((map) => Object.hasOwn(map, 'shot-3-7'))).toEqual([false, false]);
+    expect([finishing.shots, previz.shots].map((map) => Object.hasOwn(map, 'shot-3-8'))).toEqual([false, false]);
+  });
+
+  it('never gives a new shot the id of one that this list removed, or that a suggestion or an audio candidate still names', async () => {
+    const cut = { op: 'remove', shotId: 'shot-3' };
+    const add = { op: 'insert', afterShotId: 'shot-2', seconds: 2 };
+    // What an add gets for an id, after `keep` stored something that names the third shot.
+    const added = async (lists, keep = () => {}) => {
+      const { base, edit } = await film({ body: `INT. ROOM\n\n${['shot-1', 'shot-2', 'shot-3'].map(named).join('\n')}` });
+      const manifest = await getWork(base.split('/').pop());
+      keep(manifest);
+      await saveManifest(manifest.id, manifest);
+      let made;
+      for (const list of lists) made = (await edit(list)).body.edits;
+      return made.at(-1).newShotId;
+    };
+    expect(await added([[cut, add]])).toBe('shot-3-2');
+    // A later list has nothing to go by but what is stored.
+    expect(await added([[cut], [add]])).toBe('shot-3');
+    const suggestion = { id: 'f1', status: 'open', edit: { type: 'shot-settings', shotId: 'shot-3', set: { mirror: true } } };
+    expect(await added([[cut], [add]], (work) => { work.directorReviews = [{ id: 'queued' }, { id: 'one', findings: [{ id: 'f0' }, suggestion] }]; })).toBe('shot-3-2');
+    expect(await added([[cut], [add]], (work) => {
+      work.drafts[0].audioCue = { revision: 'cue', candidate: { id: 'candidate', picture: [{ shotId: 'shot-2' }, { shotId: 'shot-3' }] } };
+    })).toBe('shot-3-2');
+  });
+
+  it('keeps the list of linked ingredients that the script names, and leaves it when the Catalog cannot be read', async () => {
+    const linked = { 'ing-boat': 'boat', 'ing-door': 'door' };
+    catalog.scan = async (text) => Object.keys(linked).filter((id) => text.includes(`A ${linked[id]}`));
+    const { read, edit } = await film();
+    const ids = async () => (await read()).referencedIngredientIds;
+    expect(await ids()).toEqual(['ing-boat', 'ing-door']);
+    await edit([{ op: 'remove', shotId: 'pier' }]);
+    expect(await ids()).toEqual(['ing-door']);
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    catalog.scan = async () => { throw new Error('no database'); };
+    expect((await edit([{ op: 'remove', shotId: 'cabin' }])).status).toBe(200);
+    expect(await ids()).toEqual(['ing-door']);
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('no database'));
   });
 
   it.each([

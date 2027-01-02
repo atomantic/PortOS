@@ -150,7 +150,7 @@ function FilmCastPane({ workId, title, universeId, loaded, onLoad, onChange }) {
 export default function FilmWorkspace({
   workId, posterFile = '', onSetPoster = null, title, moodBoardId = null, universeId = null, body, plan, shotId, reading, scriptEditReset, onChange: onEditScript, onReplaceBody, onDropDeleted, lastEdit = null, nextEdit = null, onSave, saving, autosaving = false, onView, onGenerate, generateBlocked = false, worldStyle = '', imageStyle, onStyleChange,
   disabled, dirty, missing, playingShotRef, changeRequest = null, onChangeRequestTaken, onDraftSaved = null, soundtrack, finishing = EMPTY_FINISHING, previz = EMPTY_PREVIZ,
-  onSaveCredits = null, development = EMPTY_DEVELOPMENT, cuts, drafts = [], activeDraftId = null, stillJobs = NO_STILL_JOBS, clipJobs = NO_CLIP_JOBS,
+  onSaveCredits = null, development = EMPTY_DEVELOPMENT, cuts, drafts = [], directorReviews, activeDraftId = null, stillJobs = NO_STILL_JOBS, clipJobs = NO_CLIP_JOBS,
   dockLayout, panelRequest = null, showIngredients = false, activeDraftTextPending = false, initialInspectorSection = null, inspectorSectionRequest = null, onDockLayoutChange, onFocusPanel = null, castLoaded, onLoadCast, takes, setTakes, recording, setRecording,
 }) {
   const [inspectorSection, setInspectorSection] = useState(() => (
@@ -213,9 +213,9 @@ export default function FilmWorkspace({
     script(id);
   }, [script]);
   const canPromote = !disabled && !saving && !autosaving && !activeDraftTextPending && !plan.issues.length;
-  // Ids a removed shot left behind (saved settings, render jobs): a new shot reusing one would inherit them.
+  // Ids a removed shot left behind (saved settings, suggestions, render jobs): a new shot reusing one would inherit them.
   const reservedShotIds = () => [
-    ...filmSettingShotIds({ shots: finishing.shots, tracks: soundtrack.tracks, previz: previz.previz }),
+    ...filmSettingShotIds({ shots: finishing.shots, tracks: soundtrack.tracks, previz: previz.previz, audioCue: soundtrack.audioCue, directorReviews }),
     ...stillJobs.rendering, ...(stillJobs.failed?.keys() ?? []), ...clipJobs.rendering, ...(clipJobs.failed?.keys() ?? []),
   ];
   const openShotInScript = (targetId) => {

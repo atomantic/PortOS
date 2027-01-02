@@ -12,13 +12,18 @@ import { filmShotRefusal, unknownShotMessage } from './shotEditRefusal.js';
 import { filmMergeLosses, filmShotMerge, mergedSound, mergeShotFinishing, mergeShotTrack } from './shotMergeCarry.js';
 import { filmShotSplit, splitShotFinishing, splitShotTrack } from './shotSplitCarry.js';
 
-/** Every shot id that the settings of one Film version name, also of shots that left its script. A new shot that took one would inherit them. */
-export const filmSettingShotIds = ({ shots, tracks, previz }) => [
+/**
+ * Every shot id named by what is saved beside one Film version's script, also of shots that left it: its settings, its audio candidate
+ * (`audioCue`) and the edits that reviews of the work suggest (`directorReviews`). A new shot that took one would get what was meant for the other.
+ */
+export const filmSettingShotIds = ({ shots, tracks, previz, audioCue, directorReviews }) => [
   ...Object.keys(shots ?? {}), ...Object.keys(previz?.shots ?? {}),
   ...(tracks ?? []).flatMap((track) => [
     ...(track.anchorShotId ? [track.anchorShotId] : []),
     ...[track, ...(track.takes ?? [])].flatMap((audio) => audio.followShots?.pieces?.map(({ shotId }) => shotId) ?? []),
   ]),
+  ...(audioCue?.picture ?? []).map(({ shotId }) => shotId),
+  ...(directorReviews ?? []).flatMap(({ findings }) => (findings ?? []).flatMap(({ edit }) => edit?.shotId ?? [])),
 ];
 
 const scriptOnly = (body) => (body === null ? null : { body });

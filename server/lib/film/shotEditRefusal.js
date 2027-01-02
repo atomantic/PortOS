@@ -1,5 +1,6 @@
 /** Why an edit of a Film shot cannot be made, in the words that the Film page and the shot-edits API both use. */
 
+import { FILM_SHOT_ID_PATTERN } from './filmPrevizVocabulary.js';
 import { FILM_MAX_SHOT_SEC, FILM_MIN_SHOT_SEC, filmShotMergeBlock, filmShotMoveBlock } from './filmScript.js';
 
 /** What to tell a caller that named shot `id`, which is not one of the script's `ids`. */
@@ -18,6 +19,7 @@ const REFUSALS = {
     : `Could not change shot ${shotId}'s length. Open it in Script to check its timing.`),
   split: ({ shotId }, shot) => (shot?.estimated ? `Name shot ${shotId} before splitting it.`
     : shot?.creditsCard ? 'Edit the credits card as its own shot.'
+      : !FILM_SHOT_ID_PATTERN.test(`${shotId}-2`) ? `The id of shot ${shotId} is too long to split it. Give it a shorter one in Script.`
       : `Could not split shot ${shotId}. Each half must be at least ${FILM_MIN_SHOT_SEC} seconds.`),
   remove: ({ shotId }, shot) => (shot?.estimated ? `Name shot ${shotId} first before removing it here, or edit it in Script.`
     : `Could not remove shot ${shotId}. The film must keep at least one shot.`),
@@ -43,7 +45,7 @@ const REFUSALS = {
 
 /**
  * Why `edit`, which its function in filmScript.js refused, cannot be made in the script with the shots `scenes`: `{ shotId, message }`,
- * with the shot to look at in Script. `edit` is one of the shot-edits API (writersRoomValidation.js). A `move` has `from` and `to` as
+ * with the shot to look at in Script. `edit` is one of the shot-edits API (shotEditsValidation.js). A `move` has `from` and `to` as
  * `planFilmShotMove` takes them.
  */
 export function filmShotRefusal(scenes, edit) {

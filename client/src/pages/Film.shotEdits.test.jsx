@@ -67,8 +67,8 @@ const FILM = {
 
 let stored;
 let revision;
-const current = () => structuredClone({ ...example, activeDraftBody: stored.body, activeDraftVersionId: 'one', drafts: [{
-  id: 'one', contentHash: stored.hash, finishing: stored.finishing, previz: stored.previz, soundtrack: stored.soundtrack,
+const current = () => structuredClone({ ...example, activeDraftBody: stored.body, activeDraftVersionId: 'one', directorReviews: stored.directorReviews, drafts: [{
+  id: 'one', contentHash: stored.hash, finishing: stored.finishing, previz: stored.previz, soundtrack: stored.soundtrack, audioCue: stored.audioCue,
 }] });
 const next = () => `r${++revision}`;
 const keep = (slot, baseRevision, value) => {
@@ -76,9 +76,9 @@ const keep = (slot, baseRevision, value) => {
   stored[slot] = { ...structuredClone(value), revision: next() };
   return structuredClone(stored[slot]);
 };
-function serve({ body, shots = {}, tracks = [], previz = { cast: [], shots: {} } }) {
+function serve({ body, shots = {}, tracks = [], previz = { cast: [], shots: {} }, audioCue, directorReviews }) {
   revision = 0;
-  stored = { body, hash: 'h0', finishing: { revision: 'f0', filmLook: null, shots }, soundtrack: { revision: 's0', tracks }, previz: { revision: 'p0', ...previz } };
+  stored = { body, audioCue, directorReviews, hash: 'h0', finishing: { revision: 'f0', filmLook: null, shots }, soundtrack: { revision: 's0', tracks }, previz: { revision: 'p0', ...previz } };
   getWritersRoomWork.mockImplementation(async () => current());
   saveWritersRoomDraft.mockImplementation(async (_id, text) => { stored.body = text; stored.hash = next(); return current(); });
   saveWritersRoomFinishing.mockImplementation(async (_id, _draftId, { baseRevision, ...value }) => keep('finishing', baseRevision, value));
@@ -184,6 +184,15 @@ describe('Film shot edits on the page and through the API (#28334)', () => {
     const [pier] = filmScript(SCRIPT).scenes;
     await makeOnPage({ op: 'split', shotId: 'pier', atSec: 1 });
     expect(cleaned(stored.finishing.shots)).toEqual(splitShotFinishing({ pier: cleanShotFinishing(entry) }, filmShotSplit(pier, splitFilmShot(SCRIPT, 'pier', 1))));
+  });
+
+  it('gives a new shot no id that a suggestion or the audio candidate still names', async () => {
+    await openPage({
+      body: SCRIPT, directorReviews: [{ id: 'one', findings: [{ id: 'f1', edit: { type: 'shot-settings', shotId: 'shot-6', set: { mirror: true } } }] }],
+      audioCue: { revision: 'c0', candidate: { id: 'candidate', status: 'ready', picture: [{ shotId: 'pier' }, { shotId: 'shot-6-2' }] } },
+    });
+    await makeOnPage({ op: 'insert', afterShotId: 'hatch', seconds: 5 });
+    expect(filmScript(stored.body).scenes.at(-1).sceneId).toBe('shot-6-3');
   });
 
   it('shows the edits of the API on an open page without a reload, and edits on from them', async () => {

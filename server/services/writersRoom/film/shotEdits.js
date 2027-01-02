@@ -10,8 +10,10 @@ import { cleanShotFinishing } from '../../../lib/film/shotFinishing.js';
 import { mapWithConcurrency } from '../../../lib/mapWithConcurrency.js';
 import { historySourceDuration } from '../../../lib/video/videoTimelineSourceSpans.js';
 import { writersRoomFinishingSchema, writersRoomSoundtrackSchema } from '../../../lib/writersRoomValidation.js';
+import { filmContinuityShotIds } from '../../continuityAudit/scopeLifecycle.js';
 import { readHistoryById } from '../../videoGen/history.js';
 import { wrDraftPath } from '../_shared.js';
+import { draftIngredientRefs } from '../draftIngredients.js';
 import { workFilmJobs } from '../filmShotJobs.js';
 import { editActiveDraft } from '../local.js';
 import { readParsedDraft } from './versionChanges.js';
@@ -20,19 +22,21 @@ const settingsOf = ({ finishing, soundtrack, previz }) => ({
   shots: finishing?.shots ?? {}, tracks: soundtrack?.tracks ?? [], previz: { cast: previz?.cast ?? [], shots: previz?.shots ?? {} },
 });
 
-// Ids a new shot of `draft` cannot take beside those its own settings name: every other version's, as settings and takes move between
-// versions, and those of renders that would be filed on it, pinned takes included.
-async function idsInUse(manifest, draft) {
-  const others = manifest.drafts.filter((item) => item !== draft);
-  const [scripts, jobs] = await Promise.all([
-    mapWithConcurrency(others, 8, (item) => readParsedDraft(wrDraftPath(manifest.id, item.id))),
+// Ids a new shot cannot take, because something kept for another shot would then apply to it. All versions count, as settings and takes
+// move between them, and so does the script from before this list. A finished render counts too: its take can still be on its way.
+async function idsInUse(manifest) {
+  const [scripts, jobs, continuity] = await Promise.all([
+    mapWithConcurrency(manifest.drafts, 8, (item) => readParsedDraft(wrDraftPath(manifest.id, item.id))),
     workFilmJobs(manifest.id),
+    filmContinuityShotIds(manifest.id),
   ]);
   return [
     ...scripts.flatMap((script) => script?.scenes.map(({ sceneId }) => sceneId) ?? []),
-    ...others.flatMap((item) => filmSettingShotIds(settingsOf(item))),
-    ...jobs.filter(({ status }) => status !== 'completed').map(({ params }) => params.filmShot.shotId),
+    ...manifest.drafts.flatMap((item) => filmSettingShotIds({ ...settingsOf(item), audioCue: item.audioCue?.candidate })),
+    ...filmSettingShotIds({ directorReviews: manifest.directorReviews }),
+    ...jobs.map(({ params }) => params.filmShot.shotId),
     ...Object.keys(manifest.takeRepairPins ?? {}),
+    ...continuity,
   ];
 }
 
@@ -85,7 +89,7 @@ export async function editFilmShots(workId, draftId, { contentHash, edits }) {
     const before = { body: current.body, ...settingsOf(draft) };
     const result = applyFilmShotEdits(before, edits, {
       limit,
-      reserved: edits.some(({ op }) => op === 'split' || op === 'insert') ? await idsInUse(current.manifest, draft) : [],
+      reserved: edits.some(({ op }) => op === 'split' || op === 'insert') ? await idsInUse(current.manifest) : [],
       takeSeconds: edits.some(({ op }) => op === 'move-cut') ? await clipSeconds(current.body) : undefined,
     });
     if (result.refused) {
@@ -96,8 +100,10 @@ export async function editFilmShots(workId, draftId, { contentHash, edits }) {
       });
     }
     made = result.edits;
+    const { body: text } = result.version;
     const settings = changedSettings(draft, before, result.version);
-    return result.version.body === before.body && !Object.keys(settings).length ? null : { body: result.version.body, ...settings };
+    if (text === before.body && !Object.keys(settings).length) return null;
+    return { body: text, ...settings, referencedIngredientIds: await draftIngredientRefs(text, workId) };
   });
   const draft = manifest.drafts.find(({ id }) => id === draftId);
   console.log(`✂️ Film: ${edits.length} shot edit(s) in ${draftId.slice(0, 14)}…`);
