@@ -624,12 +624,22 @@ it('files a credits shot, edits its layout without moving other shots, and cuts 
   expect(added.body.shotId).toBe('credits');
   expect(added.body.work.activeDraftBody.startsWith(body)).toBe(true);
   expect((await fileCredits(input)).status).toBe(409);
+  // A mark at second 3 of the 6 second card.
+  const mark = (at) => ({ at, position: [at, 0, 0], facingDegrees: 0, pose: 'walk' });
+  const blocked = await request(app).put(`${base}/versions/${revision.id}/previz`).send({
+    baseRevision: null, baseContentHash: baseFor(added.body.work).contentHash,
+    previz: { cast: [{ id: 'ana', name: 'Ana' }], shots: { credits: { blocking: [{ instanceId: 'ana', keys: [mark(0), mark(0.5)] }] } } },
+  });
+  expect(blocked.status, JSON.stringify(blocked.body)).toBe(200);
   const edited = await fileCredits({
     baseDraft: baseFor(added.body.work), shotId: added.body.shotId,
     credits: { ...credits, durationSec: 8 }, artworkImageId: 'credits-two.png',
   });
   expect(edited.status).toBe(200);
   const draft = baseFor(edited.body.work);
+  const { previz } = edited.body.work.drafts.find(item => item.id === draft.id);
+  expect(previz.shots.credits.blocking[0].keys.map(key => key.at)).toEqual([0, 0.375]);
+  expect(previz.revision).not.toBe(blocked.body.revision);
   const { filmScript } = await import('../../lib/film/filmScript.js');
   const scenes = filmScript(edited.body.work.activeDraftBody).scenes;
   expect(scenes.map(shot => [shot.sceneId, shot.startSec, shot.endSec])).toEqual([['platform', 0, 3], ['credits', 3, 11]]);

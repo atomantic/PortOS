@@ -147,8 +147,9 @@ has the same times. **Redo** gives back what you had before **Undo**.
 
 The 3D marks and camera keys of both shots keep their time in the film too, also
 with **Shot length**; those that fall outside a shot become one at its edge,
-which holds the position at that moment. A length typed in the Script panel or
-set by the credits card stretches them with the shot.
+which holds the position at that moment. The same holds for a length typed in the
+Script panel, once the script is saved, and for a length set by a credits card.
+PortOS names the shot when marks move to its edge.
 
 A sound cue placed at the later shot also keeps its time in the film. When the
 cut moves past the cue, the cue is then listed under the shot that now plays at
