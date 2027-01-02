@@ -11,7 +11,7 @@ vi.mock('../services/apiImageVideo.js', () => ({
   earlierTimelineExports: vi.fn(async () => ({ total: 1, limit: 25, bytes: 2048, items: [
     { id: 'master', name: 'Retained release', at: '2026-01-01T12:00:00Z', bytes: 2048, missingTimeline: true, reasons: ['Media release'] },
   ] })),
-  earlierFilmRenderStorage: vi.fn(async () => ({ preview: 'verified', rows: [{ id: 'old', filename: 'obsolete.mp4', bytes: 1024 }, { id: 'latest', filename: 'current.mp4', reason: 'Latest render for this orientation', bytes: 2048 }] })),
+  earlierFilmRenderStorage: vi.fn(async () => ({ preview: 'verified', rows: [{ id: 'old', filename: 'obsolete.mp4', bytes: 1024 }, { id: 'latest', filename: 'current.mp4', reason: 'Latest render for this format', bytes: 2048 }] })),
   retireEarlierFilmRenders: vi.fn(async () => ({ ok: true })),
   timelineStorage: vi.fn(async () => ({ preview: 'verified', rows: [{ id: 'old', filename: 'movie.mp4', bytes: 1024 }, { id: 'saved', filename: 'release.mp4', reason: 'Saved release', bytes: 2048 }] })),
   deleteTimelineProject: vi.fn(),
@@ -142,7 +142,7 @@ describe('VideoTimeline page', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Show Film cuts' }));
     fireEvent.click(screen.getByText('Review earlier Film renders'));
     expect(await screen.findByText(/obsolete.mp4.*Can move to Trash/)).toBeVisible();
-    expect(screen.getByText(/current.mp4.*Latest render for this orientation/)).toBeVisible();
+    expect(screen.getByText(/current.mp4.*Latest render for this format/)).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: /Review cleanup/ }));
     expect(retireEarlierFilmRenders).not.toHaveBeenCalled();
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Move to Trash' })));

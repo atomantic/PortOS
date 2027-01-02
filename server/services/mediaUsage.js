@@ -84,7 +84,13 @@ function releaseMediaRole(path, data, _id, historicalRelease = false) {
       || (fields[1] === 'postHistory' && typeof fields[2] === 'number' && fields[3] === 'receipt'
         && fields[4] === 'preparedRender' && masterIdentityPath(fields.slice(5)))
     );
-    if (((archived || historicalRelease) && masterIdentityPath(fields)) || historicalNative || receipt) return { role: HISTORICAL_FILM_RENDER_ROLE };
+    const selection = fields.length === 4 && fields[0] === 'publishKit' && fields[1] === 'postOptions' && fields[3] === 'releaseRenderId';
+    // A stale target selection must prompt review, not keep an unbound old
+    // MP4 forever. Actual bound source/native slots remain ordinary uses.
+    const selected = selection && data.publishKit?.postOptions?.[fields[2]]?.releaseRenderId;
+    const historicalSelection = selection && (archived || historicalRelease || (selected !== data.renderHistoryId
+      && !(data.nativeRenders || []).some(render => render.renderHistoryId === selected)));
+    if (((archived || historicalRelease) && masterIdentityPath(fields)) || historicalNative || receipt || historicalSelection) return { role: HISTORICAL_FILM_RENDER_ROLE };
   }
   return { role: path[0] === 'publishKit' ? 'Publishing kit' : 'Master render' };
 }

@@ -1,6 +1,6 @@
 // Exercise real MP4 replacement in an isolated library.
 import { afterAll, expect, it, vi } from 'vitest';
-import { mkdir, rm, utimes, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, rm, utimes, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy, mockTestIdentity } from '../../lib/mockPathsDataRoot.js';
@@ -89,7 +89,7 @@ const newSource = async () => {
   return source;
 };
 
-it('keeps a verified latest master per measured orientation and retires only old files with the reviewed preview', async ({ skip }) => {
+it('keeps a verified latest master per measured native format and retires only old files with the reviewed preview', async ({ skip }) => {
   if (!await findFfmpeg() || !await findFfprobe()) skip();
   const source = await newSource();
   const first = await renderFilm('orientation', setDraft(1));
@@ -98,10 +98,13 @@ it('keeps a verified latest master per measured orientation and retires only old
   const vertical = await renderFilm('orientation', setDraft(1, '9:16'));
   const verticalPath = await finish(vertical.jobId);
   expect(existsSync(firstPath)).toBe(true);
+  const fourThree = await renderFilm('orientation', setDraft(1, '4:3'));
+  const fourThreePath = await finish(fourThree.jobId);
   const latest = await renderFilm('orientation', setDraft(2));
   const latestPath = await finish(latest.jobId);
   expect(existsSync(firstPath)).toBe(true);
   expect(existsSync(verticalPath)).toBe(true);
+  expect(existsSync(fourThreePath)).toBe(true);
   expect(existsSync(latestPath)).toBe(true);
 
   // A completed review is durable evidence rather than a permanent pin.
@@ -114,24 +117,47 @@ it('keeps a verified latest master per measured orientation and retires only old
   const inventory = await renderInventory(current, null, { earlierOnly: true });
   expect(inventory.rows).toEqual(expect.arrayContaining([
     expect.objectContaining({ id: first.jobId, reason: null, replacement: expect.objectContaining({ id: latest.jobId }) }),
-    expect.objectContaining({ id: vertical.jobId, reason: 'Latest render for this orientation' }),
-    expect.objectContaining({ id: latest.jobId, reason: 'Latest render for this orientation' }),
+    expect.objectContaining({ id: vertical.jobId, reason: 'Latest render for this format' }),
+    expect.objectContaining({ id: latest.jobId, reason: 'Latest render for this format' }),
+    expect.objectContaining({ id: fourThree.jobId, reason: 'Latest render for this format' }),
   ]));
   await expect(retireEarlierFilmRenders(first.project.id, 'stale')).rejects.toMatchObject({ code: 'CONFLICT' });
   expect(existsSync(firstPath)).toBe(true);
   await retireEarlierFilmRenders(first.project.id, inventory.preview);
   expect(existsSync(firstPath)).toBe(false);
   expect(existsSync(verticalPath)).toBe(true);
+  expect(existsSync(fourThreePath)).toBe(true);
   expect(existsSync(latestPath)).toBe(true);
   expect(existsSync(source)).toBe(true);
   expect(await getProject(first.project.id)).toEqual(current);
   expect(await listExportReviews()).toContainEqual(review);
 }, 100000);
 
+it('refuses to retire a valid prior MP4 when the latest path contains the wrong format with the same duration', async ({ skip }) => {
+  if (!await findFfmpeg() || !await findFfprobe()) skip();
+  await newSource();
+  const first = await renderFilm('changed-file', setDraft(1));
+  const previous = await finish(first.jobId);
+  await keepProjectRender(first.project.id, first.jobId, true);
+  const vertical = await renderFilm('changed-file', setDraft(2, '9:16'));
+  const portrait = await finish(vertical.jobId);
+  const newest = await renderFilm('changed-file', setDraft(2));
+  const latest = await finish(newest.jobId);
+  await copyFile(portrait, latest);
+  await keepProjectRender(first.project.id, first.jobId, false);
+  const { getProject } = await import('../videoTimeline/local.js');
+  const current = await getProject(first.project.id);
+  const inventory = await renderInventory(current, null, { earlierOnly: true });
+  expect(inventory.rows.find(row => row.id === first.jobId)).toMatchObject({ reason: 'No verified replacement for this format' });
+  await expect(retireEarlierFilmRenders(first.project.id, inventory.preview)).rejects.toMatchObject({ code: 'CONFLICT' });
+  expect(existsSync(previous)).toBe(true);
+  expect(existsSync(portrait)).toBe(true);
+}, 100000);
+
 it('retires an earlier managed timeline only after the exact active release adopts a verified replacement', async ({ skip }) => {
   if (!await findFfmpeg() || !await findFfprobe()) skip();
   await newSource();
-  const first = await renderFilm('canonical', setDraft(1));
+  const first = await renderFilm('canonical', setDraft(1, '4:3'));
   const previous = await finish(first.jobId);
   const { createFilmChapterCut } = await import('./filmChapterCut.js');
   const input = setDraft(2);
@@ -153,6 +179,8 @@ it('retires an earlier managed timeline only after the exact active release adop
     await retireFilmReleaseRenderStorage(releaseId, jobId, first.jobId);
     expect(existsSync(previous)).toBe(true);
     releaseProof.current = binding;
+    await retireFilmReleaseRenderStorage(releaseId, jobId);
+    expect(existsSync(previous)).toBe(true);
     await retireFilmReleaseRenderStorage(releaseId, jobId, first.jobId);
     expect(existsSync(previous)).toBe(false);
     expect(existsSync(latest)).toBe(true);

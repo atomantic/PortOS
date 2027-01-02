@@ -37,7 +37,7 @@ function EarlierFilmRenderInventory({ projectId }) {
   if (error) return <ListLoadError what="earlier Film renders" error={error} onRetry={refetch} retrying={loading} />;
   if (!data) return <p role="status">Checking earlier Film renders…</p>;
   return <div className="space-y-2 text-port-text-muted">
-    <p>Keep the latest verified render of each orientation, source media, saved Film cuts and receipts.</p>
+    <p>Keep the latest verified render of each native format, source media, saved Film cuts and receipts.</p>
     {(data.rows || []).map(row => <p key={row.id} className="break-all">{row.filename} · {formatBytes(row.bytes)} · {row.reason || 'Can move to Trash'}</p>)}
     {!removable.length && <p>No superseded renders ready to retire.</p>}
     {confirmation && data.preview !== confirmation.preview && <p role="status">The export list changed. Review it again.</p>}

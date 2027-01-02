@@ -447,6 +447,8 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/video-timeline/projects/:id/proposals',
   // Spawns ffprobe and ffmpeg per window on cache misses.
   'GET /api/video-timeline/waveform',
+  // Freshly probes the exact replacement MP4 before offering storage retirement.
+  'GET /api/video-timeline/projects/:id/storage/earlier',
   // Fleet reads probe host topology and fan out to paired peers (#23413).
   'GET /api/providers/fleet-host/usage',
   'GET /api/providers/fleet-peer-hosts',

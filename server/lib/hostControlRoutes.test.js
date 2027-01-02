@@ -452,6 +452,7 @@ describe('isHostControlRoute (#16018)', () => {
     expect(isHostControlRoute('OPTIONS', path)).toBe(false);
     expect(isHostControlRoute('GET', '/api/video-timeline/projects')).toBe(false);
     expect(isHostControlRoute('GET', '/api/video-timeline/projects/example')).toBe(false);
+    expect(isHostControlRoute('GET', '/api/video-timeline/projects/example/storage/earlier')).toBe(true);
     expect(isHostControlRoute('GET', '/api/video-timeline/releases')).toBe(false);
   });
 

@@ -14,6 +14,7 @@ import { assertMediaKeysDeletable, readUsage } from '../mediaUsage.js';
 import { listCollections, bulkUpdateCollectionItems } from '../mediaCollections.js';
 import { latestTimelineRenders, timelineCutHash } from '../../lib/video/timelineRenders.js';
 import { summarizeReview } from '../../lib/video/exportReviewItems.js';
+import { filmFileIdentity, sameFilmFile, verifiedFilmExport } from './filmRenderVerification.js';
 
 const conflict = () => new ServerError('The project or its exports changed. Review storage again.', { status: 409, code: 'CONFLICT' });
 const collectionId = project => project.source?.workId ? `film-${project.source.workId}` : `timeline-${project.id}`;
@@ -21,10 +22,14 @@ const keys = entry => [
   `video:${entry.id}`, `video:${entry.filename}`, `image:${entry.id}.jpg`,
   ...Array.from({ length: 9 }, (_, index) => `image:${entry.id}-f${index + 1}.jpg`),
 ];
-// Square is its own output format. Keep the latest actual orientation rather
-// than trusting a project's mutable canvas or the name of a historical file.
-const orientationOf = ({ width, height }) => Number.isSafeInteger(width) && width > 0 && Number.isSafeInteger(height) && height > 0
-  ? width === height ? 'square' : width > height ? 'horizontal' : 'vertical' : null;
+// A 4:3 original and a 16:9 release can both be intentional horizontal
+// masters. Group by measured reduced aspect ratio, never the mutable canvas.
+function nativeFormatOf({ width, height }) {
+  if (!Number.isSafeInteger(width) || width <= 0 || !Number.isSafeInteger(height) || height <= 0) return null;
+  let a = width, b = height;
+  while (b) [a, b] = [b, a % b];
+  return `${width / a}:${height / a}`;
+}
 const fullManagedFilm = project => project.source?.kind === 'film' && project.source.managed === true
   && !project.source.independent && project.source.chapterId === null && !!project.source.workId;
 const ownedNativeFilm = (project, proof) => !!proof && project.source?.kind === 'film' && project.source.chapterId === null
@@ -32,13 +37,13 @@ const ownedNativeFilm = (project, proof) => !!proof && project.source?.kind === 
 const filmRetentionFor = (project, replacementId, earlierOnly, proof) => (fullManagedFilm(project) && (earlierOnly || !!replacementId))
   || ownedNativeFilm(project, proof);
 const retentionHistory = (history, project, proof) => history.filter(row => row.timelineProjectId === project.id || row.id === proof?.entry.id);
-const keepLatestByOrientation = history => {
+const keepLatestByFormat = history => {
   const latest = new Map();
   for (const entry of history) {
-    const orientation = orientationOf(entry);
-    if (!orientation) continue;
-    const previous = latest.get(orientation);
-    if (!previous || String(entry.createdAt) > String(previous.createdAt)) latest.set(orientation, entry);
+    const format = nativeFormatOf(entry);
+    if (!format) continue;
+    const previous = latest.get(format);
+    if (!previous || String(entry.createdAt) > String(previous.createdAt)) latest.set(format, entry);
   }
   return latest;
 };
@@ -80,13 +85,13 @@ export async function earlierExports(projects) {
   return rows;
 }
 
-export async function renderInventory(project, replacementId = null, { earlierOnly = false, proof = null } = {}) {
+export async function renderInventory(project, replacementId = null, { earlierOnly = false, proof = null, onlyId = null } = {}) {
   const history = await readHistorySnapshot();
   const filmRetention = filmRetentionFor(project, replacementId, earlierOnly, proof);
   if (earlierOnly && !filmRetention) throw new ServerError('Only managed full-film renders can be retired here.', { status: 409, code: 'CONFLICT' });
   const owned = history.filter(row => row.timelineProjectId === project.id);
-  const latest = filmRetention ? keepLatestByOrientation(retentionHistory(history, project, proof)) : null;
-  const exports = owned.filter(row => row.id !== replacementId);
+  const latest = filmRetention ? keepLatestByFormat(retentionHistory(history, project, proof)) : null;
+  const exports = owned.filter(row => row.id !== replacementId && (!onlyId || row.id === onlyId));
   const rows = [];
   if (exports.length) {
     const { listJobs } = await import('../mediaJobQueue/state.js');
@@ -95,7 +100,7 @@ export async function renderInventory(project, replacementId = null, { earlierOn
     const incomplete = isFileBackend() || usage.unreadFilmTitles.length || usage.unreadableTitles.length;
     const { isExportReviewActive } = await import('../exportReview/exportReviewActivity.js');
     const replacements = new Map();
-    if (filmRetention) for (const [orientation, candidate] of latest) {
+    if (filmRetention) for (const [format, candidate] of latest) {
       // inputStamp is recorded only for verified managed exports. A preview
       // never makes an unverified/absent replacement eligible.
       if (replacementId && candidate.id !== replacementId) continue;
@@ -107,7 +112,10 @@ export async function renderInventory(project, replacementId = null, { earlierOn
         && candidate.originInstanceId === localId && localId && localId !== UNKNOWN_INSTANCE_ID && !candidate.suppliedByInstanceId
         && candidate.modelId === 'timeline' && !candidate.pendingDelete && !candidate.upscaledFrom
         && candidate.filename.startsWith(`timeline-${replacementOwner.id.slice(0, 8)}-`) && candidate.filename.endsWith('.mp4')) {
-        replacements.set(orientation, { id: candidate.id, filename: candidate.filename, identity: sha256Text(JSON.stringify(candidate)), size: info.size, modified: info.mtimeMs });
+        const file = await verifiedFilmExport(candidate);
+        if (sameFilmFile(filmFileIdentity(info), file)) replacements.set(format, {
+          id: candidate.id, filename: candidate.filename, identity: sha256Text(JSON.stringify(candidate)), file,
+        });
       }
     }
     const active = JSON.stringify([...listJobs({ status: 'running' }), ...listJobs({ status: 'queued' })]);
@@ -116,15 +124,20 @@ export async function renderInventory(project, replacementId = null, { earlierOn
       const path = filename && basename(filename) === filename && safeUnder(PATHS.videos, filename);
       const info = path && await lstat(path).catch(error => { if (error.code !== 'ENOENT') throw error; });
       let reason = null;
-      if (!info?.isFile() || entry.modelId !== 'timeline' || entry.upscaledFrom || entry.pendingDelete
+      // An explicit slot replacement may change aspect ratio. It authorizes
+      // only the exact previous binding, never another unbound native format.
+      const priorSlot = proof && proof.previousRenderId === id && proof.entry.id !== id
+        && nativeFormatOf(entry) && nativeFormatOf(entry) !== nativeFormatOf(proof.entry);
+      const replacement = replacements.get(priorSlot ? nativeFormatOf(proof.entry) : nativeFormatOf(entry));
+      if (typeof id !== 'string' || !id || !info?.isFile() || entry.modelId !== 'timeline' || entry.upscaledFrom || entry.pendingDelete
         || !localId || localId === UNKNOWN_INSTANCE_ID || entry.originInstanceId !== localId || entry.suppliedByInstanceId
         || !filename.startsWith(`timeline-${project.id.slice(0, 8)}-`) || !filename.endsWith('.mp4')
         || (thumbnail && thumbnail !== `${id}.jpg`)) reason = 'Unverified file or owner';
       else if (incomplete) reason = 'Incomplete reference check';
       else if (project.keptRenders?.includes(id)) reason = 'Kept master';
       else if (proof && ownedNativeFilm(project, proof) && project.id !== proof.project.id && !proof.priorNativeIds.has(id)) reason = 'Independent native edit';
-      else if (filmRetention && latest.get(orientationOf(entry))?.id === id) reason = 'Latest render for this orientation';
-      else if (filmRetention && !replacements.has(orientationOf(entry))) reason = 'No verified replacement for this orientation';
+      else if (filmRetention && !priorSlot && latest.get(nativeFormatOf(entry))?.id === id) reason = 'Latest render for this format';
+      else if (filmRetention && !replacement) reason = 'No verified replacement for this format';
       else if (isExportReviewActive(id) || reviews.some(review => review.historyId === id && (
         !filmRetention || !Array.isArray(review.items) || summarizeReview(review).unresolved.length > 0))) reason = filmRetention ? 'Active or unfinished export review' : 'Export review';
       else if (active.includes(id) || active.includes(filename) || (filmRetention && releaseRefs(usage, id).some(ref => active.includes(ref)))) reason = 'Active job';
@@ -139,7 +152,7 @@ export async function renderInventory(project, replacementId = null, { earlierOn
           reason = error.context?.usages?.some(u => u.source === 'media-release') ? 'Saved release' : 'In use or unavailable';
         });
       }
-      rows.push({ id, filename, identity: sha256Text(JSON.stringify(entry)), bytes: info?.size ?? 0, modified: info?.mtimeMs, reason, ...(filmRetention && { replacement: replacements.get(orientationOf(entry)) ?? null }) });
+      rows.push({ id, filename, identity: sha256Text(JSON.stringify(entry)), bytes: info?.size ?? 0, modified: info?.mtimeMs, reason, ...(filmRetention && { file: filmFileIdentity(info), replacement: replacement ?? null, ...(priorSlot && { priorSlot: true }) }) });
     }
   }
   return { rows, preview: sha256Text(JSON.stringify([project.id, project.updatedAt, rows])) };
@@ -164,10 +177,10 @@ export async function retireRenders(project, { preview, replacementId, earlierOn
       if (filmRetention && await pendingReleaseWork(locks)) throw conflict();
       if (filmRetention) {
         if (proof && !await proof.revalidate()) throw conflict();
-        const fresh = await renderInventory(project, replacementId, { earlierOnly, proof });
+        const fresh = await renderInventory(project, replacementId, { earlierOnly, proof, onlyId: row.id });
         const found = fresh.rows.find(candidate => candidate.id === row.id);
-        if (!found || found.reason || found.identity !== row.identity || found.modified !== row.modified
-          || JSON.stringify(found.replacement) !== JSON.stringify(row.replacement)) throw conflict();
+        if (!found || found.reason || found.identity !== row.identity || !sameFilmFile(found.file, row.file)
+          || found.priorSlot !== row.priorSlot || JSON.stringify(found.replacement) !== JSON.stringify(row.replacement)) throw conflict();
         if (releaseRefs(await readUsage(), row.id).some(id => !locks.includes(id))) throw conflict();
       }
       await assertMediaKeysDeletable(keys(row), { ignoreHistoricalFilmRenders: filmRetention });
@@ -175,16 +188,18 @@ export async function retireRenders(project, { preview, replacementId, earlierOn
         if (entry.timelineProjectId !== project.id || entry.filename !== row.filename || entry.pendingDelete) return false;
         if (shared(history, entry) || sha256Text(JSON.stringify(entry)) !== row.identity) return false;
         if (filmRetention) {
-          const candidate = keepLatestByOrientation(retentionHistory(history, project, proof)).get(orientationOf(entry));
+          const candidate = row.priorSlot && proof?.previousRenderId === entry.id
+            ? keepLatestByFormat(retentionHistory(history, project, proof)).get(nativeFormatOf(proof.entry))
+            : keepLatestByFormat(retentionHistory(history, project, proof)).get(nativeFormatOf(entry));
           if (candidate?.id !== row.replacement?.id || candidate.id === entry.id || sha256Text(JSON.stringify(candidate)) !== row.replacement.identity) return false;
           // Inside the history writer, also fence both actual files. A manually
           // removed/replaced MP4 cannot be evidence for retiring another.
-          const unchanged = (file, size, modified) => {
+          const unchanged = (file, expected) => {
             const path = safeUnder(PATHS.videos, file);
             const info = path && lstatSync(path, { throwIfNoEntry: false });
-            return info?.isFile() && info.size === size && info.mtimeMs === modified;
+            return sameFilmFile(filmFileIdentity(info), expected);
           };
-          return unchanged(row.filename, row.bytes, row.modified) && unchanged(candidate.filename, row.replacement.size, row.replacement.modified);
+          return unchanged(row.filename, row.file) && unchanged(candidate.filename, row.replacement.file);
         }
         return !replacementId || latestTimelineRenders(history).get(project.id)?.id === replacementId;
       } });

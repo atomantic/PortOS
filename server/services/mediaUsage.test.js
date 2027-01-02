@@ -160,7 +160,7 @@ describe('media usage index', () => {
       source: { ...source, filename: 'timeline-final.mp4' }, renderHistoryId: 'video-render',
       nativeRenders: [{ renderHistoryId: 'vid-2', source: { ...source, filename: 'clip-2.mp4' } }],
       versionHistory: [{ renderHistoryId: 'vid-1', source: { ...source, filename: 'clip-1.mp4' }, publishKit: { coverArt: { filename: 'old-cover.png' } } }],
-      publishKit: { posts: { youtube: { preparedRender: { renderHistoryId: 'vid-1', source: { ...source, filename: 'clip-1.mp4' } } } },
+      publishKit: { postOptions: { youtube: { releaseRenderId: 'vid-1' }, shorts: { releaseRenderId: 'vid-2' } }, posts: { youtube: { preparedRender: { renderHistoryId: 'vid-1', source: { ...source, filename: 'clip-1.mp4' } } } },
         postHistory: [{ receipt: { preparedRender: { renderHistoryId: 'vid-1', source: { ...source, filename: 'clip-1.mp4' } } } }] },
     } }];
     const savedMusic = tables.music_video_projects;

@@ -63,6 +63,7 @@ import {
 } from './segments.js';
 import { AUDIO_NORM, buildAudioBedMix, fmtSec } from './audioBedMix.js';
 import { planTimelineFinish } from './finish.js';
+import { verifiedFilmExport } from './filmRenderVerification.js';
 import { removeTimelineProposals } from './proposalStore.js';
 import { historySourceDuration, resolveClipSpan, resolveStillFades, resolveAudioSpan, minTrimSec, timelineFrameBoundaries } from '../../lib/video/videoTimelineSourceSpans.js';
 import { roundingPadFrames, trimEndSec } from '../../lib/video/videoTimelineCutFrames.js';
@@ -404,11 +405,6 @@ async function boundFilmReplacement(releaseId, replacementId) {
     || entry.timelineProjectId !== binding.source.timelineId || entry.filename !== binding.source.filename
     || entry.width !== binding.width || entry.height !== binding.height || entry.timelineCutHash !== timelineCutHash(project)
     || !await usableFilmExport(entry)) return null;
-  const { probeVideoStreamInfo } = await import('../../lib/ffmpeg.js');
-  const path = safeUnder(PATHS.videos, entry.filename);
-  const info = await probeVideoStreamInfo(path);
-  if (info.width !== entry.width || info.height !== entry.height || !entry.numFrames || !info.frameCount
-    || Math.abs(info.frameCount - entry.numFrames) > 1 || !info.fps || Math.abs(info.fps - entry.fps) > 0.01) return null;
   return { release, project, entry };
 }
 
@@ -422,7 +418,7 @@ export function retireFilmReleaseRenderStorage(releaseId, replacementId, previou
     const priorNativeIds = new Set([previousRenderId, ...(release.versionHistory || []).flatMap(record => [
       record.renderHistoryId, ...(record.nativeRenders || []).map(item => item.renderHistoryId),
     ])].filter(Boolean));
-    const proof = { releaseId, project, entry, priorNativeIds, revalidate: async () => {
+    const proof = { releaseId, project, entry, priorNativeIds, previousRenderId, revalidate: async () => {
       const fresh = await boundFilmReplacement(releaseId, replacementId);
       return !!fresh && isDeepStrictEqual(fresh.entry, entry) && isDeepStrictEqual(fresh.project, project);
     } };
@@ -911,12 +907,7 @@ async function filmInputStamp(timeline) {
   return sha256Text(JSON.stringify([1, stamps]));
 }
 
-async function usableFilmExport(last) {
-  const path = last.filename && safeUnder(PATHS.videos, last.filename);
-  if (!path || !existsSync(path)) return false;
-  const duration = await probeVideoDuration(path);
-  return duration > 0 && Math.abs(duration - last.numFrames / last.fps) < 0.15 && await hasAudioStream(path);
-}
+const usableFilmExport = async last => Boolean(await verifiedFilmExport(last));
 
 async function isStillCurrent(project, inputStamp, timeline) {
   const { getWork } = await import('../writersRoom/workManifest.js');
