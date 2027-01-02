@@ -215,7 +215,7 @@ describe('Catalog3dPanel', () => {
     await sendViewEdit();
     fireEvent.click(screen.getByRole('button', { name: 'Change', exact: true }));
     const picker = screen.getByRole('list', { name: 'Images for the front view' });
-    const spare = [...picker.querySelectorAll('button')].find(b => b.querySelector('img').src.endsWith('/spare.png'));
+    const spare = [...picker.querySelectorAll('button')].find(b => b.querySelector('img').src.endsWith('/data/image-thumbnails/spare.webp'));
     fireEvent.click(spare);
     await waitFor(() => expect(updateCatalogIngredientMediaLibrary).toHaveBeenCalledWith('prop', { mediaKey: 'spare.png', kind: 'reference', view: { slot: 'front' } }));
     const changed = media.map(m => m.mediaKey === 'front.png' ? ref('front.png') : m.mediaKey === 'spare.png' ? ref('spare.png', { view: { slot: 'front' } }) : m);

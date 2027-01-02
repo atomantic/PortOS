@@ -16,7 +16,7 @@ export function releaseNativeRenders(project) {
 }
 
 export function nativeRenderLabel(render) {
-  return `${render.kind === 'master' ? 'Original master' : 'Attached native edit'} · ${render.width ?? '?'} × ${render.height ?? '?'} · no crop`;
+  return `${render.kind === 'master' ? 'Original master' : render.kind === 'designed-portrait' ? 'Designed portrait' : 'Attached native edit'} · ${render.width ?? '?'} × ${render.height ?? '?'} · no crop`;
 }
 
 export function nativeTargetUsesVideo(target, options = {}) {

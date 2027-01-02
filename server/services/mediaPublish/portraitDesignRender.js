@@ -1,0 +1,92 @@
+/** Composes exact master picture with separately designed native bands. */
+import { createHash } from 'node:crypto';
+import { createReadStream } from 'node:fs';
+import { lstat, realpath, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import sharp from 'sharp';
+import { ServerError } from '../../lib/errorHandler.js';
+import { PATHS } from '../../lib/fileUtils.js';
+import { findFfmpeg, safeUnder, runFfmpegProcess, H264_ENCODE_ARGS, BT709_CONTAINER_ARGS, STRIP_METADATA_ARGS, probeVideoDuration, probeVideoStreamInfo, probeFrameCount, probeVideoPixelAspect, probeVideoAudioPresence, FFMPEG_SCAN_TIMEOUT_MS } from '../../lib/ffmpeg.js';
+import { portraitBandSvg, portraitGeometry } from '../../lib/film/portraitDesign.js';
+
+export const portraitError = (message, status = 422) => new ServerError(message, { status, code: 'FILM_PORTRAIT_DESIGN' });
+export async function portraitFileStamp(path, parent) {
+  const [root, target, info] = await Promise.all([realpath(parent), realpath(path), lstat(path, { bigint: true })]);
+  if (!info.isFile() || info.size <= 0n || dirname(target) !== root) throw portraitError('A portrait input or result is missing or not a local regular file.');
+  return [info.dev, info.ino, info.size, info.mtimeNs, info.ctimeNs].map(String).join(':');
+}
+export async function portraitFileHash(path) {
+  const hash = createHash('sha256');
+  for await (const chunk of createReadStream(path)) hash.update(chunk);
+  return hash.digest('hex');
+}
+
+async function audioStreamsFingerprint(path, codec) {
+  const bin = await findFfmpeg();
+  if (!bin) throw portraitError('FFmpeg is required to verify the source audio.');
+  let output = '';
+  const result = await runFfmpegProcess({ bin, args: ['-v', 'error', '-xerror', '-i', path, '-map', '0:a', '-vn',
+    '-c:a', codec, '-f', 'streamhash', '-hash', 'sha256', '-'], timeoutMs: FFMPEG_SCAN_TIMEOUT_MS,
+    onStdout: chunk => { output += chunk.toString(); } });
+  const lines = output.trim().split(/\r?\n/);
+  const hashes = lines.filter(line => !line.startsWith('#')).map(line => line.trim());
+  if (!result.ok || !hashes.length || !hashes.every((line, index) => new RegExp(`^${index},(?:a,SHA256=|\\s*\\d+,\\s*)[0-9a-f]{64}$`).test(line))) throw portraitError('Cannot verify every original audio stream.');
+  return [...lines.filter(line => /^#(?:sample_rate|channel_layout_name|codec_id|extradata) /.test(line)), ...hashes].join(';');
+}
+
+export async function portraitMediaFacts(path) {
+  const [info, duration, frames, sar, hasAudio] = await Promise.all([
+    probeVideoStreamInfo(path), probeVideoDuration(path), probeFrameCount(path), probeVideoPixelAspect(path), probeVideoAudioPresence(path),
+  ]);
+  if (hasAudio === null || !info.width || !info.height || !info.fps || !frames || !duration || !sar || sar.numerator !== sar.denominator) throw portraitError('Cannot verify the source’s dimensions, square pixels, frames, and duration.');
+  const audio = hasAudio ? (await Promise.all([audioStreamsFingerprint(path, 'copy'), audioStreamsFingerprint(path, 'pcm_s16le')])).join('|') : null;
+  if (hasAudio && !audio) throw portraitError('Cannot verify the original audio mix.');
+  return { width: info.width, height: info.height, fps: info.fps, frames, duration, hasAudio, audio };
+}
+
+export function assertPortraitMediaMatch(source, result, geometry) {
+  if (result.width !== geometry.width || result.height !== geometry.height || result.frames !== source.frames
+      || Math.abs(result.fps - source.fps) > 0.001 || Math.abs(result.duration - source.duration) > 0.05
+      || result.hasAudio !== source.hasAudio || result.audio !== source.audio) {
+    throw portraitError('Portrait output did not preserve the source frame count, timing, and exact decoded audio mix.');
+  }
+}
+
+async function artworkStrip(filename, height) {
+  const path = safeUnder(PATHS.images, filename);
+  if (!path) throw portraitError('Artwork must name a gallery PNG, not a path.');
+  const stamp = await portraitFileStamp(path, PATHS.images);
+  const input = await sharp(path, { limitInputPixels: 10_000_000 }).metadata();
+  if (input.format !== 'png' || input.width !== 1080 || input.height !== height || (input.pages ?? 1) !== 1) {
+    throw portraitError(`Artwork strips must be single PNGs at exactly 1080 × ${height}.`);
+  }
+  const bytes = await sharp(path, { limitInputPixels: 10_000_000 }).flatten({ background: '#101010' }).png().toBuffer();
+  if (stamp !== await portraitFileStamp(path, PATHS.images)) throw portraitError('Artwork changed while it was being read.');
+  return bytes;
+}
+
+export async function renderPortraitPresentation({ sourcePath, source, plan, artwork, directory, output }) {
+  const geometry = portraitGeometry(source);
+  if (!geometry) throw portraitError('A portrait presentation requires a horizontal or square source.');
+  const { width, height, pictureHeight, top, bottom } = geometry;
+  const [upper, lower] = artwork ? await Promise.all([artworkStrip(artwork.top, top), artworkStrip(artwork.bottom, bottom)])
+    : await Promise.all([sharp(portraitBandSvg(plan.top, top)).png().toBuffer(), sharp(portraitBandSvg(plan.bottom, bottom)).png().toBuffer()]);
+  const topImage = join(directory, 'top.png');
+  const bottomImage = join(directory, 'bottom.png');
+  await Promise.all([writeFile(topImage, upper, { flag: 'wx' }), writeFile(bottomImage, lower, { flag: 'wx' })]);
+  const bin = await findFfmpeg();
+  if (!bin) throw portraitError('FFmpeg is required to render this portrait.');
+  // The source is the timeline authority: its untouched timestamps drive the
+  // overlay, the background is a single image repeated by overlay framesync.
+  // Map all original audio streams without decoding or remixing in the encoder.
+  // Start from the master, pad only to establish its exact timeline, and use
+  // the binary plan image only outside the protected central rectangle.
+  const filter = `[0:v]scale=${width}:${pictureHeight}:flags=lanczos,setsar=1,format=yuv444p,pad=${width}:${height}:0:${top}:color=black[canvas];[1:v]format=yuv444p[upper];[2:v]format=yuv444p[lower];[canvas][upper]overlay=0:0:format=yuv444:eof_action=repeat[withTop];[withTop][lower]overlay=0:${top + pictureHeight}:format=yuv444:eof_action=repeat,format=yuv420p[v]`;
+  const result = await runFfmpegProcess({ bin, args: ['-hide_banner', '-loglevel', 'error', '-xerror', '-i', sourcePath, '-i', topImage, '-i', bottomImage,
+    '-filter_complex', filter, '-map', '[v]', '-map', '0:a?', '-c:a', 'copy', ...H264_ENCODE_ARGS, ...BT709_CONTAINER_ARGS, ...STRIP_METADATA_ARGS,
+    '-fps_mode', 'passthrough', '-movflags', '+faststart', '-n', output] });
+  if (!result.ok) throw portraitError('Portrait compositor could not finish the render.');
+  const facts = await portraitMediaFacts(output);
+  assertPortraitMediaMatch(source, facts, geometry);
+  return { facts, geometry };
+}

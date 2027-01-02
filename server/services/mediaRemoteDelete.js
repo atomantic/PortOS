@@ -25,9 +25,7 @@ import { peerLogLabel } from './instances/peerRecord.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { rowOwnerCandidates } from '../lib/mediaRowOwners.js';
 import { peerSyncTombstoneSchema } from '../lib/peer/peerSyncEventSchema.js';
-import { peerFetch, readPeerBody } from '../lib/peer/peerHttpClient.js';
-import { peerBaseUrl } from '../lib/peer/peerUrl.js';
-import { withAbortTimeout } from '../lib/abortTimeout.js';
+import { postPeerMediaCommand, peerCommandFailure } from '../lib/peer/peerMediaCommand.js';
 import { loadHistory, getHistoryItem, mutateVideoHistory, HISTORY_UNCHANGED } from './videoGen/history.js';
 import { readHeldImage, localInstanceId, applyRemoteImageTombstones } from './imageGen/imageRecords.js';
 import { GALLERY_IMAGE_EXTENSIONS, isSafeFilename } from '../lib/pathSafety.js';
@@ -159,18 +157,8 @@ async function hideLocally(kind, key) {
  * retrying will not change, e.g. an older peer without the route).
  */
 async function sendDeleteCommand(peer, kind, key) {
-  let res;
-  try {
-    res = await withAbortTimeout(COMMAND_TIMEOUT_MS, (signal) => peerFetch(`${peerBaseUrl(peer)}/api/peer-media/delete`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ kind, key }),
-      signal,
-    }, peer));
-  } catch (err) {
-    return { outcome: 'unreachable', detail: err?.message || String(err) };
-  }
-  const body = await readPeerBody(res, 'json', { maxBytes: 64 * 1024, idleTimeoutMs: 5000 }).catch(() => null);
+  const { res, body, unreachable } = await postPeerMediaCommand(peer, 'delete', { kind, key }, COMMAND_TIMEOUT_MS);
+  if (unreachable) return unreachable;
   if (res.ok && body?.ok === true) {
     // The reply names what to delete here, so it must be the tombstone for the
     // row we asked about and nothing else; anything else is a failed command.
@@ -180,9 +168,7 @@ async function sendDeleteCommand(peer, kind, key) {
   }
   if (res.status === 403 && body?.code === 'MEDIA_DELETE_FORBIDDEN') return { outcome: 'forbidden' };
   if (res.status === 404 && body?.code === 'MEDIA_NOT_HELD') return { outcome: 'not-held' };
-  const detail = `http-${res.status}${body?.code ? ` ${body.code}` : ''}`;
-  if (res.status >= 500 && res.status !== 501) return { outcome: 'unreachable', detail };
-  return { outcome: 'error', detail };
+  return peerCommandFailure(res, body);
 }
 
 // Tombstone refusals that mean the owner's reply itself is unusable.

@@ -5,6 +5,7 @@ import { attachReleaseNativeRender, createReleaseNativeEdit, listReleaseNativeRe
 import { formatDurationSec, formatDateTime } from '../../lib/formatters.js';
 import PublishCard from '../musicVideo/publish/PublishCard.jsx';
 import { Film } from '../icons';
+import ReleasePortraitDesign from './ReleasePortraitDesign.jsx';
 
 export default function ReleaseNativeRenders({ project, replaceProject, timeZone }) {
   const [candidates, setCandidates] = useState(null);
@@ -48,11 +49,13 @@ export default function ReleaseNativeRenders({ project, replaceProject, timeZone
             {nativeRenderCurrent(project, render) && <video controls playsInline preload="metadata" aria-label={nativeRenderLabel(render)} className="max-h-56 w-full rounded object-contain bg-port-bg" src={`/data/videos/${encodeURIComponent(render.source.filename)}`} />}
             <p className="font-medium">{nativeRenderLabel(render)} · {nativeRenderCurrent(project, render) ? "Current" : "Earlier render"}</p>
             <p className="text-xs break-all text-port-text-muted">{formatDurationSec(render.durationSec)} · {render.source.filename}</p>
-            <Link className="text-xs text-port-accent" to={`/media/timeline/${encodeURIComponent(render.source.timelineId)}`}>Open source timeline</Link>
+            {render.kind !== 'designed-portrait' && <Link className="text-xs text-port-accent" to={`/media/timeline/${encodeURIComponent(render.source.timelineId)}`}>Open source timeline</Link>}
           </div>
         ))}
       </div>
-      {<div className="space-y-1">
+      <ReleasePortraitDesign key={`${project.id}:${project.renderHistoryId}`} project={project} replaceProject={replaceProject} />
+      <details className="space-y-1">
+        <summary className="cursor-pointer">Advanced · manual independent timeline edit</summary>
         <p className="text-xs text-port-text-muted">Prepare a full current Film cut with a portrait or landscape canvas. Adjust shot framing, then render it in the editor. Keep the saved Film’s shot order, timing and soundtrack.</p>
         <div className="flex flex-wrap gap-2">
           {[['vertical', 'portrait'], ['horizontal', 'landscape']].map(([orientation, label]) => {
@@ -64,12 +67,12 @@ export default function ReleaseNativeRenders({ project, replaceProject, timeZone
               : <button key={orientation} type="button" className="port-btn port-btn-secondary" disabled={busy} onClick={() => create(orientation)}>Create {label} edit</button>;
           })}
         </div>
-      </div>}
+      </details>
       {project.filmVersion?.canPublish && <button type="button" disabled={busy} className="port-btn port-btn-secondary" onClick={load}>{busy ? 'Checking…' : 'Find another native render'}</button>}
       {candidates && (
         <div className="space-y-2">
           {candidates.length ? <>
-            <label className="block text-xs">Finished timeline render
+            <label className="block text-xs">Finished native render
               <select className="w-full rounded border border-port-border bg-port-bg p-2" disabled={busy} value={selectedId} onChange={event => setSelectedId(event.target.value)}>
                 <option value="">Choose render</option>
                 {candidates.map(render => <option key={render.renderHistoryId} value={render.renderHistoryId}>{render.name} · {nativeRenderLabel(render)} · {formatDateTime(render.source.renderedAt, undefined, { timeZone })}</option>)}
@@ -80,7 +83,7 @@ export default function ReleaseNativeRenders({ project, replaceProject, timeZone
               <p className="text-xs break-all">{formatDurationSec(selected.durationSec)} · {selected.source.filename}</p>
               <button type="button" className="port-btn port-btn-primary" disabled={busy} onClick={attach}>Attach this exact render</button>
             </div>}
-          </> : <p>No current matching full-film renders. Create and render a separate native edit in the editor first.</p>}
+          </> : <p>No current matching full-film renders. Design a portrait or prepare an independent edit first.</p>}
         </div>
       )}
       {error && <p role="alert" className="text-port-warning">{error}</p>}

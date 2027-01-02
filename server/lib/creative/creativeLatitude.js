@@ -198,6 +198,7 @@ export const OPERATIONAL_RUN_SOURCES = Object.freeze([
   'code-review',
   'cos-persistent-mind',
   'digital-twin',
+  'film-portrait-design', // Bounded presentation of existing master frames; no source-media creation.
   'film-still-check', // judge a rendered still; the director sees the exact prompt, so nothing is added
   'goal-check-in',
   'goal-decomposition',

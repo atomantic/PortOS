@@ -45,6 +45,15 @@ describe('MoodBoardReferenceStrip — uncontrolled (localStorage) mode', () => {
   });
 });
 
+describe('MoodBoardReferenceStrip — tiles', () => {
+  it('shows a pinned gallery picture as its thumbnail', async () => {
+    getMoodBoard.mockResolvedValue({ id: 'mb-1', items: [{ id: 'pin-1', type: 'image', mediaKey: 'image:pin.png', caption: 'Dusk' }] });
+    render(<MoodBoardReferenceStrip storageKey="test" />);
+    expand();
+    expect((await screen.findByRole('img', { name: 'Dusk' })).getAttribute('src')).toBe('/data/image-thumbnails/pin.webp');
+  });
+});
+
 describe('MoodBoardReferenceStrip — controlled (persisted link) mode', () => {
   it('shows the caller value and never falls back to the first board', async () => {
     render(<MoodBoardReferenceStrip storageKey="u" value="" onChange={() => {}} />);

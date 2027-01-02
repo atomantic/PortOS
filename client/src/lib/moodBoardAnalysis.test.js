@@ -7,10 +7,10 @@ import {
   boardAnalyzePlan,
   boardPosterRenderCfg,
   isMoodBoardItemAnalyzed,
-  moodBoardAnalysisFromResult,
   moodBoardItemPrompt,
   posterStyleKey,
 } from './moodBoardAnalysis';
+import { moodBoardAnalysisFromResult } from '../../../server/lib/moodBoardAnalysisResult.js';
 
 describe('moodBoardAnalysisFromResult', () => {
   it('stores the image prompt for an image pin and falls back to the video prompt', () => {
@@ -35,6 +35,14 @@ describe('moodBoardAnalysisFromResult', () => {
       { type: 'video' },
       { imagePrompt: 'still', videoPrompt: 'a slow push', videoNegativePrompt: 'cuts' },
     ).prompt).toBe('a slow push');
+  });
+
+  it('treats a blank prompt as missing', () => {
+    expect(moodBoardAnalysisFromResult(
+      { type: 'video' },
+      { videoPrompt: '   ', videoNegativePrompt: 'cuts', imagePrompt: 'ink wash', imageNegativePrompt: 'gloss' },
+    )).toMatchObject({ prompt: 'ink wash', negativePrompt: 'gloss' });
+    expect(moodBoardAnalysisFromResult({ type: 'image' }, { imagePrompt: '  ', videoPrompt: ' ' })).toBeNull();
   });
 
   it('returns null when the run produced no prompt', () => {
