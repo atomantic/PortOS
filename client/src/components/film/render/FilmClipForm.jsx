@@ -72,7 +72,7 @@ export default function FilmClipForm({ workId, shot, revision, target, take, vid
   const identity = take?.file ?? take?.src;
   // A 3D rehearsal is made to start from, so it is offered first. It is never the start frame that nobody chose.
   const frames = rehearsalsFirst(shot.takes.filter((item) => !item.video && !isRejectedFilmTake(item)));
-  const preferred = take && !take.video ? take : filmDefaultTake(shot, { kind: 'still' });
+  const preferred = take && !take.video && !take.rehearsal ? take : filmDefaultTake(shot, { kind: 'still' });
   const source = picked && (retrySeed || picked.take === identity) ? picked.filename : preferred?.filename;
   const still = frames.find((frame) => frame.filename === source);
   const [motionOverride, setMotionOverride] = useState(retrySeed?.motion ?? null);
