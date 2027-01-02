@@ -76,6 +76,16 @@ const shotFinish = (frame, settings, pictureOnly) => {
   };
 };
 
+/** Refuse an `input` whose text or settings are no longer the ones saved in `draft`. A silent picture (`effects`) has no soundtrack to compare. */
+export function assertFilmCutCurrent(draft, body, input) {
+  if (draft?.id !== input.draftId || draft.contentHash !== input.contentHash
+      || createHash('sha256').update(body).digest('hex') !== input.contentHash
+      || (!input.effects && (draft.soundtrack?.revision ?? null) !== input.soundtrackRevision)
+      || (input.finishingRevision !== undefined && (draft.finishing?.revision ?? null) !== input.finishingRevision)) {
+    throw invalid('The script, soundtrack, or finishing changed. Reload the film before preparing a cut.', 409);
+  }
+}
+
 // Bounds the refusal: a long film lists its first ids and counts the rest.
 const LISTED_SHOT_IDS = 100;
 const listedShotIds = ids => `${ids.slice(0, LISTED_SHOT_IDS).join(', ')}${ids.length > LISTED_SHOT_IDS ? ` and ${ids.length - LISTED_SHOT_IDS} more` : ''}`;
@@ -100,15 +110,14 @@ function chosenShots(scenes, shotIds) {
 /**
  * Translate the saved Film rehearsal clock into a standalone editable Video Timeline. `soundtrack` is the active version's
  * tracks as they play, for a caller that has built the ones that follow the shots.
+ *
+ * `input.range` plans only the picture of some shots, bare, for a sound cue reference. With `input.effects` too, that
+ * picture keeps its looks, text and effects, and it can be any saved version's (`input.draftId`), for a preview.
  */
 export function filmChapterCutPlan(work, body, input, history, soundtrack = null) {
-  const active = work.drafts.find(draft => draft.id === work.activeDraftVersionId);
-  if (active?.id !== input.draftId || active.contentHash !== input.contentHash
-      || createHash('sha256').update(body).digest('hex') !== input.contentHash
-      || (active.soundtrack?.revision ?? null) !== input.soundtrackRevision
-      || (input.finishingRevision !== undefined && (active.finishing?.revision ?? null) !== input.finishingRevision)) {
-    throw invalid('The script, soundtrack, or finishing changed. Reload the film before preparing a cut.', 409);
-  }
+  const active = work.drafts.find(draft => draft.id === (input.effects ? input.draftId : work.activeDraftVersionId));
+  assertFilmCutCurrent(active, body, input);
+  const bare = !!input.range && !input.effects;
   const plan = filmScript(body);
   if (plan.issues.length) throw invalid(plan.issues[0]);
   const chapter = input.target === 'chapter' ? plan.chapters.find(part => part.id === input.chapterId) : null;
@@ -127,7 +136,7 @@ export function filmChapterCutPlan(work, body, input, history, soundtrack = null
     const take = filmDefaultTake(shot);
     if (!take) throw invalid(`Shot ${shot.sceneId} has only rejected takes. Approve one or add a take.`);
     const settings = cleanShotFinishing(active.finishing?.shots?.[shot.sceneId]) ?? {};
-    const finish = shotFinish(active.finishing?.frame, settings, !!input.range);
+    const finish = shotFinish(active.finishing?.frame, settings, bare);
     const filename = take.src.split('/').at(-1);
     const durationSec = rounded(shot.endSec - shot.startSec);
     if (!take.video) return { type: 'still', assetKind: 'images', assetFile: filename, durationSec, ...finish };
@@ -179,7 +188,7 @@ export function filmChapterCutPlan(work, body, input, history, soundtrack = null
       ? plan.chapters.filter(part => part.id === shot.chapterId).map(part => ({ label: part.title, shotIndex })) : []),
     { label: shot.sceneId, shotIndex },
   ]);
-  const finishing = input.range ? null : cutFinishing(active.finishing);
+  const finishing = bare ? null : cutFinishing(active.finishing);
   return {
     markers,
     // The shot id behind each segment (refusals name shots, never segment indexes) and the segments that hold their last frame.
@@ -199,9 +208,7 @@ export function filmChapterCutPlan(work, body, input, history, soundtrack = null
 
 /** Check the saved cut against the library and the takes' real lengths; both exports refuse with the same messages. */
 export async function resolveFilmCut(workId, input, { pictureInputOptions, projectId } = {}) {
-  const [{ getWorkWithBody }, { readHistorySnapshot }, { resolveTimeline }] = await Promise.all([
-    import('./local.js'), import('../videoGen/history.js'), import('../videoTimeline/local.js'),
-  ]);
+  const [{ getWorkWithBody }, { readHistorySnapshot }] = await Promise.all([import('./local.js'), import('../videoGen/history.js')]);
   const { manifest, body } = await getWorkWithBody(workId);
   const history = await readHistorySnapshot();
   // The first pass refuses a stale or unfinished cut before any sound is built for it.
@@ -211,8 +218,18 @@ export async function resolveFilmCut(workId, input, { pictureInputOptions, proje
     const { playedSoundtrack } = await import('./film/followShotsBuild.js');
     planned = filmChapterCutPlan(manifest, body, input, history, await playedSoundtrack(active, body));
   }
+  const cut = await resolvePlannedCut(planned, { pictureOnly: !!input.range, pictureInputOptions });
+  const render = projectId ? latestTimelineRenders(history).get(projectId) : undefined;
+  // Older callers may omit the revision. Record the actual crop so a later change to Fit is visible.
+  const finishingRevision = hasFilmCrop(active.finishing) ? active.finishing.revision : input.finishingRevision;
+  return { ...cut, history, render, finishingRevision };
+}
+
+/** Find the files behind a planned cut and check the takes' real lengths. `pictureOnly` leaves the sound out and names the shots whose files are missing. */
+export async function resolvePlannedCut(planned, { pictureOnly = false, pictureInputOptions } = {}) {
+  const { resolveTimeline } = await import('../videoTimeline/local.js');
   const { markers, audioNames, bakeAudioGain, shotIds, held, unversionedName, ...lanes } = planned;
-  const resolved = input.range ? await resolveTimeline(lanes, { pictureOnly: true }).catch(error => {
+  const resolved = pictureOnly ? await resolveTimeline(lanes, { pictureOnly: true }).catch(error => {
     if (error.code !== 'MISSING_CLIPS') throw error;
     const missing = lanes.segments.flatMap((segment, index) => (
       error.context?.missingClipIds?.includes(segment.clipId)
@@ -243,10 +260,7 @@ export async function resolveFilmCut(workId, input, { pictureInputOptions, proje
     }
   }
   if (shorts.length) throw shortClipRefusal(shorts);
-  const render = projectId ? latestTimelineRenders(history).get(projectId) : undefined;
-  // Older callers may omit the revision. Record the actual crop so a later change to Fit is visible.
-  const finishingRevision = hasFilmCrop(active.finishing) ? active.finishing.revision : input.finishingRevision;
-  return { lanes, resolved, durations, markers, audioNames, bakeAudioGain, shotIds, history, unversionedName, render, finishingRevision };
+  return { lanes, resolved, durations, markers, audioNames, bakeAudioGain, shotIds, unversionedName };
 }
 
 // `filmTracks` are the tracks Film places, with their placement ids.
