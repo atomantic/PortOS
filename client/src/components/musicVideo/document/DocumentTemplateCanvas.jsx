@@ -147,7 +147,7 @@ export default function DocumentTemplateCanvas({ project, data, figureRef, audio
         }
         const fx = drawScene(scene, t, media);
         raw.getContext('2d').drawImage(canvas, 0, 0);
-        wipe(ctx, { outgoing: held, incoming: raw, style: cut.style, index: frame - cut.cutFrame, frames: cut.frames, color: cut.color || null, width: canvas.width, height: canvas.height });
+        wipe(ctx, { outgoing: held, incoming: raw, style: cut.style, slit: cut.slit, index: frame - cut.cutFrame, frames: cut.frames, color: cut.color || null, width: canvas.width, height: canvas.height });
         drawing.finish(t, fx, scene);
       } else {
         const fx = drawScene(scene, t, media);

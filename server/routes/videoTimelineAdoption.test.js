@@ -188,3 +188,56 @@ it('leaves another Film alone when a timeline is deleted or the delete is refuse
   expect((await writersRoomStore().listWorks()).map(work => work.id).sort()).toEqual([filmId, normalId].sort());
   await rm(join(PATHS.data, 'writers-room'), { recursive: true, force: true });
 });
+
+const copyOf = id => request(app).post(`${base}/projects/${id}/duplicate`).send({});
+const stored = async () => JSON.parse(await readFile(path, 'utf8'));
+
+it('duplicates a cut with its lanes and shared media, and neither edit, export list nor delete reaches the other', async () => {
+  const history = structuredClone(state.history);
+  const before = await getProject(projectId);
+  const priorHash = timelineCutHash(before);
+  const first = await copyOf(projectId);
+  expect(first.status).toBe(201);
+  const { id } = first.body;
+  expect(id).not.toBe(projectId);
+  expect(first.body).toMatchObject({ name: 'Fictional cut copy', canvas: original.canvas, segments: original.segments, overlays: original.overlays, audio: original.audio });
+  expect(first.body.keptRenders).toBeUndefined();
+  expect(first.body.source).toBeUndefined();
+  expect(timelineCutHash(await getProject(id))).toBe(priorHash);
+  expect((await copyOf(projectId)).body.name).toBe('Fictional cut copy (2)');
+  await updateProject(id, { segments: [{ ...original.segments[0], outSec: 2 }] });
+  expect(await getProject(projectId)).toEqual(before);
+  await updateProject(projectId, { name: 'Renamed original' });
+  expect((await getProject(id)).name).toBe('Fictional cut copy');
+  const preview = (await request(app).get(`${base}/projects/${id}/storage`)).body;
+  expect(preview.rows).toEqual([]);
+  expect((await request(app).delete(`${base}/projects/${id}?preview=${preview.preview}`)).status).toBe(200);
+  expect(state.history).toEqual(history);
+  expect(await readFile(join(PATHS.videos, 'finished.mp4'), 'utf8')).toBe('fictional rendered bytes');
+  expect((await copyOf('unknown-cut')).status).toBe(404);
+});
+
+it('keeps a copy of a Film cut on its film as an editing copy that Update cut refuses', async () => {
+  const source = { kind: 'film', workId: 'wr-work-00000000-0000-4000-8000-000000000000', draftId: 'wr-draft-abc', contentHash: 'a'.repeat(64), chapterId: null,
+    managed: true, namedByFilm: true, nativeReleaseId: 'mp-example', nativeContentHash: 'b'.repeat(64) };
+  await writeFile(path, JSON.stringify([{ ...original, source }]));
+  const copy = (await copyOf(projectId)).body;
+  const { nativeReleaseId: _release, nativeContentHash: _hash, ...link } = source;
+  expect(copy.source).toEqual({ ...link, managed: false, independent: true, namedByFilm: false, copy: true });
+  await expect(updateFilmChapterCut(source.workId, copy.id, { expectedUpdatedAt: copy.updatedAt })).rejects.toThrow(/copy to edit by hand/);
+  expect((await stored()).find(project => project.id === projectId).source).toEqual(source);
+});
+
+it('duplicates an adopted cut as an ordinary timeline whose rename and delete leave the original Film alone', async () => {
+  const filmId = await adoptedFilm();
+  const before = await getProject(projectId);
+  const { id, source } = (await copyOf(projectId)).body;
+  expect(source).toBeUndefined();
+  expect((await request(app).get(`${base}/projects/${id}/film-adoption`)).body).toMatchObject({ adopted: false });
+  expect((await request(app).patch(`${base}/projects/${id}`).send({ name: 'Short version' })).status).toBe(200);
+  expect((await request(app).delete(`${base}/projects/${id}`)).status).toBe(200);
+  expect(await worksPage()).toMatchObject([{ id: filmId, title: 'Fictional cut', timelineImport: { projectId } }]);
+  expect(await stored()).toHaveLength(1);
+  expect(await getProject(projectId)).toEqual(before);
+  await rm(join(PATHS.data, 'writers-room'), { recursive: true, force: true });
+});

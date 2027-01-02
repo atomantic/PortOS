@@ -282,9 +282,13 @@ it('previews a timed effect on the reversed cut and clears only the preview with
   expect(onPatchFinishing).not.toHaveBeenCalled();
 });
 
-it('describes a dissolve as the MP4 plays it, centred on the cut', () => {
-  renderEditor([clip], { shot: { ...middle, cutEffect: { style: 'dissolve', enabled: true, overlapSec: 1 } }, scenes: [middle, following], effectsOpen: true, onPatchFinishing: vi.fn() });
+it('describes a centred Film dissolve and offers score-beat analysis for a timed effect', () => {
+  renderEditor([clip], { shot: { ...middle, cutEffect: { style: 'dissolve', enabled: true, overlapSec: 1 },
+    glitches: [{ style: 'vhs-tear', atSec: 0.5, strength: 0.8 }] }, scenes: [middle, following], effectsOpen: true,
+    beatTrack: { startSec: 0, filename: 'score.wav' }, onPatchFinishing: vi.fn() });
   expect(screen.getByLabelText('Into next shot')).toHaveAttribute('title', 'The two shots blend, half the length on each side of the cut');
+  fireEvent.click(screen.getByText('Snap to beat'));
+  expect(screen.getByRole('button', { name: 'Find score beats' })).toBeVisible();
 });
 
 it.each([

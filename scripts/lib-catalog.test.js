@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { areaDocs, areaUses, fileTests } from './lib/areaUses.js';
+import { findFeatureFiles } from './lib/featureFiles.js';
 import { catalogModuleNames, discoverSearchDirs, exportedNames, formatEntry, moduleSummary, runCli, searchCatalog, summaryProblems, SUMMARY_MAX } from './lib-catalog.js';
 
 const SCRIPT = join(import.meta.dirname, './lib-catalog.js');
@@ -77,15 +78,19 @@ it('lists declared, re-exported, aliased and default exports once each', () => {
 describe('catalog over a directory', () => {
   const withTree = (files, fn) => {
     const root = mkdtempSync(join(tmpdir(), 'lib-catalog-'));
+    const remove = () => rmSync(root, { recursive: true, force: true });
+    let pending = false;
     try {
       for (const [path, body] of Object.entries(files)) {
         const file = join(root, path.includes('/') ? path : `server/lib/${path}`);
         mkdirSync(dirname(file), { recursive: true });
         writeFileSync(file, body);
       }
-      return fn(root);
+      const result = fn(root);
+      pending = result instanceof Promise;
+      return pending ? result.finally(remove) : result;
     } finally {
-      rmSync(root, { recursive: true, force: true });
+      if (!pending) remove();
     }
   };
 
@@ -159,6 +164,68 @@ describe('catalog over a directory', () => {
     expect(paths('slugify')).toEqual(['server/lib/ids.js', 'server/lib/names.js']);
     expect(paths('kebab')).toEqual(['server/lib/names.js']);
   }));
+
+  it('finds a feature file by its name without opening files, else by folder and declared components', () => {
+    const units = (...typed) => typed.map((word) => [[word]]);
+    const sources = {
+      'client/src/components/clip/ClipTakeBinList.jsx': '',
+      'client/src/components/clip/ClipTakeBin.jsx': '',
+      'client/src/components/film/FilmShotEditor.jsx': 'function ShotEffects() {}\nexport default function FilmShotEditor() {}',
+      'client/src/components/film/other/Unrelated.jsx': '// film shot effects\n',
+    };
+    const paths = Object.keys(sources);
+    const read = (path) => sources[path];
+    const unread = () => { throw new Error('a name match reads no file'); };
+    expect(findFeatureFiles(paths, units('take', 'bins'), unread))
+      .toEqual(['client/src/components/clip/ClipTakeBin.jsx', 'client/src/components/clip/ClipTakeBinList.jsx']);
+    expect(findFeatureFiles(paths, units('film', 'shot', 'effects', 'panel'), read))
+      .toEqual(['client/src/components/film/FilmShotEditor.jsx']);
+    expect(findFeatureFiles(paths, units('nothing'), unread)).toEqual([]);
+  });
+
+  const takeFiles = Array.from({ length: 10 }, (_, i) => `client/src/components/clip/TakeBin${'X'.repeat(i)}.jsx`);
+
+  it('lists up to eight feature files apart from the shared matches, and exits 0 on those alone', () => withTree(
+    { ...Object.fromEntries(takeFiles.map((path) => [path, ''])), 'server/lib/other.js': '// Other.\n' },
+    async (root) => {
+      const search = async (...args) => {
+        const out = [];
+        const status = await runCli(args, { root, log: (line) => out.push(line) });
+        return { status, out };
+      };
+      expect(await search('take', 'bin')).toEqual({
+        status: 0,
+        out: ['feature files (by name):', ...takeFiles.slice(0, 8), '2 more: --dir client/src/components/clip'],
+      });
+      const json = await search('take', 'bin', '--json');
+      expect(JSON.parse(json.out[0])).toMatchObject({ total: 0, entries: [], featureFiles: takeFiles.slice(0, 8) });
+      expect(await search('libCatalogNoSuchWord')).toEqual({ status: 1, out: [] });
+    },
+  ));
+
+  it('matches a word of three letters or fewer only as a whole word', () => withTree({
+    'combine.js': '// Combines parts.\nexport const join = 1;\n',
+    'bins.js': '// Sorts into bins.\nexport const sort = 1;\n',
+  }, (root) => {
+    expect(searchCatalog(['bin'], { root }).map(({ path }) => path)).toEqual(['server/lib/bins.js']);
+  }));
+
+  it.each([
+    ['clip timing bar', 'client/src/components/shotStudio/ShotClipTimingBar.jsx'],
+    ['take bin', 'client/src/components/shotStudio/ShotTakeBin.jsx'],
+    ['render history', 'client/src/components/creative-commission/RenderHistory.jsx'],
+    ['commission form', 'client/src/components/creative-commission/CommissionConfigForm.jsx'],
+    ['shot timeline', 'client/src/components/musicVideo/shot/ShotTimeline.jsx'],
+    ['film shot effects panel', 'client/src/components/film/FilmShotEditor.jsx'],
+    ['film stage', 'client/src/components/film/FilmStagePanel.jsx'],
+  ])('names the component for "%s" near the top', async (query, path) => {
+    const result = await execCli(query);
+    expect(result.status, result.stderr).toBe(0);
+    const rows = result.stdout.split('\n');
+    const label = rows.indexOf('feature files (by name):');
+    expect(rows.slice(label + 1, label + 4)).toContain(path);
+    expect(label).toBeLessThanOrEqual(6);
+  });
 
   it('counts distinct importer modules and leaves feature components out', () => withTree({
     'client/src/components/ToggleSwitch.jsx': '// Switch.\nexport default function ToggleSwitch() {}',

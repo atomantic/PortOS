@@ -75,6 +75,7 @@ const api = vi.hoisted(() => ({
   music: { tracks: [] },
   galleryThrows: false,
   updateTimelineProject: vi.fn(async () => ({ updatedAt: 'u2' })),
+  duplicateTimelineProject: vi.fn(),
   renderTimelineProject: vi.fn(),
   cancelTimelineRender: vi.fn(),
   listClips: vi.fn(),
@@ -99,6 +100,7 @@ vi.mock('../services/apiImageVideo', () => ({
   listVideoHistory: (...args) => api.listHistory(...args),
   getGalleryImages: (...args) => api.getGalleryImages(...args),
   updateTimelineProject: (...args) => api.updateTimelineProject(...args),
+  duplicateTimelineProject: (...args) => api.duplicateTimelineProject(...args),
   renderTimelineProject: (...args) => api.renderTimelineProject(...args),
   cancelTimelineRender: (...args) => api.cancelTimelineRender(...args),
 }));
@@ -1085,6 +1087,23 @@ describe('timeline render jobs', () => {
 });
 
 describe('pending lane saves', () => {
+  it('saves an open edit before Duplicate opens the copy, and copies nothing when the save fails', async () => {
+    api.project = project({ segments: [clipSegment] });
+    api.updateTimelineProject.mockRejectedValueOnce(new Error('offline'));
+    api.duplicateTimelineProject.mockReset().mockResolvedValue({ id: 'p2' });
+    const { router } = renderEditorRoute();
+    await awaitPageLoaded('Loading timeline project');
+    fireEvent.click(screen.getByRole('button', { name: 'Add to timeline' }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Duplicate' })); });
+    expect(api.duplicateTimelineProject).not.toHaveBeenCalled();
+    expect(toastError).toHaveBeenCalledExactlyOnceWith('Save failed: offline');
+
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Duplicate' })); });
+    expect(api.updateTimelineProject).toHaveBeenCalledTimes(2);
+    expect(api.duplicateTimelineProject).toHaveBeenCalledExactlyOnceWith('p1', { silent: true });
+    expect(router.state.location.pathname).toBe('/media/timeline/p2');
+  });
+
   it('offers the stored file on reopen and saves an edit immediately without offering the old cut as current', async () => {
     const pending = deferred();
     api.project = project({ segments: [clipSegment], lastRender: {

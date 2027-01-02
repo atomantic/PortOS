@@ -3,6 +3,8 @@ import { useEffect } from 'react';
 import useFieldDraft from '../../../hooks/useFieldDraft.js';
 import { SIGNAL_EFFECT_HINTS } from '../../../lib/musicVideoShotEffects.js';
 import { glitchesWithEdit } from '../../../lib/musicVideoTimelineEffects.js';
+import EffectPlacement from './EffectPlacement.jsx';
+import EffectBeats from './EffectBeats.jsx';
 import SignalTuningControls from './SignalTuningControls.jsx';
 import { isWholeShotSignal, signalStylePatch } from '../../../../../server/lib/musicVideo/signalTuning.js';
 import { Plus, X } from '../../icons';
@@ -145,6 +147,9 @@ function GlitchRow({ fieldId, index, glitch, selected, spanSec, onCommit, onPrev
           </>
         )}
       </div>
+      <EffectPlacement placement={glitch.placement} label={`Effect ${index + 1}`} disabled={disabled}
+        onCommit={placement => onCommit({ placement })}
+        onPreview={placement => onPreview?.(placement === null ? null : { placement })} />
       {hint && <p id={id('hint')} className="text-port-text-muted">{hint}</p>}
       {tuning && (
         <SignalTuningControls glitch={glitch} index={index} disabled={disabled} onCommit={onCommit} onPreview={onPreview} />
@@ -195,7 +200,7 @@ function signalLossGlitches(spanSec) {
  * no time and never changes a lock. Continuous weave and flicker live in the
  * film look; these are the moments on top of it.
  */
-export default function SceneGlitches({ fieldId, scene, onChange, onPreview = null, disabled = false, renderMode = null, selectedIndex = null }) {
+export default function SceneGlitches({ beatTrack, fieldId, scene, onChange, onPreview = null, disabled = false, renderMode = null, selectedIndex = null }) {
   const glitches = Array.isArray(scene.glitches) ? scene.glitches : [];
   useEffect(() => () => onPreview?.(null), [onPreview]);
   // A shot before the song spans its own length, not its old place on the song.
@@ -246,6 +251,10 @@ export default function SceneGlitches({ fieldId, scene, onChange, onPreview = nu
           </button>
         )}
       </div>
+      {glitches.length > 0 && (
+        <EffectBeats key={beatTrack?.filename} track={beatTrack} scene={scene} span={spanSec}
+          selected={selectedIndex} disabled={disabled} onApply={save} />
+      )}
       {glitches.length > 0 && (
         <ul className="space-y-2">
           {glitches.map((glitch, index) => (

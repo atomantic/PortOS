@@ -231,6 +231,8 @@ export default function FilmWorkspace({
     workId,
     activeDraftId,
     finishing,
+    soundtrack,
+    previz,
     canPromote,
     reservedShotIds,
     onReplaceBody,
@@ -353,6 +355,8 @@ export default function FilmWorkspace({
   const placedTracks = useMemo(() => place(listeningTracks), [place, listeningTracks]);
   // The timeline keeps showing the saved soundtrack while something else is auditioned.
   const savedTracks = useMemo(() => place(soundtrack.tracks.map(track => follow.play(track) ?? followShotsTrack(track, track.filename))), [place, soundtrack.tracks, follow]);
+  const beatTrack = savedTracks.find(track => ['score', 'master'].includes(track.role) && !track.muted && !track.anchorMissing);
+  const effectOptions = useMemo(() => ({ ...FILM_EFFECT_OPTIONS, beatTrack }), [beatTrack]);
   const audio = useFilmTimelineAudio(soundtrack, savedTracks, audioUrl, recording, filmProject.scenes);
   const monitor = useEditorMonitor(activeDraftId, audio.keys);
   // A take for an existing cue adds no track, so the track limit gates only new ones.
@@ -598,8 +602,8 @@ export default function FilmWorkspace({
     toast.success('Trimmed clip is now in the cut.');
     return trimmed;
   };
-  // A storyboard picture becomes a take of the open shot.
-  const addStoryboardTake = (filename, label = 'Storyboard') => {
+  // A storyboard picture, or a gallery picture or clip, becomes a take of the open shot.
+  const addGalleryTake = (filename, label = 'Storyboard') => {
     if (!shot) return;
     const next = insertFilmTake(bodyRef.current, shot.sceneId, filename, label);
     if (next === bodyRef.current) {
@@ -612,7 +616,7 @@ export default function FilmWorkspace({
       );
       return;
     }
-    onChange(next, 'Add storyboard take');
+    onChange(next, 'Add take');
     toast.success('Take added to the script.');
   };
   // The last picture the cut shows of the previous shot (a still, or a clip frame the server extracts) becomes a still take of the open shot.
@@ -886,16 +890,32 @@ export default function FilmWorkspace({
     }
     const scenes = filmScript(bodyRef.current).scenes;
     const index = scenes.findIndex((item) => item.sceneId === sceneId);
-    const [firstSec, secondSec] = scenes.slice(side === 'next' ? index : index - 1).map((item) => item.endSec - item.startSec);
-    const { finishing: liveFinishing } = recoveryLiveRef.current;
+    const [firstShot, secondShot] = scenes.slice(side === 'next' ? index : index - 1);
+    const [firstSec, secondSec] = [firstShot, secondShot].map((item) => item.endSec - item.startSec);
+    const { finishing: liveFinishing, soundtrack: liveSoundtrack, previz: livePreviz } = recoveryLiveRef.current;
+    const { removedId } = merged;
+    const mergedShot = filmScript(merged.body).scenes.find((item) => item.sceneId === sceneId);
+    // With no usable take of its own the kept shot plays the other one's.
+    const removedClip = !filmDefaultTake(scenes[index]) && Boolean(filmDefaultTake(firstShot.sceneId === removedId ? firstShot : secondShot));
     const result = liveFinishing.available ? liveFinishing.mergeShot({
-      keptId: sceneId, removedId: merged.removedId, side, firstSec, secondSec, video: Boolean(filmDefaultTake(scenes[index])?.video),
+      keptId: sceneId, removedId, side, firstSec, secondSec, removedClip, video: Boolean(filmDefaultTake(mergedShot)?.video),
     }) : null;
-    onReplaceBody(merged.body, side === 'next' ? 'Merge with next shot' : 'Merge with previous shot', { save: true, settings: result ? { finishing: result.changes } : undefined });
+    const before = (shot) => ({ shot, entry: liveFinishing.shots?.[shot.sceneId] });
+    const entries = result?.changes[sceneId];
+    const mergedEntry = { ...liveFinishing.shots?.[sceneId], ...entries?.after };
+    const sound = liveSoundtrack.mergeShot?.({
+      first: before(firstShot), second: before(secondShot), merged: { shot: mergedShot, entry: mergedEntry },
+      keptId: sceneId, removedId, ownerId: removedClip ? removedId : sceneId,
+    });
+    const blocking = livePreviz.available && Object.keys(livePreviz.previz.shots).length
+      ? { merge: { keptId: sceneId, removedId, side, fraction: firstSec / (firstSec + secondSec) } } : undefined;
+    const settings = result || sound || blocking ? { finishing: result?.changes, soundtrack: sound?.changes, blocking } : undefined;
+    onReplaceBody(merged.body, side === 'next' ? 'Merge with next shot' : 'Merge with previous shot', { save: true, settings });
     // A forward clip lacks footage before its start, so it plays early; a reversed one then plays late.
-    const held = result?.heldSec ? ` Its clip has no more footage, so it now plays ${result.heldSec} s ${liveFinishing.shots?.[sceneId]?.reverse ? 'later' : 'earlier'}.` : '';
+    const held = result?.heldSec ? ` Its clip has no more footage, so it now plays ${result.heldSec} s ${result.reversed ? 'later' : 'earlier'}.` : '';
     const dropped = result?.droppedGlitches ? ` Glitches left out: ${result.droppedGlitches}, because a shot holds ${MUSIC_VIDEO_SHOT_GLITCH_LIMIT}.` : '';
-    toast.success(`Shot ${merged.removedId} merged into ${sceneId}.${held}${dropped}`);
+    const silenced = sound?.silenced ? ' One shot\'s followed sound could not be joined and is silent in the merged shot. Undo brings it back.' : '';
+    toast.success(`Shot ${merged.removedId} merged into ${sceneId}.${held}${dropped}${silenced}`);
   }, [onReplaceBody]);
   // Removing deletes the shot's note, takes and text (the files stay in the gallery); later shots move up. Undoable.
   const removeShot = useCallback((sceneId) => {
@@ -1162,7 +1182,7 @@ export default function FilmWorkspace({
           onKeep={disabled || keeping ? null : keepTake}
           onTrimTake={disabled || keeping || !stableIds.has(shot.sceneId) ? null : trimTake}
           shotLength={shotLength}
-          onStoryboardTake={disabled || !stableIds.has(shot.sceneId) ? null : addStoryboardTake}
+          onStoryboardTake={disabled || !stableIds.has(shot.sceneId) ? null : addGalleryTake}
           moodBoardId={moodBoardId}
           startFromPrevious={disabled || !stableIds.has(shot.sceneId) ? null : { blocked: startFromPreviousBlock, busy: handingOff, onStart: startFromPrevious }}
           onGenerate={onGenerate}
@@ -1442,7 +1462,7 @@ export default function FilmWorkspace({
           onOpenShot={next => next.sceneId === currentShotId ? reviewShot(next) : select(next)}
           onNavigateShot={select}
           shotName={shotName}
-          effectOptions={FILM_EFFECT_OPTIONS}
+          effectOptions={effectOptions}
           onEditShot={finishing.available ? finishing.patchShot : null}
           onMoveCut={disabled ? null : moveCut}
           onSplitShot={disabled || shot.creditsCard ? null : splitShot}
@@ -1563,7 +1583,7 @@ export default function FilmWorkspace({
           onClose={() => setStudying(false)} blocked={dirty || saving || disabled} />
       </Suspense>}
       {reviewing && shot && !reading && (
-        <FilmShotEditor key={`${shot.sceneId}:${shotCompare?.before.filename ?? ''}`} versionCompare={shotCompare} editStill={editingStill} workId={workId} frameAspect={finishing.frame?.aspect} shot={shot} scenes={filmProject.scenes} choices={choices} shortfalls={shortfalls} takeModels={takeModels} travel={travel}
+        <FilmShotEditor beatTrack={beatTrack} key={`${shot.sceneId}:${shotCompare?.before.filename ?? ''}`} versionCompare={shotCompare} editStill={editingStill} workId={workId} frameAspect={finishing.frame?.aspect} shot={shot} scenes={filmProject.scenes} choices={choices} shortfalls={shortfalls} takeModels={takeModels} travel={travel}
           projectFit={finishing.frame?.fit}
           cutAudio={audioUrl || placedTracks.length ? playback.cutAudio : null} clipMuted={monitor.quiet('clips')}
           effectsOpen={editorSection === 'effects'} onToggleEffects={() => setEditorSection(editorSection === 'effects' ? 'takes' : 'effects')}
@@ -1588,7 +1608,7 @@ export default function FilmWorkspace({
           onSettleFinishing={finishing.settleShot}
           onTrimTake={disabled || !stableIds.has(shot.sceneId) ? null : trimTake}
           shotLength={shotLength}
-          onStoryboardTake={disabled || !stableIds.has(shot.sceneId) ? null : addStoryboardTake}
+          onStoryboardTake={disabled || !stableIds.has(shot.sceneId) ? null : addGalleryTake}
           moodBoardId={moodBoardId}
           startFromPrevious={disabled || !stableIds.has(shot.sceneId) ? null : { blocked: startFromPreviousBlock, busy: handingOff, onStart: startFromPrevious }}
           posterFile={posterFile}

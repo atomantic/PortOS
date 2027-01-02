@@ -17,10 +17,14 @@
  * vendored code, toolkit internals and feature-specific component folders;
  * `--dir client/src/components/cos` (any component folder, `client/src/pages`,
  * `server/routes` or `server/sockets`) searches one of those trees on request.
+ * Without `--dir`, a separate `feature files (by name):` group names the files in
+ * those trees whose names hold the words (`lib/featureFiles.js`); a phrase with such
+ * files prints only the first few shared matches above them.
  *
- * Filler words are ignored, a few everyday words also match their synonyms, and
- * when fewer than `FEW_MATCHES` modules match every word, a labelled group of
- * partial matches follows.
+ * Filler words are ignored, a few everyday words also match their synonyms, a
+ * word of three letters or fewer matches only as a whole word, and when fewer
+ * than `FEW_MATCHES` modules match every word, a labelled group of partial
+ * matches follows.
  *
  *   node scripts/lib-catalog.js [term ...] [--dir <search dir>] [--all]
  *   node scripts/lib-catalog.js --routes [term ...]
@@ -33,6 +37,7 @@
 import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, extname, isAbsolute, join, posix, resolve } from 'node:path';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
+import { findFeatureFiles, singular, words } from './lib/featureFiles.js';
 import { staticImportSpecifiersFromSource } from '../server/lib/staticImportGraph.js';
 import { CATALOG_ROOTS, COMPONENT_CATALOG_DIRS, OPT_IN_SEARCH_ROOTS, SCRIPT_CATALOG_DIRS, SERVICE_SUMMARY_DIRS, SERVICE_SUMMARY_EXCLUDED_DIRS, SERVICE_SUMMARY_FILE_GUARDS, exportedNames, isCatalogModuleFile, isCatalogScriptFile, leadingCommentLines, moduleSummary, scriptHeaderLines, scriptSummary, displaySummary } from './lib/moduleCatalog.js';
 
@@ -111,12 +116,6 @@ export function serviceSummaryProblems(root = ROOT) {
   return [...trees, ...files];
 }
 
-const words = (text) => text
-  .replace(/([\p{Lu}])([\p{Lu}][\p{Ll}])/gu, '$1 $2')
-  .replace(/([\p{Ll}\d])([\p{Lu}])/gu, '$1 $2')
-  .toLowerCase()
-  .match(/[\p{L}\p{N}]+/gu) ?? [];
-
 // Words that say nothing about which helper is wanted.
 const FILLER_WORDS = new Set(['a', 'an', 'and', 'for', 'from', 'in', 'of', 'on', 'the', 'to', 'with']);
 
@@ -135,6 +134,10 @@ const synonymScore = (score) => (score === 100 ? 90 : score / 10);
 
 const FEW_MATCHES = 5;
 const PARTIAL_LIMIT = 10;
+const FEATURE_LIMIT = 8;
+const SHARED_LIMIT_WITH_FEATURES = 5;
+// `bin` is inside "combine" and `bar` inside "barrel": a word this short must be a whole word.
+const SHORT_WORD_LENGTH = 3;
 
 /** Query units: each has the typed words plus any synonym spellings that also satisfy it. */
 function queryUnits(terms) {
@@ -171,6 +174,13 @@ function tokensOf(entry) {
   return entryTokens.get(entry);
 }
 
+// Split on first use: only short query words need it.
+function hasWholeWord(entry, word) {
+  const tokens = tokensOf(entry);
+  tokens.all ??= new Set(words(`${entry.path} ${entry.exports.join(' ')} ${entry.header}`).map(singular));
+  return tokens.all.has(singular(word));
+}
+
 function rankEntry(entry, { needles, units }, exactQuery) {
   const service = Number(entry.path.startsWith('server/services/'));
   if (!units.length) return { entry, matched: 0, score: 0, exactFile: 0, summaryMatches: 0, service };
@@ -181,7 +191,8 @@ function rankEntry(entry, { needles, units }, exactQuery) {
     if (exportTokens.has(word)) return 50;
     if (summaryTokens.has(word)) return 30;
     if (headerTokens.has(word)) return 10;
-    return haystack.includes(word) ? 1 : 0;
+    const found = word.length > SHORT_WORD_LENGTH ? haystack.includes(word) : hasWholeWord(entry, word);
+    return found ? 1 : 0;
   };
   // The first option of a unit is what was typed; the rest are its synonyms.
   const scores = units.map((options) => Math.max(...options.map((option, index) => {
@@ -264,6 +275,20 @@ export function searchCatalog(terms, { root = ROOT, dirs = defaultSearchDirs(roo
     ...partial.sort((a, b) => b.matched - a.matched || byRank(a, b) || byImporters(a, b))
       .map((ranking) => ({ ...withCount(ranking), partial: true })),
   ];
+}
+
+/** Files of the `--dir`-only trees that the screen part named by `terms` lives in, best first. */
+function searchFeatureFiles(terms, searched, root = ROOT) {
+  const paths = optInSearchDirs(root).filter((dir) => !searched.includes(dir))
+    .flatMap((dir) => catalogModuleNames(dir, root).map((name) => `${dir}/${name}`));
+  return findFeatureFiles(paths, queryUnits(terms).units, (path) => readFileSync(join(root, path), 'utf8'));
+}
+
+// The folder holding most of the files that did not fit.
+function busiestFolder(paths) {
+  const counts = new Map();
+  for (const path of paths) counts.set(posix.dirname(path), (counts.get(posix.dirname(path)) ?? 0) + 1);
+  return [...counts].sort(([, a], [, b]) => b - a)[0][0];
 }
 
 const DEFAULT_OTHER_EXPORTS = 8;
@@ -526,7 +551,7 @@ async function runDiscovery([mode, ...terms], io = {}) {
   return matches.length ? 0 : 1;
 }
 
-function runModuleSearch(args, { log = console.log, error = console.error, cache } = {}) {
+function runModuleSearch(args, { log = console.log, error = console.error, cache, root = ROOT } = {}) {
   const dirs = [];
   const terms = [];
   let all = false;
@@ -539,31 +564,42 @@ function runModuleSearch(args, { log = console.log, error = console.error, cache
     else if (args[i] === '--json') json = true;
     else if (args[i] !== '--services') terms.push(args[i]);
   }
-  const known = defaultSearchDirs();
-  const selectable = [...known, ...optInSearchDirs()];
+  const known = defaultSearchDirs(root);
+  const selectable = [...known, ...optInSearchDirs(root)];
   const unknown = dirs.filter((dir) => !selectable.includes(dir));
   if (unknown.length) {
     error(`❌ Not a search directory: ${unknown.join(', ')} (one of ${selectable.join(', ')})`);
     return 2;
   }
   const searched = dirs.length ? dirs : known;
-  const matches = searchCatalog(terms, { dirs: searched, includePartial: true, cache });
+  const matches = searchCatalog(terms, { root, dirs: searched, includePartial: true, cache });
   const full = matches.filter((entry) => !entry.partial);
   const partial = matches.slice(full.length);
-  const shownFull = all ? full : full.slice(0, 25);
+  const features = dirs.length ? [] : searchFeatureFiles(terms, searched, root);
+  // A phrase that names a screen file: keep the shared list short enough that the file is not lost below it.
+  const fullLimit = features.length && queryUnits(terms).units.length > 1 ? SHARED_LIMIT_WITH_FEATURES : 25;
+  const shownFull = all ? full : full.slice(0, fullLimit);
   // Partial matches are a hint, so they stay capped under `--all` and out of the "more" count.
   const shownPartial = partial.slice(0, PARTIAL_LIMIT);
   const shown = [...shownFull, ...shownPartial];
+  const shownFeatures = features.slice(0, FEATURE_LIMIT);
+  const status = matches.length || features.length ? 0 : 1;
   if (json) {
     // `total` is what `--all` can print; `partialTotal` also counts the partial matches past the cap.
-    log(JSON.stringify({ total: full.length + shownPartial.length, partialTotal: partial.length, entries: shown.map((entry) => ({ ...entry, summary: displaySummary(entry.summary) })) }, null, 2));
-    return matches.length ? 0 : 1;
+    log(JSON.stringify({ total: full.length + shownPartial.length, partialTotal: partial.length, entries: shown.map((entry) => ({ ...entry, summary: displaySummary(entry.summary) })), featureFiles: shownFeatures }, null, 2));
+    return status;
   }
   for (const entry of shownFull) log(formatEntry(entry, { terms, allExports }));
+  if (shownFull.length < full.length) log(`${full.length - shownFull.length} more: narrow the query or pass --all`);
+  if (shownFeatures.length) log('feature files (by name):');
+  for (const path of shownFeatures) log(path);
+  if (features.length > shownFeatures.length) {
+    const rest = features.slice(shownFeatures.length);
+    log(`${rest.length} more: --dir ${busiestFolder(rest)}`);
+  }
   if (shownPartial.length) log('partial matches (not every word):');
   for (const entry of shownPartial) log(formatEntry(entry, { terms, allExports }));
-  if (shownFull.length < full.length) log(`${full.length - shownFull.length} more: narrow the query or pass --all`);
-  return matches.length ? 0 : 1;
+  return status;
 }
 
 const USAGE = `Usage:
@@ -575,7 +611,7 @@ const USAGE = `Usage:
   lib-catalog.js --area <id|file|nav path|nav label>       show feature nav, routes, code, imports, docs (a file: tests)
   lib-catalog.js --help | -h                               print this usage`;
 
-/** Run the CLI argument dispatcher in-process, returning the process exit code. `io.cache` is an optional shared `Map`. */
+/** Run the CLI argument dispatcher in-process, returning the process exit code. `io.cache` is an optional shared `Map`; `io.root` is the tree a module search reads. */
 export async function runCli(args, io = {}) {
   const { log = console.log } = io;
   if (args.includes('--help') || args.includes('-h')) {

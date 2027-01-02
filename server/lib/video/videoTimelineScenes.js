@@ -10,7 +10,7 @@ import { isWholeShotSignal } from '../musicVideo/signalTuning.js';
 import { isFilmLookNeutral } from '../film/filmLook.js';
 import { timelinePictureFields } from './videoTimelineConstraints.js';
 
-const EFFECT_KEYS = ['cutEffect', 'transitionIn', 'transitionOut', 'wipeIn', 'wipeOut', 'glitches'];
+const EFFECT_KEYS = ['cutEffect', 'transitionIn', 'transitionInPlacement', 'transitionOut', 'transitionOutPlacement', 'wipeIn', 'wipeOut', 'glitches'];
 const NONE = Object.freeze({ scenes: [], dissolves: [], plainCuts: [] });
 
 /**

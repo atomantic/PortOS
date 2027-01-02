@@ -1110,14 +1110,14 @@ describe.skipIf(!portraitFfmpeg || !portraitFfprobe)('designed portrait release 
   const path = `${releases}/mp-original/portrait-design`;
   const header = 'x-portos-release-render';
   const artwork = { top: 'test-portrait-top.png', bottom: 'test-portrait-bottom.png' };
-  async function realMaster() {
+  async function realMaster({ omittedSar = false } = {}) {
     const canvas = { width: 960, height: 720 };
     const film = { ...cut, canvas };
     state.timelines = [film];
     state.revision.finishing.frame = { aspect: '4:3', height: 720 };
     state.history = [{ ...master, width: 960, height: 720, numFrames: 24, durationSec: 1, timelineCutHash: timelineCutHash(film) }];
     const filename = join(PATHS.videos, 'full.mp4');
-    const result = await runFfmpegProcess({ bin: portraitFfmpeg, args: ['-v','error','-f','lavfi','-i','color=red:size=960x720:rate=24:duration=1','-f','lavfi','-i','sine=frequency=440:sample_rate=48000:duration=1','-c:v','libx264','-pix_fmt','yuv420p','-c:a','aac','-y',filename] });
+    const result = await runFfmpegProcess({ bin: portraitFfmpeg, args: ['-v','error','-f','lavfi','-i','color=red:size=960x720:rate=24:duration=1','-f','lavfi','-i','sine=frequency=440:sample_rate=48000:duration=1',...(omittedSar ? ['-vf','setsar=0'] : []),'-c:v','libx264','-pix_fmt','yuv420p','-c:a','aac','-y',filename] });
     expect(result.ok).toBe(true);
     const detail = await request(app).get(`${releases}/mp-original`);
     expect(detail.body.filmVersion.canPublish).toBe(true);
@@ -1181,4 +1181,71 @@ describe.skipIf(!portraitFfmpeg || !portraitFfprobe)('designed portrait release 
     expect(portraitModel.verifyImages).toHaveBeenCalled();
     expect(state.records.size).toBe(0);
   },60_000);
+  it('verifies exact uploaded MP4 bytes against a fixed trusted replay from a canonical omitted-SAR master and refuses changed picture or wrong SHA', async () => {
+    await realMaster({omittedSar:true});
+    const { portraitFileHash, portraitMediaFacts, renderPortraitPresentation } = await import('../services/mediaPublish/portraitDesignRender.js');
+    const directory = join(PATHS.data,'authored-fixture');
+    await mkdir(directory,{recursive:true});
+    const sourcePath = join(PATHS.videos,'full.mp4');
+    const source = await portraitMediaFacts(sourcePath,{canonicalCanvas:{width:960,height:720}});
+    expect(source.pixelAspectEvidence).toBe('canonical-square-canvas-omitted-sar');
+    const replay = join(directory,'reference.mp4');
+    const profile = 'h264-fast-crf17-6threads';
+    await renderPortraitPresentation({sourcePath,source,artwork,directory,output:replay,profile});
+    const filename = 'upload-fixture.mp4', original = join(PATHS.videos,filename);
+    // The original mux differs in metadata bytes, not decoded picture or mix.
+    expect((await runFfmpegProcess({bin:portraitFfmpeg,args:['-v','error','-i',replay,'-map','0','-c','copy','-metadata','title=Original authored export','-n',original]})).ok).toBe(true);
+    const sha256 = await portraitFileHash(original);
+    expect(sha256).not.toBe(await portraitFileHash(replay));
+    state.history.push({id:'upload-fixture',source:'upload',filename,createdAt:'2026-01-01T00:00:00Z',width:1080,height:1920});
+    const requestInput = {brief:'Reviewed exact export',artwork,importedVideo:{videoHistoryId:'upload-fixture',sha256,profile}};
+    const before=structuredClone(state.records);
+    const waitError = async () => {
+      for(let count=0;count<150;count++){
+        const status=(await request(app).get(path)).body;
+        if(status?.status==='error') return status.error;
+        if(status?.status==='ready') throw new Error('Unexpected unverified ready portrait');
+        await new Promise(resolve=>setTimeout(resolve,100));
+      }
+      throw new Error('Import did not settle');
+    };
+    expect((await request(app).post(path).set(header,'original').send({...requestInput,importedVideo:{...requestInput.importedVideo,sha256:'a'.repeat(64)}})).status).toBe(202);
+    expect(await waitError()).toMatch(/SHA-256/);
+    expect(state.history).toHaveLength(2);
+    // Same geometry/raster/frame count/audio, different visual content.
+    const bad=join(PATHS.videos,'upload-changed.mp4');
+    expect((await runFfmpegProcess({bin:portraitFfmpeg,args:['-v','error','-i',replay,'-vf','drawbox=x=20:y=600:w=300:h=300:color=black:t=fill:enable=eq(n\\,12)','-c:v','libx264','-c:a','copy','-n',bad]})).ok).toBe(true);
+    state.history.push({id:'upload-changed',source:'upload',filename:'upload-changed.mp4',createdAt:'2026-01-01T00:00:00Z'});
+    expect((await request(app).post(path).set(header,'original').send({...requestInput,importedVideo:{...requestInput.importedVideo,videoHistoryId:'upload-changed',sha256:await portraitFileHash(bad)}})).status).toBe(202);
+    expect(await waitError()).toMatch(/does not exactly match/);
+    expect(state.history).toHaveLength(3);
+    expect((await request(app).post(path).set(header,'original').send(requestInput)).status).toBe(202);
+    const result=await ready();
+    expect(result.importedVideo).toEqual(requestInput.importedVideo);
+    expect(result.authoredProof).toMatchObject({method:'exact-decoded-replay-v1',frames:24,maxPresentationDriftSec:expect.any(Number)});
+    expect(await portraitFileHash(join(PATHS.videos,result.render.source.filename))).toBe(sha256);
+    expect(state.records).toEqual(before);
+    expect(state.history).toHaveLength(4);
+    const {timelineId,filename:stored,renderedAt,timelineCutHash}=result.render.source;
+    const expected={timelineId,filename:stored,renderedAt,timelineCutHash,width:1080,height:1920};
+    const attached=await request(app).post(`${releases}/mp-original/native-renders`).set(header,'original').send({renderHistoryId:result.render.renderHistoryId,expected});
+    expect(attached.status).toBe(200);
+    expect(attached.body.renderHistoryId).toBe('original');
+    expect(attached.body.nativeRenders).toEqual([result.render]);
+  },60_000);
+
+  it('refuses an omitted-SAR historical cut with no explicit saved canvas even when history reports matching dimensions', async () => {
+    await realMaster({omittedSar:true});
+    const [film] = state.timelines;
+    const {canvas:_canvas,...legacy}=film;
+    state.timelines=[legacy];
+    state.history=[{...state.history[0],timelineCutHash:timelineCutHash(legacy)}];
+    const detail=await request(app).get(`${releases}/mp-original`);
+    expect(detail.body.filmVersion.canPublish).toBe(true);
+    expect((await request(app).post(path).set(header,'original').send({brief:'Use artwork',artwork})).status).toBe(202);
+    await expect(ready()).rejects.toThrow(/square pixels/);
+    expect(state.history).toHaveLength(1);
+    expect(state.records.size).toBe(0);
+  },60_000);
+
 });

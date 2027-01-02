@@ -137,6 +137,8 @@ const SHIPPED_CAMERA_RIG = join(import.meta.dirname, '../../../lib/musicVideo/ca
 // Known compatible shipped layered engines. Recognition only;
 // customized engines belong to the author and are never silently replaced.
 const UPGRADABLE_LAYERED_ENGINES = new Set([
+  // Shipped before horizontal slit controls reached the wipe painter.
+  'c62a9f135910494632b7e4ce17b3093356e8e85d66f60300c08056439ee1ac45',
   // Shipped before shared 2D canvas painters moved to musicVideoDocumentPainters.js.
   '918a42bc3d22618460fc0d8e8332a323888917a88a8a80329547cf495b0fe7db',
   // Shipped before neutral still-development filters were skipped.

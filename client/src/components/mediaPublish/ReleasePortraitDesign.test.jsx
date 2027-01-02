@@ -9,6 +9,7 @@ vi.mock('../../hooks/useProviderModels.js', () => ({ default: () => ({
   selectedModel: 'exact-model', availableModels: ['exact-model'], setSelectedProviderId: vi.fn(), setSelectedModel: vi.fn()
 }) }));
 vi.mock('../ProviderModelSelector.jsx', () => ({ default: ({ onEffortChange }) => <button type="button" onClick={() => onEffortChange('max')}>Max effort</button> }));
+vi.mock('../videoGen/GalleryVideoPicker.jsx', () => ({ default: ({ open, onSelect }) => open ? <button type="button" onClick={() => onSelect({ id:'upload-fixture', filename:'authored.mp4' })}>Select authored test MP4</button> : null }));
 vi.mock('../imageGen/GalleryImagePicker.jsx', () => ({ default: ({ open, onSelect }) => open ? <button type="button" onClick={() => onSelect({ filename: 'art.png' })}>Select test image</button> : null }));
 
 const project = { id: 'mp-example', renderHistoryId: 'master', filmVersion: { canPublish: true }, renderMedia: { width: 960, height: 720 } };
@@ -58,4 +59,27 @@ describe('Designed Film portrait', () => {
     await waitFor(() => expect(api.startReleasePortraitDesign).toHaveBeenCalledExactlyOnceWith('mp-example',
       { brief: expect.any(String), artwork: { top: 'art.png', bottom: 'art.png' } }, { headers: { 'x-portos-release-render': 'master' }, silent: true }));
   });
+  it('requires exact uploaded MP4, two reviewed strips, SHA and supported encoder before import', async () => {
+    api.startReleasePortraitDesign.mockResolvedValue({ status:'preparing' });
+    render(<ReleasePortraitDesign project={project} replaceProject={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button',{name:'Design portrait with agent'}));
+    fireEvent.click(screen.getByText('Use separately designed artwork instead'));
+    fireEvent.click(screen.getByText('Verify an already rendered portrait instead'));
+    expect(screen.getByRole('button',{name:'Verify exact authored portrait'})).toBeDisabled();
+    for(const side of ['top','bottom']){
+      fireEvent.click(screen.getByRole('button',{name:`Choose ${side} artwork`}));
+      fireEvent.click(screen.getByRole('button',{name:'Select test image'}));
+    }
+    fireEvent.click(screen.getByRole('button',{name:'Choose authored MP4'}));
+    fireEvent.click(screen.getByRole('button',{name:'Select authored test MP4'}));
+    expect(screen.getByRole('button',{name:'Verify exact authored portrait'})).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Original MP4 SHA-256'),{target:{value:'a'.repeat(64)}});
+    fireEvent.change(screen.getByLabelText('Trusted replay encoder'),{target:{value:'h264-fast-crf17-6threads'}});
+    fireEvent.click(screen.getByRole('button',{name:'Verify exact authored portrait'}));
+    await waitFor(()=>expect(api.startReleasePortraitDesign).toHaveBeenCalledExactlyOnceWith('mp-example',
+      {brief:expect.any(String),artwork:{top:'art.png',bottom:'art.png'},importedVideo:{videoHistoryId:'upload-fixture',sha256:'a'.repeat(64),profile:'h264-fast-crf17-6threads'}},
+      {headers:{'x-portos-release-render':'master'},silent:true}));
+    expect(api.attachReleaseNativeRender).not.toHaveBeenCalled();
+  });
+
 });

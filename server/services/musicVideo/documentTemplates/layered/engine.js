@@ -558,7 +558,7 @@
       if (!globalThis.__portosMusicVideoWipe) throw new Error('Music-video wipe painter is unavailable');
       const incoming = wipeCanvas('in');
       incoming.getContext('2d').drawImage(canvas, 0, 0);
-      globalThis.__portosMusicVideoWipe(ctx, { outgoing: wipe.held, incoming, style: wipe.style, index: wipe.index, frames: wipe.frames, color: wipe.color || null, width: W, height: H });
+      globalThis.__portosMusicVideoWipe(ctx, { outgoing: wipe.held, incoming, style: wipe.style, slit: wipe.slit, index: wipe.index, frames: wipe.frames, color: wipe.color || null, width: W, height: H });
     }
     const before = reviewFootage && source ? footagePixels() : null;
     if (authored?.fn) {
