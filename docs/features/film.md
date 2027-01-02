@@ -100,7 +100,8 @@ A merged shot takes its settings from both sides, whichever shot you keep:
   the first ends in its sound, as with two neighbouring shots or the halves of a
   split. Otherwise the sound of the shot whose take now plays keeps its time,
   the rest is silent, and the message after the merge says so.
-- A soundtrack cue placed at either shot keeps its film time.
+- A soundtrack cue placed at either shot keeps its film time, and so does each
+  spoken line. See [When a line starts](#when-a-line-starts).
 - When the kept shot has no take of its own that you can use, it plays the other
   shot's take with that clip's start, speed, reverse, volume and framing.
 
@@ -150,10 +151,10 @@ with **Shot length**; those that fall outside a shot become one at its edge,
 which holds the position at that moment. A length typed in the Script panel or
 set by the credits card stretches them with the shot.
 
-A sound cue placed at the later shot also keeps its time in the film. When the
-cut moves past the cue, the cue is then listed under the shot that now plays at
-that time. Moving, adding or removing a whole shot still moves the cue with its
-shot.
+The spoken lines of the later shot, and a sound cue placed at it, also keep their
+time in the film. When the cut moves past the cue, the cue is then listed under
+the shot that now plays at that time. Moving, adding or removing a whole shot
+still moves its lines and cues with it.
 
 To keep just the frames a shot plays, preview a saved clip, drag the highlighted
 source window and click **Trim to new take** beside the cut times. The new clip
@@ -845,6 +846,36 @@ If it cannot speak here, the character's catalog voice is used and the page says
 so. A voice chosen in the film always wins; **Use Casting voice** clears it.
 Changing the cast voice marks the voice lines of speakers who use it out of date.
 
+## When a line starts
+
+The first spoken line of a shot starts with the shot, and each one after it
+follows the line before. To start a line at another moment, open **Soundtrack →
+Voice lines → Lines** and type its **Starts**, in seconds from the start of its
+shot. A negative number starts it before its shot, over the shot before. Empty the
+field to take the start away. It saves by itself and **Undo** reverses it.
+
+PortOS keeps the start in the script, in brackets under the speaker:
+
+```text
+ANNA
+(at +1.5s)
+It is time.
+```
+
+It is never spoken, put in subtitles or sent in a shot's prompt. A line that
+would start before the film starts at 0.
+
+Lines keep their time in the film when you merge shots, move a cut or apply a
+coverage plan: PortOS writes or changes the start of the lines in the shot whose
+start moved. The voice lines then stay current and need no new render. A change of
+**Shot length** that moves the later shots moves their lines too, and like any
+change of the film's length it puts the voice lines out of date.
+
+Voice lines rendered by an older PortOS stay current until you merge shots or move
+a cut. Render them once more then, and later edits keep them current. An older
+PortOS that opens the film ignores the starts when it renders voice lines, and
+calls voice lines rendered here out of date.
+
 ## Recorded voices and subtitles
 
 Tick **Recorded, don't speak** under a speaker you record yourself, or voice with
@@ -854,9 +885,11 @@ the film cannot speak such a speaker and says the voice is not installed.
 
 **Subtitles (.srt)** in the Shots panel covers every spoken line in the script.
 A line is timed from the rendered Dialogue track, else from the take that speaks
-it, else from a voiceover cue on its shot, else from the shot itself, and the page
-says how many lines use the shot. A cue that names no line is matched one per line
-in order; any other number of cues is one span the lines share by length. A long line is split into subtitles of at most two rows.
+it, else from a voiceover cue on its shot, else from its own start and the shot
+itself, and the page says how many lines use the shot. A cue that names no line is
+matched one per line in order; any other number of cues is one span the lines share
+by length. Lines with a start of their own are matched with the cues from there on.
+A long line is split into subtitles of at most two rows.
 
 ## Speak a line again
 
