@@ -207,6 +207,13 @@ describe.skipIf(!ffmpeg)('Video Timeline render with cut effects through real ff
   const [white, gray, black] = [255, 126, 0].map((level) => () => level);
   const D = { cutEffect: DISSOLVE };
   const still = (name, extra = {}) => ({ type: 'still', name, duration: 2, fadeInSec: 0, fadeOutSec: 0, ...extra });
+  const expectEvenBlend = (luma, cut, outgoing, incoming) => {
+    for (let n = -14; n < 14; n++) {
+      // The next shot's share grows from nothing to half at the cut, and to all of it.
+      const share = Math.min(1, Math.max(0, (n + 12) / 24));
+      expect(Math.abs(luma[cut + n] - (outgoing(n) * (1 - share) + incoming(n) * share)), `frame ${n} from the cut`).toBeLessThan(4);
+    }
+  };
   // Each side's level on its own picture, by frame from the cut: `outgoing` past its end and `incoming` before its start are what the dissolve adds.
   it.each([
     ['footage on both sides', [seg('ramp', 0, 2, D), seg('ramp', 1, 2)], (n) => ramp(48 + n), (n) => ramp(24 + n)],
@@ -226,12 +233,22 @@ describe.skipIf(!ffmpeg)('Video Timeline render with cut effects through real ff
   ])('dissolves %s as an even blend, half its length on each side of the cut', (_name, segments, outgoing, incoming) => {
     const { luma, notes } = lumaPerFrame(segments);
     expect(notes).toEqual([]);
-    const cut = Math.round(segments[0].duration * FPS);
-    for (let n = -14; n < 14; n++) {
-      // The next shot's share grows from nothing to half at the cut, and to all of it.
-      const share = Math.min(1, Math.max(0, (n + 12) / 24));
-      expect(Math.abs(luma[cut + n] - (outgoing(n) * (1 - share) + incoming(n) * share)), `frame ${n} from the cut`).toBeLessThan(4);
-    }
+    expectEvenBlend(luma, Math.round(segments[0].duration * FPS), outgoing, incoming);
+  });
+
+  const IRIS = { wipeOut: { style: 'iris', lengthSec: 0.25 } };
+  it.each([
+    ['wipes in and dissolves out', [still('white', IRIS), seg('ramp', 0, 2, D), still('gray')],
+      { cut: 96, outgoing: (n) => ramp(48 + n), incoming: gray }, { cut: 48, under: 255, over: ramp(1) }],
+    ['dissolves in and wipes out', [still('white', D), seg('ramp', 0.5, 2.5, IRIS), still('gray')],
+      { cut: 48, outgoing: white, incoming: (n) => ramp(12 + n) }, { cut: 96, under: ramp(59), over: 126 }],
+  ])('draws both effects on a shot that %s', (_name, segments, dissolve, wipe) => {
+    const { luma, notes, sample } = lumaPerFrame(segments);
+    expect(notes).toEqual([]);
+    expectEvenBlend(luma, dissolve.cut, dissolve.outgoing, dissolve.incoming);
+    // One frame in, the iris is open at the middle of the picture and not yet at its top edge.
+    expect(Math.abs(sample(wipe.cut + 1, H / 2) - wipe.over)).toBeLessThan(8);
+    expect(Math.abs(sample(wipe.cut + 1, 1) - wipe.under)).toBeLessThan(8);
   });
 
   // Shot lengths off the whole second put each cut on a time that six decimals cannot write, a different one at every rate.
