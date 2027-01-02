@@ -248,6 +248,21 @@ describe('completeAgentRun lifecycle ledger', () => {
     }));
   });
 
+  it('marks an accepted wait on the record without recording a failure for it', async () => {
+    vi.resetModules();
+    const atomicWrite = vi.fn();
+    vi.doMock('../../lib/fileUtils.js', async importOriginal => ({ ...(await importOriginal()), atomicWrite,
+      readJSONFile: vi.fn().mockResolvedValue({ id: 'run-waiting', endTime: null }),
+    }));
+    const { completeAgentRun } = await import('./agentRunTracking.js');
+    await completeAgentRun('run-waiting', 'Checks pending', 1, 100, { category: 'orphaned', message: 'Orphaned' },
+      false, { executionSuccess: false, taskOutcome: null, outcome: 'waiting' });
+    const saved = atomicWrite.mock.calls.find(([path]) => path.endsWith('metadata.json'))[1];
+    expect(saved).toMatchObject({ outcome: 'waiting', success: false });
+    expect(saved).not.toHaveProperty('error');
+    expect(saved).not.toHaveProperty('errorCategory');
+  });
+
   it('keeps a policy interruption independent of exit code and commit rescue', async () => {
     vi.resetModules();
     const atomicWrite = vi.fn();

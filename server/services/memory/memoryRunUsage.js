@@ -45,6 +45,7 @@ export async function findRecentRunsUsingMemory(memoryId, { scanLimit = DEFAULT_
       taskId: meta.taskId ?? null,
       startTime: meta.startTime ?? null,
       success: meta.success ?? null,
+      outcome: meta.outcome ?? null,
       version: hit.version ?? null,
       relevance: hit.relevance ?? null,
     });

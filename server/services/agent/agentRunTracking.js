@@ -154,6 +154,9 @@ export async function completeAgentRun(runId, output, exitCode, duration, errorA
   if (successOverride === false || refused) success = false;
 
   metadata.success = success;
+  // An accepted external wait has no verdict yet: mark it and record no failure.
+  const waiting = delivery?.outcome === 'waiting' && !refused;
+  if (waiting) metadata.outcome = 'waiting';
   if (delivery) {
     metadata.executionSuccess = delivery.executionSuccess;
     metadata.taskOutcome = delivery.taskOutcome;
@@ -163,7 +166,7 @@ export async function completeAgentRun(runId, output, exitCode, duration, errorA
   // Store error details - extract from output if no analysis provided. A clean
   // exit that was overridden to failure (#3358) also needs its diagnostic
   // recorded, or the run reads `success: false` with nothing saying why.
-  if (exitCode !== 0 || !success) {
+  if (!waiting && (exitCode !== 0 || !success)) {
     const errorInfo = errorAnalysis || extractErrorFromOutput(output, exitCode);
     metadata.error = errorInfo.message || `Process exited with code ${exitCode}`;
     metadata.errorDetails = errorInfo.details || metadata.error;

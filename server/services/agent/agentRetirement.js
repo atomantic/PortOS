@@ -182,7 +182,8 @@ async function recordRetiredAgent(state, { exitCode, duration, errorMessage, age
       await recoveredRunOutput(agent, isPrivateSecurity),
       exitCode, duration, errorAnalysis,
       effectiveSuccess ? null : false,
-      { executionSuccess, taskOutcome },
+      { executionSuccess, taskOutcome,
+        ...(isAcceptedGithubCiWait(state.recoveryUpdate || task, agent.id) ? { outcome: 'waiting' } : {}) },
     );
   }
   const recoveryUpdate = await persistRecoveredTaskUpdate({ task, agent, recoveryUpdate: state.recoveryUpdate });

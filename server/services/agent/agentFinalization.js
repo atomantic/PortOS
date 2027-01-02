@@ -322,7 +322,7 @@ export async function recordCompletionArtifacts(ctx, forgeOutcome, settlement) {
       duration,
       deliveryVerdict.errorAnalysis,
       deliverySuccess ? null : false,
-      { executionSuccess, taskOutcome },
+      { executionSuccess, taskOutcome, ...(githubCiWait ? { outcome: 'waiting' } : {}) },
     );
   }
 
