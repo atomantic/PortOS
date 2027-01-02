@@ -193,7 +193,8 @@ function DurationField({ seconds, disabled, onCommit }) {
   );
 }
 
-export default function FilmScriptEditor({ body, plan, shotId, onChange, onSave, onSelect, onRehearse, disabled, dirty, saving, editShotId }) {
+/** `playheadShotId` is read once, on opening: the script must not move as the film plays. A picked shot (`shotId`, `choice`) moves it. */
+export default function FilmScriptEditor({ body, plan, shotId, playheadShotId = null, choice = null, onChange, onSave, onSelect, onRehearse, disabled, dirty, saving, editShotId }) {
   const [editing, setEditing] = useState(() => {
     if (!plan.scenes.length || plan.issues.length) return {};
     const requested = plan.scenes.find(item => item.sceneId === editShotId);
@@ -211,7 +212,15 @@ export default function FilmScriptEditor({ body, plan, shotId, onChange, onSave,
     // A textarea's value holds LF only, so the offset is counted the same way.
     revealCaret(textRef.current, body.slice(0, target.markerStart).replace(/\r\n/g, '\n').length);
   });
-  const selected = plan.scenes.find((shot) => shot.sceneId === shotId) || plan.scenes[0];
+  const [position, setPosition] = useState(() => editShotId ?? playheadShotId ?? shotId);
+  const [picked, setPicked] = useState({ shotId, choice });
+  if (picked.shotId !== shotId || picked.choice !== choice) {
+    setPicked({ shotId, choice });
+    setPosition(picked.choice !== choice ? choice.id : shotId);
+  }
+  const selected = plan.scenes.find((shot) => shot.sceneId === position) || plan.scenes[0];
+  // A pick in the script itself moves it even when that shot is already the one in the address.
+  const pick = (id) => { setPosition(id); onSelect(id); };
   const ready = plan.scenes.length > 0 && !plan.issues.length;
   useEffect(() => {
     if (!editing) current.current?.scrollIntoView?.({ block: 'nearest' });
@@ -273,7 +282,7 @@ export default function FilmScriptEditor({ body, plan, shotId, onChange, onSave,
               id="script-shot"
               className="min-h-7 min-w-0 max-w-52 rounded border border-port-border bg-port-bg px-2 text-xs pointer-coarse:min-h-11"
               value={selected?.sceneId ?? ''}
-              onChange={(event) => onSelect(event.target.value)}
+              onChange={(event) => pick(event.target.value)}
             >
               {plan.scenes.map((item) => (
                 <option key={item.sceneId} value={item.sceneId}>
@@ -281,7 +290,7 @@ export default function FilmScriptEditor({ body, plan, shotId, onChange, onSave,
                 </option>
               ))}
             </select>
-            <button ref={editRef} type="button" className="port-studio-btn" disabled={disabled} onClick={() => editFullText(shotId)}>
+            <button ref={editRef} type="button" className="port-studio-btn" disabled={disabled} onClick={() => editFullText(selected?.sceneId)}>
               Edit full text
             </button>
           </div>
@@ -356,7 +365,7 @@ export default function FilmScriptEditor({ body, plan, shotId, onChange, onSave,
                         className="port-studio-btn"
                         aria-label={`Edit shot ${item.sceneId}`}
                         disabled={disabled}
-                        onClick={() => { onSelect(item.sceneId); setEditing(excerpt(body, item, plan.scenes)); }}
+                        onClick={() => { pick(item.sceneId); setEditing(excerpt(body, item, plan.scenes)); }}
                       >
                         Edit
                       </button>

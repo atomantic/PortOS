@@ -170,6 +170,23 @@ describe('FilmSoundtrackPanel (#24896)', () => {
       expect(soundtrack.bind).toHaveBeenCalledWith('effects', 'hit.wav', 'Hit', { anchorShotId: 'b' });
     });
 
+    it('keeps the shot an open chooser or picker named when the playhead moves on (#28728)', async () => {
+      listMusicLibrary.mockResolvedValueOnce({ tracks: [{ filename: 'hit.wav', title: 'Hit' }] });
+      const soundtrack = make({ tracks: [], canAddCue: true });
+      const { rerender } = render(cueUi(soundtrack, 'b'));
+      const select = screen.getByLabelText('Cue from audio library at shot b');
+      fireEvent.pointerDown(select);
+      await waitFor(() => expect(within(select).getByRole('option', { name: 'Hit' })).toBeTruthy());
+      rerender(cueUi(soundtrack, 'a'));
+      fireEvent.change(select, { target: { value: 'hit.wav' } });
+      expect(soundtrack.bind).toHaveBeenCalledWith('score', 'hit.wav', 'Hit', { anchorShotId: 'b' });
+
+      fireEvent.click(screen.getByRole('button', { name: 'New cue from another source' }));
+      expect(screen.getByRole('region', { name: /new score cue at shot a/ })).toBeTruthy();
+      rerender(cueUi(soundtrack, 'b'));
+      expect(screen.getByRole('region', { name: /new score cue at shot a/ })).toBeTruthy();
+    });
+
     it('lists a cue under its shot with its own start, length and remove, keyed by id', () => {
       const soundtrack = make({ tracks: [cue], canAddCue: true });
       render(cueUi(soundtrack));

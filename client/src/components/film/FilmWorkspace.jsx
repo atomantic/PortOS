@@ -183,6 +183,8 @@ export default function FilmWorkspace({
   const bodyRef = useRef(body);
   bodyRef.current = body;
   const [effectsEl, setEffectsEl] = useState(null);
+  // A new object for each pick, so picking the shot already in the address still moves the Script editor.
+  const [chosenShot, setChosenShot] = useState(null);
   const [stageLookOn, setStageLookOn] = useState(true);
   const [stage3d, setStage3d] = useState(false);
   const [orbit, setOrbit] = useState(false);
@@ -403,6 +405,7 @@ export default function FilmWorkspace({
 
   const select = useCallback((next, options) => {
     playback.preview(next.startSec);
+    setChosenShot({ id: next.sceneId });
     open(next.sceneId, options);
   }, [playback.preview, open]);
   const shotCamera = useMemo(
@@ -983,6 +986,8 @@ export default function FilmWorkspace({
           saving={saving}
           plan={plan}
           shotId={shotId}
+          playheadShotId={currentShotId}
+          choice={chosenShot}
           onSelect={script}
           onRehearse={open}
           disabled={disabled}
@@ -1072,7 +1077,7 @@ export default function FilmWorkspace({
       title: 'Soundtrack',
       icon: Music,
       badge: soundtrack.tracks.length || null,
-      content: <FilmSoundtrackPanel soundtrack={soundtrack} follow={follow} missing={missingTracks} shots={plan.scenes} shotId={shotId} generationShotId={currentShotId ?? shotId} speakers={speakers} castVoices={castVoices} castStatus={promptCast.status} scriptDirty={dirty} cueScriptDirty={dirty || saving || disabled} workId={workId} title={title} draft={drafts.find(item => item.id === activeDraftId)} finishing={finishing} auditioning={!!activeAudition?.candidateId} auditioningFile={activeAudition?.file ?? null} brokenFiles={playback.trackErrors} onAuditionTake={auditionTake} auditionError={!!playback.trackErrors[candidate?.filename]} onAudition={startAudition} onStopAudition={stopAudition} voiceStale={voiceStatus === 'stale'} onLengthenShot={lengthenShot} onLineStart={disabled ? null : setLineStart} />,
+      content: <FilmSoundtrackPanel soundtrack={soundtrack} follow={follow} missing={missingTracks} shots={plan.scenes} shotId={currentShotId ?? shotId} speakers={speakers} castVoices={castVoices} castStatus={promptCast.status} scriptDirty={dirty} cueScriptDirty={dirty || saving || disabled} workId={workId} title={title} draft={drafts.find(item => item.id === activeDraftId)} finishing={finishing} auditioning={!!activeAudition?.candidateId} auditioningFile={activeAudition?.file ?? null} brokenFiles={playback.trackErrors} onAuditionTake={auditionTake} auditionError={!!playback.trackErrors[candidate?.filename]} onAudition={startAudition} onStopAudition={stopAudition} voiceStale={voiceStatus === 'stale'} onLengthenShot={lengthenShot} onLineStart={disabled ? null : setLineStart} />,
     },
     {
       id: 'guide',
