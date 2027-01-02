@@ -1,7 +1,7 @@
 // A script save can reach the server while its answer never reaches the page. These follow such a save, and the failures
 // that must stay failures, against a stand-in for the server's stored draft that refuses a stale base.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, waitFor } from '@testing-library/react';
 import { draft, editShot, openFilm, saveScript, saveScriptButton, settleFilm, slotsSaved } from '../test/filmPageMocks.jsx';
 import { getWritersRoomWork, saveWritersRoomDraft } from '../services/apiWritersRoom.js';
 import { saveWritersRoomFinishing } from '../services/apiFilm.js';
