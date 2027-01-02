@@ -63,6 +63,14 @@ humanoid avatar at each instance's blocking marks. Use **Attach to Cast** in the
 Humanoid Avatar editor to make the model available to the Stage. Cast without a
 supported avatar still appear as capsule figures.
 
+To move a shot, drag it on the Timeline or use the **Move** buttons. It can
+move anywhere in its chapter. A shot that moves into another scene takes a copy of
+its own scene heading, so its place and prompts do not change. When shots of the
+scene it cut into follow, that heading is written again after it. Moving the shot
+back removes the extra headings. A heading with no text left under it is removed.
+A shot cannot move into another chapter, and both shots need a scene heading to
+move between scenes. **Undo** reverses the move in one step.
+
 To split a shot, move the playhead to the new cut and press the scissors on the
 Timeline toolbar. The second half takes the fade out, the effect on the cut, the
 end frame, and the text and glitches that come after the cut. Both halves keep

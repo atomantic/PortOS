@@ -124,6 +124,19 @@ it('compresses through HTTP, verifies bytes, serves the gzip, and preserves old 
   expect((await storage.previewAgentStorage({ action: 'compress' })).totals.eligibleRuns).toBe(0);
 });
 
+it('leaves a handoff and a run waiting for GitHub CI out of both the successful and unsuccessful filters', async () => {
+  for (const [id, result] of [['agent-waiting', { success: false, awaitingGithubCi: true }],
+    ['agent-handoff', { success: false, resumed: true }], ['agent-failed', { success: false }]]) {
+    const path = join(await seed(id), 'metadata.json');
+    await writeFile(path, JSON.stringify({ ...JSON.parse(await readFile(path, 'utf8')), result }));
+  }
+  const eligible = async outcome => (await storage.previewAgentStorage({ outcome })).totals.eligibleRuns;
+
+  expect(await eligible('failure')).toBe(1);
+  expect(await eligible('success')).toBe(0);
+  expect(await eligible('all')).toBe(3);
+});
+
 it('keeps interactive preview totals and ordered pages exact across batches while serializing live references once', async () => {
   await Promise.all(Array.from({ length: 18 }, (_, index) => seed(`agent-${String(index).padStart(2, '0')}`)));
   await seed('agent-other', { model: 'other-model' });

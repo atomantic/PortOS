@@ -15,6 +15,7 @@
 import { asArray } from '../../lib/arrayUtils.js';
 import { median } from '../../lib/borderKey.js';
 import { isAgentFeedbackTarget } from '../../lib/cos/cosAgentFeedback.js';
+import { isAwaitingGithubCi } from '../../lib/agent/agentOutcome.js';
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
@@ -68,14 +69,15 @@ export function summarizeOutputItems(items, now = new Date()) {
 }
 
 /**
- * Completed user-task CoS runs and how many of them succeeded. A handoff has no
- * outcome of its own, so only its continuation counts. Live state is freshest.
+ * Completed user-task CoS runs and how many of them succeeded. A handoff, or a run
+ * waiting for GitHub CI, has no outcome of its own, so only its continuation counts.
+ * Live state is freshest.
  */
 export function summarizeCosAgentRuns({ archived = [], live = [], now = new Date() }) {
   const byId = new Map();
   for (const run of asArray(archived)) if (run?.id) byId.set(run.id, run);
   for (const agent of asArray(live)) {
-    if (!agent?.id || !isAgentFeedbackTarget(agent)) continue;
+    if (!agent?.id || !isAgentFeedbackTarget(agent) || isAwaitingGithubCi(agent)) continue;
     byId.set(agent.id, { id: agent.id, completedAt: agent.completedAt, succeeded: agent.result?.success === true });
   }
   const items = [...byId.values()].map((run) => ({ producedAt: run.completedAt, succeeded: run.succeeded }));
