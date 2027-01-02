@@ -14,6 +14,8 @@ import { isFalsyMeta, isTruthyMeta } from './metadataFlags.js';
  * back would leave it in review forever). Lives in `lib/` because both the prompt builder (agent merges) and worktree cleanup (a follow-up agent merges) need it; one consulting half would split-brain.
  */
 
+export const CONTRIBUTION_MODES = Object.freeze(['origin', 'collaborator', 'upstream']);
+
 export const PR_COMPLETIONS = Object.freeze({
   REVIEW_THEN_MERGE: 'review-then-merge',
   MERGE_ON_GREEN: 'merge-on-green',
@@ -40,12 +42,32 @@ export const DEFAULT_PR_COMPLETION = PR_COMPLETIONS.REVIEW_THEN_MERGE;
 
 export function resolveAppPrCompletion(app, metadata = {}) {
   if (PR_COMPLETION_SET.has(app?.defaultPrCompletion)) return app.defaultPrCompletion;
+  if (app?.contributionMode === 'collaborator' || app?.contributionMode === 'upstream') return PR_COMPLETIONS.LEAVE_OPEN;
   // An explicit legacy review toggle keeps its behavior; only missing settings get the new default.
   if ([true, false, 'true', 'false'].includes(metadata?.reviewLoop)) return resolvePrCompletion(metadata);
   // PortOS runs every test on its own `main`, and automatic updates install only a commit that passed there,
   // so a claim on it does not hold its PR for the reviewers.
   if (app?.id === PORTOS_APP_ID && hasClaimFlowContract({ metadata })) return PR_COMPLETIONS.MERGE_THEN_REVIEW;
   return DEFAULT_PR_COMPLETION;
+}
+
+const isNonMergingCompletion = (policy) => policy === PR_COMPLETIONS.LEAVE_OPEN || policy === PR_COMPLETIONS.DRAFT;
+
+/**
+ * Resolve a scheduled or claim task's PR completion policy while honoring a
+ * non-merging app default (`leave-open` / `draft`, or collaborator default)
+ * as a ceiling over a global schedule's merging default (such as `claim-issue`'s
+ * global `merge-on-green`). An explicit per-app task override or per-run choice
+ * (`explicitOverride: true`) still wins.
+ */
+export function resolveEffectiveTaskPrCompletion(app, { taskPrCompletion, explicitOverride = false, metadata = {} } = {}) {
+  const validTaskPolicy = PR_COMPLETION_SET.has(taskPrCompletion) ? taskPrCompletion : null;
+  if (explicitOverride && validTaskPolicy) return validTaskPolicy;
+  const appDefault = resolveAppPrCompletion(app, metadata);
+  if (isNonMergingCompletion(appDefault)) {
+    return validTaskPolicy === PR_COMPLETIONS.DRAFT ? PR_COMPLETIONS.DRAFT : appDefault;
+  }
+  return validTaskPolicy ?? appDefault;
 }
 
 /** Whether an agent that merges its own PR should enable GitHub native auto-merge once review passes. Task choice wins, then the app's `useAutoMerge`; unset defaults ON only for PortOS itself. */

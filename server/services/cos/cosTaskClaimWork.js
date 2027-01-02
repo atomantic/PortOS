@@ -21,7 +21,7 @@
 import { sanitizeTaskMetadata, reviewerConfigMetadata } from '../../lib/cos/cosTaskMetadata.js';
 import { resolveClaimReviewerConfig, hasReviewerOverride } from '../../lib/reviewerConfig.js';
 import { applyAppPlaceholders } from '../../lib/appPromptPlaceholders.js';
-import { claimReviewTiming, prStaysOpen, resolveAppPrCompletion } from '../../lib/prDisposition.js';
+import { claimReviewTiming, prStaysOpen, resolveEffectiveTaskPrCompletion } from '../../lib/prDisposition.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { getAppTaskTypeOverrides } from '../apps.js';
 import { getCodeReviewDefaults } from '../codeReview.js';
@@ -119,7 +119,11 @@ function claimReviewersFrom(metadata, codeReviewDefaults, explicit = {}, provide
 }
 
 /** The policy a claim on `app` runs under when its launch names none. Every task built here is a claim, whatever its stored settings say. */
-const claimPrCompletion = (app, metadata) => metadata?.prCompletion ?? resolveAppPrCompletion(app, { ...metadata, claimFlow: true });
+const claimPrCompletion = (app, metadata, appOverrideMetadata) => resolveEffectiveTaskPrCompletion(app, {
+  taskPrCompletion: metadata?.prCompletion,
+  explicitOverride: Boolean(appOverrideMetadata?.prCompletion),
+  metadata: { ...metadata, claimFlow: true },
+});
 
 /**
  * What a `/do:next` claim would resolve for `app` right now, without queuing one:
@@ -132,14 +136,14 @@ const claimPrCompletion = (app, metadata) => metadata?.prCompletion ?? resolveAp
  */
 export async function resolveAppClaimReviewers(app) {
   // Independent reads — the resolver needs both, but neither depends on the other.
-  const [{ metadata }, codeReviewDefaults, providers] = await Promise.all([
+  const [{ metadata, appOverrideMetadata }, codeReviewDefaults, providers] = await Promise.all([
     resolveClaimWorkMetadata(app),
     // A settings read failure means "no configured defaults", never a failed
     // lookup: the task metadata layer wins over them anyway.
     getCodeReviewDefaults().catch(() => null),
     Promise.resolve().then(() => listProviders()).catch(() => [])
   ]);
-  const prCompletion = claimPrCompletion(app, metadata);
+  const prCompletion = claimPrCompletion(app, metadata, appOverrideMetadata);
   return {
     ...claimReviewersFrom(metadata, codeReviewDefaults, { prCompletion }, providers),
     prCompletion,
@@ -209,7 +213,7 @@ export async function buildClaimWorkTask(app, {
   ]);
   const promptTaskType = trackerToClaimTaskType(wt.resolved) || 'plan-task';
   const targetRef = normalizeWorkItemRef(target);
-  const effectivePrCompletion = prCompletion ?? claimPrCompletion(app, metadata);
+  const effectivePrCompletion = prCompletion ?? claimPrCompletion(app, metadata, appOverrideMetadata);
   // A verified non-epic issue gets its claim checkout from PortOS at spawn, so
   // its prompt starts inside it (#15517). An epic ships a child under the
   // child's own branch, so it keeps the agent-cut checkout.

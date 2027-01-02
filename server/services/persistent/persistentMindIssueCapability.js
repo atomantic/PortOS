@@ -272,7 +272,8 @@ export async function filePersistentMindIssue(args) {
   }
 
   const profile = normalizePersistentMindProfile(root.config?.persistentMindProfile);
-  const labels = app.contributionMode === 'upstream' ? [] : [
+  const skipLabelCreation = app.contributionMode === 'upstream' || app.contributionMode === 'collaborator';
+  const labels = skipLabelCreation ? [] : [
     PERSISTENT_MIND_ISSUE_LABEL,
     ...forgeIssueLabels({
       cli,
@@ -284,12 +285,15 @@ export async function filePersistentMindIssue(args) {
     }),
     ...(args.labels || []).filter(name => Object.hasOwn(PERSISTENT_MIND_ISSUE_CATEGORY_LABELS, name)),
   ].filter((name, index, all) => all.indexOf(name) === index);
+  const existingLabels = app.contributionMode !== 'upstream' && Array.isArray(app.issueFilingLabels)
+    ? app.issueFilingLabels : [];
 
   const created = await fileForgeIssue({
     cli, title: args.title, body: args.body, repoPath: app.repoPath,
     ...(execOptions ? { cwd: execOptions.cwd, env: execOptions.env } : {}),
     repo: cli === 'glab' ? null : app.repoSpec,
     labels: labels.map((name) => labelSpec(name, cli)).filter(Boolean),
+    existingLabels,
   });
   if (!created.ok) return created;
   return {
