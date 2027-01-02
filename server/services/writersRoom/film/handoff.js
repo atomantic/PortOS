@@ -55,7 +55,7 @@ async function takeFrame(shot, take, finishing, edge, flip) {
   };
 }
 
-const activeFinishing =(manifest) => manifest.drafts?.find(draft => draft.id === manifest.activeDraftVersionId)?.finishing;
+const activeFinishing = (manifest) => manifest.drafts?.find(draft => draft.id === manifest.activeDraftVersionId)?.finishing;
 
 const mirrorDiffers = (finishing, neighbour, shotId) =>
   (finishing?.shots?.[neighbour.sceneId]?.mirror === true) !== (finishing?.shots?.[shotId]?.mirror === true);

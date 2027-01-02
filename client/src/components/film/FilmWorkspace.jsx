@@ -61,7 +61,7 @@ import { isFilmInspectorSection } from './filmDockLayout.js';
 import { filmShotActions } from './filmShotActions.js';
 import { FilmGuidePanel, FilmStagePanel } from './FilmStagePanel.jsx';
 import { shotChoices, shotPosters } from './filmTakes.js';
-import { approveFilmTake, followShotsTrack, hasUsableFilmClip, stableFilmShotIds, filmScript, filmSpeakers, filmSrt, filmVoiceLinesStatus, filmVoiceSource, insertFilmNote, insertFilmShotAfter, insertFilmTake, promoteFilmShot, rejectFilmTakes, setFilmTakeNote, lengthenFilmShot, mergeFilmShot, removeFilmShot, moveFilmShotCut, moveFilmTakeFirst, removeFilmNote, removeFilmTake, reorderFilmShot, resolveSoundtrackCues, selectTrackTake, setFilmStartStill, setFilmTakeReview, soundtrackTrackKey, splitFilmShot } from '../../lib/filmScript.js';
+import { approveFilmTake, filmDefaultTake, followShotsTrack, hasUsableFilmClip, stableFilmShotIds, filmScript, filmSpeakers, filmSrt, filmVoiceLinesStatus, filmVoiceSource, insertFilmNote, insertFilmShotAfter, insertFilmTake, promoteFilmShot, rejectFilmTakes, setFilmTakeNote, lengthenFilmShot, mergeFilmShot, removeFilmShot, moveFilmShotCut, moveFilmTakeFirst, removeFilmNote, removeFilmTake, reorderFilmShot, resolveSoundtrackCues, selectTrackTake, setFilmStartStill, setFilmTakeReview, soundtrackTrackKey, splitFilmShot } from '../../lib/filmScript.js';
 import { filmOpenScriptRecoveryAction, toastFilmRecoveryError } from './filmRecoveryToast.jsx';
 import { staleShotFinishingIds } from '../../../../server/lib/film/shotFinishing.js';
 import { takeRepairNeighbors } from '../../../../server/lib/film/takeRepair/takeRepairPin.js';
@@ -607,7 +607,7 @@ export default function FilmWorkspace({
     onChange(next, 'Add storyboard take');
     toast.success('Take added to the script.');
   };
-  // The previous shot's last frame, extracted by the server from its saved clip, becomes a still take of the open shot.
+  // The last picture the cut shows of the previous shot (a still, or a clip frame the server extracts) becomes a still take of the open shot.
   const startFromPrevious = async () => {
     if (!shot || handingOff || disabled) return;
     const { sceneId } = shot;
@@ -969,10 +969,12 @@ export default function FilmWorkspace({
     onPromoteShot: canPromote ? promoteShot : null, onOpenScript: openShotInScript });
   const startFromPreviousBlock = useMemo(() => {
     const at = filmProject.scenes.findIndex((scene) => scene.sceneId === shot?.sceneId);
-    if (at < 1) return 'This is the first shot: there is no previous clip to start from.';
+    if (at < 1) return 'This is the first shot: there is no previous shot to start from.';
+    // Same refusals as the server's createFilmHandoffFrame.
     const previous = filmProject.scenes[at - 1];
-    if (!hasUsableFilmClip(previous)) return `Shot ${previous.sceneId} has no clip yet. Render or keep its clip first.`;
-    return dirty ? 'Save the script first: the frame comes from the saved previous clip.' : null;
+    if (previous.creditsCard) return `Shot ${previous.sceneId} is a credits card, so it has no frame to start from.`;
+    if (!filmDefaultTake(previous)) return `Shot ${previous.sceneId} has no usable take yet. Render or attach one first.`;
+    return dirty ? 'Save the script first: the frame comes from the saved previous shot.' : null;
   }, [filmProject.scenes, shot?.sceneId, dirty]);
   const blockedShots = useMemo(() => new Set([...stableIds].filter((id) => Object.hasOwn(previz.previz.shots, id))), [previz.previz, stableIds]);
   const setNotes = useMemo(() => Object.fromEntries([...blockedShots].map((id) => [id, filmPrevizSet(previz.previz.shots[id], catalog)])), [previz.previz, blockedShots, catalog]);
