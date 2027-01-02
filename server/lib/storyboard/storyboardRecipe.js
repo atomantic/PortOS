@@ -49,7 +49,10 @@ export const RECIPE_LIMITS = Object.freeze({
   nodes: 24,
   title: 80,
   text: 8000,
+  // References one reference list holds, and the most one frame sends.
   images: 12,
+  // References a run can leave out: the added, board and linked lists together.
+  skippedRefs: 150,
   frames: 4,
   sentPrompt: 24000,
   additions: 12,
@@ -182,6 +185,16 @@ function imageList(value, max = RECIPE_LIMITS.images) {
     if (out.length >= max) break;
   }
   return out;
+}
+
+// Why a run left a reference out: the image model's limit, or a file that is gone.
+const SKIPPED_REF_REASONS = new Set(['limit', 'missing']);
+
+function skippedRefList(value) {
+  const reasons = new Map((Array.isArray(value) ? value : []).map((item) => [item?.image, item?.reason]));
+  return imageList(value, RECIPE_LIMITS.skippedRefs)
+    .map((ref) => ({ ...ref, reason: reasons.get(ref.image) }))
+    .filter((ref) => SKIPPED_REF_REASONS.has(ref.reason));
 }
 
 function sanitizeSettings(type, raw = {}) {
@@ -377,13 +390,16 @@ export const settledImageFrameCount = (state) => Math.max(state.completedJobIds?
 
 const EMPTY_NODE_STATE = Object.freeze({
   text: '', status: 'idle', error: '', sentPrompt: '', promptAdditions: [], providerId: '', model: '',
-  runId: '', frameCount: 0, jobIds: [], completedJobIds: [], failedJobIds: [], takeIds: [], excludedRefs: [], extraRefs: [], sentRefs: [], selectOnLand: false, runAt: null,
+  runId: '', frameCount: 0, jobIds: [], completedJobIds: [], failedJobIds: [], takeIds: [], excludedRefs: [], extraRefs: [], sentRefs: [], skippedRefs: [], selectOnLand: false, runAt: null,
 });
 
 /**
  * The value flowing out of a node for one panel: text for text-kind outputs,
  * an image list for references, take ids for an image node.
  * `linkedRefs` are the panel's catalog images the server resolved.
+ * References come in the order a model keeps them: the pictures added for this
+ * panel, then the board's own, then the linked ones. The list is whole, so the
+ * run can name each one its model's limit leaves out.
  */
 function nodeOutputValue(recipe, node, { beat, panel, linkedRefs = [] } = {}) {
   if (!node) return null;
@@ -394,7 +410,7 @@ function nodeOutputValue(recipe, node, { beat, panel, linkedRefs = [] } = {}) {
   if (node.type === 'references') {
     const excluded = new Set(state.excludedRefs);
     const linked = node.settings?.linked ? linkedRefs.filter((ref) => !excluded.has(ref.image)) : [];
-    return imageList([...(node.images || []), ...linked, ...state.extraRefs], RECIPE_LIMITS.images);
+    return imageList([...state.extraRefs, ...(node.images || []), ...linked], Infinity);
   }
   if (node.type === 'image') return state.takeIds;
   return null;
@@ -459,6 +475,8 @@ function sanitizeNodeState(raw, takeIds) {
     extraRefs: imageList(raw.extraRefs),
     // The reference images an image run sent, beside its exact prompt.
     sentRefs: imageList(raw.sentRefs),
+    // The ones it left out, each with its reason.
+    skippedRefs: skippedRefList(raw.skippedRefs),
     // A redraw-all run selects its frame when it lands. Transient: a peer
     // that drops it only leaves the selection where it was.
     selectOnLand: raw.selectOnLand === true,

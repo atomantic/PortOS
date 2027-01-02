@@ -21,7 +21,7 @@ import {
   updateStoryboard,
 } from '../services/storyboards/index.js';
 import {
-  cancelMakeEmpty, correctPanel, drawPanel, getMakeEmptyPlan, getPanelMake, runPanelNode, startMakeEmpty, updatePanelNode, updateRecipe,
+  cancelMakeEmpty, correctPanel, drawPanel, getMakeEmptyPlan, getPanelMake, previewPanelNode, runPanelNode, startMakeEmpty, updatePanelNode, updateRecipe,
 } from '../services/storyboards/make.js';
 import { fitMusicVideoToStoryboard, groupStoryboardBySong, updateShotFromPanel, sendShotStillToPanel } from '../services/storyboards/fitMusicVideo.js';
 import { setMusicVideoShotSync, syncMusicVideoShots } from '../services/storyboards/syncMusicVideo.js';
@@ -193,6 +193,12 @@ router.get('/:id/panels/:panelId/make', asyncHandler(async (req, res) => {
 
 router.patch('/:id/panels/:panelId/make/:nodeId', asyncHandler(async (req, res) => {
   res.json(await updatePanelNode(req.params.id, req.params.panelId, req.params.nodeId, validateRequest(storyboardPanelNodeUpdateSchema, req.body ?? {})));
+}));
+
+// What an image node's next run would send: the exact prompt, and the references sent and left out. Nothing is queued.
+router.get('/:id/panels/:panelId/make/:nodeId/preview', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  res.json(await previewPanelNode(req.params.id, req.params.panelId, req.params.nodeId));
 }));
 
 // An LLM node answers when its run finishes; an image node answers once its
