@@ -50,7 +50,7 @@ export const PUBLISH_TARGETS = [
     target: 'substack', label: 'Substack', accountPlaceholder: 'name.substack.com',
     note: 'A native video draft with your title, subtitle and body, or an article with a YouTube embed. You review and publish in Substack',
   },
-  { target: 'substackNotes', label: 'Substack Notes', note: 'A short video or link to the full release in Notes. Opens Notes with the prepared caption and video file for manual attachment; verify your active profile and post there.' },
+  { target: 'substackNotes', label: 'Substack Notes', note: 'A standalone Note with a short video or link to the full release. Opens Notes with the prepared caption and video file for manual attachment; verify your active profile and post there.' },
   {
     // `accountPlaceholder` marks an account that is a name, not an @handle.
     target: 'distrokid', label: 'DistroKid', accountPlaceholder: 'Artist name',

@@ -5,7 +5,7 @@
  * No row is created for a preview. An edit to the timeline never changes which master a draft names.
  */
 import { MUSIC_VIDEO_PUBLISH_TARGETS } from '../../lib/musicVideo/musicVideoValidation.js';
-import { includedPublishTargets, hasPublishReceipt } from '../../lib/musicVideo/musicVideoPublishExports.js';
+import { defaultMediaReleaseSkippedTargets, includedPublishTargets, hasPublishReceipt } from '../../lib/musicVideo/musicVideoPublishExports.js';
 import { getPublishPlatformsSnapshot } from '../musicVideo/publish/platforms.js';
 import { withReleaseWrite } from './releaseWrite.js';
 import { createRecordWriteQueue } from '../../lib/fileWriteQueue.js';
@@ -33,7 +33,7 @@ const renderMediaOf = entry => ({
 });
 const releaseId = item => `mp-${item.id}`;
 const isPrepared = row => !!row && row.unprepared !== true;
-const defaults = () => ({ publishKit: { skippedTargets: ['suno', 'sunoHook', 'distrokid'] } });
+const defaults = platforms => ({ publishKit: { skippedTargets: defaultMediaReleaseSkippedTargets(platforms) } });
 const sourceOf = (timeline, item) => ({
   kind: timeline.source?.kind === 'film' ? 'film' : 'timeline',
   timelineId: timeline.id,
@@ -62,7 +62,7 @@ async function renderFor(id, saved) {
 }
 
 // Source and duration come only from server-owned records. No filename or music-video project id from a request is trusted.
-function present(id, { timeline, entry }, saved) {
+function present(id, { timeline, entry }, saved, platforms) {
   // Without a timeline, only a saved row can open the render.
   if (saved ? !savedFor(saved.source, entry) : !timeline) throw unavailable();
   // Old rows are immutable provenance. Backfill only when the saved entry is
@@ -77,7 +77,7 @@ function present(id, { timeline, entry }, saved) {
   const aspectRatio = filmSourceAspect(entry.width, entry.height) === '4:3' ? '4:3'
     : entry.width && entry.width === entry.height ? '1:1' : entry.width < entry.height ? '9:16' : '16:9';
   return {
-    ...(isPrepared(saved) ? saved : { ...defaults(), archivedAt: saved?.archivedAt }), id, name: saved?.name ?? timeline.name,
+    ...(isPrepared(saved) ? saved : { ...defaults(platforms), unprepared: true, archivedAt: saved?.archivedAt }), id, name: saved?.name ?? timeline.name,
     source, renderHistoryId: entry.id, status: 'complete',
     audioAnalysis: { durationSec: renderMedia.durationSec }, treatment: { brief: { aspectRatio } },
     renderMedia,
@@ -96,7 +96,7 @@ export async function readRelease(id) {
   const { rows } = await query('SELECT data FROM media_releases WHERE id = $1', [id]);
   const saved = rows[0]?.data;
   try {
-    return versioned(present(id, await renderFor(id, saved), saved));
+    return versioned(present(id, await renderFor(id, saved), saved, isPrepared(saved) ? undefined : await getPublishPlatformsSnapshot()));
   } catch (error) {
     if (!isFilmRelease(saved?.source) || error.code !== 'RELEASE_NOT_FOUND') throw error;
     return versioned({ ...saved, id, sourceUnavailable: true, audioAnalysis: { durationSec: null }, renderMedia: null, treatment: { brief: {} } });
@@ -124,7 +124,7 @@ async function saveRelease(id, change, { historicalReceipt = false } = {}) {
     const { rows } = await client.query('SELECT data FROM media_releases WHERE id = $1 FOR UPDATE', [id]);
     const saved = rows[0]?.data;
     const render = await renderFor(id, saved);
-    const current = await versioned(present(id, render, saved), client);
+    const current = await versioned(present(id, render, saved, isPrepared(saved) ? undefined : await getPublishPlatformsSnapshot()), client);
     if (isFilmRelease(current.source)) {
       await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`film-release:${current.source.workId}`]);
       // Re-read ownership under the work lock so two first saves cannot create two active releases.
@@ -236,6 +236,12 @@ export async function adoptCurrentFilmRender(id, expectedRenderHistoryId, latest
     const unchangedCopy = Object.fromEntries(Object.entries(old.publishKit?.copy || {}).filter(([target]) => unchangedPosts[target]));
     // Append the whole prior record, including exact rendered file, prepared text/artwork and posted links.
     // Keep reviewer-editable copy and destination preferences. Only exact unchanged receipts survive as delivered; never carry prior render files.
+    // Each prepared record owns its destination choice, including an omitted
+    // skip list (include all). The newer prepared release takes precedence;
+    // an unprepared marker has no choice to override the earlier prepared one.
+    const skippedTargets = isPrepared(retained) ? retained.publishKit?.skippedTargets ?? []
+      : isPrepared(old) ? oldKit.skippedTargets ?? []
+      : defaultMediaReleaseSkippedTargets(await getPublishPlatformsSnapshot());
     const data = { name: old.name, source, renderHistoryId: render.entry.id,
       trackId: old.trackId, songTitle: old.songTitle, archivedAt: old.archivedAt, filmCanonical: true,
       versionHistory: [...versionHistory, previous],
@@ -243,7 +249,7 @@ export async function adoptCurrentFilmRender(id, expectedRenderHistoryId, latest
       // An existing legacy row stays intact. Its receipts belong to the same
       // exact current render and must prevent accidental duplicate posts.
       ...(retained && { inheritedReceiptFrom: latestReleaseId }),
-      publishKit: { ...carriedKit, skippedTargets: retained?.publishKit?.skippedTargets ?? oldKit.skippedTargets ?? defaults().publishKit.skippedTargets,
+      publishKit: { ...carriedKit, skippedTargets,
         ...(Object.keys(unchangedPosts).length || retained?.publishKit?.posts ? { posts: { ...unchangedPosts, ...retained?.publishKit?.posts } } : {}),
         ...(Object.keys(unchangedCopy).length || retained?.publishKit?.copy ? { copy: { ...oldKit.copy, ...unchangedCopy, ...retained?.publishKit?.copy } } : {}),
         postOptions: { ...previousSelections, ...(retained?.publishKit?.postOptions || {}) } },
@@ -432,7 +438,7 @@ export async function setReleaseName(id, name, expected) {
 }
 
 function releaseProgress(row, platforms, project) {
-  const kit = isPrepared(row) ? { posts: row.posts, skippedTargets: row.skippedTargets } : defaults().publishKit;
+  const kit = isPrepared(row) ? { posts: row.posts, skippedTargets: row.skippedTargets } : defaults(platforms).publishKit;
   const included = includedPublishTargets(platforms, kit);
   const posted = MUSIC_VIDEO_PUBLISH_TARGETS.filter(target => {
     const receipt = kit.posts?.[target];

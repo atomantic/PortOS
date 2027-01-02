@@ -2,7 +2,7 @@
  * Music Video posting (#9282): per-platform drafts filled in the PortOS Browser.
  */
 
-import { includedPublishTargets } from '../../../../../server/lib/musicVideo/musicVideoPublishExports.js';
+import { defaultMediaReleaseSkippedTargets, includedPublishTargets } from '../../../../../server/lib/musicVideo/musicVideoPublishExports.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import useBrowserDrafts from '../../../hooks/useBrowserDrafts.js';
 import {
@@ -121,7 +121,11 @@ export default function useMusicVideoPublishing({ project, replaceProject } = {}
   // Fill a posted platform's edit (or a reply under it) with the links it lacks; errors stay with the caller.
   const prepareCrossLinks = (target) => prepareMusicVideoCrossLinkEdit(projectId, target, withBinding({ silent: true }));
 
-  const skippedTargets = Array.isArray(project?.publishKit?.skippedTargets) ? project.publishKit.skippedTargets : [];
+  // Until a release is initialized, platform toggles can change its default
+  // choices. Once saved, never re-derive or hide a director's explicit choices.
+  const skippedTargets = project?.unprepared === true && project?.source?.timelineId && platforms !== null
+    ? defaultMediaReleaseSkippedTargets(platforms)
+    : Array.isArray(project?.publishKit?.skippedTargets) ? project.publishKit.skippedTargets : [];
   // Each request replaces the list, so compose rapid row changes from the last
   // saved answer instead of the render that both clicks happened to retain.
   scope.skipWrites ||= { tail: Promise.resolve(), pending: 0, targets: skippedTargets };
@@ -145,7 +149,7 @@ export default function useMusicVideoPublishing({ project, replaceProject } = {}
   };
 
   // null until the saved choice is known, so consumers never treat "unknown" as "none on".
-  const enabledTargets = includedPublishTargets(platforms, project?.publishKit);
+  const enabledTargets = includedPublishTargets(platforms, { skippedTargets });
 
   return { drafts, progress, draftsError, retryDrafts, busy, errors, prepare, preview, discard, platforms, platformsError, retryPlatforms: loadPlatforms, history, enabledTargets, skippedTargets, setTargetSkipped, setPlatform, saveDestinations, uploadVertical, savePostOptions, recordPost, removePost, setCrossLinks, prepareCrossLinks };
 }
