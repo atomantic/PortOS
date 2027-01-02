@@ -159,7 +159,7 @@ it('draws the effects of a cut on the frames the export puts them', () => {
     { sourceDurationFor: (id) => historySourceDuration(metaFor(id)), bedDurationFor: () => null });
   render(<VideoTimelineWorkspace {...fixture(segments, { metaFor, finishing: parity.finishing, total: timelineDuration(segments) })} />);
   screen.getByRole('slider', { name: 'Playhead position' }).step = 'any';
-  const drawn = { 'film-cut-incoming': [], 'film-cut-outgoing': [], 'film-cut-fade': [], 'animatic-wipe': [] };
+  const drawn = { 'film-cut-incoming': [], 'film-cut-outgoing': [], 'film-cut-fade': [], 'animatic-wipe': [], 'animatic-glitch': [] };
   for (let frame = 0; frame < parity.scenes.at(-1).frames[1]; frame++) {
     seekTo((frame + 0.5) / parity.fps);
     for (const layer of Object.keys(drawn)) if (lit(layer)) drawn[layer].push(frame);
@@ -173,6 +173,7 @@ it('draws the effects of a cut on the frames the export puts them', () => {
     'film-cut-outgoing': frames(parity.dissolves, ({ cutFrame, afterFrames }) => [cutFrame, cutFrame + afterFrames]),
     'film-cut-fade': frames(parity.fades, ({ cutFrame, outFrames, inFrames }) => [cutFrame - outFrames, cutFrame + inFrames]),
     'animatic-wipe': frames(parity.wipes, ({ cutFrame, frames: length }) => [cutFrame, cutFrame + length]),
+    'animatic-glitch': frames(parity.glitches, (glitch) => glitch.frames),
   });
 });
 

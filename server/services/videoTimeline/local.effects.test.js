@@ -47,5 +47,8 @@ it('plans the effects of a cut on the frames the player draws them', async () =>
     expect.stringContaining(`fade=t=out:s=${cutFrame - outFrames}:n=${outFrames}:`), expect.stringContaining(`fade=t=in:s=${cutFrame}:n=${inFrames}:`),
   ]));
   expect(finish.wipes).toMatchObject(fixture.wipes);
+  // Each glitch is composited over its window on the frames it is on.
+  const runs = finish.filters.flatMap((filter) => [...filter.matchAll(/overlay=[^;,]*:enable='between\(n,(\d+),(\d+)\)'/g)]);
+  expect(runs.map(([, from, last]) => [Number(from), Number(last) + 1])).toEqual(fixture.glitches.map(({ frames }) => frames));
   expect(finish.notes).toEqual([]);
 });

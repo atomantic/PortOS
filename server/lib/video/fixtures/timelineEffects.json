@@ -1,5 +1,5 @@
 {
-  "about": "The effects of one cut of synthetic three-second takes, as a saved cut stores them. The server suite plans them for the MP4 and the client suite for the player, and both must give `scenes`, `dissolves`, `fades`, `wipes`, `plainCuts` and `windows`. `frames` are the first output frame and the one after the last. 45.6-frame clips put the cuts between two frames. The fourth clip has a wipe at its start and a dissolve at its end, and holds its last frame. The fifth clip's trim runs past the end of its take, so its dissolve into the still has no footage to spare on either side.",
+  "about": "The effects of one cut of synthetic three-second takes, as a saved cut stores them. The server suite plans them for the MP4 and the client suite for the player, and both must give `scenes`, `dissolves`, `fades`, `wipes`, `glitches`, `plainCuts` and `windows`. `frames` are the first output frame and the one after the last. 45.6-frame clips put the cuts between two frames. The fourth clip has a wipe at its start and a dissolve at its end, and holds its last frame. The fifth clip's trim runs past the end of its take, so its dissolve into the still has no footage to spare on either side.",
   "fps": 24,
   "takes": {
     "11111111-1111-4111-8111-111111111111": 72,
@@ -29,6 +29,10 @@
   ],
   "fades": [{ "cutFrame": 91, "outFrames": 6, "inFrames": 6 }],
   "wipes": [{ "fromSceneId": "2", "toSceneId": "3", "style": "iris", "cutFrame": 137, "frames": 12 }],
+  "glitches": [
+    { "style": "shutter", "frames": [149, 155] },
+    { "style": "vhs-tear", "frames": [173, 180] }
+  ],
   "plainCuts": [],
   "windows": [
     { "frames": [0, 46], "filmLook": { "version": 2, "preset": "custom", "vignette": 0.4 } },
