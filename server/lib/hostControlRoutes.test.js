@@ -453,6 +453,7 @@ describe('isHostControlRoute (#16018)', () => {
     expect(isHostControlRoute('OPTIONS', path)).toBe(false);
     expect(isHostControlRoute('GET', '/api/video-timeline/projects')).toBe(false);
     expect(isHostControlRoute('GET', '/api/video-timeline/projects/example')).toBe(false);
+    expect(isHostControlRoute('GET', '/api/video-timeline/projects/example/storage/earlier')).toBe(true);
     expect(isHostControlRoute('GET', '/api/video-timeline/releases')).toBe(false);
   });
 
@@ -470,5 +471,14 @@ describe('isHostControlRoute (#16018)', () => {
       expect(isHostControlRoute('OPTIONS', path), path).toBe(false);
     }
     expect(isHostControlRoute('GET', '/api/apps')).toBe(false);
+  });
+
+  it('gates CoS permission requests on GET and HEAD while leaving OPTIONS open', () => {
+    const path = '/api/cos/permission-requests';
+    expect(hostControlGetRouteFor('GET', path)).toBe('GET /api/cos/permission-requests');
+    expect(hostControlGetRouteFor('HEAD', `${path.toUpperCase()}/`)).toBe('GET /api/cos/permission-requests');
+    expect(isHostControlRoute('GET', path)).toBe(true);
+    expect(isHostControlRoute('HEAD', `${path.toUpperCase()}/`)).toBe(true);
+    expect(isHostControlRoute('OPTIONS', path)).toBe(false);
   });
 });

@@ -16,12 +16,46 @@ const button = 'port-studio-btn';
 const voices = ({ cursor, signal }) => listStudioVoices({ cursor }, { signal, silent: true });
 const directions = ({ cursor, signal }) => listVoiceDesigns({ q: '', cursor }, { signal, silent: true });
 
-export function performanceRequest({ engine, instructions, direction, seed, referenceId, rightsConfirmed, text }) {
+export function validatePerformanceRequest({ engine, instructions = '', direction, seed, referenceId, rightsConfirmed, text }) {
   const reference = engine === 'zonos-small' && referenceId;
-  if ((reference && !rightsConfirmed) || (!reference && !voiceInstructions({ instructions, direction }).trim()) ||
-    instructions.length > 2000 || direction?.length > 2000 || seed === '' || !Number.isInteger(Number(seed)) || seed < 0 || seed > 2147483647) return null;
-  return { engine, instructions, seed: Number(seed), text, ...(direction && { direction }),
-    ...(reference && { referenceId, rightsConfirmed: true }) };
+  const fieldBlockers = {};
+  if (reference && !rightsConfirmed) {
+    fieldBlockers.rights = 'Confirm permission to use the selected speaker reference.';
+  }
+  if (!reference && !voiceInstructions({ instructions, direction }).trim()) {
+    fieldBlockers.direction = engine === 'zonos-small'
+      ? 'Enter voice or acting direction, or choose a confirmed speaker reference.'
+      : 'Enter voice or acting direction.';
+  }
+  if ((instructions?.length ?? 0) > 2000) {
+    fieldBlockers.instructionsLength = 'Keep voice direction within 2,000 characters.';
+  }
+  if ((direction?.length ?? 0) > 2000) {
+    fieldBlockers.directionLength = 'Keep acting direction within 2,000 characters.';
+  }
+  const seedEmpty = seed === '' || seed === null || seed === undefined || (typeof seed === 'string' && !seed.trim());
+  const seedNumber = Number(seed);
+  if (seedEmpty || !Number.isInteger(seedNumber) || seedNumber < 0 || seedNumber > 2147483647) {
+    fieldBlockers.seed = 'Enter a whole-number seed from 0 to 2147483647.';
+  }
+  const blockers = Object.values(fieldBlockers);
+  if (blockers.length) return { request: null, blockers, fieldBlockers };
+  return {
+    request: {
+      engine,
+      instructions,
+      seed: seedNumber,
+      text,
+      ...(direction && { direction }),
+      ...(reference && { referenceId, rightsConfirmed: true }),
+    },
+    blockers,
+    fieldBlockers,
+  };
+}
+
+export function performanceRequest(draft) {
+  return validatePerformanceRequest(draft).request;
 }
 
 function More({ page }) {
@@ -29,7 +63,7 @@ function More({ page }) {
     onLoadMore={page.loadMore} autoLoad={false} label="Load more" />;
 }
 
-function References({ draft, patch }) {
+function References({ draft, patch, rightsHint }) {
   const page = usePagedCollection(voices);
   useSocketEvent('voice-studio:changed', page.replaceFirst, { reconcile: page.replaceFirst });
   const options = page.items.filter(item => item.canReference);
@@ -45,6 +79,7 @@ function References({ draft, patch }) {
     <More page={page} />
     {current && <label className="flex items-start gap-2"><input type="checkbox" checked={!!draft.rightsConfirmed}
       onChange={e => patch({ rightsConfirmed: e.target.checked })} />I have permission to use this voice. Use the original recording, at least one second long.</label>}
+    {rightsHint && <p role="status" className="text-port-warning">{rightsHint}</p>}
   </>;
 }
 
@@ -84,19 +119,28 @@ function Presets({ direction, patch }) {
 export default function VoiceDirection({ draft, patch }) {
   const id = useId();
   const [open, setOpen] = useState(false);
+  const { fieldBlockers } = validatePerformanceRequest(draft);
   return <div className="min-w-0 space-y-2">
-    {draft.engine === 'zonos-small' && <References draft={draft} patch={patch} />}
+    {draft.engine === 'zonos-small' && <References draft={draft} patch={patch} rightsHint={fieldBlockers.rights} />}
     <div><label htmlFor={id}>Voice direction</label>
       <LimitedTextarea id={id} className={field} rows={2} limit={2000} value={draft.instructions}
-        placeholder="Low alto, gentle rasp, close microphone, quiet studio…" onChange={e => patch({ instructions: e.target.value })} /></div>
+        placeholder="Low alto, gentle rasp, close microphone, quiet studio…" onChange={e => patch({ instructions: e.target.value })} />
+      {fieldBlockers.instructionsLength && <p role="status" className="text-port-error">{fieldBlockers.instructionsLength}</p>}
+    </div>
     <div><label htmlFor={id + '-acting'}>Acting direction</label>
       <LimitedTextarea id={id + '-acting'} className={field} rows={3} limit={2000} value={draft.direction || ''}
-        placeholder="You rehearsed an angry speech. Now that he’s here, you can barely whisper." onChange={e => patch({ direction: e.target.value })} /></div>
-    <div className="flex flex-wrap items-end gap-2">
-      <label className="min-w-0">Variation seed<input className={field} type="number" min="0" max="2147483647" required
-        value={draft.seed} onChange={e => patch({ seed: e.target.value })} /></label>
-      <button type="button" className={button} onClick={() => patch({ seed: (Number(draft.seed) + 1) % 2147483648 })}>Vary</button>
-      <button type="button" className={button} aria-expanded={open} onClick={() => setOpen(!open)}>Performance presets</button>
+        placeholder="You rehearsed an angry speech. Now that he’s here, you can barely whisper." onChange={e => patch({ direction: e.target.value })} />
+      {fieldBlockers.directionLength && <p role="status" className="text-port-error">{fieldBlockers.directionLength}</p>}
+      {fieldBlockers.direction && <p role="status" className="text-port-warning">{fieldBlockers.direction}</p>}
+    </div>
+    <div className="space-y-1">
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="min-w-0">Variation seed<input className={field} type="number" min="0" max="2147483647" required
+          aria-invalid={Boolean(fieldBlockers.seed)} value={draft.seed} onChange={e => patch({ seed: e.target.value })} /></label>
+        <button type="button" className={button} onClick={() => patch({ seed: (Number(draft.seed) + 1) % 2147483648 })}>Vary</button>
+        <button type="button" className={button} aria-expanded={open} onClick={() => setOpen(!open)}>Performance presets</button>
+      </div>
+      {fieldBlockers.seed && <p role="status" className="text-port-warning">{fieldBlockers.seed}</p>}
     </div>
     {open && <Presets direction={draft.direction || ''} patch={patch} />}
     <details><summary>Exact direction</summary><p className="whitespace-pre-wrap break-words">{voiceInstructions(draft) || 'Reference only'}</p></details>

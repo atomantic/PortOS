@@ -316,12 +316,13 @@ describe('Autofixer log child lifecycle and authority', () => {
     });
     return spawned;
   };
-  const openLogs = (query = {}, { address = '127.0.0.1', headers = {} } = {}) => {
+  const openLogs = (query = {}, { address = '127.0.0.1', headers = {}, reqProps = {} } = {}) => {
     const req = Object.assign(new EventEmitter(), {
       path: '/logs',
       query,
       headers,
       socket: { remoteAddress: address },
+      ...reqProps,
     });
     const res = Object.assign(new EventEmitter(), response(), { write: vi.fn(), end: vi.fn() });
     res.status = (code) => { res.statusCode = code; return res; };
@@ -524,7 +525,9 @@ describe('Autofixer log child lifecycle and authority', () => {
     initial.stdout.emit('data', 'initial log\n');
     initial.emit('close', 0);
     await liveSpawned;
-    // A completed request body does not close an SSE response.
+    // A completed request body (complete && destroyed) does not close an SSE response.
+    req.complete = true;
+    req.destroyed = true;
     req.emit('close');
     live.stdout.emit('data', 'live log\n');
     expect(res.write.mock.calls.flat().join('')).toContain('initial log');
@@ -536,6 +539,127 @@ describe('Autofixer log child lifecycle and authority', () => {
     expect(live.kill.mock.calls).toEqual([['SIGTERM']]);
     expect(live.stdout.listenerCount('data')).toBe(0);
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('streams an already-consumed request while returning early on an incompletely destroyed request', async () => {
+    await loadUi();
+    const initial = child();
+    const live = child();
+    const initialSpawned = nextSpawn(initial);
+    const liveSpawned = nextSpawn(live);
+    const consumed = openLogs({}, { reqProps: { complete: true, destroyed: true } });
+    await initialSpawned;
+    initial.stdout.emit('data', 'consumed log\n');
+    initial.emit('close', 0);
+    await liveSpawned;
+    live.stdout.emit('data', 'consumed live\n');
+    consumed.res.destroyed = true;
+    consumed.res.emit('close');
+    live.emit('close', null);
+    await consumed.done;
+    const output = consumed.res.write.mock.calls.flat().join('');
+    expect(output).toContain('consumed log');
+    expect(output).toContain('consumed live');
+
+    const aborted = openLogs({}, { reqProps: { complete: false, destroyed: true } });
+    await aborted.done;
+    expect(aborted.res.write).not.toHaveBeenCalled();
+    expect(harness.spawn).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('Autofixer PM2 status authority', () => {
+  const getStatus = async ({ address = '127.0.0.1', headers = {} } = {}) => {
+    const req = {
+      path: '/api/status',
+      headers,
+      socket: { remoteAddress: address },
+    };
+    const res = response();
+    for (const handler of [...harness.gates.filter(handler => handler.length !== 4), ...harness.routes.get('/api/status')]) {
+      let nexted = false;
+      await handler(req, res, () => { nexted = true; });
+      if (!nexted) break;
+    }
+    return res;
+  };
+
+  it('refuses remote, forged forwarding, remote dev-proxy, and originless cross-site callers before listing PM2 processes', async () => {
+    await loadUi();
+    harness.listProcessesStrict.mockClear();
+    for (const [address, headers] of [
+      ['192.0.2.10', {}],
+      ['192.0.2.10', { 'x-portos-dev-proxy-client-address': '127.0.0.1', 'x-forwarded-for': '127.0.0.1' }],
+      ['127.0.0.1', { 'x-portos-dev-proxy-client-address': '192.0.2.10' }],
+      ['127.0.0.1', { host: 'localhost:5560', 'sec-fetch-site': 'cross-site' }],
+      ['127.0.0.1', { host: 'localhost:5560', 'sec-fetch-site': 'same-site' }],
+    ]) {
+      const res = await getStatus({ address, headers });
+      expect(res.statusCode).toBe(403);
+      expect(res.body.code).toBe('HOST_CONTROL_FORBIDDEN');
+    }
+    expect(harness.listProcessesStrict).not.toHaveBeenCalled();
+  });
+
+  it('refuses Basic-auth-only and originless cross-site session GETs while allowing primary, sidecar, and Bearer agent sessions', async () => {
+    await loadUi(true);
+    harness.listProcessesStrict.mockClear();
+    const basic = `Basic ${Buffer.from(`:${PASSWORD}`).toString('base64')}`;
+    for (const headers of [
+      { authorization: basic },
+      { host: 'localhost:5560', cookie: 'portos_auth_5555=example-session', 'sec-fetch-site': 'cross-site' },
+      { host: 'localhost:5560', cookie: 'portos_auth_5555=example-session', 'sec-fetch-site': 'same-site' },
+    ]) {
+      const res = await getStatus({ address: '127.0.0.1', headers });
+      expect(res.statusCode).toBe(403);
+      expect(res.body.code).toBe('HOST_CONTROL_FORBIDDEN');
+    }
+    expect(harness.listProcessesStrict).not.toHaveBeenCalled();
+
+    const loginRes = response();
+    await harness.auth.handleLogin({ headers: {}, body: { password: PASSWORD } }, loginRes);
+    const sidecarCookie = loginRes.headers['Set-Cookie'].split(';')[0];
+
+    harness.listProcessesStrict.mockResolvedValue([
+      { name: 'example-process', pid: 4242, pm2_env: { status: 'online', restart_time: 1, pm_uptime: 1000 }, monit: { memory: 1234, cpu: 2 } },
+    ]);
+    for (const headers of [
+      { host: 'portos.example.ts.net:5560', cookie: 'portos_auth_5555=example-session', 'sec-fetch-site': 'same-origin' },
+      { host: 'portos.example.ts.net:5560', cookie: sidecarCookie, 'sec-fetch-site': 'same-origin' },
+      { authorization: 'Bearer example-session' },
+    ]) {
+      const res = await getStatus({ address: '192.0.2.10', headers });
+      expect(res.statusCode).toBe(200);
+      expect(res.body).toEqual([
+        { name: 'example-process', status: 'online', pid: 4242, restarts: 1, uptime: 1000, memory: 1234, cpu: 2 },
+      ]);
+    }
+    expect(harness.listProcessesStrict).toHaveBeenCalledTimes(3);
+  }, 30_000);
+
+  it('allows genuine loopback password-free callers and preserves 503 PM2_UNAVAILABLE', async () => {
+    await loadUi();
+    harness.listProcessesStrict.mockClear();
+    harness.listProcessesStrict.mockResolvedValue([
+      { name: 'example-process', pid: 1234, pm2_env: { status: 'online', restart_time: 0, pm_uptime: 500 }, monit: { memory: 512, cpu: 1 } },
+    ]);
+    for (const [address, headers] of [
+      ['127.0.0.1', { host: 'localhost:5560', 'sec-fetch-site': 'same-origin' }],
+      ['::1', { host: 'localhost:5560', 'sec-fetch-site': 'none' }],
+      ['::ffff:127.0.0.1', { origin: 'http://localhost:5554', host: 'localhost:5560', 'sec-fetch-site': 'same-site' }],
+    ]) {
+      const res = await getStatus({ address, headers });
+      expect(res.statusCode).toBe(200);
+      expect(res.body).toEqual([
+        { name: 'example-process', status: 'online', pid: 1234, restarts: 0, uptime: 500, memory: 512, cpu: 1 },
+      ]);
+    }
+    expect(harness.listProcessesStrict).toHaveBeenCalledTimes(3);
+
+    harness.listProcessesStrict.mockResolvedValueOnce(null);
+    const unavailable = await getStatus({ address: '127.0.0.1', headers: { host: 'localhost:5560', 'sec-fetch-site': 'same-origin' } });
+    expect(unavailable.statusCode).toBe(503);
+    expect(unavailable.body).toEqual({ error: 'PM2 process read failed', code: 'PM2_UNAVAILABLE' });
   });
 });
 

@@ -25,7 +25,7 @@ it('edits the active version from the header, serializes changes and keeps Film 
   fireEvent.change(aspect, { target: { value: '4:3' } });
   fireEvent.change(screen.getByLabelText('Frame height'), { target: { value: '720' } });
   renderMenu();
-  fireEvent.click(screen.getByText('Timeline options'));
+  fireEvent.click(screen.getByText('Advanced · Separate timeline and export', { selector: 'summary' }));
   expect(fullCutButton()).toBeDisabled();
   expect(saveWritersRoomFinishing).toHaveBeenCalledTimes(1);
   const frame = { aspect: '4:3', height: 1080 };

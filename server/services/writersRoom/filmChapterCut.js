@@ -233,12 +233,12 @@ const filmCutSource = (workId, input, filmTracks, finishingRevision) => ({
   audioPlacements: filmTracks.map(track => track.placementId),
 });
 
-export async function createFilmChapterCut(workId, input, { managed = false, independent = false } = {}) {
+export async function createFilmChapterCut(workId, input, { managed = false, independent = false, nativeReleaseId, canvas } = {}) {
   const [{ lanes, shotIds, finishingRevision, unversionedName }, { createProject }] = await Promise.all([resolveFilmCut(workId, input), import('../videoTimeline/local.js')]);
   const tracks = lanes.audio.tracks.map(track => ({ ...track, placementId: randomUUID() }));
   return createProject(managed ? unversionedName : lanes.name, {
-    ...lanes, segments: withShotPlacements(lanes.segments, shotIds), audio: { ...lanes.audio, tracks },
-    source: { ...filmCutSource(workId, input, tracks, finishingRevision), ...(managed && { managed }), ...(independent && { independent }) },
+    ...lanes, ...(canvas && { canvas }), segments: withShotPlacements(lanes.segments, shotIds), audio: { ...lanes.audio, tracks },
+    source: { ...filmCutSource(workId, input, tracks, finishingRevision), ...(managed && { managed }), ...(independent && { independent }), ...(nativeReleaseId && { nativeReleaseId }) },
   });
 }
 

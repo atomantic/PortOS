@@ -5,7 +5,7 @@ vi.mock('../../lib/pgFileFacade.js', () => ({ isFileBackend: () => false }));
 import { createHash } from 'node:crypto';
 
 import { PROJECTIONS } from './projects/projectFieldProjections.js';
-const { syncCheckinImageToCatalog, saveCheckinCastToCatalog, previewCatalogCastImport, commitCatalogCastImport, saveVideoSubjectToCatalog } = await import('./catalogCast.js');
+const { syncCheckinImageToCatalog, saveCheckinCastToCatalog, previewCatalogCastImport, commitCatalogCastImport, saveVideoSubjectToCatalog, listVideoSubjectLinks, linkVideoSubjects } = await import('./catalogCast.js');
 const { resolveCatalogCheckin } = await import('./catalogCheckin.js');
 
 // The deterministic catalog id two synced machines both derive for a subject.
@@ -14,12 +14,25 @@ const musicVideoCastIngredientId = (projectId, { id, kind }) =>
   `cat-${PREFIX[kind]}-mv-${createHash('sha256').update(`music-video:${projectId}:${kind}:${id}`).digest('hex').slice(0, 32)}`;
 
 // In-memory catalog + project store behind the injected deps.
-function makeDeps({ projects, universes = {}, rows = [], universeLinks = {} }) {
+function makeDeps({ projects, universes = {}, rows = [], universeLinks = {}, canonicalMap = {} }) {
   const ingredients = new Map(rows.map((r) => [r.id, { deleted: false, ...r }]));
   const media = [];
   const owners = [];
+  const resolveCanonical = (id) => {
+    const targetId = canonicalMap[id] || id;
+    const r = ingredients.get(targetId);
+    return r && !r.deleted ? r : null;
+  };
   const catalogDB = {
-    getIngredient: vi.fn(async (id) => { const r = ingredients.get(id); return r && !r.deleted ? r : null; }),
+    getIngredient: vi.fn(async (id) => resolveCanonical(id)),
+    getIngredientsByRequestedIds: vi.fn(async (ids) => {
+      const out = new Map();
+      for (const id of new Set((ids || []).filter(Boolean))) {
+        const r = resolveCanonical(id);
+        if (r) out.set(id, r);
+      }
+      return out;
+    }),
     createIngredient: vi.fn(async (input) => {
       if (ingredients.has(input.id)) throw Object.assign(new Error('duplicate key'), { code: '23505' });
       ingredients.set(input.id, { ...input, deleted: false });
@@ -33,6 +46,13 @@ function makeDeps({ projects, universes = {}, rows = [], universeLinks = {} }) {
     }),
     listMediaForIngredient: vi.fn(async (id) => media.filter((row) => row.id === id)
       .map(({ key, ...row }) => ({ ...row, mediaKey: key }))),
+    listMediaForIngredients: vi.fn(async (ids) => {
+      const unique = [...new Set(ids || [])];
+      return new Map(unique.map((id) => [
+        id,
+        media.filter((row) => row.id === id).map(({ key, ...row }) => ({ ...row, mediaKey: key })),
+      ]));
+    }),
     detachMedia: vi.fn(async (id, key, kind) => {
       const index = media.findIndex((row) => row.id === id && row.key === key && row.kind === kind);
       if (index >= 0) media.splice(index, 1);
@@ -42,6 +62,7 @@ function makeDeps({ projects, universes = {}, rows = [], universeLinks = {} }) {
       row.payload = { ...row.payload, ...update(row.payload || {}) };
       return { ingredient: row };
     }),
+    listIngredients: vi.fn(async () => { throw new Error('use batched findExactIngredientsByRequestedNames instead of listIngredients'); }),
     listIngredientsForRef: vi.fn(async (kind, refId) => (universeLinks[refId] || []).map((id) => ({ ingredient: ingredients.get(id), role: 'cast' }))),
     findIngredientsByName: vi.fn(async (type, names, { firstWord = false } = {}) => {
       const keys = names.map((n) => n.trim().toLowerCase());
@@ -49,8 +70,25 @@ function makeDeps({ projects, universes = {}, rows = [], universeLinks = {} }) {
       return [...ingredients.values()].filter((r) => !r.deleted && r.type === type
         && [r.name, ...(r.payload?.aliases || [])].some((n) => keys.includes(key(n))));
     }),
-    getIngredientCards: vi.fn(async (ids) => ids.map((id) => ingredients.get(id)).filter((r) => r && !r.deleted)
-      .map((r) => ({ id: r.id, canonicalId: r.id, type: r.type, name: r.name, owningUniverse: r.owner ? { id: r.owner } : null }))),
+    findExactIngredientsByRequestedNames: vi.fn(async (requests, { limit = 20 } = {}) => {
+      const out = new Map();
+      for (const req of requests || []) {
+        const trimmed = String(req?.name || '').trim().toLowerCase();
+        if (!req?.id || !req?.type || !trimmed || out.has(req.id)) continue;
+        const matched = [...ingredients.values()]
+          .filter((r) => !r.deleted && !canonicalMap[r.id] && r.type === req.type && String(r.name || '').trim().toLowerCase() === trimmed)
+          .sort((a, b) => (b.rank ?? 0) - (a.rank ?? 0)
+            || Date.parse(b.createdAt || 0) - Date.parse(a.createdAt || 0)
+            || a.id.localeCompare(b.id))
+          .slice(0, limit);
+        out.set(req.id, matched);
+      }
+      return out;
+    }),
+    getIngredientCards: vi.fn(async (ids) => ids.map((id) => {
+      const r = resolveCanonical(id);
+      return r ? { id, canonicalId: r.id, type: r.type, name: r.name, owningUniverse: r.owner ? { id: r.owner } : null } : null;
+    }).filter(Boolean)),
   };
   const deps = {
     catalogDB,
@@ -537,5 +575,359 @@ describe('suggesting existing records by name', () => {
       ['mvc-5', 'create', null],
     ]);
     expect(preview.items[0]).toMatchObject({ ingredientId: 'cat-chr-ada', ingredientName: 'Ada' });
+  });
+});
+
+describe('batched read query counts and edge cases', () => {
+  it('batches listVideoSubjectLinks reads, excludes alias-only hits, and prefers the video universe', async () => {
+    const subjects = [
+      { id: 's-linked-1', kind: 'character', name: 'Lead', ingredientId: 'cat-chr-old' },
+      { id: 's-linked-2', kind: 'character', name: 'Deleted', ingredientId: 'cat-chr-gone' },
+      { id: 's-unlinked-1', kind: 'character', name: 'Ada (17)' },
+      { id: 's-unlinked-2', kind: 'character', name: 'Alias Only' },
+      ...Array.from({ length: 16 }, (_, i) => ({ id: `s-extra-${i}`, kind: 'character', name: `Extra ${i}` })),
+    ];
+    const projects = [{ id: 'mv-links', name: 'Links Video', concept: { universeId: 'u-1', subjects } }];
+    const rows = [
+      { id: 'cat-chr-canon', type: 'character', name: 'Canonical Lead', payload: { physicalDescription: 'Tall' } },
+      { id: 'cat-chr-gone', type: 'character', name: 'Deleted Lead', deleted: true },
+      { id: 'cat-chr-ada-other', type: 'character', name: 'Ada', owner: 'u-other', payload: { forms: [{ id: 'f-other', label: 'Teen', age: '17' }] } },
+      { id: 'cat-chr-ada-own', type: 'character', name: 'Ada', owner: 'u-1', payload: { forms: [{ id: 'f-own', label: 'Young Ada', age: '17' }] } },
+      { id: 'cat-chr-alias', type: 'character', name: 'Real Name', payload: { aliases: ['Alias Only'] } },
+      ...Array.from({ length: 16 }, (_, i) => ({ id: `cat-chr-extra-${i}`, type: 'character', name: `Extra ${i}`, owner: 'u-1', payload: {} })),
+    ];
+    const { deps } = makeDeps({ projects, rows, canonicalMap: { 'cat-chr-old': 'cat-chr-canon' } });
+
+    const result = await listVideoSubjectLinks('mv-links', { type: 'character' }, deps);
+
+    expect(result.subjects).toHaveLength(20);
+    // Consolidated linked record resolves to canonical identity; deleted resolves to null.
+    expect(result.subjects[0].linked).toMatchObject({ id: 'cat-chr-canon', name: 'Canonical Lead' });
+    expect(result.subjects[1].linked).toBeNull();
+    // Prefers video universe when multiple exact matches exist, with qualifier form.
+    expect(result.subjects[2].suggestion).toMatchObject({ ingredientId: 'cat-chr-ada-own', name: 'Ada', formId: 'f-own', formLabel: 'Young Ada' });
+    // Alias-only hit is excluded from listVideoSubjectLinks suggestions.
+    expect(result.subjects[3].suggestion).toBeNull();
+    // Bounded batched queries: 1 linked batch + 1 exact-name batch + 1 card batch for ambiguous Ada.
+    expect(deps.catalogDB.getIngredientsByRequestedIds).toHaveBeenCalledTimes(1);
+    expect(deps.catalogDB.findExactIngredientsByRequestedNames).toHaveBeenCalledTimes(1);
+    expect(deps.catalogDB.findIngredientsByName).not.toHaveBeenCalled();
+    expect(deps.catalogDB.getIngredientCards).toHaveBeenCalledTimes(1);
+    expect(deps.catalogDB.getIngredient).not.toHaveBeenCalled();
+    expect(deps.catalogDB.listIngredients).not.toHaveBeenCalled();
+  });
+
+  it('preserves listIngredients exact-name ranking (rank DESC, createdAt DESC, id), limit 20, and universe precedence for duplicates', async () => {
+    const subjects = [
+      { id: 's-unowned', kind: 'character', name: 'Echo' },
+      { id: 's-ranked', kind: 'character', name: 'Nova' },
+      { id: 's-owned', kind: 'character', name: 'Ada' },
+      { id: 's-limit', kind: 'place', name: 'Tower' },
+    ];
+    const projects = [{ id: 'mv-dupes', name: 'Dupes Video', concept: { universeId: 'u-1', subjects } }];
+    const rows = [
+      // Equal rank, no matching universe owner: newest must win over oldest.
+      { id: 'cat-chr-echo-old', type: 'character', name: 'Echo', owner: 'u-other', createdAt: '2025-01-01T00:00:00.000Z', payload: {} },
+      { id: 'cat-chr-echo-new', type: 'character', name: 'Echo', owner: 'u-other', createdAt: '2026-01-01T00:00:00.000Z', payload: {} },
+      // Higher FTS rank beats newer createdAt when neither is owned by u-1.
+      { id: 'cat-chr-nova-ranked', type: 'character', name: 'Nova', rank: 0.9, createdAt: '2025-01-01T00:00:00.000Z', payload: {} },
+      { id: 'cat-chr-nova-newer', type: 'character', name: 'Nova', rank: 0.2, createdAt: '2026-01-01T00:00:00.000Z', payload: {} },
+      // Multiple exact matches owned by u-1: newest among u-1 owned wins over older u-1 owned and newer unowned.
+      { id: 'cat-chr-ada-own-old', type: 'character', name: 'Ada', owner: 'u-1', createdAt: '2025-01-01T00:00:00.000Z', payload: {} },
+      { id: 'cat-chr-ada-own-new', type: 'character', name: 'Ada', owner: 'u-1', createdAt: '2025-06-01T00:00:00.000Z', payload: {} },
+      { id: 'cat-chr-ada-other-newest', type: 'character', name: 'Ada', owner: 'u-other', createdAt: '2026-01-01T00:00:00.000Z', payload: {} },
+      // 20 newer unowned records push the 21st owned record past limit: 20.
+      ...Array.from({ length: 20 }, (_, i) => ({
+        id: `cat-plc-tower-${String(i).padStart(2, '0')}`,
+        type: 'place',
+        name: 'Tower',
+        createdAt: `2026-01-${String(i + 2).padStart(2, '0')}T00:00:00.000Z`,
+        payload: {},
+      })),
+      { id: 'cat-plc-tower-owned-21', type: 'place', name: 'Tower', owner: 'u-1', createdAt: '2025-01-01T00:00:00.000Z', payload: {} },
+    ];
+    const { deps } = makeDeps({ projects, rows });
+
+    const result = await listVideoSubjectLinks('mv-dupes', {}, deps);
+
+    expect(result.subjects.find((s) => s.id === 's-unowned').suggestion.ingredientId).toBe('cat-chr-echo-new');
+    expect(result.subjects.find((s) => s.id === 's-ranked').suggestion.ingredientId).toBe('cat-chr-nova-ranked');
+    expect(result.subjects.find((s) => s.id === 's-owned').suggestion.ingredientId).toBe('cat-chr-ada-own-new');
+    expect(result.subjects.find((s) => s.id === 's-limit').suggestion.ingredientId).toBe('cat-plc-tower-19');
+    expect(deps.catalogDB.findExactIngredientsByRequestedNames).toHaveBeenCalledTimes(1);
+    expect(deps.catalogDB.findExactIngredientsByRequestedNames).toHaveBeenCalledWith(expect.any(Array), { limit: 20 });
+  });
+
+  it('batches linkVideoSubjects pre-fetch and preserves exact validation order', async () => {
+    const subjects = [
+      { id: 's-1', kind: 'character', name: 'Ada' },
+      { id: 's-2', kind: 'character', name: 'Bo' },
+      { id: 's-3', kind: 'place', name: 'Diner' },
+      { id: 's-4', kind: 'character', name: 'Cal', ingredientId: 'cat-chr-old' },
+    ];
+    const projects = [{ id: 'mv-link', name: 'Link Video', concept: { subjects } }];
+    const rows = [
+      { id: 'cat-chr-1', type: 'character', name: 'Ada', payload: { physicalDescription: 'Red scarf', forms: [{ id: 'f-1', label: 'Teen', age: '17', description: 'Short hair' }] } },
+      { id: 'cat-chr-2', type: 'character', name: 'Bo', payload: { physicalDescription: 'x'.repeat(1001) } },
+      { id: 'cat-plc-1', type: 'place', name: 'Diner', payload: { description: 'Neon' } },
+      { id: 'cat-chr-del', type: 'character', name: 'Gone', deleted: true },
+    ];
+    const { deps } = makeDeps({ projects, rows });
+
+    // Validation order: missing subject fires before later deleted record / kind mismatch.
+    await expect(linkVideoSubjects('mv-link', [
+      { subjectId: 's-missing', ingredientId: 'cat-chr-1' },
+      { subjectId: 's-1', ingredientId: 'cat-chr-del' },
+    ], deps)).rejects.toMatchObject({ status: 404, code: 'NOT_FOUND' });
+
+    // Deleted record fires before later kind mismatch.
+    await expect(linkVideoSubjects('mv-link', [
+      { subjectId: 's-1', ingredientId: 'cat-chr-del' },
+      { subjectId: 's-3', ingredientId: 'cat-chr-1' },
+    ], deps)).rejects.toMatchObject({ status: 404, code: 'NOT_FOUND' });
+
+    // Kind mismatch fires before later form not found.
+    await expect(linkVideoSubjects('mv-link', [
+      { subjectId: 's-3', ingredientId: 'cat-chr-1' },
+      { subjectId: 's-1', ingredientId: 'cat-chr-1', formId: 'f-missing' },
+    ], deps)).rejects.toMatchObject({ status: 400, code: 'SUBJECT_KIND_MISMATCH' });
+
+    // Form not found fires before later description too long.
+    await expect(linkVideoSubjects('mv-link', [
+      { subjectId: 's-1', ingredientId: 'cat-chr-1', formId: 'f-missing' },
+      { subjectId: 's-2', ingredientId: 'cat-chr-2', useCatalogText: true },
+    ], deps)).rejects.toMatchObject({ status: 400, code: 'FORM_NOT_FOUND' });
+
+    // Description too long.
+    await expect(linkVideoSubjects('mv-link', [
+      { subjectId: 's-2', ingredientId: 'cat-chr-2', useCatalogText: true },
+    ], deps)).rejects.toMatchObject({ status: 400, code: 'DESCRIPTION_TOO_LONG' });
+
+    // Successful batch link + unlink uses exactly 1 getIngredientsByRequestedIds call and 0 getIngredient calls.
+    deps.catalogDB.getIngredientsByRequestedIds.mockClear();
+    deps.catalogDB.getIngredient.mockClear();
+    const res = await linkVideoSubjects('mv-link', [
+      { subjectId: 's-1', ingredientId: 'cat-chr-1', formId: 'f-1', useCatalogText: true },
+      { subjectId: 's-3', ingredientId: 'cat-plc-1' },
+      { subjectId: 's-4', ingredientId: null },
+    ], deps);
+
+    expect(res).toMatchObject({ linked: 2, unlinked: 1 });
+    expect(deps.catalogDB.getIngredientsByRequestedIds).toHaveBeenCalledTimes(1);
+    expect(deps.catalogDB.getIngredient).not.toHaveBeenCalled();
+  });
+
+  it('batches previewCatalogCastImport across many projects and resolves linked qualifiers without getIngredient', async () => {
+    const projects = [
+      { id: 'mv-linked-src', name: 'Source', concept: { universeId: 'u-1', subjects: [
+        { id: 'src-1', kind: 'character', name: 'Mentor', ingredientId: 'cat-chr-mentor-old' },
+      ] } },
+      ...Array.from({ length: 10 }, (_, p) => ({
+        id: `mv-${p}`,
+        name: `Video ${p}`,
+        concept: {
+          universeId: p < 7 ? 'u-1' : 'u-2',
+          subjects: [
+            { id: 'sub-canon', kind: 'character', name: 'Hero', canonId: 'c-hero' },
+            { id: 'sub-del-canon', kind: 'character', name: 'Ghost', canonId: 'c-ghost' },
+            { id: 'sub-linked', kind: 'character', name: 'Mentor (50)' },
+            { id: 'sub-shared', kind: 'character', name: 'Shared Extra' },
+          ],
+        },
+      })),
+    ];
+    const rows = [
+      { id: 'cat-chr-hero-canon', type: 'character', name: 'Hero', owner: 'u-1' },
+      { id: 'cat-chr-ghost', type: 'character', name: 'Ghost', deleted: true },
+      { id: 'cat-chr-mentor-canon', type: 'character', name: 'Old Master', payload: { forms: [{ id: 'f-50', label: 'Elder', age: '50' }] } },
+    ];
+    const { deps } = makeDeps({
+      projects,
+      universes: {
+        'u-1': { id: 'u-1', characters: [{ id: 'c-hero', ingredientId: 'cat-chr-hero-old' }, { id: 'c-ghost', ingredientId: 'cat-chr-ghost' }] },
+        'u-2': { id: 'u-2', characters: [] },
+      },
+      rows,
+      universeLinks: { 'u-1': ['cat-chr-hero-canon'], 'u-2': [] },
+      canonicalMap: { 'cat-chr-hero-old': 'cat-chr-hero-canon', 'cat-chr-mentor-old': 'cat-chr-mentor-canon' },
+    });
+
+    const { projects: preview } = await previewCatalogCastImport(deps);
+
+    expect(preview).toHaveLength(10);
+    // Consolidated canon resolves to canonical hero.
+    expect(preview[0].items.find((i) => i.subjectId === 'sub-canon')).toMatchObject({ action: 'link', ingredientId: 'cat-chr-hero-canon', match: 'canon' });
+    // Deleted canon falls through to create.
+    expect(preview[0].items.find((i) => i.subjectId === 'sub-del-canon')).toMatchObject({ action: 'create' });
+    // Linked record with age-form qualifier resolves form without calling getIngredient.
+    expect(preview[0].items.find((i) => i.subjectId === 'sub-linked')).toMatchObject({ action: 'link', ingredientId: 'cat-chr-mentor-canon', formId: 'f-50', formLabel: 'Elder' });
+    // Shared name across videos in u-1 claims mv-0's deterministic ID.
+    const sharedId = musicVideoCastIngredientId('mv-0', { id: 'sub-shared', kind: 'character' });
+    expect(preview[0].items.find((i) => i.subjectId === 'sub-shared')).toMatchObject({ action: 'create', ingredientId: sharedId });
+    expect(preview[1].items.find((i) => i.subjectId === 'sub-shared')).toMatchObject({ action: 'link', ingredientId: sharedId, match: 'import' });
+
+    // Bounded query counts: 1 per distinct universe (2), 1 getIngredientsByRequestedIds total, 0 getIngredient.
+    expect(deps.getUniverse).toHaveBeenCalledTimes(2);
+    expect(deps.catalogDB.listIngredientsForRef).toHaveBeenCalledTimes(2);
+    expect(deps.catalogDB.getIngredientsByRequestedIds).toHaveBeenCalledTimes(1);
+    expect(deps.catalogDB.getIngredient).not.toHaveBeenCalled();
+  });
+
+  it('propagates failed getUniverse lookup in previewCatalogCastImport', async () => {
+    const projects = [{ id: 'mv-err', name: 'Err', concept: { universeId: 'u-bad', subjects: [{ id: 's-1', kind: 'character', name: 'Ada' }] } }];
+    const { deps } = makeDeps({ projects });
+    deps.getUniverse.mockRejectedValueOnce(new Error('Universe DB down'));
+    await expect(previewCatalogCastImport(deps)).rejects.toThrow('Universe DB down');
+  });
+
+  it('batches commitCatalogCast link reads and caches getUniverse once per project while preserving cross- and intra-project visibility', async () => {
+    const projects = [
+      { id: 'mv-1', name: 'First', concept: { universeId: 'u-1', subjects: [
+        { id: 's-a', kind: 'character', name: 'New Lead' },
+        { id: 's-b', kind: 'character', name: 'New Lead' },
+        { id: 's-c', kind: 'character', name: 'Second New' },
+        { id: 's-d', kind: 'place', name: 'Existing Diner' },
+        { id: 's-e', kind: 'object', name: 'Existing Prop' },
+      ] } },
+      { id: 'mv-2', name: 'Second', concept: { universeId: 'u-1', subjects: [
+        { id: 's-f', kind: 'character', name: 'New Lead' },
+      ] } },
+    ];
+    const leadId = musicVideoCastIngredientId('mv-1', { id: 's-a', kind: 'character' });
+    const { deps } = makeDeps({
+      projects,
+      universes: { 'u-1': { id: 'u-1' } },
+      rows: [
+        { id: 'cat-plc-1', type: 'place', name: 'Existing Diner' },
+        { id: 'cat-obj-1', type: 'object', name: 'Existing Prop' },
+      ],
+    });
+
+    const totals = await commitCatalogCastImport([
+      { projectId: 'mv-1', subjectId: 's-a', action: 'create' },
+      { projectId: 'mv-1', subjectId: 's-b', action: 'link', ingredientId: leadId },
+      { projectId: 'mv-1', subjectId: 's-c', action: 'create' },
+      { projectId: 'mv-1', subjectId: 's-d', action: 'link', ingredientId: 'cat-plc-1' },
+      { projectId: 'mv-1', subjectId: 's-e', action: 'link', ingredientId: 'cat-obj-1' },
+      { projectId: 'mv-2', subjectId: 's-f', action: 'link', ingredientId: leadId },
+    ], deps);
+
+    expect(totals).toEqual({ projects: 2, created: 2, linked: 4, kept: 0 });
+    expect(projects[0].concept.subjects.find((s) => s.id === 's-b').ingredientId).toBe(leadId);
+    expect(projects[1].concept.subjects.find((s) => s.id === 's-f').ingredientId).toBe(leadId);
+    // 1 batch link read per project (2 projects), 1 getUniverse for mv-1 (0 for mv-2 which only links), 0 getIngredient.
+    expect(deps.catalogDB.getIngredientsByRequestedIds).toHaveBeenCalledTimes(2);
+    expect(deps.getUniverse).toHaveBeenCalledTimes(1);
+    expect(deps.catalogDB.getIngredient).not.toHaveBeenCalled();
+  });
+
+  it('preserves explicit castForm on duplicate-key recovery in both create and retry-link branches', async () => {
+    const projects = [
+      { id: 'mv-rec', name: 'Recovery Video', concept: { subjects: [
+        { id: 's-a', kind: 'character', name: 'Ada' },
+        { id: 's-b', kind: 'character', name: 'Ada (17)' },
+        { id: 's-c', kind: 'character', name: 'Bo' },
+        { id: 's-d', kind: 'character', name: 'Bo (12)' },
+      ] } },
+    ];
+    const aId = musicVideoCastIngredientId('mv-rec', { id: 's-a', kind: 'character' });
+    const cId = musicVideoCastIngredientId('mv-rec', { id: 's-c', kind: 'character' });
+    const { deps, ingredients } = makeDeps({
+      projects,
+      rows: [
+        { id: aId, type: 'character', name: 'Ada', payload: { forms: [{ id: 'f-17', label: 'Teen', age: '17' }] } },
+      ],
+    });
+    // Simulate a concurrent synced insert for cId that was absent from the initial batch read
+    // so the link-retry create branch hits 23505 and recovers the real row with form f-12.
+    deps.catalogDB.createIngredient.mockImplementationOnce(async (input) => {
+      if (ingredients.has(input.id)) throw Object.assign(new Error('duplicate key'), { code: '23505' });
+      ingredients.set(input.id, { ...input, deleted: false });
+      return input;
+    }).mockImplementationOnce(async (input) => {
+      ingredients.set(cId, { id: cId, type: 'character', name: 'Bo', deleted: false, payload: { forms: [{ id: 'f-12', label: 'Kid', age: '12' }] } });
+      throw Object.assign(new Error('duplicate key'), { code: '23505' });
+    });
+
+    const totals = await commitCatalogCastImport([
+      { projectId: 'mv-rec', subjectId: 's-a', action: 'create' },
+      { projectId: 'mv-rec', subjectId: 's-b', action: 'link', ingredientId: aId, formId: 'f-17' },
+      { projectId: 'mv-rec', subjectId: 's-c', action: 'link', ingredientId: cId },
+      { projectId: 'mv-rec', subjectId: 's-d', action: 'link', ingredientId: cId, formId: 'f-12' },
+    ], deps);
+
+    expect(totals).toEqual({ projects: 1, created: 2, linked: 2, kept: 0 });
+    expect(projects[0].concept.subjects.find((s) => s.id === 's-b')).toMatchObject({
+      ingredientId: aId,
+      castForm: { id: 'f-17', label: 'Teen', age: 17 },
+    });
+    expect(projects[0].concept.subjects.find((s) => s.id === 's-d')).toMatchObject({
+      ingredientId: cId,
+      castForm: { id: 'f-12', label: 'Kid', age: 12 },
+    });
+  });
+
+  it('preserves canonical identity and explicit castForm when duplicate-key recovery resolves a consolidated alias', async () => {
+    const projects = [
+      { id: 'mv-canon', name: 'Canonical Recovery', concept: { subjects: [
+        { id: 's-a', kind: 'character', name: 'Ada' },
+        { id: 's-b', kind: 'character', name: 'Ada (17)' },
+      ] } },
+    ];
+    const aId = musicVideoCastIngredientId('mv-canon', { id: 's-a', kind: 'character' });
+    const { deps } = makeDeps({
+      projects,
+      rows: [
+        { id: aId, type: 'character', name: 'Old Ada', payload: {} },
+        { id: 'cat-chr-ada-canon', type: 'character', name: 'Canonical Ada', payload: { forms: [{ id: 'f-17', label: 'Teen', age: '17' }] } },
+      ],
+      canonicalMap: { [aId]: 'cat-chr-ada-canon' },
+    });
+
+    const totals = await commitCatalogCastImport([
+      { projectId: 'mv-canon', subjectId: 's-a', action: 'create' },
+      { projectId: 'mv-canon', subjectId: 's-b', action: 'link', ingredientId: aId, formId: 'f-17' },
+    ], deps);
+
+    expect(totals).toEqual({ projects: 1, created: 1, linked: 1, kept: 0 });
+    expect(projects[0].concept.subjects.find((s) => s.id === 's-b')).toMatchObject({
+      ingredientId: 'cat-chr-ada-canon',
+      castForm: { id: 'f-17', label: 'Teen', age: 17 },
+    });
+  });
+
+  it('batches refreshCheckinRecords record and media reads and skips consolidated identities', async () => {
+    const projects = [videoProject()];
+    const { deps, ingredients } = makeDeps({ projects });
+    await saveCheckinCastToCatalog('mv-1', deps);
+
+    // Consolidate cs-set-diner into another canonical record: refreshCheckinRecords must skip it.
+    const dinerId = projects[0].concept.subjects.find((s) => s.id === 'cs-set-diner').ingredientId;
+    const leadId = projects[0].concept.subjects.find((s) => s.id === 'cs-protagonist').ingredientId;
+    ingredients.set('cat-plc-merged', { id: 'cat-plc-merged', type: 'place', name: 'Merged Diner', payload: { description: 'Keep me' }, deleted: false });
+    deps.catalogDB.getIngredientsByRequestedIds.mockImplementation(async (ids) => {
+      const out = new Map();
+      for (const id of new Set((ids || []).filter(Boolean))) {
+        const target = id === dinerId ? ingredients.get('cat-plc-merged') : ingredients.get(id);
+        if (target && !target.deleted) out.set(id, target);
+      }
+      return out;
+    });
+
+    deps.catalogDB.getIngredientsByRequestedIds.mockClear();
+    deps.catalogDB.listMediaForIngredients.mockClear();
+    deps.catalogDB.getIngredient.mockClear();
+    deps.catalogDB.listMediaForIngredient.mockClear();
+
+    projects[0].concept.subjects[0].description = 'Updated lead look';
+    await saveCheckinCastToCatalog('mv-1', deps);
+
+    expect(ingredients.get(leadId).payload.physicalDescription).toBe('Updated lead look');
+    expect(ingredients.get('cat-plc-merged').payload.description).toBe('Keep me');
+    // 1 batch record read + 1 batch media read; zero per-subject reads.
+    expect(deps.catalogDB.getIngredientsByRequestedIds).toHaveBeenCalledTimes(1);
+    expect(deps.catalogDB.listMediaForIngredients).toHaveBeenCalledTimes(1);
+    expect(deps.catalogDB.getIngredient).not.toHaveBeenCalled();
+    expect(deps.catalogDB.listMediaForIngredient).not.toHaveBeenCalled();
   });
 });

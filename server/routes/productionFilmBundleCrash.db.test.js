@@ -1,3 +1,4 @@
+// test-memo: never — crash-recovery phases depend on external disposable fixtures and SIGKILL orchestration.
 /** Kills a disposable Production Film import worker inside its database transaction. */
 import { existsSync, writeFileSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';

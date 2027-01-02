@@ -16,7 +16,7 @@ import { isVitestRunner } from '../runtimeEnv.js';
 
 export const COS_RUNNER_TOKEN_ENV = 'PORTOS_COS_RUNNER_TOKEN';
 export const COS_RUNNER_TOKEN_RELATIVE_PATH = join('cos', '.runner-auth-token');
-export const RUNNER_TOKEN_BYTES = 32;
+const RUNNER_TOKEN_BYTES = 32;
 
 // Under Vitest, suites that do not redirect `data/` must never write into the
 // checkout's live `data/` tree (`testDataIsolation.js`). Keep a per-worker
@@ -30,7 +30,7 @@ function isProtectedCheckoutDataPath(targetPath) {
   return resolvedTarget === checkoutDataDir || resolvedTarget.startsWith(`${checkoutDataDir}${sep}`);
 }
 
-export function resolveCosRunnerTokenPath({ dataDir, env = process.env } = {}) {
+function resolveCosRunnerTokenPath({ dataDir, env = process.env } = {}) {
   if (typeof dataDir === 'string' && dataDir.trim()) {
     return join(resolve(dataDir.trim()), COS_RUNNER_TOKEN_RELATIVE_PATH);
   }

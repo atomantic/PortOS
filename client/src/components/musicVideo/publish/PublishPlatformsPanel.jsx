@@ -1,3 +1,5 @@
+import { isSunoSongUrl, sunoSongIdFromUrl, sunoSongUrl } from '../../../../../server/lib/sunoSong.js';
+import { formatDateTime } from '../../../lib/formatters.js';
 import { hasPublishReceipt } from '../../../../../server/lib/musicVideo/musicVideoPublishExports.js';
 import PostReminder from './PostReminder.jsx';
 import { unfoldToAnchor } from '../../../lib/unfoldToAnchor.js';
@@ -9,23 +11,50 @@ import { DestinationCopy } from './PublishCopyCard.jsx';
 import { commitOnEnter } from '../../../lib/a11yKeyboard.js';
 import ListLoadError from '../../ui/ListLoadError.jsx';
 import OverflowMenu from '../../ui/OverflowMenu.jsx';
-import { listTrackSummaries } from '../../../services/apiTracks.js';
+import { listTrackSummaries, trackAudioUrl } from '../../../services/apiTracks.js';
 import { setMediaReleaseTrack } from '../../../services/apiImageVideo.js';
 import { trackOptionLabels } from '../../../lib/trackOptionLabels.js';
 import useListResource from '../../../hooks/useListResource.js';
+import { useSocketEvent } from '../../../hooks/useSocketEvent.js';
 
 const loadTracks = async () => {
   const response = await listTrackSummaries({ silent: true });
   return Array.isArray(response) ? response : response.tracks;
 };
 
+function SoundtrackPreview({ track, savedSongUrl }) {
+  const [failed, setFailed] = useState(false);
+  const take = track.activeTake?.audioFilename === track.audioFilename ? track.activeTake : null;
+  const savedSunoId = isSunoSongUrl(savedSongUrl) ? sunoSongIdFromUrl(savedSongUrl) : null;
+  const activeSunoId = take?.source === 'suno' ? take.sunoSongId : null;
+  return (
+    <div className="min-w-0 space-y-1">
+      <audio controls preload="none" aria-label={`Preview soundtrack: ${track.title}`} src={trackAudioUrl(track.audioFilename)}
+        className="block w-full min-w-0 max-w-xl" onError={() => setFailed(true)} />
+      {take && (
+        <p className="flex flex-wrap gap-x-2 gap-y-1 text-port-text-muted">
+          <span className="min-w-0 break-words">Active take{take.title ? ` · ${take.title}` : ''}{take.createdAt ? ` · Added ${formatDateTime(take.createdAt)}` : ''}</span>
+          {activeSunoId && <a className="text-port-accent hover:underline" href={sunoSongUrl(activeSunoId)} target="_blank" rel="noreferrer">Open active Suno take</a>}
+        </p>
+      )}
+      {activeSunoId && savedSunoId && activeSunoId !== savedSunoId && (
+        <p role="status" className="text-port-warning">The saved Song URL points to a different Suno take. Review the link in Release copy.</p>
+      )}
+      {failed && <p role="status" className="text-port-warning">The selected track’s audio could not be played.</p>}
+    </div>
+  );
+}
+
 function Soundtrack({ project, replaceProject }) {
   const library = useListResource(loadTracks);
+  // The active audio can change in the Music library while this release is open.
+  useSocketEvent('track:changed', library.retry, { reconcile: library.retry });
   const [saving, setSaving] = useState(false);
   const labels = trackOptionLabels(library.items);
+  const selected = library.items.find(track => track.id === project.trackId);
   const select = (trackId) => {
     setSaving(true);
-    setMediaReleaseTrack(project.id, trackId || null).then(replaceProject).catch(() => {}).finally(() => setSaving(false));
+    setMediaReleaseTrack(project.id, trackId || null, ...project?.filmVersion ? [{ headers: { 'x-portos-release-render': project.renderHistoryId } }] : []).then(replaceProject).catch(() => {}).finally(() => setSaving(false));
   };
   if (library.state === 'error') return <ListLoadError what="the music library" onRetry={library.retry} error={library.error} />;
   return (
@@ -37,6 +66,10 @@ function Soundtrack({ project, replaceProject }) {
         {project.trackId && !labels.has(project.trackId) && <option value={project.trackId}>Linked track unavailable</option>}
         {library.items.map(t => <option key={t.id} disabled={!t.audioFilename || !t.title} value={t.id}>{labels.get(t.id)}</option>)}
       </select>
+      {library.state === 'loading' && project.trackId && <p role="status" className="text-port-text-muted">Checking selected soundtrack…</p>}
+      {library.state === 'ready' && project.trackId && (selected?.audioFilename && selected?.title
+        ? <SoundtrackPreview key={`${selected.id}:${selected.audioFilename}`} track={selected} savedSongUrl={project.publishKit?.links?.song} />
+        : <p role="status" className="text-port-warning">The selected track has no available audio to preview.</p>)}
       <p className="text-port-text-muted">DistroKid uses the track’s own title and audio. The video keeps its original mix.</p>
     </div>
   );

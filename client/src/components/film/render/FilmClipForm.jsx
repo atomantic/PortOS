@@ -1,12 +1,13 @@
 // Maps a Film shot to the shared clip form: preview and queue one clip on the renderer picked above it.
 
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { normalizeFrame } from '../../../../../server/lib/film/filmFrame.js';
 import { FILM_SHOT_PROMPT_MAX } from '../../../../../server/lib/film/shotEffectsValidation.js';
 import { shotEndFrame } from '../../../../../server/lib/film/shotFrames.js';
 import { round3 } from '../../../../../server/lib/primitives/roundNumber.js';
 import { useAsyncAction } from '../../../hooks/useAsyncAction.js';
-import { useHouseRulesRevision } from '../../../hooks/useHouseRulesRevision';
+import useMounted from '../../../hooks/useMounted.js';
+import { useModelInputPreview } from '../../../hooks/useModelInputPreview.js';
 import { filmDefaultTake } from '../../../lib/filmScript.js';
 import { suggestedMotionPrompt } from '../../../lib/filmShotPrompt.js';
 import { formatTimecode, formatUsd } from '../../../lib/formatters.js';
@@ -58,7 +59,7 @@ const noStill = (take, frames) => (take?.file && !take.video ? 'Keep this local 
 export default function FilmClipForm({ workId, shot, revision, target, take, videoRef, onKeep, blocked, entry, onPatch, cast, moodBoardId, onSave, savedMotion, onSaveMotion, onSaved, onQueued, onClose, submitting, setSubmitting, retrySeed = null }) {
   const id = useId();
   const retryChanged = retrySeed && (retrySeed.expectedContentHash !== revision?.contentHash || retrySeed.expectedFinishingRevision !== (revision?.finishing?.revision ?? null));
-  const renderBlocked = blocked || (retryChanged ? 'The saved shot changed. Cancel and reopen Prompt used before retrying.' : null);
+  const renderBlocked = blocked || (retryChanged ? 'The saved shot changed. Cancel and open the retry again.' : null);
   const { lane, model, label: laneLabel, modelLabel, ready } = target;
   const [picked, setPicked] = useState(() => retrySeed ? { take: take?.file ?? take?.src, filename: retrySeed.startStill } : null);
   const [motion, setMotion] = useState(null);
@@ -69,11 +70,14 @@ export default function FilmClipForm({ workId, shot, revision, target, take, vid
   const source = picked && (retrySeed || picked.take === identity) ? picked.filename : preferred?.filename;
   const still = frames.find((frame) => frame.filename === source);
   const [motionOverride, setMotionOverride] = useState(retrySeed?.motion ?? null);
-  const overrideValid = motionOverride === null || (Boolean(motionOverride.trim()) && motionOverride.length <= FILM_SHOT_PROMPT_MAX);
+  const overrideEmpty = motionOverride !== null && !motionOverride.trim();
+  const overrideValid = motionOverride === null || (!overrideEmpty && motionOverride.length <= FILM_SHOT_PROMPT_MAX);
   const [rulesOn, setRulesOn] = useState(retrySeed?.houseRules ?? true);
-  const rulesRevision = useHouseRulesRevision();
-  const [preview, setPreview] = useState(null);
-  const [attempt, setAttempt] = useState(0);
+  const [retained, setRetained] = useState(null);
+  const [queueError, setQueueError] = useState(null);
+  const pendingCount = useRef(0);
+  const mountedRef = useMounted();
+  const [fetching, setFetching] = useState(false);
   const [grabFrame, capturing] = useAsyncAction(async () => {
     // An unsuccessful capture must not leave the old frame ready to submit.
     setPicked({ take: identity, filename: null });
@@ -103,26 +107,41 @@ export default function FilmClipForm({ workId, shot, revision, target, take, vid
     expectedFinishingRevision: revision.finishing?.revision ?? null,
   } : null), [renderBlocked, capturing, editing, overrideValid, motionOverride, startStill, revision?.id, revision?.contentHash, revision?.finishing?.revision, shot.sceneId, lane, model, ready, rulesOn]);
 
-  useEffect(() => {
-    if (!input) return undefined;
-    let current = true;
-    previewFilmClips(workId, input, { silent: true })
-      .then((data) => { if (current) setPreview({ input, rulesRevision, attempt, data }); })
-      .catch((error) => { if (current) setPreview({ input, rulesRevision, attempt, error: error.message || 'Could not prepare clip render' }); });
-    return () => { current = false; };
-  }, [workId, input, rulesRevision, attempt]);
+  const fetchPreview = useCallback((body, options) => {
+    pendingCount.current += 1;
+    if (mountedRef.current) setFetching(true);
+    return previewFilmClips(workId, body, options).finally(() => {
+      pendingCount.current -= 1;
+      if (pendingCount.current === 0 && mountedRef.current) setFetching(false);
+    });
+  }, [workId]);
 
-  // The last answer for this renderer keeps saying what stays behind while its replacement loads.
-  const lastItem = preview?.input?.lane === lane && preview.input.model === (model || undefined) ? preview.data?.shots?.[0] : null;
-  // Do not briefly enable a paid render with the last frame's quote while its replacement loads.
-  const quote = input && preview?.input === input && preview.rulesRevision === rulesRevision && preview.attempt === attempt ? preview : null;
-  const data = quote?.data;
-  const item = data?.shots?.[0];
+  const { preview: previewData, error: previewError, retry: retryPreview } = useModelInputPreview(fetchPreview, input, {
+    enabled: Boolean(input),
+  });
+
+  useEffect(() => {
+    if (previewData) setRetained({ lane, model: model || undefined, data: previewData });
+  }, [previewData, lane, model]);
+
+  const activeQueueError = queueError?.input === input ? queueError.message : null;
+  const displayError = activeQueueError || previewError;
+  // The last answer for this renderer keeps the preview and price mounted while its replacement loads.
+  const retainedData = retained && retained.lane === lane && retained.model === (model || undefined) ? retained.data : null;
+  const lastItem = (previewData ?? retainedData)?.shots?.[0] ?? null;
+  // Do not briefly enable a paid render with a stale quote while its replacement loads.
+  const data = !activeQueueError ? previewData : null;
+  const item = data?.shots?.[0] ?? null;
   const skipped = data?.skipped?.[0];
   const unpriced = data?.estimateUsd === null;
+  const shownData = displayError ? null : (previewData ?? (ready && !renderBlocked ? retainedData : null));
+  const shownItem = shownData?.shots?.[0] ?? null;
+  const shownUnpriced = shownData?.estimateUsd === null;
+  const stale = Boolean(shownItem && !item);
   const canQueue = Boolean(item) && !submitting;
   const submit = async () => {
     if (!canQueue || !input) return;
+    setQueueError(null);
     setSubmitting(true);
     try {
       const result = await queueFilmClips(workId, { ...input, ...(unpriced ? { acceptUnpriced: true } : {}) }, { silent: true });
@@ -131,7 +150,7 @@ export default function FilmClipForm({ workId, shot, revision, target, take, vid
       onClose();
     } catch (error) {
       if (error.context?.jobs?.length) onQueued?.(error.context.jobs);
-      setPreview({ input, rulesRevision, attempt, error: error.message || 'Could not queue clip render' });
+      setQueueError({ input, message: error.message || 'Could not queue clip render' });
     } finally {
       setSubmitting(false);
     }
@@ -164,13 +183,16 @@ export default function FilmClipForm({ workId, shot, revision, target, take, vid
     prompt: editing ? motionPrompt({ id, motion, setMotion, onSaveMotion }) : motionOverride !== null ? {
       id: `${id}-override`, label: 'Motion for this render only', value: motionOverride, rows: 5, limit: FILM_SHOT_PROMPT_MAX,
       disabled: submitting, onType: setMotionOverride,
-      notices: [{ id: 'scope', text: 'This replaces the motion for this clip only. Your shot prompt and other takes stay unchanged.' }],
+      notices: [
+        overrideEmpty && { id: 'empty-override', role: 'alert', tone: 'warning', text: 'Custom motion cannot be empty. Enter motion text to preview and queue, or use the shot prompt.' },
+        { id: 'scope', text: 'This replaces the motion for this clip only. Your shot prompt and other takes stay unchanged.' },
+      ],
       actions: [{ id: 'reset', label: 'Use shot prompt', disabled: submitting, onClick: () => setMotionOverride(null) }],
     } : null,
     request: still && !editing ? {
-      prompt: item?.prompt, preview: { preview: item ?? null, error: quote?.error }, busy: input && !quote ? 'Preparing clip…' : null,
+      prompt: shownItem?.prompt, preview: { preview: shownItem, error: displayError }, busy: fetching && input && !previewData ? 'Preparing clip…' : null, stale,
       facts: [
-        item?.width && item?.height && { label: 'Request', value: `${item.width}×${item.height}` },
+        shownItem?.width && shownItem?.height && { label: 'Request', value: `${shownItem.width}×${shownItem.height}` },
         { label: 'In cut', value: `${normalizeFrame(revision?.finishing?.frame).aspect} · ${round3(shot.endSec - shot.startSec)} s` },
       ].filter(Boolean),
       notices: [
@@ -178,13 +200,14 @@ export default function FilmClipForm({ workId, shot, revision, target, take, vid
         skipped && { id: 'skipped', role: 'status', tone: 'warning', text: `Skipped: ${skipped.reason}.` },
       ],
       houseRules: { on: rulesOn, onChange: setRulesOn, disabled: submitting },
-      onRetry: () => setAttempt((n) => n + 1),
+      onRetry: () => { setQueueError(null); retryPreview(); },
     } : null,
-    notices: [unpriced && item && { id: 'unknown-price', text: 'Price unknown. Queueing accepts this render without a price estimate.', tone: 'warning', boxed: true, role: 'status' }, renderBlocked && (onSave && !retryChanged
+    notices: [shownUnpriced && shownItem && { id: 'unknown-price', text: 'Price unknown. Queueing accepts this render without a price estimate.', tone: 'warning', boxed: true, role: 'status' }, renderBlocked && (onSave && !retryChanged
       ? { id: 'blocked', action: { label: 'Save script to preview', onClick: () => onSave() } } : { id: 'blocked', text: renderBlocked })],
-    price: item ? {
-      text: `Queue ${round3(item.clipSec)} s clip${item.lengthReason ? `, because ${item.lengthReason},` : ''} on ${laneLabel}${modelLabel ? ` · ${modelLabel}` : ''}. ${unpriced ? 'Price unknown for this renderer.' : `About ${formatUsd(data.estimateUsd)}.`}`,
-      badge: item.hasClip ? 'Another take' : null,
+    price: shownItem ? {
+      text: `Queue ${round3(shownItem.clipSec)} s clip${shownItem.lengthReason ? `, because ${shownItem.lengthReason},` : ''} on ${laneLabel}${modelLabel ? ` · ${modelLabel}` : ''}. ${shownUnpriced ? 'Price unknown for this renderer.' : `About ${formatUsd(shownData.estimateUsd)}.`}`,
+      badge: shownItem.hasClip ? 'Another take' : null,
+      stale,
     } : null,
     actions: [
       { id: 'queue', label: submitting ? 'Queueing…' : 'Queue clip', emphasis: 'primary', disabled: !canQueue, onClick: submit },

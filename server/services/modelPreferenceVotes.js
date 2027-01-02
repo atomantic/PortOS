@@ -74,7 +74,23 @@ function summarize(votes) {
       || b.wins / b.comparisons - a.wins / a.comparisons
       || b.comparisons - a.comparisons
       || a.modelId.localeCompare(b.modelId));
-  return { models, totalVotes: votes.length, latestId: votes.at(-1)?.id ?? null };
+  const latest = votes.at(-1);
+  const latestVote = latest
+    ? {
+        id: latest.id,
+        outcome: latest.outcome,
+        winner: latest.winner ? { backend: latest.winner.backend, modelId: latest.winner.modelId } : null,
+        models: latest.models.map(({ backend, modelId }) => ({ backend, modelId })),
+        at: latest.at ?? null,
+      }
+    : null;
+  return {
+    models,
+    totalVotes: votes.length,
+    latestId: latest?.id ?? null,
+    minComparisonsToRank: MIN_COMPARISONS_TO_RANK,
+    latestVote,
+  };
 }
 
 export async function getPreferenceSummary() {

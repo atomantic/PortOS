@@ -457,6 +457,33 @@ describe('publishing kit build (#9281)', () => {
     }
   });
 
+  it('saves the loudness, layout and crop each build used, with frame text only where it was edited', async () => {
+    const { id } = await projects.createProject({ name: 'Example Build Options' });
+    await mkdir(PATHS.videos, { recursive: true });
+    await writeFile(join(PATHS.videos, 'options-master.mp4'), 'placeholder; encoding is injected');
+    await saveHistory([{ id: 'options-render', filename: 'options-master.mp4', durationSec: 36 }]);
+    await projects.mutateProjectRecord(id, current => ({ project: { ...current, renderHistoryId: 'options-render' } }));
+    const verticalFrame = await import('./verticalFrameRender.js');
+    const doubles = [
+      vi.spyOn(ffmpegService, 'findFfmpeg').mockResolvedValue('example-ffmpeg'),
+      vi.spyOn(ffmpegService, 'runFfmpegProcess').mockResolvedValue({ ok: true }),
+      vi.spyOn(ffmpegService, 'probeVideoAudioSampleCount').mockResolvedValue(8000),
+      vi.spyOn(ffmpegService, 'planLoudnessMaster').mockResolvedValue({ filter: 'anull' }),
+      vi.spyOn(ffmpegService, 'reportMasteredLoudness').mockResolvedValue({ integratedLufs: -14, truePeakDb: -2 }),
+      vi.spyOn(ffmpegService, 'installEncodedVideo').mockResolvedValue({ ok: true }),
+      vi.spyOn(verticalFrame, 'renderVerticalFramedVideo').mockResolvedValue(),
+    ];
+    try {
+      // The client sends the whole frame; `title` is the untouched project default.
+      await buildKit(id, { loudnessPreset: 'web', vertical: { mode: 'framed', span: 'full', theme: 'cinema-matte', title: 'Example Build Options', footerNote: 'New song' } });
+      expect((await projects.getProject(id)).publishKit.buildOptions).toEqual({ loudnessPreset: 'web', vertical: { mode: 'framed', span: 'full', footerNote: 'New song' } });
+      await buildKit(id);
+      expect((await projects.getProject(id)).publishKit.buildOptions).toEqual({ loudnessPreset: 'as-mixed', vertical: { mode: 'auto', span: 'hook' } });
+    } finally {
+      doubles.forEach(double => double.mockRestore());
+    }
+  });
+
   it.each(['complete', 'canceled'])('reports %s when a finished kit waits behind a backup cut (#18718)', async (outcome) => {
     const { acquireBackupSnapshotCut, _backupSnapshotWaitersForTests } = await import('../../lib/backupSnapshotBoundary.js');
     const { id } = await projects.createProject({ name: 'Example Backup Wait' });

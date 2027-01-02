@@ -23,8 +23,10 @@ import {
   messageTokenProviderBodySchema,
   messageBridgePairBodySchema,
   newsletterScanSchema,
+  newsletterListSchema,
   newsletterUnsubscribeSchema,
   newsletterClearSchema,
+  newsletterDismissSchema,
 } from '../lib/messagesValidation.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { ABUSE_GUARD_PAGE_BREADCRUMB } from '../lib/navManifest.js';
@@ -40,7 +42,9 @@ import * as messageSync from '../services/messageSync.js';
 import * as messageDrafts from '../services/messageDrafts.js';
 import * as messageSender from '../services/messageSender.js';
 import * as messageBridges from '../services/messageBridges/bridgeManager.js';
-import { clearNewsletterMail, listNewsletters, requestUnsubscribe, scanNewsletters } from '../services/messageNewsletters.js';
+import {
+  clearNewsletterMail, dismissNewsletterRecord, listNewsletterMessages, listNewsletters, requestUnsubscribe, scanNewsletters,
+} from '../services/messageNewsletters.js';
 import { deleteUnsubscribeRecords } from '../services/messageUnsubscribeRecords.js';
 import { getSelectors, updateSelectors, testSelectors, launchProvider } from '../services/messagePlaywrightSync.js';
 import { evaluateMessages, generateReplyBody } from '../services/messageEvaluator.js';
@@ -194,10 +198,15 @@ router.post('/sync/:accountId', asyncHandler(async (req, res) => {
 router.get('/inbox', messageInboxRead);
 
 // === Newsletter Routes ===
-// Reading and scanning never contact a sender or move mail; only the two explicit actions do.
+// Reading, previewing, and scanning never contact a sender or move mail; only unsubscribe and clear do.
 router.get('/newsletters', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query);
   res.json(await listNewsletters());
+}));
+
+router.get('/newsletters/messages', asyncHandler(async (req, res) => {
+  const data = validateRequest(newsletterListSchema, req.query);
+  res.json(await listNewsletterMessages(data));
 }));
 
 router.post('/newsletters/scan', asyncHandler(async (req, res) => {
@@ -217,6 +226,13 @@ router.post('/newsletters/clear', asyncHandler(async (req, res) => {
   const data = validateRequest(newsletterClearSchema, req.body);
   const result = await clearNewsletterMail(data);
   emitToOperatorsOn(req.app.get('io'), 'messages:changed', {});
+  res.json(result);
+}));
+
+router.post('/newsletters/dismiss', asyncHandler(async (req, res) => {
+  const data = validateRequest(newsletterDismissSchema, req.body);
+  const result = await dismissNewsletterRecord(data);
+  if (result.dismissed > 0) emitToOperatorsOn(req.app.get('io'), 'messages:changed', {});
   res.json(result);
 }));
 

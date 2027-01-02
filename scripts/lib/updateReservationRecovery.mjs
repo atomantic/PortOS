@@ -14,7 +14,7 @@ const refuse = message => { throw Object.assign(new Error(message), { code: 'MAI
 
 async function localServicePresent(rows, root, relative) {
   const path = canonicalPath(join(root, relative)).replaceAll('\\', '/').toLowerCase();
-  const escaped = relative.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const escaped = RegExp.escape(relative);
   const relativeCommand = new RegExp(`(?:^|[\\s"'])\\.?/?${escaped}(?=$|[\\s"'])`, 'i');
   const live = rows.filter(row => !String(row.state ?? '').startsWith('Z'));
   if (live.some(row => String(row.command ?? '').replaceAll('\\', '/').toLowerCase().includes(path))) return true;

@@ -413,6 +413,25 @@ export async function readWork(id, { includeDeleted = false, client } = {}) {
   return rowsToManifest(work.rows[0], drafts.rows);
 }
 
+/** Active draft record for each live requested work id, in one query. */
+export async function readActiveDraftsByWorkIds(workIds) {
+  const ids = [...new Set([...(workIds || [])].filter((id) => typeof id === 'string' && id.length > 0))];
+  const activeByWorkId = new Map();
+  if (ids.length === 0) return activeByWorkId;
+  const { rows } = await query(
+    `SELECT w.id AS work_id, active.data AS active_draft
+     FROM writers_room_works w
+     INNER JOIN writers_room_draft_versions active
+       ON active.id = w.active_draft_version_id AND active.work_id = w.id
+     WHERE w.id = ANY($1::text[]) AND w.deleted = FALSE`,
+    [ids],
+  );
+  for (const row of rows) {
+    if (row.active_draft) activeByWorkId.set(row.work_id, row.active_draft);
+  }
+  return activeByWorkId;
+}
+
 /** Every work id — live only by default, or all (incl. tombstones) when asked. */
 export async function listWorkIds({ includeDeleted = false } = {}) {
   const { rows } = await query(

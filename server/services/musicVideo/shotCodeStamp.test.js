@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync, utimesSync } from 'node:fs';
 import { join } from 'node:path';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 
@@ -40,6 +40,20 @@ describe('shot-code service path index reuse', () => {
     writeFileSync(join(root, 'engine', 'draw.py'), 'def draw(): pass\n');
     writeFileSync(join(root, 'scenes', 's1', 'shot.py'), 'print(1)\n');
     writeFileSync(join(root, 'scenes', 's2', 'shot.py'), 'print(2)\n');
+  });
+
+  it('fresh retirement stamp detects same-size external rewrites with restored mtime', async () => {
+    const file = join(ROOT(), 'music-video', projectId, 'code', 'scenes', 's1', 'shot.py');
+    const fixed = new Date('2025-01-01T00:00:00.000Z');
+    utimesSync(file, fixed, fixed);
+    const code = { files: ['scenes/s1/shot.py'], run: 'python scenes/s1/shot.py' };
+    const project = { id: projectId, scenes: [{ sceneId: 'a', code }] };
+    const input = { code, startSec: 0, endSec: 1 };
+    const before = (await readShotCodeStamps(project))(input);
+    writeFileSync(file, 'print(9)\n');
+    utimesSync(file, fixed, fixed);
+    expect((await readShotCodeStamps(project))(input)).toEqual(before);
+    expect((await readShotCodeStamps(project, { fresh: true }))(input).files).not.toBe(before.files);
   });
 
   it('readShotCodeStamps builds one path index and reuses it across shotCodeUses and every stampOf call', async () => {

@@ -59,6 +59,13 @@ export const assetUrl = (assetKind, assetFile) => {
   return `${prefix}/${encodeURIComponent(assetFile)}`;
 };
 
+/** Browser URL of the file a video-lane segment shows, or null when it has none (a missing clip, the end of a cut). */
+export const segmentSource = (segment, metaFor) => {
+  if (segment?.type !== 'clip') return assetUrl(segment?.assetKind, segment?.assetFile);
+  const meta = metaFor(segment.clipId);
+  return meta ? `/data/videos/${meta.filename}` : null;
+};
+
 /**
  * A picture's name: its prompt, else when it was made, else its file name, which is a random id.
  * `image` is the gallery record; pass `filename` too where that record may not be loaded.

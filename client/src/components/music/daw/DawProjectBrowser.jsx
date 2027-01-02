@@ -221,7 +221,7 @@ function BrowserBody({
   const handleOpenTrack = (trackId, renderId) => runAction(`track:${trackId}`, async () => {
     const opened = await openDawTrackProject(trackId, { ...(renderId ? { renderId } : {}), silent: true });
     const hasCode = opened.lanes?.some((lane) => ['synth', 'tonejs', 'supercollider', 'strudel'].includes(lane.kind));
-    onOpenSession(opened.id, { focusPanel: hasCode ? 'code' : 'arrangement' });
+    onOpenSession(opened.id, { focusPanel: hasCode ? 'code' : 'arrangement', ...(opened.pendingTake ? { pendingTake: opened.pendingTake } : {}) });
     onClose?.();
   });
 

@@ -22,7 +22,7 @@ const sketch = (id, kind, title, extra = {}) => ({
   id, kind, title, source: 'commission', source_id: 'c-1', source_name: 'Morning set', status: 'ready', version: 1, premise: `${title} premise`,
   excerpt: null, seed: null, media_key: null, rating: null, note: null, rated_at: null, updated_at: at(5), audio_filename: null, ...extra,
 });
-const image = sketch('i-1', 'image', 'Paper boat', { media_key: 'image:a.png' });
+const image = sketch('i-1', 'image', 'Paper boat', { media_key: 'image:a.png', run_id: 'run-1' });
 const clip = sketch('c-1', 'clip', 'Slow ferry', { updated_at: at(4), media_key: 'video:v-1', source: 'mind', source_id: null, source_name: null });
 const tune = sketch('t-1', 'synth', 'Ramp tune', { updated_at: at(3), media_key: 'track:tr-1', audio_filename: 'ramp.wav' });
 const text = sketch('x-1', 'text', 'Small weather', { updated_at: at(2), excerpt: 'Steam, clearing by eight.' });
@@ -224,7 +224,7 @@ describe('Ideas feed', () => {
     expect(screen.getByText('Idea')).toBeInTheDocument();
     expect(screen.queryByText('Image settings')).toBeNull();
     expect(where.search).toBe('?sketch=i-1');
-    expect(screen.getByRole('link', { name: 'Morning set' })).toHaveAttribute('href', '/creative-commission/c-1');
+    expect(screen.getByRole('link', { name: 'Morning set' })).toHaveAttribute('href', '/creative-commission/c-1?run=run-1');
     fireEvent.click(screen.getAllByRole('button', { name: 'Next media' })[0]);
     await act(async () => {});
     expect(where.search).toBe('?sketch=c-1');

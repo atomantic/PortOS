@@ -19,12 +19,10 @@ import { parseIconBarrel, VIRTUAL_ICON_PREFIX } from './vite.splitIcons.js';
 
 const PATH_SEP = '[\\\\/]';
 
-const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
 const packagePattern = (name) =>
   name.endsWith('*')
-    ? `${escapeRegex(name.slice(0, -1))}[^\\\\/]+`
-    : escapeRegex(name);
+    ? `${RegExp.escape(name.slice(0, -1))}[^\\\\/]+`
+    : RegExp.escape(name);
 
 /** Module-id regex capturing every module published by one of `packages`. */
 const buildGroupTest = (packages, suffix = '') =>
@@ -79,7 +77,7 @@ const APP_MODULE = /\.(?:jsx?|tsx?|mjs|cjs|json)(?:\?.*)?$/;
 const REPO_ROOT = resolve(import.meta.dirname, '..');
 // Escape each segment on its own. Replacing separators after escaping the
 // whole path also rewrites the backslash in `\.`, so `github.com` never matches.
-const IN_REPO = new RegExp(`^${REPO_ROOT.split(/[\\/]/).map(escapeRegex).join('[\\\\/]')}[\\\\/]`);
+const IN_REPO = new RegExp(`^${REPO_ROOT.split(/[\\/]/).map(RegExp.escape).join('[\\\\/]')}[\\\\/]`);
 
 const isAppModule = (id) =>
   id.startsWith('\0portos-icon:')

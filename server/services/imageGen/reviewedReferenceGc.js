@@ -7,6 +7,40 @@ import { readJSONFileStrict, unreadableStoreError } from '../../lib/jsonIo.js';
 import { collectReferencedRefBasenames, ORPHAN_REF_MAX_AGE_MS } from '../imageRefsGc.js';
 import { isSnapshotStaging, readOwnedSnapshot, snapshotAnchorPath, validSnapshotIdentity, withReviewedSnapshotLock } from './reviewedReference.js';
 
+function indexMediaJobs(jobs) {
+  const activeJobIds = new Set();
+  const refOwners = new Map();
+  const addRef = (input, jobId) => {
+    if (typeof input !== 'string' || !input) return;
+    const name = basename(input);
+    let owners = refOwners.get(name);
+    if (!owners) {
+      owners = new Set();
+      refOwners.set(name, owners);
+    }
+    owners.add(jobId);
+  };
+  for (const job of jobs) {
+    if (job.status === 'queued' || job.status === 'running') activeJobIds.add(job.id);
+    const { params } = job;
+    addRef(params.initImagePath, job.id);
+    addRef(params.sourceImagePath, job.id);
+    addRef(params.sourceImageFile, job.id);
+    addRef(params.lastImagePath, job.id);
+    addRef(params.lastImageFile, job.id);
+    if (Array.isArray(params.remoteMedia?.inputAssets)) {
+      for (const asset of params.remoteMedia.inputAssets) addRef(asset?.path, job.id);
+    }
+    if (Array.isArray(params.reviewedReferenceRequest?.referenceImagePaths)) {
+      for (const refPath of params.reviewedReferenceRequest.referenceImagePaths) addRef(refPath, job.id);
+    }
+    if (Array.isArray(params.referenceImagePaths)) {
+      for (const refPath of params.referenceImagePaths) addRef(refPath, job.id);
+    }
+  }
+  return { activeJobIds, refOwners };
+}
+
 export function sweepReviewedReferences({ now = Date.now(), maxAgeMs = ORPHAN_REF_MAX_AGE_MS } = {}) {
   return withReviewedSnapshotLock(async () => {
     const entries = await readdir(PATHS.imageRefs).catch(error => {
@@ -24,6 +58,7 @@ export function sweepReviewedReferences({ now = Date.now(), maxAgeMs = ORPHAN_RE
     // no references: the directory may be temporarily unavailable for repair.
     await readdir(PATHS.images);
     const referenced = await collectReferencedRefBasenames(PATHS.images);
+    const { activeJobIds, refOwners } = indexMediaJobs(queue.value.jobs);
     let deleted = 0;
     for (const name of manifests) {
       const path = join(PATHS.imageRefs, name);
@@ -35,10 +70,9 @@ export function sweepReviewedReferences({ now = Date.now(), maxAgeMs = ORPHAN_RE
       // prove that provenance is absent. Hold the input until it is resolved.
       const output = await lstat(join(PATHS.images, `${record.jobId}.png`)).catch(error => error.code === 'ENOENT' ? null : Promise.reject(error));
       if (output) continue;
-      const jobs = queue.value.jobs;
-      if (jobs.some(job => job?.id === record.jobId && ['queued', 'running'].includes(job.status))) continue;
-      if (jobs.some(job => job?.id !== record.jobId && [job?.params?.initImagePath, job?.params?.sourceImagePath, job?.params?.sourceImageFile, job?.params?.lastImagePath, job?.params?.lastImageFile, ...(Array.isArray(job?.params?.remoteMedia?.inputAssets) ? job.params.remoteMedia.inputAssets.map(asset => asset?.path) : []), ...(Array.isArray(job?.params?.reviewedReferenceRequest?.referenceImagePaths) ? job.params.reviewedReferenceRequest.referenceImagePaths : []), ...(Array.isArray(job?.params?.referenceImagePaths) ? job.params.referenceImagePaths : [])]
-        .some(input => typeof input === 'string' && basename(input) === record.filename))) continue;
+      if (activeJobIds.has(record.jobId)) continue;
+      const owners = refOwners.get(record.filename);
+      if (owners && (owners.size > 1 || !owners.has(record.jobId))) continue;
       // An interrupted or mismatched quarantine is retained for inspection.
       // Never infer ownership of a lone leftover file after a restart.
       if (record.state === 'deleting') continue;

@@ -67,6 +67,26 @@ describe('ShotTakeBin', () => {
     expect(onPreview).not.toHaveBeenCalled();
     expect(onUse).not.toHaveBeenCalled();
   });
+
+  it('formats clip renderer labels for known models and falls back cleanly for unknown IDs', () => {
+    const labeledTakes = [
+      { key: 'g1', name: 'Grok take', src: '/data/videos/g1.mp4', video: true, rendererLabel: 'grok' },
+      { key: 'g2', name: 'Gemini take', src: '/data/videos/g2.mp4', video: true, rendererLabel: 'gemini:gemini-omni-1.2-flash' },
+      { key: 'g3', name: 'Veo take', src: '/data/videos/g3.mp4', video: true, rendererLabel: 'google:veo-3.1-generate-001' },
+      { key: 'g4', name: 'Higgsfield take', src: '/data/videos/g4.mp4', video: true, rendererLabel: 'higgsfield:bytedance/seedance-2.5/image-to-video' },
+      { key: 'g5', name: 'Runway take', src: '/data/videos/g5.mp4', video: true, rendererLabel: 'runway:gen4.5' },
+      { key: 'g6', name: 'Vivix take', src: '/data/videos/g6.mp4', video: true, rendererLabel: 'vivix:vivix-w1.2' },
+      { key: 'g7', name: 'Local take', src: '/data/videos/g7.mp4', video: true, rendererLabel: 'ltx25_mlx_q8' },
+    ];
+    render(<ShotTakeBin takes={labeledTakes} />);
+    expect(screen.getByText('Grok')).toHaveAttribute('title', 'grok');
+    expect(screen.getByText('Gemini Omni 1.2 Flash')).toHaveAttribute('title', 'gemini:gemini-omni-1.2-flash');
+    expect(screen.getByText('Google Veo · Veo 3.1')).toHaveAttribute('title', 'google:veo-3.1-generate-001');
+    expect(screen.getByText('Higgsfield · Seedance 2.5')).toHaveAttribute('title', 'higgsfield:bytedance/seedance-2.5/image-to-video');
+    expect(screen.getByText('Runway Gen-4.5')).toHaveAttribute('title', 'runway:gen4.5');
+    expect(screen.getByText('Vivix W1.2')).toHaveAttribute('title', 'vivix:vivix-w1.2');
+    expect(screen.getByText('ltx25_mlx_q8')).toHaveAttribute('title', 'ltx25_mlx_q8');
+  });
 });
 
 describe('ShotTakeBin frame columns', () => {

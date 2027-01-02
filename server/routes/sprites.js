@@ -11,7 +11,7 @@
  */
 
 import { Router } from '../lib/http/index.js';
-import { paginationQuerySchema, isPaginationRequested, paginateArray } from '../lib/queryValidation.js';
+import { isPaginationRequested, paginateArray } from '../lib/queryValidation.js';
 import { unlink } from 'node:fs/promises';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { withoutPaths } from '../lib/objects.js';
@@ -19,6 +19,7 @@ import { requestHasHostControl } from '../lib/requestOrigin.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import {
   spriteImportRequestSchema,
+  spriteListQuerySchema,
   spriteRecordUpdateSchema,
   spriteCreateSchema,
   spriteReferenceGenerateSchema,
@@ -49,6 +50,7 @@ import { optionalUploadFields } from '../lib/multipart.js';
 import {
   listRecords, getRecordWithAssets, createCharacter, deleteRecord,
 } from '../services/sprites/records.js';
+import { summarizeSpriteRecord } from '../services/sprites/recordsLogic.js';
 import { importFromSource } from '../services/sprites/importer.js';
 import {
   getReferenceSet, startReferenceGeneration, lockReference, patchSpriteRecord,
@@ -162,9 +164,12 @@ const withoutImportSource = (record) => withoutPaths(record, 'importedFrom.sourc
 // passes `limit`/`offset`, the response becomes the bounded
 // `{ items, total, limit, offset }` envelope every paginated PortOS list shares.
 router.get('/', asyncHandler(async (req, res) => {
-  const page = validateRequest(paginationQuerySchema, req.query);
+  const page = validateRequest(spriteListQuerySchema, req.query);
   const hostControl = requestHasHostControl(req);
-  const records = (await listRecords()).map((record) => (hostControl ? record : withoutImportSource(record)));
+  const raw = await listRecords();
+  const records = page.view === 'summary'
+    ? raw.map(summarizeSpriteRecord).filter(Boolean)
+    : raw.map((record) => (hostControl ? record : withoutImportSource(record)));
   if (!isPaginationRequested(page)) {
     return res.json(records);
   }

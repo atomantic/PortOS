@@ -9,6 +9,7 @@
  */
 
 import { readFile, readdir } from 'node:fs/promises';
+import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { mirrorTimestamp } from '../../lib/pgTimestamp.js';
 import { atomicWrite, ensureDir, readJSONFile, safeJSONParse } from '../../lib/fileUtils.js';
 import { POSTGRES_SETUP_HINT } from '../../lib/pgFileFacade.js';
@@ -165,6 +166,19 @@ function makeFileBackend() {
       if (!manifest || (!includeDeleted && manifest.deleted === true)) return null;
       return manifest;
     },
+    readActiveDraftsByWorkIds: async (workIds) => {
+      const ids = [...new Set([...(workIds || [])].filter((id) => typeof id === 'string' && id.length > 0))];
+      const activeByWorkId = new Map();
+      if (ids.length === 0) return activeByWorkId;
+      const manifests = await mapWithConcurrency(ids, 16, (id) => loadManifest(id));
+      for (let i = 0; i < ids.length; i++) {
+        const manifest = manifests[i];
+        if (!manifest || manifest.deleted === true) continue;
+        const active = manifest.drafts?.find((draft) => draft.id === manifest.activeDraftVersionId);
+        if (active) activeByWorkId.set(ids[i], active);
+      }
+      return activeByWorkId;
+    },
     listWorkIds: async ({ includeDeleted = false } = {}) => {
       const ids = await listWorkDirIds();
       if (includeDeleted) return ids;
@@ -257,7 +271,7 @@ const DELEGATE_METHODS = [
   'mergeFoldersFromSync', 'pruneTombstonedFolders',
   'listExercises', 'readExercise', 'listExerciseIds', 'writeExercise',
   'mergeExercisesFromSync', 'pruneTombstonedExercises',
-  'readWork', 'listWorkIds', 'listWorks', 'listWorkHeaders', 'listOrderedWorkIds', 'listWorkSummaries',
+  'readWork', 'readActiveDraftsByWorkIds', 'listWorkIds', 'listWorks', 'listWorkHeaders', 'listOrderedWorkIds', 'listWorkSummaries',
   'countWorks', 'writeWork', 'deleteWork', 'mergeWorksFromSync',
   'listPrunableWorkIds', 'pruneTombstonedWork', 'listDraftVersionsForCoherence',
   'listSoundtrackAudioNames',

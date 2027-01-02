@@ -36,7 +36,7 @@ export function upsertEnvKey(filePath, key, value) {
   } catch (err) {
     if (err.code !== 'ENOENT') throw err;
   }
-  const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const escaped = RegExp.escape(key);
   const pattern = new RegExp(`^\\s*${escaped}\\s*=`);
   let replaced = false;
   const lines = content.split('\n').flatMap(line => {

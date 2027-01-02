@@ -64,6 +64,7 @@ export default function Game() {
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useDrawerTab('gameTab', 'bundle', DETAIL_TAB_IDS);
   const [games, setGames] = useState([]);
+  const [activeGame, setActiveGame] = useState(null);
   const [apps, setApps] = useState([]);
   const [sprites, setSprites] = useState([]);
   const [tracks, setTracks] = useState([]);
@@ -90,18 +91,18 @@ export default function Game() {
   // Id of the Game whose delete is awaiting inline confirmation.
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
 
-  // Only the newest list read may write `games`: a slow event-driven re-read
+  // Only the newest read may write route state: a slow event-driven re-read
   // must not replace a newer read or an own mutation's response.
   const listGeneration = useRef(0);
-  const gamesRef = useRef(games);
-  gamesRef.current = games;
+  const activeGameRef = useRef(activeGame);
+  activeGameRef.current = activeGame;
   // An event arriving while the initial read is in flight re-reads once it lands.
   const loadingRef = useRef(true);
   const refreshAfterLoad = useRef(false);
   // The Game this page is deleting itself, so the `deleted` event that races
   // ahead of the DELETE response does not also announce an outside deletion.
   const deletingId = useRef(null);
-  const refreshGamesRef = useRef(null);
+  const refreshCurrentRef = useRef(null);
   // Mirror of `busy`: while this page runs a write it re-checks integrity itself,
   // so the write's own echo event must not start a second hash of every asset.
   const busyRef = useRef('');
@@ -109,37 +110,61 @@ export default function Game() {
   const load = useCallback(async () => {
     setLoading(true);
     loadingRef.current = true;
-    listGeneration.current += 1;
-    const result = await Promise.all([
-      listGames(silent),
-      getApps({ ...silent, view: 'picker' }),
-      listSpriteRecords(silent),
-      listTrackSummaries(silent),
-    ]).catch(() => null);
-    // A failed read is not "no games" and not "this game was deleted".
-    setLoadFailed(!result);
-    if (result) {
-      const [gameRows, appRows, spriteRows, trackRows] = result;
-      setGames(Array.isArray(gameRows) ? gameRows : []);
-      setApps((Array.isArray(appRows) ? appRows : []).filter((app) => !app.archived));
-      setSprites(Array.isArray(spriteRows) ? spriteRows : []);
-      setTracks(Array.isArray(trackRows) ? trackRows : []);
+    const request = ++listGeneration.current;
+    if (!id) {
+      const result = await Promise.all([
+        listGames({ ...silent, view: 'summary' }),
+        getApps({ ...silent, view: 'picker' }),
+      ]).catch(() => null);
+      if (request !== listGeneration.current) return;
+      // A failed read is not "no games" and not "this game was deleted".
+      setLoadFailed(!result);
+      if (result) {
+        const [gameRows, appRows] = result;
+        setGames(Array.isArray(gameRows) ? gameRows : []);
+        setApps((Array.isArray(appRows) ? appRows : []).filter((app) => !app.archived));
+        setActiveGame(null);
+      }
+    } else {
+      const result = await Promise.all([
+        getGame(id, silent).catch((err) => {
+          if (err?.status === 404) return null;
+          throw err;
+        }),
+        getApps({ ...silent, view: 'picker' }),
+        listSpriteRecords({ ...silent, view: 'summary' }),
+        listTrackSummaries(silent),
+      ]).catch(() => null);
+      if (request !== listGeneration.current) return;
+      // A failed read is not "no games" and not "this game was deleted".
+      setLoadFailed(!result);
+      if (result) {
+        const [gameRow, appRows, spriteRows, trackRows] = result;
+        setActiveGame(gameRow && typeof gameRow === 'object' ? gameRow : null);
+        setApps((Array.isArray(appRows) ? appRows : []).filter((app) => !app.archived));
+        setSprites(Array.isArray(spriteRows) ? spriteRows : []);
+        setTracks(Array.isArray(trackRows) ? trackRows : []);
+      }
     }
     loadingRef.current = false;
     setLoading(false);
     if (refreshAfterLoad.current) {
       refreshAfterLoad.current = false;
-      refreshGamesRef.current?.();
+      refreshCurrentRef.current?.();
     }
-  }, []);
+  }, [id]);
 
-  useEffect(() => { load(); }, [load]);
-
-  // A compile, bind or publish started on another game can finish after the
-  // route moved on; its refresh must not take the generation from this game's
-  // read. Declared before the effect below so the id is current when it runs.
+  // A compile, bind, delete or publish started on another game can finish after
+  // the route moved on; its completion or refresh must not take the generation
+  // from this game's read. Declared before the load and integrity effects so
+  // the id is current when it runs.
   const routeGameId = useRef(id);
   useEffect(() => { routeGameId.current = id; }, [id]);
+
+  const loadRef = useRef(load);
+  loadRef.current = load;
+
+  useEffect(() => { load(); }, [load]);
 
   const refreshIntegrity = useCallback(async () => {
     if (id !== routeGameId.current) return;
@@ -162,41 +187,75 @@ export default function Game() {
 
   busyRef.current = busy;
 
-  const leaveDeletedGame = (gameId) => {
+  const leaveDeletedGame = useCallback((gameId) => {
     if (routeGameId.current !== gameId || deletingId.current === gameId) return;
     routeGameId.current = undefined;
+    setActiveGame((current) => (current?.id === gameId ? null : current));
     setGames((current) => current.filter((entry) => entry.id !== gameId));
     toast.info('This Game was deleted elsewhere.');
     navigate('/game');
-  };
+  }, [navigate]);
 
-  // Quiet re-read for a pushed change: no skeleton, and the integrity verdict is
-  // re-checked only when the open Game's record actually moved, so the event
-  // echoing this page's own write changes nothing visible.
-  const refreshGames = useCallback(async () => {
+  // Quiet re-read for a pushed change on `/game`: refreshes summary rows only.
+  const refreshIndex = useCallback(async () => {
     if (loadingRef.current) {
       refreshAfterLoad.current = true;
       return;
     }
     const request = ++listGeneration.current;
-    const rows = await listGames(silent).catch(() => null);
-    if (request !== listGeneration.current || !Array.isArray(rows)) return;
-    const open = routeGameId.current;
-    const before = gamesRef.current.find((entry) => entry.id === open);
-    const after = rows.find((entry) => entry.id === open);
-    if (open && !after) {
-      leaveDeletedGame(open);
+    const rows = await listGames({ ...silent, view: 'summary' }).catch(() => null);
+    if (request !== listGeneration.current || routeGameId.current || !Array.isArray(rows)) return;
+    setGames(rows);
+  }, []);
+
+  // Quiet re-read for a pushed change on `/game/:id`: fetches only this game,
+  // and re-checks integrity only when the open Game's record actually moved, so
+  // the event echoing this page's own write changes nothing visible.
+  const refreshActiveGame = useCallback(async (targetId) => {
+    if (!targetId) return;
+    if (loadingRef.current) {
+      refreshAfterLoad.current = true;
       return;
     }
-    setGames(rows);
-    if (after && !busyRef.current && before?.updatedAt !== after.updatedAt) refreshIntegrity();
-  }, [refreshIntegrity]);
-  refreshGamesRef.current = refreshGames;
+    const request = ++listGeneration.current;
+    let failed = false;
+    let notFound = false;
+    const after = await getGame(targetId, silent).catch((err) => {
+      if (err?.status === 404) notFound = true;
+      else failed = true;
+      return null;
+    });
+    if (request !== listGeneration.current || routeGameId.current !== targetId) return;
+    if (failed) return;
+    if (notFound || !after) {
+      leaveDeletedGame(targetId);
+      return;
+    }
+    const before = activeGameRef.current?.id === targetId ? activeGameRef.current : null;
+    setActiveGame(after);
+    if (!busyRef.current && before?.updatedAt !== after.updatedAt) refreshIntegrity();
+  }, [leaveDeletedGame, refreshIntegrity]);
+
+  const reconcile = useCallback(() => {
+    const open = routeGameId.current;
+    if (open) return refreshActiveGame(open);
+    return refreshIndex();
+  }, [refreshActiveGame, refreshIndex]);
+  refreshCurrentRef.current = reconcile;
 
   useSocketEvent(GAMES_CHANGED, (payload) => {
-    if (payload?.change === 'deleted') leaveDeletedGame(payload.id);
-    refreshGames();
-  }, { reconcile: refreshGames });
+    const open = routeGameId.current;
+    if (open) {
+      if (payload?.id && payload.id !== open) return;
+      if (payload?.change === 'deleted') {
+        leaveDeletedGame(open);
+        return;
+      }
+      refreshActiveGame(open);
+      return;
+    }
+    refreshIndex();
+  }, { reconcile });
 
   // Only a result carrying THIS game's id counts. Anything else — another
   // game's verdict, or nothing fetched yet — reads as "still loading", which
@@ -210,7 +269,7 @@ export default function Game() {
   const integrity = matchesGame ? integrityFor.data : null;
   const integrityLoading = integrityFetching || !matchesGame;
 
-  const game = useMemo(() => games.find((entry) => entry.id === id) || null, [games, id]);
+  const game = id && activeGame?.id === id ? activeGame : null;
   // Stamped with the game this render's handlers act on, so a build that
   // finishes after the route moved on files its error under its own game.
   const setCompileError = (message) => setCompileErrorFor(message ? { gameId: game?.id, message } : null);
@@ -230,7 +289,7 @@ export default function Game() {
     let message = '';
     const updated = await updateGame(target, { name: next }, silent)
       .catch((error) => { message = error?.message || 'Rename failed'; return null; });
-    setBusy('');
+    setBusy((current) => (current === 'rename' ? '' : current));
     if (updated) { replaceGame(updated); return; }
     reportFailure(target, `Could not rename the Game: ${message}`);
     return REFUSED;
@@ -247,15 +306,17 @@ export default function Game() {
     let message = '';
     const result = await deleteGame(target, silent)
       .catch((error) => { message = error?.message || 'Delete failed'; return null; });
-    setBusy('');
-    setConfirmDeleteId(null);
-    deletingId.current = null;
-    listGeneration.current += 1;
+    setBusy((current) => (current === 'delete' ? '' : current));
+    setConfirmDeleteId((current) => (current === target ? null : current));
+    if (deletingId.current === target) deletingId.current = null;
     if (!result) {
-      toast.error(`Could not delete the Game: ${message}`);
+      reportFailure(target, `Could not delete the Game: ${message}`);
       return;
     }
+    setActiveGame((current) => (current?.id === target ? null : current));
     setGames((current) => current.filter((entry) => entry.id !== target));
+    if (routeGameId.current !== target) return;
+    listGeneration.current += 1;
     toast.success('Game deleted');
     navigate('/game');
   };
@@ -279,7 +340,11 @@ export default function Game() {
 
   const app = apps.find((entry) => entry.id === game?.appId);
   const replaceGame = (updated) => {
-    listGeneration.current += 1;
+    if (routeGameId.current === updated.id) {
+      listGeneration.current += 1;
+      setActiveGame(updated);
+      if (loadingRef.current) loadRef.current?.();
+    }
     setGames((current) =>
       current.some((entry) => entry.id === updated.id)
         ? current.map((entry) => (entry.id === updated.id ? updated : entry))
@@ -541,6 +606,9 @@ export default function Game() {
           <ul className="grid gap-3 sm:grid-cols-2">
             {games.map((entry) => {
               const linkedApp = apps.find((candidate) => candidate.id === entry.appId);
+              const spriteCount = entry.spriteCount ?? entry.spriteBindings?.length ?? 0;
+              const musicCount = entry.musicCount ?? entry.musicBindings?.length ?? 0;
+              const artworkCount = entry.artworkCount ?? entry.artworkBindings?.length ?? 0;
               return (
                 <li key={entry.id}>
                   <Link
@@ -550,7 +618,7 @@ export default function Game() {
                     <div className="font-semibold text-white">{entry.name}</div>
                     <div className="mt-1 text-sm text-gray-400">{linkedApp?.name || 'Managed app unavailable'}</div>
                     <div className="mt-3 text-xs text-gray-500">
-                      {entry.spriteBindings.length} sprites · {entry.musicBindings.length} tracks · {entry.artworkBindings?.length || 0} artwork · updated {timeAgo(entry.updatedAt)}
+                      {spriteCount} sprites · {musicCount} tracks · {artworkCount} artwork · updated {timeAgo(entry.updatedAt)}
                     </div>
                   </Link>
                 </li>

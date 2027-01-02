@@ -778,7 +778,7 @@ async function ensureForgeIssueLabels({ cli, exec, cwd, env, repo = null, labels
  */
 export async function fileForgeIssue({
   cli, cwd = undefined, env = undefined, repo = null, repoPath = null,
-  hostname = null, title, body, trailer = '', labels = [], exec = execForgeIssueCli,
+  hostname = null, title, body, trailer = '', labels = [], existingLabels = [], exec = execForgeIssueCli,
 } = {}) {
   const probe = await probeForgeReachability({ cli, hostname, env, label: 'file-forge-issue' });
   if (!probe.ok) return { ok: false, error: probe.error };
@@ -787,10 +787,14 @@ export async function fileForgeIssue({
   const labelError = await ensureForgeIssueLabels({ cli, exec, cwd: execCwd, env, repo, labels });
   if (labelError) return { ok: false, error: labelError };
 
+  const issueLabelNames = [...new Set([
+    ...labels.map((spec) => spec.name),
+    ...existingLabels.filter((name) => typeof name === 'string' && name.trim()).map((name) => name.trim()),
+  ])];
   const args = forgeIssueCreateArgs(cli, {
     title: scrubForgeIssueText(title),
     body: `${scrubForgeIssueText(body)}${trailer}`,
-    labels: labels.map((spec) => spec.name),
+    labels: issueLabelNames,
     repo: cli === 'glab' ? null : repo,
   });
   const { code, stdout, stderr } = await exec(cli, args, { cwd: execCwd, env });

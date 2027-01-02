@@ -126,8 +126,6 @@ export function extractDeliverablePaths(text) {
   return [...found];
 }
 
-const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
 /**
  * Remove delivered paths from the prose of `text`, leaving code segments and
  * all other whitespace byte-identical. A markdown link/image whose destination
@@ -149,7 +147,7 @@ export function stripDeliverablePaths(text, paths) {
     if (segment.code) return segment.text;
     let prose = segment.text;
     for (const raw of paths) {
-      const escaped = escapeRegExp(raw);
+      const escaped = RegExp.escape(raw);
       prose = prose
         .replace(new RegExp(`[ \\t]*!?\\[[^\\]\\n]*\\]\\([ \\t]*<?${escaped}>?(?:[ \\t]+"[^"\\n]*")?[ \\t]*\\)`, 'g'), '')
         .replace(new RegExp(`[ \\t]*${PATH_START}${escaped}${PATH_END}`, 'g'), '');

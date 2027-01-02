@@ -149,7 +149,16 @@ describe.skipIf(!chrome)('manual greybox in Chromium', () => {
   it.each([320, 768, 1100, 1440])('keeps many photo plates and cameras inside a %spx viewport', async width => {
     const page = await fixture.browser.newPage({ viewport: { width, height: 900 } });
     try {
+      // Every thumbnail fails over to its original. Record the plate list's height while each is broken.
+      await page.addInitScript(() => {
+        window.brokenPlateHeights = [];
+        addEventListener('error', event => {
+          const list = event.target.closest?.('ul');
+          if (list) window.brokenPlateHeights.push(list.scrollHeight);
+        }, true);
+      });
       await page.route('**/*', route => {
+        if (/\/data\/image-thumbnails\//.test(route.request().url())) return route.fulfill({ status: 404 });
         if (/\/data\/images\//.test(route.request().url())) return route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="#123456"/></svg>' });
         return isolate(fixture.origin)(route);
       });
@@ -169,6 +178,11 @@ describe.skipIf(!chrome)('manual greybox in Chromium', () => {
         const a = button.getBoundingClientRect(), b = list.getBoundingClientRect();
         return a.top >= b.top - 1 && a.bottom <= b.bottom + 1;
       })).toBe(true);
+      // A broken image that changed the list's height could push the revealed plate out for good.
+      await plates.scrollIntoViewIfNeeded(); // thumbnails are lazy
+      await expect.poll(() => page.evaluate(() => window.brokenPlateHeights.length)).toBeGreaterThan(0);
+      const brokenHeights = await page.evaluate(() => window.brokenPlateHeights);
+      expect(new Set(brokenHeights)).toEqual(new Set([await plates.evaluate(list => list.scrollHeight)]));
       const surface = await page.getByTestId('greybox-viewer').boundingBox();
       const sidebar = await plates.boundingBox();
       expect(surface.x).toBeGreaterThanOrEqual(width >= 1024 ? 248 : 0);

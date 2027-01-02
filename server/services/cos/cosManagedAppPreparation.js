@@ -14,7 +14,7 @@ import { updateAppActivity } from '../appActivity.js';
 import { resolveAuditPriorityScope } from '../featurePriorities.js';
 import { getAppTaskTypeOverrides } from '../apps.js';
 import { resolveAgentProviderPin } from '../appTaskProviderPin.js';
-import { resolveAppPrCompletion } from '../../lib/prDisposition.js';
+import { resolveAppPrCompletion, resolveEffectiveTaskPrCompletion } from '../../lib/prDisposition.js';
 import { trackerToClaimTaskType } from '../../lib/workTracker.js';
 import { resolveTrackerFilingBlock, resolveAppWorkTracker, resolveAppForgeTarget } from '../managedAppWorkTracker.js';
 import {
@@ -331,7 +331,8 @@ export async function prepareManagedAppImprovementTask(taskType, app, state, {
   // target contract. Preserve the operator's configuration without running
   // them until ordinary mode is restored.
   if (app?.contributionMode != null && app.contributionMode !== 'origin'
-    && ['do-release', 'pr-reviewer', 'do-replan', 'repo-sync'].includes(taskType)) {
+    && ['do-release', 'pr-reviewer', 'do-replan', 'repo-sync',
+      ...(app.contributionMode === 'collaborator' ? ['issue-reconcile'] : [])].includes(taskType)) {
     return skipped('contribution-mode', { reason: 'contribution-mode' });
   }
 
@@ -375,6 +376,14 @@ export async function prepareManagedAppImprovementTask(taskType, app, state, {
   // pass, so an invocation can carry nothing a stored override could not.
   const sanitizedRunMeta = sanitizeTaskMetadata(runOverrides);
   if (sanitizedRunMeta) Object.assign(metadata, sanitizedRunMeta);
+  if (metadata.prCompletion !== undefined) {
+    const explicitOverride = Boolean(appOverride?.taskMetadata?.prCompletion || sanitizedRunMeta?.prCompletion);
+    metadata.prCompletion = resolveEffectiveTaskPrCompletion(app, {
+      taskPrCompletion: metadata.prCompletion,
+      explicitOverride,
+      metadata,
+    });
+  }
   if (taskType === STITCH_EVALUATION_TASK_TYPE) applyStitchEvaluationDelivery(metadata);
   Object.assign(metadata, newAuditMetadata(metadata));
 

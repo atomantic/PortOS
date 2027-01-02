@@ -3,7 +3,7 @@
  */
 
 import { Router } from '../lib/http/index.js';
-import { paginationQuerySchema, isPaginationRequested, paginateArray } from '../lib/queryValidation.js';
+import { isPaginationRequested, paginateArray } from '../lib/queryValidation.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import {
@@ -15,6 +15,7 @@ import {
   deleteGame,
   getGame,
   getGameIntegrity,
+  listGameSummaries,
   listGames,
   publishGameArtwork,
   publishGameMusic,
@@ -28,7 +29,7 @@ import {
 } from '../services/games/index.js';
 import {
   gameCreateSchema, gameArtworkBindingSchema, gameArtworkBindingUpdateSchema, gameArtworkPublishSchema,
-  gameFeedbackSchema, gameMusicBindingSchema, gameMusicBindingUpdateSchema, gameMusicPublishSchema,
+  gameFeedbackSchema, gameListQuerySchema, gameMusicBindingSchema, gameMusicBindingUpdateSchema, gameMusicPublishSchema,
   gameSpriteBindingSchema, gameUpdateSchema
 } from '../lib/gameValidation.js';
 
@@ -38,8 +39,8 @@ const router = Router();
 // passes `limit`/`offset`, the response becomes the bounded
 // `{ items, total, limit, offset }` envelope every paginated PortOS list shares.
 router.get('/', asyncHandler(async (req, res) => {
-  const query = validateRequest(paginationQuerySchema, req.query);
-  const games = await listGames();
+  const query = validateRequest(gameListQuerySchema, req.query);
+  const games = query.view === 'summary' ? await listGameSummaries() : await listGames();
   if (!isPaginationRequested(query)) {
     return res.json(games);
   }

@@ -23,11 +23,13 @@ const assignable = vi.hoisted(() => ({ instances: [{ instanceId: 'self', isSelf:
 vi.mock('../../hooks/useAssignableInstances', () => ({ default: () => assignable }));
 vi.mock('../../services/apiProviders.js', () => ({ getProviders: vi.fn(async () => ({})) }));
 vi.mock('../../services/apiApps.js', () => ({ getApps: vi.fn(async () => ({})) }));
+vi.mock('../../services/apiPermissionRequests.js', () => ({ getPermissionRequests: vi.fn(async () => ({ requests: [] })) }));
 vi.mock('../ui/Toast', () => ({ default: { error: vi.fn(), success: vi.fn() } }));
 
 import useCosPageData from './useCosPageData';
 import { getApps } from '../../services/apiApps.js';
 import { getProviders } from '../../services/apiProviders.js';
+import { getPermissionRequests } from '../../services/apiPermissionRequests.js';
 import { getCosActionableInsights, getCosHealth, getCosLearningSummary, getCosStatus, getCosTasks, getCosAgents } from '../../services/apiAgents.js';
 
 describe('useCosPageData agent output buffers', () => {
@@ -155,6 +157,43 @@ it('keeps the apps reference stable across refreshes when picker projection fiel
   });
   await waitFor(() => expect(getApps).toHaveBeenCalledTimes(2));
   expect(result.current.apps).toBe(initialApps);
+});
+
+it('shares one permission request fetch across Dashboard, Tasks, and Agents and updates on socket events', async () => {
+  socket.reset();
+  getPermissionRequests.mockClear();
+  const initialRequest = {
+    id: 'perm-1',
+    agentId: 'agent-1',
+    taskId: 'task-1',
+    toolName: 'Bash',
+    live: true,
+    expiresAt: new Date(Date.now() + 60_000).toISOString(),
+  };
+  getPermissionRequests.mockResolvedValueOnce({ requests: [initialRequest] });
+
+  const { result, rerender, unmount } = renderHook(
+    ({ activeTab }) => useCosPageData({ activeTab, selectedTask: null }),
+    { initialProps: { activeTab: 'dashboard' } },
+  );
+
+  await waitFor(() => expect(result.current.livePermissionRequests).toHaveLength(1));
+  expect(result.current.pendingPermissionByAgent['agent-1']).toEqual(initialRequest);
+  expect(getPermissionRequests).toHaveBeenCalledTimes(1);
+
+  // Switching between Dashboard, Tasks, and Agents must not trigger duplicate fetches.
+  rerender({ activeTab: 'tasks' });
+  rerender({ activeTab: 'agents' });
+  await act(async () => {});
+  expect(getPermissionRequests).toHaveBeenCalledTimes(1);
+
+  // Socket invalidation refreshes the shared permission request list.
+  getPermissionRequests.mockResolvedValueOnce({ requests: [] });
+  act(() => socket.receive('cos:permission-requests:changed', { taskId: 'task-1' }));
+  await waitFor(() => expect(result.current.livePermissionRequests).toHaveLength(0));
+  expect(result.current.pendingPermissionByAgent).toEqual({});
+  expect(getPermissionRequests).toHaveBeenCalledTimes(2);
+  unmount();
 });
 
 describe('useCosPageData header pending count', () => {

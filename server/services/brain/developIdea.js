@@ -167,6 +167,7 @@ async function developIdeaOnce({ source, target, targetId }) {
   }
   console.log(`🧵 Developed ${source.kind} as ${target}; ${threadCreated ? 'created thread' : 'added ref to thread'} ${thread.id}`);
   return { thread, created: threadCreated, truncated: created.truncated ?? null, target: { ...targetRef, openPath: created.openPath },
+    ...(created.leftOut ? { leftOut: created.leftOut } : {}),
     ...(created.legacyCatalogLink ? { legacyCatalogLink: true } : {}) };
 }
 

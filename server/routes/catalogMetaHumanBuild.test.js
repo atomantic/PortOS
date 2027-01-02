@@ -14,7 +14,7 @@ import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/m
 const root = () => lazyTempDataRoot('cast-metahuman-build-test-');
 vi.mock('../lib/paths.js', async original => makePathsProxy(await original(), { dataRoot: root }));
 const mocks = vi.hoisted(() => ({
-  task: vi.fn(), writable: vi.fn(), get: vi.fn(), media: vi.fn(), addTask: vi.fn(), running: vi.fn(), provider: vi.fn(), attachMedia: vi.fn(),
+  task: vi.fn(), activeTask: vi.fn(), writable: vi.fn(), get: vi.fn(), media: vi.fn(), addTask: vi.fn(), running: vi.fn(), provider: vi.fn(), attachMedia: vi.fn(), emitToOperators: vi.fn(),
 }));
 vi.mock('../services/catalogDB/identityAccess.js', () => ({ assertCatalogIdentityWritable: mocks.writable }));
 vi.mock('../services/catalogDB/ingredients.js', () => ({ getIngredient: mocks.get }));
@@ -23,11 +23,11 @@ vi.mock('../services/catalog/catalogPrimitives.js', () => ({ getPrimitiveContext
 vi.mock('../services/catalog/catalogMedia.js', () => ({ uploadIngredientMediaFile: mocks.attachMedia }));
 vi.mock('../services/cos/cos.js', () => ({ isRunning: mocks.running }));
 vi.mock('../services/cos/cosTaskStore.js', () => ({ addTask: mocks.addTask }));
-vi.mock('../services/cos/cosTaskViews.js', () => ({ getTaskById: mocks.task }));
+vi.mock('../services/cos/cosTaskViews.js', () => ({ getTaskById: mocks.task, findActiveTask: mocks.activeTask }));
 vi.mock('../services/instanceIdentity.js', () => ({ getInstanceId: async () => 'example-instance' }));
 vi.mock('../services/provider/pickedProvider.js', () => ({ resolvePickedProvider: mocks.provider }));
 vi.mock('../services/provider/providers.js', () => ({ getActiveProvider: mocks.provider }));
-vi.mock('../services/socketIo.js', () => ({ emitToOperators: vi.fn() }));
+vi.mock('../services/socketIo.js', () => ({ emitToOperators: mocks.emitToOperators }));
 // Only Blender and its OS sandbox are stand-ins: the check's own file admission and hashing run for real.
 const blender = vi.hoisted(() => ({ mode: 'trusted-local', staged: [] }));
 vi.mock('../services/codeAnimation/execution.js', () => ({
@@ -117,6 +117,12 @@ beforeEach(async () => {
     return task;
   });
   mocks.task.mockImplementation(async id => queuedTasks.get(id));
+  mocks.activeTask.mockImplementation(async predicate => {
+    for (const task of queuedTasks.values()) {
+      if (['pending', 'in_progress', 'blocked'].includes(task.status) && predicate(task)) return task;
+    }
+    return null;
+  });
   mocks.attachMedia.mockImplementation(async ({ dataBase64 }) => {
     await writeFile(join(PATHS.models, 'example-model.glb'), Buffer.from(dataBase64, 'base64'));
     return { mediaKey: 'example-model.glb' };
@@ -524,8 +530,142 @@ describe('Cast MetaHuman modeling routes', () => {
     mocks.media.mockResolvedValueOnce([...refs, img('outside.png')]);
     expect((await post(buildUrl('cast-example'), { baseAvatarId })).status).toBe(422);
     expect(mocks.addTask).not.toHaveBeenCalled();
-    mocks.addTask.mockResolvedValueOnce({ id: 'task-active', duplicate: true });
-    expect((await post(buildUrl('cast-example'), { baseAvatarId })).status).toBe(409);
+    mocks.addTask.mockResolvedValueOnce({ id: 'task-active', status: 'in_progress', duplicate: true });
+    const conflict = await post(buildUrl('cast-example'), { baseAvatarId });
+    expect(conflict.status).toBe(409);
+    expect(conflict.body.code).toBe('CAST_METAHUMAN_BUILD_ACTIVE');
+    expect(conflict.body.context).toEqual({ taskId: 'task-active', status: 'in_progress' });
     expect(await readdir(runsDir)).toEqual(before);
+  });
+
+  it('reports the active Cast MetaHuman build for pending, in_progress, or blocked tasks and enforces host control', async () => {
+    const activeUrl = `${buildUrl('cast-example')}/active`;
+    const getActive = (id = 'cast-example') => request(app).get(`${buildUrl(id)}/active`).set('Authorization', 'Bearer example-session');
+
+    // Host control is enforced on the GET route.
+    expect((await request(app).get(activeUrl)).status).toBe(403);
+
+    // Idle when no tasks exist.
+    const idle = await getActive();
+    expect(idle.status).toBe(200);
+    expect(idle.body).toBeNull();
+
+    // Queue a real build and check pending, in_progress, blocked, and completed transitions.
+    const queued = await post(buildUrl('cast-example'), { baseAvatarId, provider: 'codex' });
+    expect(queued.status).toBe(202);
+    const { taskId, runId } = queued.body;
+    const task = queuedTasks.get(taskId);
+
+    for (const status of ['pending', 'in_progress', 'blocked']) {
+      queuedTasks.set(taskId, { ...task, status });
+      const res = await getActive('cast-example');
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ taskId, runId, status });
+    }
+
+    // Another Cast does not see this run.
+    const other = await getActive('other-cast');
+    expect(other.status).toBe(200);
+    expect(other.body).toBeNull();
+
+    // Completed task is no longer active.
+    queuedTasks.set(taskId, { ...task, status: 'completed' });
+    const done = await getActive('cast-example');
+    expect(done.status).toBe(200);
+    expect(done.body).toBeNull();
+  });
+
+  it('reserves server admission before staging so GET /active reports pending and concurrent POSTs fail 409 without staging', async () => {
+    const getActive = (id = 'cast-example') => request(app).get(`${buildUrl(id)}/active`).set('Authorization', 'Bearer example-session');
+    const enteredAddTask = Promise.withResolvers();
+    const releaseAddTask = Promise.withResolvers();
+    mocks.addTask.mockImplementationOnce(async input => {
+      enteredAddTask.resolve(input);
+      await releaseAddTask.promise;
+      const task = buildQueuedTask(input, 'user');
+      queuedTasks.set(task.id, { ...task, status: 'pending' });
+      return task;
+    });
+
+    const firstRequest = Promise.resolve(post(buildUrl('cast-example'), { baseAvatarId, provider: 'codex', direction: 'First request' }));
+    const firstInput = await enteredAddTask.promise;
+    const firstRunId = firstInput.metadata.castMetaHumanBuildRunId;
+    const dirsAfterFirst = await readdir(runsDir);
+
+    // Reservation acquisition emits a scoped staging invalidation for this Cast.
+    expect(mocks.emitToOperators).toHaveBeenCalledWith('catalog:metahuman-build-changed', {
+      ingredientId: 'cast-example',
+      runId: firstRunId,
+      phase: 'staging',
+    });
+
+    // Before addTask persists the CoS task, GET /active reports explicit staging without a prospective taskId.
+    const duringStaging = await getActive('cast-example');
+    expect(duringStaging.status).toBe(200);
+    expect(duringStaging.body).toEqual({
+      taskId: null,
+      runId: firstRunId,
+      status: 'staging',
+    });
+
+    // A concurrent POST for the same Cast is immediately rejected 409 (staging) without creating a second staging dir.
+    const emitCountBeforeConcurrent = mocks.emitToOperators.mock.calls.length;
+    const concurrent = await post(buildUrl('cast-example'), { baseAvatarId, provider: 'codex', direction: 'Second racing request' });
+    expect(concurrent.status).toBe(409);
+    expect(concurrent.body.code).toBe('CAST_METAHUMAN_BUILD_ACTIVE');
+    expect(concurrent.body.context).toEqual({
+      taskId: null,
+      runId: firstRunId,
+      status: 'staging',
+    });
+    expect(await readdir(runsDir)).toEqual(dirsAfterFirst);
+    expect(mocks.addTask).toHaveBeenCalledTimes(1);
+    expect(mocks.emitToOperators).toHaveBeenCalledTimes(emitCountBeforeConcurrent);
+
+    // Release the first request and confirm it transitions to queued and emits phase: 'queued'.
+    releaseAddTask.resolve();
+    const firstResponse = await firstRequest;
+    expect(firstResponse.status, JSON.stringify(firstResponse.body)).toBe(202);
+    expect(firstResponse.body.taskId).toBe(firstInput.id);
+    expect(mocks.emitToOperators).toHaveBeenCalledWith('catalog:metahuman-build-changed', {
+      ingredientId: 'cast-example',
+      runId: firstRunId,
+      phase: 'queued',
+    });
+    expect((await getActive('cast-example')).body).toEqual({
+      taskId: firstInput.id,
+      runId: firstRunId,
+      status: 'pending',
+    });
+
+    // If staging fails before addTask, the reservation is released and emits phase: 'released' so viewers reconcile and retries succeed.
+    queuedTasks.clear();
+    mocks.emitToOperators.mockClear();
+    mocks.media.mockResolvedValueOnce([
+      ...refs.filter(row => row.mediaKey !== 'front.png'),
+      img('missing-front.png', { view: { slot: 'front' } }),
+    ]);
+    const failedStaging = await post(buildUrl('cast-example'), { baseAvatarId, provider: 'codex' });
+    expect(failedStaging.status).toBe(422);
+    expect((await getActive('cast-example')).body).toBeNull();
+    const stagingEvents = mocks.emitToOperators.mock.calls.filter(([event]) => event === 'catalog:metahuman-build-changed');
+    expect(stagingEvents).toEqual([
+      ['catalog:metahuman-build-changed', { ingredientId: 'cast-example', runId: expect.any(String), phase: 'staging' }],
+      ['catalog:metahuman-build-changed', { ingredientId: 'cast-example', runId: stagingEvents[0][1].runId, phase: 'released' }],
+    ]);
+
+    // If addTask itself throws, the reservation is also released with phase: 'released' and retries succeed.
+    mocks.emitToOperators.mockClear();
+    mocks.addTask.mockRejectedValueOnce(new Error('Transient queue error'));
+    const failed = await post(buildUrl('cast-example'), { baseAvatarId, provider: 'codex' });
+    expect(failed.status).toBe(500);
+    expect((await getActive('cast-example')).body).toBeNull();
+    const addTaskFailureEvents = mocks.emitToOperators.mock.calls.filter(([event]) => event === 'catalog:metahuman-build-changed');
+    expect(addTaskFailureEvents).toEqual([
+      ['catalog:metahuman-build-changed', { ingredientId: 'cast-example', runId: expect.any(String), phase: 'staging' }],
+      ['catalog:metahuman-build-changed', { ingredientId: 'cast-example', runId: addTaskFailureEvents[0][1].runId, phase: 'released' }],
+    ]);
+    const retried = await post(buildUrl('cast-example'), { baseAvatarId, provider: 'codex' });
+    expect(retried.status, JSON.stringify(retried.body)).toBe(202);
   });
 });

@@ -50,3 +50,20 @@ it('keeps the DataDog settings when DataDog is turned off (#26049)', () => {
   const datadog = { enabled: true, instanceId: 'dd-1', serviceName: 'web', environment: 'prod' };
   expect(save({ ...BASE_APP, datadog }, { datadogEnabled: false })).toEqual({ datadog: { ...datadog, enabled: false } });
 });
+
+describe('buildAppSavePayload collaborator mode and issueFilingLabels', () => {
+  it('defaults collaborator apps to leave-open in initial form when defaultPrCompletion is absent', () => {
+    const initial = buildInitialAppForm({ ...BASE_APP, contributionMode: 'collaborator' });
+    expect(initial.contributionMode).toBe('collaborator');
+    expect(initial.defaultPrCompletion).toBe('leave-open');
+  });
+
+  it('splits comma-separated issueFilingLabels and sends empty array when cleared', () => {
+    expect(save(BASE_APP, { issueFilingLabels: 'conductor:skip, area:ui' })).toEqual({
+      issueFilingLabels: ['conductor:skip', 'area:ui'],
+    });
+    expect(save({ ...BASE_APP, issueFilingLabels: ['conductor:skip'] }, { issueFilingLabels: '' })).toEqual({
+      issueFilingLabels: [],
+    });
+  });
+});

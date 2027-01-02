@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { AlertTriangle, Brain, Cpu, Database, Eraser, Inbox, ListChecks, Settings2, Wrench } from '../../icons';
+import { useTimeTick } from '../../../hooks/useTimeTick.js';
 import { formatDateTime, timeUntil } from '../../../lib/formatters';
-import { mindTurnHeadline } from '../../../lib/mindTurnProgress.js';
+import { applyTurnProgressAge, mindTurnHeadline } from '../../../lib/mindTurnProgress.js';
 
 export const MAX_MESSAGE_IMAGES = 8;
 export const MIND_PANEL_TABS = [
@@ -62,21 +63,31 @@ export const safeMessageImages = (event) => (Array.isArray(event?.data?.images) 
   ))
   .slice(0, MAX_MESSAGE_IMAGES);
 
+// Subscribe leaf live-time badges to the shared 1Hz ticker only while an active
+// turn has a server-measured elapsed baseline and a receipt timestamp.
+export function useLiveTurnProgress(progress, sampleReceivedAt = null) {
+  const live = Boolean(progress?.busy && Number.isFinite(progress.elapsedMs) && sampleReceivedAt != null);
+  const now = useTimeTick(1000, { enabled: live });
+  if (!live) return progress;
+  return applyTurnProgressAge(progress, Math.max(0, now - sampleReceivedAt));
+}
+
 // The chat header's live turn readout distinguishes healthy inference from
 // cold loads, stalled turns, and provider blocks without re-announcing every poll.
-export const MindTurnIndicator = ({ progress }) => {
-  if (progress.phase === 'idle') return null;
-  const detail = [progress.stage, progress.detail].filter(Boolean).join(' · ');
+export const MindTurnIndicator = ({ progress, sampleReceivedAt = null }) => {
+  const liveProgress = useLiveTurnProgress(progress, sampleReceivedAt);
+  if (!liveProgress || liveProgress.phase === 'idle') return null;
+  const detail = [liveProgress.stage, liveProgress.detail].filter(Boolean).join(' · ');
 
-  if (progress.phase === 'thinking') {
+  if (liveProgress.phase === 'thinking') {
     // Stage only: it changes when the turn genuinely moves on, while the
     // elapsed/heartbeat text re-renders on every 10s poll and would otherwise
     // re-announce the same state endlessly.
-    const typingLabel = progress.stage ? `Chief of Staff is typing — ${progress.stage}` : 'Chief of Staff is typing';
+    const typingLabel = liveProgress.stage ? `Chief of Staff is typing — ${liveProgress.stage}` : 'Chief of Staff is typing';
     return (
       <span
         data-testid="mind-typing-indicator"
-        data-phase={progress.phase}
+        data-phase={liveProgress.phase}
         role="status"
         aria-label={typingLabel}
         className="inline-flex min-w-0 items-center gap-1.5 text-port-text-muted"
@@ -96,13 +107,13 @@ export const MindTurnIndicator = ({ progress }) => {
     );
   }
 
-  const label = [mindTurnHeadline(progress, timeUntil), progress.phase === 'stalled' ? detail : null]
+  const label = [mindTurnHeadline(liveProgress, timeUntil), liveProgress.phase === 'stalled' ? detail : null]
     .filter(Boolean).join(' · ');
 
   return (
     <span
       data-testid="mind-turn-indicator"
-      data-phase={progress.phase}
+      data-phase={liveProgress.phase}
       role="status"
       className="inline-flex min-w-0 items-center gap-1.5 rounded-full border border-port-warning/60 bg-port-warning/10 px-2 py-0.5 text-[11px] font-normal text-port-warning"
     >
