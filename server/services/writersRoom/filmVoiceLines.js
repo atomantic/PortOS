@@ -15,7 +15,7 @@ import { runFfmpegProcess } from '../../lib/ffmpeg.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { filmScript, filmSpokenLines } from '../../lib/film/filmScript.js';
 import { removeTrackTake, selectTrackTake, takeLimitReason } from '../../lib/film/soundtrack/takes.js';
-import { FILM_DIALOGUE_LINES_MAX, filmVoiceSource } from '../../lib/film/filmVoiceLines.js';
+import { FILM_DIALOGUE_LINES_MAX, filmVoiceSource, filmVoiceTakes } from '../../lib/film/filmVoiceLines.js';
 import { FILM_DIALOGUE_FILE_PREFIX } from '../../lib/musicFilename.js';
 import { ffmpegMissingError } from '../../lib/ffmpeg/missing.js';
 
@@ -56,20 +56,21 @@ async function mixStem(lines, out, samples, dir) {
 /**
  * Render the active draft's spoken lines and bind the stem as its Dialogue track.
  * `contentHash` and `baseRevision` name the saved script and soundtrack the user saw.
+ * `respeak` is the index of one stored line to speak again as a new take.
  */
-export async function renderFilmVoiceLines(workId, draftId, { contentHash, baseRevision }) {
+export async function renderFilmVoiceLines(workId, draftId, { contentHash, baseRevision, respeak }) {
   const key = `${workId}\u0000${draftId}`;
   if (rendering.has(key)) throw refuse('Voice lines are already rendering for this draft.', 'FILM_VOICE_LINES_BUSY', 409);
   rendering.add(key);
   try {
-    return await renderLines(workId, draftId, { contentHash, baseRevision });
+    return await renderLines(workId, draftId, { contentHash, baseRevision, respeak });
   } finally {
     rendering.delete(key);
   }
 }
 
-async function renderLines(workId, draftId, { contentHash, baseRevision }) {
-  const [{ getWorkWithBody, saveDraftSoundtrack }, { listAllVoices }, { renderProjectVoices }] = await Promise.all([
+async function renderLines(workId, draftId, { contentHash, baseRevision, respeak }) {
+  const [{ getWorkWithBody, saveDraftSoundtrack }, { listAllVoices }, { renderProjectVoices, unusedVoiceTake }] = await Promise.all([
     import('./local.js'), import('../pipeline/audio.js'), import('../pipeline/projectVoiceOver.js'),
   ]);
   const { manifest, body } = await getWorkWithBody(workId);
@@ -112,8 +113,18 @@ async function renderLines(workId, draftId, { contentHash, baseRevision }) {
   }
 
   const lines = spoken.map((line, index) => ({ id: `line-${index + 1}`, text: line.text, voice: voices[line.speaker], startSec: 0 }));
+  // The render's lines stay with it when a recording plays instead and holds the render as a take.
+  const priorLines = [prior, ...prior?.takes ?? []].find(audio => audio?.lines)?.lines;
+  const chosen = filmVoiceTakes(spoken.map(({ shot, speaker, text }) => ({ shotId: shot.sceneId, speaker, text })), priorLines);
+  if (respeak !== undefined) {
+    if (prior?.source !== filmVoiceSource(plan.scenes, voices) || !lines[respeak]) {
+      throw refuse('Render voice lines first, then speak one line again.', 'FILM_VOICE_LINES_STALE', 409);
+    }
+    chosen[respeak] = unusedVoiceTake(lines[respeak], chosen[respeak]);
+  }
+  const takes = Object.fromEntries(lines.map((line, index) => [line.id, chosen[index]]));
   const rendered = [];
-  for (let index = 0; index < lines.length; index += RENDER_BATCH) rendered.push(...await renderProjectVoices(lines.slice(index, index + RENDER_BATCH)));
+  for (let index = 0; index < lines.length; index += RENDER_BATCH) rendered.push(...await renderProjectVoices(lines.slice(index, index + RENDER_BATCH), { takes }));
   const failed = rendered.findIndex(result => !result.filename);
   if (failed !== -1) {
     const { speaker, shot } = spoken[failed];
@@ -129,7 +140,8 @@ async function renderLines(workId, draftId, { contentHash, baseRevision }) {
     cursor = spoken[index - 1]?.shot === shot ? cursor + LINE_GAP_SEC : shot.startSec;
     placed.push({ filename: rendered[index].filename, path: join(PATHS.audio, rendered[index].filename), offsetSec: rounded(cursor) });
     const { shot: lineShot, speaker, text } = spoken[index];
-    stored.push({ shotId: lineShot.sceneId, speaker, text, startSec: rounded(cursor), durationSec: rounded(rendered[index].durationSec) });
+    stored.push({ shotId: lineShot.sceneId, speaker, text, startSec: rounded(cursor), durationSec: rounded(rendered[index].durationSec),
+      ...(chosen[index] ? { take: chosen[index] } : {}) });
     cursor += rendered[index].durationSec;
     overBy.set(shot.sceneId, Math.max(overBy.get(shot.sceneId) ?? 0, cursor - shot.endSec));
   }

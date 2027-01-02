@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 const listMusicLibrary = vi.hoisted(() => vi.fn());
+const readFilmLine = vi.hoisted(() => vi.fn());
+vi.mock('../../services/apiFilm', async (original) => ({ ...await original(), readFilmLine }));
 vi.mock('../../services/apiTracks', () => ({ listMusicLibrary }));
 vi.mock('../ui/Toast', () => ({ default: { error: vi.fn(), success: vi.fn() } }));
 vi.mock('../voice/VoicePicker', () => ({ default: () => null }));
@@ -26,6 +28,26 @@ describe('FilmSoundtrackPanel (#24896)', () => {
       expect(screen.getByLabelText(name)).toBeDisabled();
     }
     expect(screen.getByLabelText('Upload Score audio')).toBeDisabled();
+  });
+
+  it('speaks one bound voice line again by its place in the track (#28659)', () => {
+    const lines = [{ shotId: 'a', speaker: 'ADA', text: 'Hello.' }, { shotId: 'a', speaker: 'ADA', text: 'Bye.' }];
+    const soundtrack = make({ tracks: [{ ...track, role: 'dialogue', lines }], voices: { ADA: 'piper:alpha' } });
+    render(<FilmSoundtrackPanel soundtrack={soundtrack} missing={{}} speakers={['ADA']} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Speak again: ADA, Bye.' }));
+    expect(soundtrack.renderVoices).toHaveBeenCalledWith(1);
+  });
+
+  it('speaks a catalog voice cue again and plays the new read (#28659)', async () => {
+    const cue = { role: 'voiceover', id: 'v1', filename: 'read.wav', label: 'Hello.', offsetSec: 0, gain: 1, muted: false,
+      generation: { provider: 'Local voice', model: 'piper:alpha', input: 'Hello.' } };
+    const take = { filename: 'read-2.wav', label: 'Hello.' };
+    readFilmLine.mockResolvedValueOnce(take);
+    const soundtrack = make({ tracks: [cue], libraryChanged: vi.fn(), applyTake: vi.fn() });
+    render(<FilmSoundtrackPanel soundtrack={soundtrack} missing={{}} workId="w1" />);
+    fireEvent.click(screen.getByRole('button', { name: /^Speak Voiceover cue Hello\. again$/ }));
+    await waitFor(() => expect(soundtrack.applyTake).toHaveBeenCalledWith(expect.objectContaining({ key: 'v1', sourceFilename: 'read.wav' }), take));
+    expect(readFilmLine).toHaveBeenCalledWith('w1', { text: 'Hello.', voice: 'piper:alpha', again: true }, { silent: true });
   });
 
   it('refetches the audio library after an upload or render bumps the epoch', async () => {

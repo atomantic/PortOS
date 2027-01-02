@@ -240,6 +240,9 @@ export async function synthesizeToFile({ text, voiceId, profileId, route = 'stud
   if (profileId) {
     opts.profileId = profileId;
     opts.route = route;
+  } else {
+    // The configured speed is the voice assistant's. An approved profile keeps its own.
+    opts.rate = 1;
   }
   if (engine) opts.engine = engine;
   if (voice) opts.voice = voice;

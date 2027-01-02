@@ -21,6 +21,7 @@ vi.mock('./local.js', () => ({
 vi.mock('../pipeline/audio.js', () => ({ listAllVoices: vi.fn(async () => [{ id: 'piper:alpha' }, { id: 'piper:beta' }]) }));
 vi.mock('../pipeline/projectVoiceOver.js', () => ({
   renderProjectVoices: vi.fn(async (lines) => lines.map((line) => ({ filename: `${line.id}.wav`, durationSec: 1.5 }))),
+  unusedVoiceTake: vi.fn(),
 }));
 
 const { renderFilmVoiceLines } = await import('./filmVoiceLines.js');
