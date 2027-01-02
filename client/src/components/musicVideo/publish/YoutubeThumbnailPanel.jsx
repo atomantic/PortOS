@@ -73,17 +73,20 @@ export default function YoutubeThumbnailPanel({ project, publishKit }) {
   const [focusX, setFocusX] = useState(Number.isFinite(thumb.focusX) ? thumb.focusX : 0.5);
   const [focusY, setFocusY] = useState(Number.isFinite(thumb.focusY) ? thumb.focusY : 0.5);
   const [lettering, setLettering] = useState(thumb.lettering !== false);
-  // A release with no choice of its own starts from the last one made on any release. Until that
-  // is read (or the box is clicked) the request leaves `lettering` out and the server applies it.
+  // A release with no choice of its own starts from the last one made on any release. The box and
+  // the make buttons wait for that read, and a failed one keeps the value shown, so the box always
+  // says what the request sends.
   const [letteringKnown, setLetteringKnown] = useState(typeof thumb.lettering === 'boolean' || Boolean(thumb.filename));
   useEffect(() => {
     if (letteringKnown) return undefined;
     let active = true;
-    getSettings({ silent: true }).then((settings) => {
-      if (!active) return;
-      setLettering(settings?.musicVideoPublishing?.thumbnailLettering !== false);
-      setLetteringKnown(true);
-    }).catch(() => {});
+    getSettings({ silent: true })
+      .then((settings) => settings?.musicVideoPublishing?.thumbnailLettering !== false, () => true)
+      .then((choice) => {
+        if (!active) return;
+        setLettering(choice);
+        setLetteringKnown(true);
+      });
     return () => { active = false; };
   }, [letteringKnown]);
   const [picked, setPicked] = useState(null);
@@ -113,7 +116,7 @@ export default function YoutubeThumbnailPanel({ project, publishKit }) {
   const source = picked || (thumb.source ? { ...thumb.source, src: srcFor(thumb.source.kind, thumb.source.filename) } : null);
   const chosen = source ? `${source.kind}:${source.filename}` : null;
   const needsTitle = lettering && (!title.trim() || title.trim().length > ARTWORK_TITLE_MAX);
-  const look = () => ({ ...(lettering ? { title: title.trim() } : {}), focusX, focusY, ...(letteringKnown ? { lettering } : {}) });
+  const look = () => ({ ...(lettering ? { title: title.trim() } : {}), focusX, focusY, lettering });
   const dirty = Boolean(thumb.filename) && (title.trim() !== initialTitle.text.trim() || focusX !== (thumb.focusX ?? 0.5) || focusY !== (thumb.focusY ?? 0.5) || lettering !== (thumb.lettering !== false));
   const make = (s) => {
     setPicked(s);
@@ -180,7 +183,7 @@ export default function YoutubeThumbnailPanel({ project, publishKit }) {
         </div>
         <div className="flex-1 space-y-2 min-w-0">
           <label htmlFor={idFor('lettering')} className="flex items-center gap-1.5 min-h-[44px] pointer-fine:sm:min-h-0">
-            <input id={idFor('lettering')} type="checkbox" checked={lettering} onChange={(e) => { setLettering(e.target.checked); setLetteringKnown(true); }} />
+            <input id={idFor('lettering')} type="checkbox" checked={lettering} disabled={!letteringKnown} onChange={(e) => setLettering(e.target.checked)} />
             Set the title on the image
           </label>
           {lettering && (
@@ -202,7 +205,7 @@ export default function YoutubeThumbnailPanel({ project, publishKit }) {
             </div>
           )}
           {source && (
-            <button type="button" onClick={() => make(source)} disabled={busy || needsTitle || (Boolean(thumb.filename) && !dirty)} className={button}>
+            <button type="button" onClick={() => make(source)} disabled={busy || !letteringKnown || needsTitle || (Boolean(thumb.filename) && !dirty)} className={button}>
               {busy ? 'Making the thumbnail…' : thumb.filename ? 'Apply to the thumbnail' : 'Make the thumbnail'}
             </button>
           )}
@@ -213,7 +216,7 @@ export default function YoutubeThumbnailPanel({ project, publishKit }) {
       <div className="space-y-1">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-port-text-muted">Pick an image</span>
-          <button type="button" onClick={() => setPickerOpen(true)} disabled={busy || needsTitle}
+          <button type="button" onClick={() => setPickerOpen(true)} disabled={busy || !letteringKnown || needsTitle}
             className="flex items-center gap-1 text-port-accent disabled:opacity-50 min-h-[44px] pointer-fine:sm:min-h-0">
             <Images size={13} /> Choose from image history or upload
           </button>
@@ -225,7 +228,7 @@ export default function YoutubeThumbnailPanel({ project, publishKit }) {
                 <p className="text-[11px] text-port-text-muted">{heading}</p>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   {items.map((s) => (
-                    <button key={`${s.kind}:${s.filename}`} type="button" onClick={() => make(s)} disabled={busy || needsTitle}
+                    <button key={`${s.kind}:${s.filename}`} type="button" onClick={() => make(s)} disabled={busy || !letteringKnown || needsTitle}
                       aria-pressed={chosen === `${s.kind}:${s.filename}`} aria-label={`Make the thumbnail from ${s.label}`} title={s.label}
                       className={`rounded overflow-hidden border-2 disabled:opacity-60 ${chosen === `${s.kind}:${s.filename}` ? 'border-port-accent' : 'border-transparent'}`}>
                       <MediaImage thumbnail src={s.src} alt="" loading="lazy" className="w-full aspect-video object-cover" />

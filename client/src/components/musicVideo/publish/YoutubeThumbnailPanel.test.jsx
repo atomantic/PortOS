@@ -46,6 +46,22 @@ describe('YoutubeThumbnailPanel', () => {
     expect(k.composeThumbnail).toHaveBeenCalledWith(expect.objectContaining({ lettering: false }));
   });
 
+  it('sends the choice the box shows when the saved one cannot be read', async () => {
+    let fail;
+    settingsApi.getSettings = () => new Promise((_resolve, reject) => { fail = reject; });
+    const k = hook();
+    render(<YoutubeThumbnailPanel project={project()} publishKit={k} />);
+    const box = screen.getByLabelText('Set the title on the image');
+    const tile = screen.getByRole('button', { name: 'Make the thumbnail from Shot 1 (Verse 1)' });
+    expect(box).toBeDisabled();
+    expect(tile).toBeDisabled();
+    await act(async () => { fail(new Error('offline')); });
+    expect(box).toBeEnabled();
+    expect(box).toBeChecked();
+    fireEvent.click(tile);
+    expect(k.composeThumbnail).toHaveBeenCalledWith(expect.objectContaining({ lettering: true }));
+  });
+
   it('makes the thumbnail from a tapped shot still, with the title', async () => {
     settingsApi.getSettings = () => Promise.resolve({});
     const k = hook();

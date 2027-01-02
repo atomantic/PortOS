@@ -102,9 +102,14 @@ async function rememberedLettering() {
   return settings?.musicVideoPublishing?.thumbnailLettering !== false;
 }
 
-const rememberLettering = (lettering) => updateSettingsWith((current) => ({
-  ...current, musicVideoPublishing: { ...current?.musicVideoPublishing, thumbnailLettering: lettering },
-})).catch((err) => console.warn(`⚠️ Music Video thumbnail lettering choice not saved: ${err.message}`));
+/** Save the choice; an unchanged one writes nothing, so no settings change is announced. */
+async function rememberLettering(lettering) {
+  const saved = (await getSettings().catch(() => ({})))?.musicVideoPublishing?.thumbnailLettering;
+  if (saved === lettering) return;
+  await updateSettingsWith((current) => ({
+    ...current, musicVideoPublishing: { ...current?.musicVideoPublishing, thumbnailLettering: lettering },
+  })).catch((err) => console.warn(`⚠️ Music Video thumbnail lettering choice not saved: ${err.message}`));
+}
 
 /**
  * Compose the thumbnail from `source` and make it the one the YouTube post

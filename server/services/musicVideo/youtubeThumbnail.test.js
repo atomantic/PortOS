@@ -25,7 +25,7 @@ const cover = await import('./coverArt.js');
 const { buildPublishPayload } = await import('./publish/payloads.js');
 const { normalizeCoverDesign } = await import('../../lib/musicVideo/musicVideoCoverOverlay.js');
 const sharp = (await import('sharp')).default;
-const { updateSettingsWith } = await import('../settings.js');
+const { settingsEvents, updateSettingsWith } = await import('../settings.js');
 
 afterAll(() => cleanupTempDataRoots());
 // The remembered lettering choice is install-wide: each test starts without one.
@@ -90,6 +90,20 @@ describe('YouTube thumbnail', () => {
     expect(await make({})).toBe(false);
     expect(await make({ lettering: true })).toBe(true);
     expect(await make({})).toBe(true);
+  });
+
+  it('writes settings only when the lettering choice changes', async () => {
+    const { id, frame } = await projectWithFrame();
+    const make = () => thumbs.composeProjectYoutubeThumbnail(id, { source: { kind: 'thumbnail', filename: frame }, lettering: false });
+    await make();
+    const changed = vi.fn();
+    settingsEvents.on('settings:updated', changed);
+    try {
+      await make();
+    } finally {
+      settingsEvents.off('settings:updated', changed);
+    }
+    expect(changed).not.toHaveBeenCalled();
   });
 
   it("sets a first thumbnail in the artist's saved style when the song has no design of its own", async () => {
