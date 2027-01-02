@@ -62,6 +62,45 @@ describe('useDraftSlotSave', () => {
     expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ draftId: 'two', body: { b: 2 } }));
   });
 
+  it('saves another version although the edit on screen fails, and keeps that edit for Retry', async () => {
+    let fail;
+    const save = vi.fn(async ({ draftId }) => ({ revision: `${draftId}-2` }))
+      .mockImplementationOnce(() => new Promise((_resolve, reject) => { fail = () => reject(Object.assign(new Error('boom'), { status: 500 })); }));
+    const { result } = renderHook(() => useDraftSlotSave({
+      work, draftId: 'one', slot: 'finishing', baseRevision: 1, save, onChange: vi.fn(), label: 'Finishing',
+    }));
+    act(() => result.current.commit(() => ({ a: 1 }), { base: {} }));
+    let stored;
+    await act(async () => {
+      stored = result.current.saveStored({ id: 'two', finishing: { revision: 7 } }, (body) => ({ ...body, b: 2 }), { c: 3 });
+      fail();
+      await stored;
+    });
+    expect(await stored).toBe(true);
+    expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ draftId: 'two', body: { b: 2, c: 3 }, baseRevision: 7 }));
+    expect(await result.current.whenStored()).toBe('failed');
+    expect(result.current.pending).toEqual({ a: 1 });
+    await act(async () => result.current.retry());
+    expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ draftId: 'one', body: { a: 1 } }));
+    expect(await result.current.whenStored()).toBe('saved');
+    expect(result.current.pending).toBeNull();
+  });
+
+  it('answers that another version is not stored when its save fails, with no edit left pending', async () => {
+    const save = vi.fn().mockRejectedValueOnce(Object.assign(new Error('stale'), { status: 409 }));
+    const onConflict = vi.fn();
+    const { result } = renderHook(() => useDraftSlotSave({
+      work, draftId: 'one', slot: 'finishing', baseRevision: 1, save, onChange: vi.fn(), onConflict, label: 'Finishing',
+    }));
+    await act(async () => {
+      expect(await result.current.saveStored({ id: 'two' }, () => ({ b: 2 }), {})).toBe(false);
+    });
+    expect(result.current.error).toBeNull();
+    expect(result.current.pending).toBeNull();
+    expect(result.current.inFlight).toBe(false);
+    expect(onConflict).not.toHaveBeenCalled();
+  });
+
   it('renders with no draft version and nothing pending', () => {
     const { result } = renderHook(() => useDraftSlotSave({
       work, draftId: undefined, slot: 'finishing', baseRevision: null, save: vi.fn(), onChange: vi.fn(), label: 'Finishing',

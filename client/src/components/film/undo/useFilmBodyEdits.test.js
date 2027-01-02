@@ -11,12 +11,13 @@ vi.mock('../../ui/Toast', () => ({ default: vi.fn() }));
 
 /** The settings slots as the page holds them, each keeping what an edit leaves. */
 const fakeSlots = (shots = {}) => {
+  const edit = (change) => { finishing.shots = change(finishing.shots); };
   const finishing = {
     shots,
-    editShots: (edit) => { finishing.shots = edit(finishing.shots); return {}; },
-    restoreFields: (changes, direction) => { finishing.editShots((entries) => restoreChanges(entries, changes, direction)); },
+    versions: { edit },
+    restoreFields: (changes, direction) => edit((entries) => restoreChanges(entries, changes, direction)),
   };
-  return { finishing, soundtrack: { editTracks: () => ({}) } };
+  return { finishing, soundtrack: { versions: { edit: () => {} } } };
 };
 
 const script = '[[SHOT a 4s]]\nOne.\n[[TAKE one.mp4 | One | approved]]\n\n[[SHOT b 6s]]\nTwo.\n[[TAKE two.mp4 | Two]]';
@@ -30,15 +31,16 @@ function mount(extra = {}) {
   const hook = renderHook(() => {
     const [body, setBody] = useState(script);
     const [savedBody, setSavedBody] = useState(script);
+    const [switchingDraft, setSwitching] = useState(false);
     const bodyRef = useRef(body);
     bodyRef.current = body;
     const savedBodyRef = useRef(savedBody);
     savedBodyRef.current = savedBody;
     const [saveQuietly] = useState(() => () => { saves(bodyRef.current); setSavedBody(bodyRef.current); });
     const edits = useFilmBodyEdits({
-      draft: { body, savedBody, setBody, bodyRef, savedBodyRef, saveQuietly }, activeDraftVersionId: 'v1', setScriptEditReset: vi.fn(), ...slots, ...extra,
+      draft: { body, savedBody, switchingDraft, setBody, bodyRef, savedBodyRef, saveQuietly }, activeDraftVersionId: 'v1', setScriptEditReset: vi.fn(), ...slots, ...extra,
     });
-    return { ...edits, body };
+    return { ...edits, body, setSwitching };
   });
   const run = (fn) => act(() => { fn(hook.result.current); });
   return { saves, page: () => hook.result.current, run };
@@ -116,6 +118,18 @@ describe('useFilmBodyEdits with changes of settings alone (#28323)', () => {
     expect(page().body).toBe(script);
     expect(await pressInMessage()).toBe(false);
     expect(vi.mocked(toast).mock.lastCall[0]).toBe('That edit can no longer be undone.');
+  });
+
+  it('says in the message to wait while a version is being made, and undoes the edit after that (#28448)', async () => {
+    const { page, run } = mountSettings();
+    run((p) => p.replaceBody(merged, 'Merge with next shot'));
+    run((p) => p.setSwitching(true));
+    expect(await pressInMessage()).toBe(false);
+    expect(vi.mocked(toast).mock.lastCall[0]).toBe('A version is still being made or opened. Choose Undo again in a moment.');
+    expect(page().body).toBe(merged);
+    run((p) => p.setSwitching(false));
+    expect(await pressInMessage()).toBe(true);
+    expect(page().body).toBe(script);
   });
 
   it('does not promise that in the message when the script was typed in since', async () => {

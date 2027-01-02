@@ -1,6 +1,6 @@
 // A split, a merge or a moved cut saves shot settings at once while its script can wait. When the saved script changes elsewhere
-// meanwhile, each version must end with the settings of its own script, whatever the director then chooses. These follow each
-// choice against a stand-in for the server's versions, which refuses a stale base as the server does.
+// meanwhile, each version must end with the settings of its own script, whatever the director then chooses, and no setting may
+// be lost on the way. These follow each choice against a stand-in for the server's versions, which refuses a stale base.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { allDraftsLink, draft, editFullText, editShot, fullScreenplay, keepEditing, openFilm, pushWorkChanged, saveScript, saveScriptButton, settleFilm, slotsSaved } from '../test/filmPageMocks.jsx';
@@ -22,6 +22,8 @@ const SHOTS = {
   cabin: { clipStartSec: 2, transitionOut: 'flash' },
 };
 
+const LEFT = 'Draft 1 could not be saved. It may still have the shot settings that go with your own text.';
+
 let film;
 let revision;
 const requests = [];
@@ -37,9 +39,11 @@ const checkBase = ({ baseDraft }) => {
   if (baseDraft.id !== film.active || baseDraft.contentHash !== version().contentHash) throw refuse('Changed elsewhere', 'DRAFT_CONFLICT');
 };
 const storeText = (body) => Object.assign(version(), { body, contentHash: nextRevision() });
+/** Another page changes the saved shot settings of version `id`. */
+const storeShots = (id, change) => { change(shotsOf(id)); version(id).finishing.revision = nextRevision(); };
 /** A new active version with the text and settings of the active one, as the server makes it. */
 const copyVersion = () => {
-  const id = ['one', 'two', 'three'][film.versions.length];
+  const id = ['one', 'two', 'three', 'four'][film.versions.length];
   film.versions.push({ ...structuredClone(version()), id, label: `Draft ${film.versions.length + 1}` });
   film.active = id;
 };
@@ -80,9 +84,21 @@ function serve({ shots = SHOTS, previz, tracks } = {}) {
   }));
   buildFilmFollowShots.mockResolvedValue({ tracks: [] });
 }
+const offline = async () => { throw new Error('Offline'); };
+/** Stored, but the answer does not arrive. */
+const lost = async (save) => { await save(); return offline(); };
+/** The next finishing saves of version `id` go as `ways` say, in turn. */
+const nextFinishing = (id, ...ways) => {
+  const answer = saveWritersRoomFinishing.getMockImplementation();
+  saveWritersRoomFinishing.mockImplementation(async (...args) => {
+    const way = args[1] === id ? ways.shift() : undefined;
+    return way ? way(() => answer(...args)) : answer(...args);
+  });
+};
 
 const edit = (run) => act(async () => { run(timeline.props); });
 const split = (props) => props.onSplitShot('pier', 2);
+const mergeNext = (props) => props.shotActions.find((action) => action.id === 'merge-next').onSelect();
 const fadeSecondHalf = (props) => props.onEditShot('pier-2', { transitionIn: 'flash' });
 const key = (init) => act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', metaKey: true, ...init })); });
 const undo = () => key();
@@ -93,21 +109,31 @@ const press = async (name) => {
   await waitFor(() => expect(button).toBeEnabled());
   await act(async () => { fireEvent.click(button); });
 };
+/** Retry in the message of the last failed settings save. */
+const retry = () => act(async () => {
+  const [content] = toast.error.mock.calls.findLast(([message]) => typeof message === 'function');
+  content({ id: 'example' }).props.children[1].props.onClick();
+});
+const type = (text) => fireEvent.change(editShot(), { target: { value: text } });
 
-/** Opens the film, types, and makes each edit. Returns the shot settings they left; none of it is in the saved script. */
-async function openWaiting(edits, options) {
+/**
+ * Opens the film, types, and makes each edit. Returns the shot settings they left; none of it is in the saved script.
+ * `before` runs in another tab first, which this page has not heard of.
+ */
+async function openWaiting(edits, { before, ...options } = {}) {
   serve(options);
   await openFilm(undefined, '/film/example/script/pier');
-  fireEvent.change(editShot(), { target: { value: 'A boat sails.' } });
+  before?.();
+  type('A boat sails.');
   for (const run of edits) await edit(run);
   await settleFilm();
-  expect(version().body).toBe(SCRIPT);
+  expect(version('one').body).toBe(SCRIPT);
   return structuredClone(shotsOf('one'));
 }
 /** The saved script changes in another tab, of this version or of the one that `before` made active there. */
-const changeElsewhere = async (before = () => {}) => {
+const changeElsewhere = async (before = () => {}, text = ELSEWHERE) => {
   before();
-  storeText(ELSEWHERE);
+  storeText(text);
   await pushWorkChanged({ draftId: film.active, part: 'body' });
   await screen.findByRole('button', { name: 'Compare' });
 };
@@ -118,11 +144,8 @@ const choose = async (name) => {
 };
 const keepBoth = () => choose('Keep both: save mine as a new version');
 const reload = () => press('Reload (discard mine)');
-const discard = async () => {
-  await act(async () => { fireEvent.click(allDraftsLink()); });
-  await press('Discard');
-};
-const offline = () => { throw new Error('Offline'); };
+const askToLeave = () => act(async () => { fireEvent.click(allDraftsLink()); });
+const discard = async () => { await askToLeave(); await press('Discard'); };
 
 describe('Film shot settings after the script changed elsewhere (#28448)', () => {
   let expectedErrors;
@@ -140,19 +163,25 @@ describe('Film shot settings after the script changed elsewhere (#28448)', () =>
     expect(version(id).body).toContain(text);
     expect(shotsOf(id)).toEqual(shots);
   };
+  const expectShots = (id, shots) => waitFor(() => expect(shotsOf(id)).toEqual(shots));
+  const expectError = async (...messages) => {
+    expectedErrors = messages;
+    await waitFor(() => expect(errors()).toEqual(messages));
+  };
   const expectBothKept = async (mine) => {
     await waitFor(() => expect(version('two')?.body).toContain('A boat sails.'));
+    await expectShots('one', SHOTS);
     await settled();
     expectVersion('one', 'Come in now.', SHOTS);
     expectVersion('two', 'A boat sails.', mine);
   };
 
   describe.each([
-    ['only typed text', []],
     ['a split', [split]],
     ['a split and a setting of its second half', [split, fadeSecondHalf]],
     ['a fade put back by hand on the first half of a split', [split, (props) => props.onEditShot('pier', { transitionOut: 'fade' })]],
-    ['a merge', [(props) => props.shotActions.find((action) => action.id === 'merge-next').onSelect()]],
+    ['a split merged back after a setting of its second half', [split, fadeSecondHalf, mergeNext]],
+    ['a merge', [mergeNext]],
     ['a moved cut', [(props) => props.onMoveCut('pier', 'end', 3)]],
   ])('with %s waiting', (_name, edits) => {
     it('Keep both leaves the older version its settings and gives the new one mine', async () => {
@@ -161,6 +190,8 @@ describe('Film shot settings after the script changed elsewhere (#28448)', () =>
       await keepBoth();
       await expectBothKept(mine);
       expect(saveScriptButton()).not.toBeInTheDocument();
+      // The older version is touched only once the new one has everything.
+      expect(requests).toEqual(['copy', 'script', 'finishing one']);
     });
 
     it('Reload leaves the version the settings of its script', async () => {
@@ -173,19 +204,10 @@ describe('Film shot settings after the script changed elsewhere (#28448)', () =>
 
     it('Discard leaves the version the settings of its script', async () => {
       await openWaiting(edits);
+      await changeElsewhere();
       await discard();
-      await waitFor(() => expectVersion('one', 'A boat drifts.', SHOTS));
-    });
-
-    it('Save my text anyway keeps my settings with my text', async () => {
-      const mine = await openWaiting(edits);
-      film.textPending = true;
-      await pushWorkChanged({ draftId: 'one', part: 'body' });
-      requests.length = 0;
-      await press('Save my text anyway');
-      await settled();
-      expectVersion('one', 'A boat sails.', mine);
-      expect(requests).toEqual(['script']);
+      await expectShots('one', SHOTS);
+      expect(version('one').body).toBe(ELSEWHERE);
     });
   });
 
@@ -197,12 +219,15 @@ describe('Film shot settings after the script changed elsewhere (#28448)', () =>
     expect(requests).toEqual(['copy', 'script']);
   });
 
-  it('takes the recorded changes back on Discard while another script is saved, and leaves a shot that script may have', async () => {
-    await openWaiting([split, fadeSecondHalf]);
-    await changeElsewhere();
-    await act(async () => { keepEditing(); });
-    await discard();
-    await waitFor(() => expect(shotsOf('one')).toEqual({ ...SHOTS, 'pier-2': { transitionIn: 'flash' } }));
+  it('keeps my settings with my text when it replaces a text that has not arrived', async () => {
+    const mine = await openWaiting([split]);
+    film.textPending = true;
+    await pushWorkChanged({ draftId: 'one', part: 'body' });
+    requests.length = 0;
+    await press('Save my text anyway');
+    await settled();
+    expectVersion('one', 'A boat sails.', mine);
+    expect(requests).toEqual(['script']);
   });
 
   it('drops the settings of a typed shot with its text, and keeps those a removed shot left', async () => {
@@ -214,23 +239,7 @@ describe('Film shot settings after the script changed elsewhere (#28448)', () =>
     await edit((props) => props.onEditShot('quay', { transitionOut: 'fade' }));
     await waitFor(() => expect(shotsOf('one')).toHaveProperty('quay'));
     await discard();
-    await waitFor(() => expect(shotsOf('one')).toEqual({ ...SHOTS, gone }));
-  });
-
-  it('follows a split that the server refused to save, without typed changes', async () => {
-    serve();
-    await openFilm(undefined, '/film/example/shot/pier');
-    storeText(ELSEWHERE);
-    await edit(split);
-    await settleFilm();
-    const mine = structuredClone(shotsOf('one'));
-    expect(mine).toHaveProperty('pier-2');
-    await keepBoth();
-    await waitFor(() => expect(version('two')?.body).toContain('[[SHOT pier-2 2s]]'));
-    await settled();
-    expectVersion('one', 'Come in now.', SHOTS);
-    expect(shotsOf('two')).toEqual(mine);
-    expectedErrors = ['Save failed: Changed elsewhere'];
+    await expectShots('one', { ...SHOTS, gone });
   });
 
   it('keeps the whole 3D blocking on the older version and splits it on the new one', async () => {
@@ -247,87 +256,155 @@ describe('Film shot settings after the script changed elsewhere (#28448)', () =>
     expect(version('one').previz.shots).toEqual({ pier: shot });
   });
 
-  it('separates the sound of a track that follows shots', async () => {
+  describe('with a track that follows shots', () => {
     const followShots = { pieces: [{ shotId: 'pier', inSec: 0, durationSec: 4, clipStartSec: 0 }] };
-    const mine = await openWaiting([split], { tracks: [{ role: 'effects', filename: 'sea.wav', label: 'Sea', offsetSec: 0, gain: 1, muted: false, followShots }] });
-    await changeElsewhere();
-    await keepBoth();
-    await expectBothKept(mine);
+    const tracks = [{ role: 'effects', filename: 'sea.wav', label: 'Sea', offsetSec: 0, gain: 1, muted: false, followShots }];
     const shotsHeard = (id) => version(id).soundtrack.tracks[0].followShots.pieces.map((piece) => piece.shotId);
-    expect(shotsHeard('one')).toEqual(['pier']);
-    expect(shotsHeard('two')).toEqual(['pier', 'pier-2']);
+
+    it('separates its sound', async () => {
+      const mine = await openWaiting([split], { tracks });
+      await changeElsewhere();
+      await keepBoth();
+      await expectBothKept(mine);
+      await waitFor(() => expect(shotsHeard('one')).toEqual(['pier']));
+      expect(shotsHeard('two')).toEqual(['pier', 'pier-2']);
+    });
+
+    it('saves the sound of the new version once although its shot settings need more tries', async () => {
+      const mine = await openWaiting([split], { tracks, before: copyVersion });
+      await changeElsewhere();
+      nextFinishing('three', offline, offline);
+      await keepBoth();
+      await expectShots('three', mine);
+      await expectShots('one', SHOTS);
+      await settled();
+      expect(shotsHeard('three')).toEqual(['pier', 'pier-2']);
+      expect(requests.filter((request) => request === 'soundtrack three')).toHaveLength(1);
+      expect(shotsHeard('one')).toEqual(['pier']);
+      expect(shotsHeard('two')).toEqual(['pier']);
+    });
   });
 
-  it('undoes and redoes the split on the new version only', async () => {
-    serve();
-    await openFilm(undefined, '/film/example/shot/pier');
-    storeText(ELSEWHERE);
-    await edit(split);
-    await settleFilm();
-    await keepBoth();
-    await waitFor(() => expect(shotsOf('two')).toHaveProperty('pier-2'));
-    await settled();
-    const halves = structuredClone(shotsOf('two'));
-    await undo();
-    await waitFor(() => expect(version('two').body).toBe(SCRIPT));
-    await settled();
-    expect(shotsOf('two')).toEqual(SHOTS);
-    await redo();
-    await waitFor(() => expect(version('two').body).toContain('pier-2'));
-    await settled();
-    expect(shotsOf('two')).toEqual(halves);
-    expectVersion('one', 'Come in now.', SHOTS);
-    expectedErrors = ['Save failed: Changed elsewhere'];
+  describe('Undo after Keep both', () => {
+    it('undoes and redoes the split on the new version only', async () => {
+      serve();
+      await openFilm(undefined, '/film/example/shot/pier');
+      storeText(ELSEWHERE);
+      await edit(split);
+      await settleFilm();
+      await keepBoth();
+      await waitFor(() => expect(version('two')?.body).toContain('pier-2'));
+      await expectShots('one', SHOTS);
+      await settled();
+      const halves = structuredClone(shotsOf('two'));
+      expect(halves).toHaveProperty('pier-2');
+      await undo();
+      await waitFor(() => expect(version('two').body).toBe(SCRIPT));
+      await settled();
+      expect(shotsOf('two')).toEqual(SHOTS);
+      await redo();
+      await waitFor(() => expect(version('two').body).toContain('pier-2'));
+      await settled();
+      expect(shotsOf('two')).toEqual(halves);
+      expectVersion('one', 'Come in now.', SHOTS);
+      expectedErrors = ['Save failed: Changed elsewhere'];
+    });
+
+    it('undoes a setting changed before it, also after the next Save', async () => {
+      const mine = await openWaiting([(props) => props.onEditShot('pier', { transitionOut: 'flash' })]);
+      expect(mine.pier.transitionOut).toBe('flash');
+      await changeElsewhere();
+      await keepBoth();
+      await waitFor(() => expect(version('two')?.body).toContain('A boat sails.'));
+      await settled();
+      type('A boat sails on.');
+      saveScript();
+      await waitFor(() => expect(version('two').body).toContain('A boat sails on.'));
+      await settled();
+      await undo();
+      await expectShots('two', SHOTS);
+      expectVersion('one', 'Come in now.', mine);
+    });
   });
 
-  it('undoes a setting changed before Keep both on the new version only', async () => {
-    const mine = await openWaiting([(props) => props.onEditShot('pier', { transitionOut: 'flash' })]);
-    expect(mine.pier.transitionOut).toBe('flash');
-    await changeElsewhere();
-    await keepBoth();
-    await waitFor(() => expect(version('two')?.body).toContain('A boat sails.'));
-    await settled();
-    await undo();
-    await waitFor(() => expect(shotsOf('two')).toEqual(SHOTS));
-    expectVersion('one', 'Come in now.', mine);
+  describe('Discard after the script changed elsewhere', () => {
+    it('cleans a version the other tab made after the split, and mine', async () => {
+      await openWaiting([split, fadeSecondHalf]);
+      await changeElsewhere(copyVersion);
+      await discard();
+      await expectShots('two', SHOTS);
+      await expectShots('one', SHOTS);
+    });
+
+    it('takes back a setting made by hand on the second half, also after "Keep editing"', async () => {
+      await openWaiting([split, fadeSecondHalf]);
+      await changeElsewhere();
+      await act(async () => { keepEditing(); });
+      await discard();
+      await expectShots('one', SHOTS);
+    });
+
+    it('takes back only the recorded edits when the saved script cannot be read', async () => {
+      await openWaiting([split, fadeSecondHalf]);
+      await changeElsewhere();
+      getWritersRoomWork.mockImplementation(offline);
+      await discard();
+      await expectShots('one', { ...SHOTS, 'pier-2': { transitionIn: 'flash' } });
+    });
+
+    it('drops nothing when the director stays while the script is read', async () => {
+      const mine = await openWaiting([split]);
+      await changeElsewhere();
+      await act(async () => { keepEditing(); });
+      let answer;
+      getWritersRoomWork.mockImplementationOnce(() => new Promise((resolve) => { answer = () => resolve(work()); }));
+      await discard();
+      await press('Keep editing');
+      await act(async () => { answer(); });
+      await settleFilm();
+      expect(editShot()).toHaveValue('A boat sails.');
+      expect(shotsOf('one')).toEqual(mine);
+    });
+
+    it('knows after Keep both that the new version is the saved one', async () => {
+      await openWaiting([split]);
+      await changeElsewhere();
+      await keepBoth();
+      await waitFor(() => expect(version('two')?.body).toContain('A boat sails.'));
+      await expectShots('one', SHOTS);
+      await settled();
+      const kept = structuredClone(shotsOf('two'));
+      type('A boat waits.');
+      await edit((props) => props.onSplitShot('cabin', 7));
+      await edit((props) => props.onEditShot('cabin-2', { transitionIn: 'fade' }));
+      await waitFor(() => expect(shotsOf('two')['cabin-2']).toMatchObject({ transitionIn: 'fade' }));
+      // So it needs no read to know which settings go with the unsaved text.
+      getWritersRoomWork.mockImplementation(offline);
+      await discard();
+      await expectShots('two', kept);
+    });
   });
 
-  describe('when the other tab made a version after the split', () => {
+  describe('when the other tab made a version', () => {
     it('Keep both cleans that version and mine, and makes a third one', async () => {
       const mine = await openWaiting([split, fadeSecondHalf]);
       await changeElsewhere(copyVersion);
       expect(shotsOf('two')).toEqual(mine);
       await keepBoth();
       await waitFor(() => expect(version('three')?.body).toContain('A boat sails.'));
+      await expectShots('two', SHOTS);
       await settled();
       expectVersion('one', 'A boat drifts.', SHOTS);
       expectVersion('two', 'Come in now.', SHOTS);
       expectVersion('three', 'A boat sails.', mine);
-    });
-
-    it('Keep both cleans that version on a second try when the first could not save it', async () => {
-      const mine = await openWaiting([split]);
-      await changeElsewhere(copyVersion);
-      saveWritersRoomFinishing.mockImplementationOnce(offline);
-      await keepBoth();
-      expectedErrors = ['Save failed: The shot settings of Draft 2 could not be saved, so no version was made.'];
-      await waitFor(() => expect(errors()).toEqual(expectedErrors));
-      await settleFilm();
-      expect(film.versions).toHaveLength(2);
-      expect(shotsOf('one')).toEqual(mine);
-      await keepBoth();
-      await waitFor(() => expect(version('three')?.body).toContain('A boat sails.'));
-      await settled();
-      expectVersion('one', 'A boat drifts.', SHOTS);
-      expectVersion('two', 'Come in now.', SHOTS);
-      expectVersion('three', 'A boat sails.', mine);
+      expect(requests).toEqual(['copy', 'script', 'finishing one', 'finishing two']);
     });
 
     it('Reload opens that version with the settings of its script', async () => {
       await openWaiting([split, fadeSecondHalf]);
       await changeElsewhere(copyVersion);
       await reload();
-      await waitFor(() => expect(shotsOf('two')).toEqual(SHOTS));
+      await expectShots('two', SHOTS);
       await settled();
       expect(shotsOf('one')).toEqual(SHOTS);
     });
@@ -337,122 +414,239 @@ describe('Film shot settings after the script changed elsewhere (#28448)', () =>
       await changeElsewhere(() => { copyVersion(); film.textPending = true; });
       await choose('Save my text anyway');
       await waitFor(() => expect(version('two').body).toContain('A boat sails.'));
+      await expectShots('one', SHOTS);
       await settled();
       expectVersion('one', 'A boat drifts.', SHOTS);
       expectVersion('two', 'A boat sails.', mine);
       expect(film.versions).toHaveLength(2);
     });
+
+    describe('before the split, and removed the fade there', () => {
+      const withoutFade = () => { copyVersion(); storeShots('two', (shots) => { delete shots.pier.transitionOut; }); };
+      const { transitionOut: _fade, ...pier } = SHOTS.pier;
+
+      it('Keep both leaves the fade out and gives the new version my split', async () => {
+        const mine = await openWaiting([split, fadeSecondHalf], { before: withoutFade });
+        await changeElsewhere();
+        await keepBoth();
+        await waitFor(() => expect(version('three')?.body).toContain('A boat sails.'));
+        await expectShots('one', SHOTS);
+        await settled();
+        expectVersion('two', 'Come in now.', { ...SHOTS, pier });
+        expectVersion('three', 'A boat sails.', mine);
+      });
+
+      it('Reload leaves the fade out', async () => {
+        await openWaiting([split], { before: withoutFade });
+        await changeElsewhere();
+        await reload();
+        await expectShots('one', SHOTS);
+        await settled();
+        expect(shotsOf('two')).toEqual({ ...SHOTS, pier });
+      });
+    });
+
+    it('leaves that version alone when its own script has a shot of the same name, and still cleans mine', async () => {
+      const mine = await openWaiting([split, fadeSecondHalf]);
+      await changeElsewhere(copyVersion, `${ELSEWHERE}\n\n[[SHOT pier-2 2s]]\nA gull.`);
+      await keepBoth();
+      await waitFor(() => expect(version('three')?.body).toContain('A boat sails.'));
+      await expectShots('one', SHOTS);
+      await settled();
+      expect(shotsOf('two')).toEqual(mine);
+      expectVersion('three', 'A boat sails.', mine);
+    });
+
+    it('Reload cleans it although mine could not be saved, and names mine', async () => {
+      const mine = await openWaiting([split, fadeSecondHalf]);
+      await changeElsewhere(copyVersion);
+      nextFinishing('one', offline, offline);
+      await reload();
+      await expectShots('two', SHOTS);
+      await expectError(LEFT);
+      await settled();
+      expect(shotsOf('one')).toEqual(mine);
+    });
+
+    it('Reload takes along a setting of mine whose save had failed', async () => {
+      await openWaiting([split]);
+      nextFinishing('one', offline);
+      await edit((props) => props.onEditShot('cabin', { mirror: true }));
+      await settleFilm();
+      expect(shotsOf('one').cabin).not.toHaveProperty('mirror');
+      await changeElsewhere(copyVersion);
+      await reload();
+      await expectShots('one', { ...SHOTS, cabin: { ...SHOTS.cabin, mirror: true } });
+      await settled();
+      expect(shotsOf('two')).toEqual(SHOTS);
+    });
   });
 
   describe('when a request of Keep both fails', () => {
-    // Only the split waits, so that Undo applies to it.
-    const openSplit = async () => {
-      serve();
-      await openFilm(undefined, '/film/example/shot/pier');
-      storeText(ELSEWHERE);
-      await edit(split);
-      await settleFilm();
-      toast.error.mockClear();
-      return structuredClone(shotsOf('one'));
-    };
-    const expectUndoAndRedo = async (id, mine) => {
-      await undo();
-      await waitFor(() => expect(shotsOf(id)).toEqual(SHOTS));
-      await settleFilm();
-      await redo();
-      await waitFor(() => expect(shotsOf(id)).toEqual(mine));
-      await settleFilm();
+    const secondConflict = async () => {
+      type('A boat turns.');
+      await changeElsewhere();
+      await keepBoth();
     };
 
-    it('makes no version when the older one could not get its settings back, and names it', async () => {
-      const mine = await openSplit();
-      saveWritersRoomFinishing.mockImplementationOnce(offline);
-      await keepBoth();
-      expectedErrors = ['Save failed: The shot settings of Draft 1 could not be saved, so no version was made.'];
-      await waitFor(() => expect(errors()).toEqual(expectedErrors));
+    it('makes no version while a setting waits for Retry', async () => {
+      await openWaiting([]);
+      nextFinishing('one', offline);
+      await edit((props) => props.onEditShot('cabin', { mirror: true }));
       await settleFilm();
-      expect(requests).not.toContain('copy');
+      const mine = { ...SHOTS, cabin: { ...SHOTS.cabin, mirror: true } };
+      await changeElsewhere();
+      await keepBoth();
+      await expectError('Save failed: a setting of this film is not saved yet. Choose Retry on it, then keep both again.');
+      await settleFilm();
+      expect(requests).toEqual([]);
+      await retry();
+      await expectShots('one', mine);
+      await settleFilm();
+      await keepBoth();
+      await waitFor(() => expect(version('two')?.body).toContain('A boat sails.'));
+      await settled();
       expect(shotsOf('one')).toEqual(mine);
-      expect(saveScriptButton()).toBeEnabled();
-      await expectUndoAndRedo('one', mine);
-      // The redone split saves itself, and the script saved elsewhere still stands.
-      expectedErrors = [...expectedErrors, 'Save failed: Changed elsewhere'];
+      expect(shotsOf('two')).toEqual(mine);
     });
 
-    it('puts my settings back when the copy could not be made', async () => {
-      const mine = await openSplit();
+    it('changes no settings when the copy could not be made', async () => {
+      const mine = await openWaiting([split, fadeSecondHalf]);
+      await changeElsewhere();
       snapshotWritersRoomDraft.mockImplementationOnce(offline);
       await keepBoth();
-      await waitFor(() => expect(errors()).toEqual(['Save failed: Offline']));
-      await waitFor(() => expect(shotsOf('one')).toEqual(mine));
+      await expectError('Save failed: Offline');
       await settleFilm();
+      expect(requests).toEqual([]);
+      expect(shotsOf('one')).toEqual(mine);
       await keepBoth();
-      await waitFor(() => expect(version('two')?.body).toContain('pier-2'));
-      await settled();
-      expectVersion('one', 'Come in now.', SHOTS);
-      expect(shotsOf('two')).toEqual(mine);
-      expectedErrors = ['Save failed: Offline'];
+      await expectBothKept(mine);
     });
 
     it('keeps my settings with my unsaved text on the new version when its text could not be saved', async () => {
-      const mine = await openWaiting([split]);
+      const mine = await openWaiting([split, fadeSecondHalf]);
       await changeElsewhere();
       saveWritersRoomDraft.mockImplementationOnce(offline);
       await keepBoth();
-      await waitFor(() => expect(errors()).toEqual(['Save failed: Offline']));
+      await expectError('Save failed: Offline');
+      await expectShots('one', SHOTS);
       await settleFilm();
-      expectVersion('one', 'Come in now.', SHOTS);
       expectVersion('two', 'Come in now.', mine);
       saveScript();
       await settled();
       expectVersion('two', 'A boat sails.', mine);
-      expectedErrors = ['Save failed: Offline'];
     });
 
     it('takes them off the new version when that text is then discarded', async () => {
-      await openWaiting([split]);
+      await openWaiting([split, fadeSecondHalf]);
       await changeElsewhere();
       saveWritersRoomDraft.mockImplementationOnce(offline);
       await keepBoth();
-      await waitFor(() => expect(shotsOf('two')).toHaveProperty('pier-2'));
+      await expectError('Save failed: Offline');
+      await expectShots('one', SHOTS);
       await settleFilm();
+      expect(shotsOf('two')).toHaveProperty('pier-2');
       await discard();
-      await waitFor(() => expect(shotsOf('two')).toEqual(SHOTS));
+      await expectShots('two', SHOTS);
       expect(shotsOf('one')).toEqual(SHOTS);
-      expectedErrors = ['Save failed: Offline'];
     });
 
-    it('names the new version when its settings could not be saved, and Undo and Redo still work', async () => {
-      const mine = await openSplit();
-      saveWritersRoomFinishing.mockImplementationOnce(saveSlot('finishing')).mockImplementationOnce(offline);
+    it('leaves mine as it is, and names it, when it could not be cleaned', async () => {
+      const mine = await openWaiting([split, fadeSecondHalf]);
+      await changeElsewhere();
+      nextFinishing('one', offline, offline);
       await keepBoth();
-      expectedErrors = ['The shot settings that go with your text could not be saved in Draft 2.'];
-      await waitFor(() => expect(errors()).toEqual(expectedErrors));
-      await settleFilm();
-      expectVersion('one', 'Come in now.', SHOTS);
-      expectVersion('two', 'pier-2', SHOTS);
-      await expectUndoAndRedo('two', mine);
+      await expectError(LEFT);
       await settled();
-      expect(version('two').body).toContain('pier-2');
+      expectVersion('one', 'Come in now.', mine);
+      expectVersion('two', 'A boat sails.', mine);
+    });
+
+    // The fade was removed in the version the other tab made, so each of the three versions needs a save of its own.
+    describe.each(['one', 'two', 'three'])('with an answer lost for version %s', (id) => {
+      it('leaves every version right, and a second Keep both too', async () => {
+        const mine = await openWaiting([split, fadeSecondHalf]);
+        await changeElsewhere(() => { copyVersion(); storeShots('two', (shots) => { shots.cabin.mirror = true; delete shots['pier-2'].transitionIn; }); });
+        nextFinishing(id, lost);
+        await keepBoth();
+        await waitFor(() => expect(version('three')?.body).toContain('A boat sails.'));
+        const mirrored = { ...SHOTS, cabin: { ...SHOTS.cabin, mirror: true } };
+        await expectShots('two', mirrored);
+        await settled();
+        expect(shotsOf('one')).toEqual(SHOTS);
+        const together = { ...mine, cabin: { ...mine.cabin, mirror: true } };
+        expect(shotsOf('three')).toEqual(together);
+        await secondConflict();
+        await waitFor(() => expect(version('four')?.body).toContain('A boat turns.'));
+        await settled();
+        expect(shotsOf('three')).toEqual(together);
+        expect(shotsOf('four')).toEqual(together);
+      });
+    });
+
+    describe('on the settings of the new version', () => {
+      const removedThere = () => { copyVersion(); storeShots('two', (shots) => { delete shots['pier-2'].transitionIn; }); };
+      const openThird = async () => {
+        const mine = await openWaiting([split, fadeSecondHalf]);
+        await changeElsewhere(removedThere);
+        return mine;
+      };
+      const changedFirst = (save) => { storeShots('three', (shots) => { shots.cabin.mirror = true; }); return save(); };
+
+      it('adds mine to what another page changed there first', async () => {
+        const mine = await openThird();
+        nextFinishing('three', changedFirst);
+        await keepBoth();
+        await expectShots('three', { ...mine, cabin: { ...mine.cabin, mirror: true } });
+        await expectShots('two', SHOTS);
+        await settled();
+        expect(shotsOf('one')).toEqual(SHOTS);
+      });
+
+      it('leaves mine on the older version while they wait for Retry on the new one', async () => {
+        const mine = await openThird();
+        nextFinishing('three', offline, offline, offline);
+        await keepBoth();
+        await expectError('Your shot settings could not be saved in Draft 3. Draft 1 still has them.');
+        await settleFilm();
+        expect(shotsOf('one')).toEqual(mine);
+        expect(shotsOf('three')['pier-2']).not.toHaveProperty('transitionIn');
+        await retry();
+        await expectShots('three', mine);
+      });
+
+      it('gives them to the next version when the new one refused them each time', async () => {
+        const mine = await openThird();
+        nextFinishing('three', changedFirst, changedFirst, changedFirst);
+        await keepBoth();
+        await expectError('Stale finishing The latest version is loaded; make your change again.',
+          'Your shot settings could not be saved in Draft 3. Draft 1 still has them.');
+        await settled();
+        expect(shotsOf('one')).toEqual(mine);
+        expect(shotsOf('three')['pier-2']).not.toHaveProperty('transitionIn');
+        await secondConflict();
+        await expectShots('four', { ...mine, cabin: { ...mine.cabin, mirror: true } });
+        await settled();
+      });
     });
 
     it('keeps the settings of a stored text whose answer was lost, when the saved text is then loaded', async () => {
       const mine = await openWaiting([split]);
-      fireEvent.change(editShot(), { target: { value: 'A boat sails on.' } });
+      type('A boat sails on.');
       await changeElsewhere();
-      saveWritersRoomDraft.mockImplementationOnce(async (_id, body) => { storeText(body); offline(); });
+      saveWritersRoomDraft.mockImplementationOnce(async (_id, body) => lost(() => storeText(body)));
       await press('Compare');
       getWritersRoomWork.mockImplementationOnce(offline); // The page cannot check what was stored.
       await press('Keep both: save mine as a new version');
-      await waitFor(() => expect(shotsOf('two')).toEqual(mine));
+      await expectError('Save failed: Offline');
+      await expectShots('one', SHOTS);
       await settleFilm();
-      fireEvent.change(editShot(), { target: { value: 'A boat turns.' } });
+      type('A boat turns.');
       await pushWorkChanged({ draftId: 'two', part: 'body' });
       await reload();
       await settled();
       expectVersion('two', 'A boat sails on.', mine);
       expectVersion('one', 'Come in now.', SHOTS);
-      expectedErrors = ['Save failed: Offline'];
     });
   });
 });

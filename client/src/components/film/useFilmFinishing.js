@@ -75,7 +75,7 @@ export default function useFilmFinishing({ work, onChange, onConflict, onRecord,
   // `liveShotsRef` mirrors it for handlers that run between renders.
   const [liveShots, setLiveShots] = useState(null);
   const liveShotsRef = useRef(null);
-  const { pending, inFlight, commit: commitSlot, whenStored, retry, error } = useDraftSlotSave({
+  const { pending, inFlight, commit: commitSlot, saveStored, whenStored, retry, error } = useDraftSlotSave({
     work, draftId, slot: 'finishing', baseRevision: stored?.revision, label: 'Finishing', onChange, onConflict,
     onSettled: () => setLiveLook(undefined),
     save: ({ draftId: id, body, baseRevision }) => saveWritersRoomFinishing(
@@ -116,17 +116,26 @@ export default function useFilmFinishing({ work, onChange, onConflict, onRecord,
     commitStep((state) => (isDefaultFrame(state.frame) && isDefaultFrame(frame) ? state : { ...state, frame, frameEdited: true }));
   }, [commit]);
 
+  const withShots = (edit, onChanges) => (state) => {
+    const shots = edit(state.shots);
+    const changes = fieldChanges(state.shots, shots);
+    if (!Object.keys(changes).length) return state;
+    onChanges?.(changes);
+    return { ...state, shots };
+  };
   // Edits the shots in one save and returns the fields that changed, for the undo entry of a script edit (undo/settingChanges.js).
-  // `version` is another draft of the work to edit instead of the open one (useDraftSlotSave.js).
   const editShots = (edit, version) => {
     let changes = {};
-    commit((state) => {
-      const shots = edit(state.shots);
-      if (shots === state.shots) return state;
-      changes = fieldChanges(state.shots, shots);
-      return { ...state, shots };
-    }, version);
+    commit(withShots(edit, (made) => { changes = made; }), version);
     return changes;
+  };
+  // For settings that move between the drafts of the work with their script (undo/useUnsavedSettings.js): the saved entries of
+  // one, an edit of the one on screen or about to be, and an edit of another one (useDraftSlotSave.js).
+  const versions = {
+    entriesOf: (version) => storedState(version.finishing).shots,
+    edit: editShots,
+    editStored: (version, edit) => saveStored(version, withShots(edit), storedState(version.finishing)),
+    whenStored,
   };
 
   const patchShot = useCallback((sceneId, patch) => {
@@ -288,7 +297,6 @@ export default function useFilmFinishing({ work, onChange, onConflict, onRecord,
     pruneShots,
     previewShot,
     settleShot,
-    editShots,
-    whenStored,
+    versions,
   };
 }

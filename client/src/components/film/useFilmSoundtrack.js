@@ -42,7 +42,7 @@ export default function useFilmSoundtrack({ work, plan, onChange, onConflict, on
     setVoiceReport(null);
   }
   // A body carries `voices` only once they are edited, so a track edit leaves the saved voices alone.
-  const { pending, inFlight, commit, whenStored, retry, error } = useDraftSlotSave({
+  const { pending, inFlight, commit, saveStored, whenStored, retry, error } = useDraftSlotSave({
     work, draftId, slot: 'soundtrack', baseRevision: stored?.revision, label: 'Soundtrack', onChange, onConflict,
     // A retriable failure keeps the take pending in the slot. Only release
     // the review player once the binding has actually been saved.
@@ -75,18 +75,20 @@ export default function useFilmSoundtrack({ work, plan, onChange, onConflict, on
     return shot && track.anchorAtSec !== shot.startSec ? { ...track, anchorAtSec: shot.startSec } : track;
   });
   const update = (change) => commit((body) => ({ ...body, tracks: stampAnchors(change(body.tracks)) }), { base });
-  // Edits the tracks' fields by track key in one save and returns those that changed (undo/settingChanges.js). `version` is
-  // another draft of the work to edit instead of the open one (useDraftSlotSave.js).
-  const editTracks = (edit, version) => {
-    let changes = {};
-    commit((body) => {
-      const tracks = byTrackKey(body.tracks);
-      const next = edit(tracks);
-      if (next === tracks) return body;
-      changes = fieldChanges(tracks, next);
-      return { ...body, tracks: stampAnchors(body.tracks.map((track) => next[soundtrackTrackKey(track)])) };
-    }, { base: version ? { tracks: version.soundtrack?.tracks ?? EMPTY } : base, version });
-    return changes;
+  // Settings that move between the drafts of the work with their script (undo/useUnsavedSettings.js), by track key: the saved
+  // entries of one, an edit of the one on screen or about to be, and an edit of another one (useDraftSlotSave.js). None
+  // stamps an anchor: `plan` is the script on screen now, and the recorded second is the right one.
+  const tracksOf = (version) => version.soundtrack?.tracks ?? EMPTY;
+  const withTracks = (edit) => (body) => {
+    const tracks = byTrackKey(body.tracks);
+    const next = edit(tracks);
+    return Object.keys(fieldChanges(tracks, next)).length ? { ...body, tracks: body.tracks.map((track) => next[soundtrackTrackKey(track)]) } : body;
+  };
+  const versions = {
+    entriesOf: (version) => byTrackKey(tracksOf(version)),
+    edit: (edit, version) => commit(withTracks(edit), { base: version ? { tracks: tracksOf(version) } : base, version }),
+    editStored: (version, edit) => saveStored(version, withTracks(edit), { tracks: tracksOf(version) }),
+    whenStored,
   };
 
   // With `cue` ({ anchorShotId }) a take is added as one more cue; otherwise it plays on the role's film-wide track.
@@ -298,9 +300,8 @@ export default function useFilmSoundtrack({ work, plan, onChange, onConflict, on
       }
       return changes;
     },
-    restoreFields: (changes, direction) => { editTracks((entries) => restoreChanges(entries, changes, direction)); },
-    editTracks,
-    whenStored,
+    restoreFields: (changes, direction) => versions.edit((entries) => restoreChanges(entries, changes, direction)),
+    versions,
     remove: (key) => update((tracks) => tracks.filter((track) => soundtrackTrackKey(track) !== key)),
     canAddCue: !limitReason && !tracks.some((track) => track.role === 'master'),
   };

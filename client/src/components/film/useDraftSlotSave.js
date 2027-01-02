@@ -11,9 +11,12 @@ import toast from '../ui/Toast';
  * revision that won; any other failure keeps the edit on screen (`pending`, `error`) until
  * `retry()` or a newer edit. `inFlight` is true only while a request runs, so a failed edit never
  * blocks callers that merely wait for writes to settle. `commit(transform, { base, meta, version })` applies `transform` to the latest
- * desired body (or `base`); a null/identical result is ignored. It saves to `draftId`, or to `version`: another draft of the
- * work, with `base` from it. Only one body is queued, so wait for `whenStored()` between commits to different versions.
- * `whenStored()` resolves once no save runs, to whether everything is stored.
+ * desired body (or `base`); a null/identical result is ignored. It saves to `draftId`, or to `version`: the draft that is
+ * about to open, with `base` from it. `whenStored()` resolves once no save runs: to 'failed' while an edit waits for Retry,
+ * 'conflict' when the last one was dropped for a 409, or 'saved'.
+ *
+ * `saveStored(version, transform, base)` is for a draft that is not on screen. It runs in the same loop, whether or not an
+ * edit on screen fails, and resolves to whether `version` is stored. It leaves no pending edit, toast or Retry.
  */
 export default function useDraftSlotSave({ work, draftId, slot, baseRevision, save, onChange, onConflict, onSettled, label }) {
   const [pending, setPending] = useState(null);
@@ -22,6 +25,7 @@ export default function useDraftSlotSave({ work, draftId, slot, baseRevision, sa
   const [inFlight, setInFlight] = useState(false);
   const desired = useRef(null);
   const queued = useRef(null);
+  const others = useRef([]);
   const kept = useRef(null);
   const running = useRef(false);
   const run = useRef(null);
@@ -50,9 +54,9 @@ export default function useDraftSlotSave({ work, draftId, slot, baseRevision, sa
   const flush = async () => {
     running.current = true;
     if (mounted.current) setInFlight(true);
-    let outcome = 'saved';
-    while (queued.current) {
-      const next = queued.current;
+    let outcome = null; // of the edits on screen
+    while (queued.current || others.current.length) {
+      const next = queued.current ?? others.current.shift();
       queued.current = null;
       const base = savedRevisions.current.has(next.draftId) ? savedRevisions.current.get(next.draftId) : next.baseRevision;
       let result = null;
@@ -61,6 +65,11 @@ export default function useDraftSlotSave({ work, draftId, slot, baseRevision, sa
         result = await latest.current.save({ ...next, baseRevision: base });
       } catch (err) {
         failure = err;
+      }
+      if (failure && next.answer) {
+        savedRevisions.current.delete(next.draftId);
+        next.answer(false);
+        continue;
       }
       if (failure) {
         // Retry must keep the latest visible edit, e.g. a height set while the aspect save was in flight.
@@ -87,8 +96,9 @@ export default function useDraftSlotSave({ work, draftId, slot, baseRevision, sa
             }, 'Retry'),
           ), { duration: Infinity, label: `${latest.current.label} save failed` });
         }
-        break;
+        continue;
       }
+      if (!next.answer) outcome = 'saved';
       savedRevisions.current.set(next.draftId, result.revision);
       // Merge only this slot: adopting other server fields would move the prose editor's conflict baseline past text it has not loaded.
       const slotName = latest.current.slot;
@@ -96,24 +106,37 @@ export default function useDraftSlotSave({ work, draftId, slot, baseRevision, sa
         ...current,
         drafts: current.drafts.map((draft) => (draft.id === next.draftId ? { ...draft, [slotName]: result } : draft)),
       }));
+      next.answer?.(true);
     }
     running.current = false;
     if (mounted.current) {
       setInFlight(false);
       setSettled((count) => count + 1);
     }
-    if (outcome === 'failed') return false;
+    if (!outcome || outcome === 'failed') return kept.current ? 'failed' : 'saved';
     if (mounted.current) setPending(null);
     latest.current.onSettled?.(outcome);
     if (outcome === 'conflict') latest.current.onConflict?.();
-    return outcome === 'saved';
+    return outcome;
   };
 
+  const start = () => { if (!running.current) run.current = flush(); };
   const enqueue = (item) => {
     queued.current = item;
-    if (!running.current) run.current = flush();
+    start();
   };
-  const whenStored = () => (running.current ? run.current : Promise.resolve(!kept.current));
+  const whenStored = () => (running.current ? run.current : Promise.resolve(kept.current ? 'failed' : 'saved'));
+  const saveStored = (version, transform, base) => {
+    // An edit of this version that could not be saved goes along.
+    const from = desired.current?.draftId === version.id ? desired.current.body : base;
+    const body = transform(from);
+    if (body == null || body === from) return Promise.resolve(true);
+    if (kept.current?.draftId === version.id) clearError();
+    return new Promise((answer) => {
+      others.current.push({ draftId: version.id, body, baseRevision: version[slot]?.revision ?? null, answer });
+      start();
+    });
+  };
 
   const commit = (transform, { base, meta, version } = {}) => {
     const target = version?.id ?? draftId;
@@ -130,7 +153,7 @@ export default function useDraftSlotSave({ work, draftId, slot, baseRevision, sa
 
   const retry = () => {
     const item = kept.current;
-    if (!item || running.current) return;
+    if (!item) return;
     const storedRevision = latest.current.work.drafts?.find((draft) => draft.id === item.draftId)?.[latest.current.slot]?.revision;
     clearError();
     enqueue({ ...item, baseRevision: storedRevision ?? null });
@@ -138,5 +161,5 @@ export default function useDraftSlotSave({ work, draftId, slot, baseRevision, sa
   const retryRef = useRef(retry);
   retryRef.current = retry;
 
-  return { pending: pending && pending.draftId === draftId ? pending.body : null, inFlight, commit, whenStored, retry, error };
+  return { pending: pending && pending.draftId === draftId ? pending.body : null, inFlight, commit, saveStored, whenStored, retry, error };
 }

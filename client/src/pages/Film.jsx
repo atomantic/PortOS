@@ -118,7 +118,7 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
   const stillJobs = useFilmShotJobs(workId, 'still', data.drafts, data.activeDraftVersionId);
   const clipJobs = useFilmShotJobs(workId, 'clip', data.drafts, data.activeDraftVersionId);
   const sync = useFilmWorkSync({ work: data, onChange, draft, renaming: rename, onTextApplied: () => setScriptEditReset(value => value + 1),
-    onDiscardText: (savedText, active) => revertUnsavedSettings(savedText, active) });
+    onDiscardText: saved => revertUnsavedSettings(saved) });
   const { trackWrite, syncSlot, request } = sync;
   const plan = useMemo(() => filmScript(draft.body), [draft.body]);
   const soundtrack = useFilmSoundtrack({ work: data, plan, onChange: trackWrite, onConflict: () => syncSlot('soundtrack'),
@@ -126,8 +126,8 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
   const finishing = useFilmFinishing({ work: data, onChange: trackWrite, onConflict: () => { dropSettingEdits(); syncSlot('finishing'); },
     onRecord: changes => recordSettings(changes), onPrune: ids => dropSettingEdits(ids) });
   const previz = useFilmPreviz({ work: data, onChange: trackWrite, onConflict: () => { syncSlot('previz'); request('body'); } });
-  const { editBody, replaceBody, dropDeletedTake, recordSettings, dropSettingEdits, revertUnsavedSettings, separateSettings, autosaving, lastEdit, nextEdit, announcement } = useFilmBodyEdits({
-    draft, activeDraftVersionId: data.activeDraftVersionId, setScriptEditReset, finishing, soundtrack, previz, scenes: plan.scenes,
+  const { editBody, replaceBody, dropDeletedTake, recordSettings, dropSettingEdits, revertUnsavedSettings, separateSettings, settingsStored, autosaving, lastEdit, nextEdit, announcement } = useFilmBodyEdits({
+    draft, workId, activeDraftVersionId: data.activeDraftVersionId, setScriptEditReset, finishing, soundtrack, previz, scenes: plan.scenes,
   });
   const development = useFilmDevelopment({ workId });
   const developmentCount = development.count;
@@ -295,7 +295,8 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
         when={!busy}
         question="Discard your unsaved screenplay changes?"
         label="Discard screenplay changes"
-        onDiscard={() => { revertUnsavedSettings(sync.behind.current ? null : draft.savedBody); draft.discardAndExit(); }}
+        confirmDisabled={sync.discarding}
+        onDiscard={() => sync.discard(settingsStored)}
       />
       <SectionErrorBoundary label="Film editor" resetKey={data.activeDraftVersionId}>
         <Suspense fallback={<div className="min-h-0 flex-1"><PageSkeleton header="none" label="Loading editor" sidebar={false} padded fullHeight /></div>}>

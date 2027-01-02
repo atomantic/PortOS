@@ -286,8 +286,8 @@ export default function useWorkDraftPersistence({ work, onChange, exercisePendin
    * replaced. True once the editor is based on the newest saved text.
    *
    * `beforeKeep(saved)` is for a page that saves settings with the text. It runs when the editor's text goes to another
-   * version, before anything is written, and can refuse by throwing. It returns a function that is called with the work the
-   * editor moves to, or null when it stays.
+   * version, before anything is written, and can refuse by throwing. It returns a function that is awaited with the work the
+   * editor moves to, before it does. That one is not called when the editor stays.
    */
   const keepMine = async (saved) => {
     if (savingRef.current || draftTransitionRef.current || polishBusy || exercisePending) return false;
@@ -316,13 +316,13 @@ export default function useWorkDraftPersistence({ work, onChange, exercisePendin
       if (mountedRef.current) toast.error(`Save failed: ${err.message}`);
       return null;
     });
+    // A new version whose save failed still becomes the base, so a second try saves into it.
+    const next = kept ?? (replacing ? null : base);
+    if (next && afterKeep) await afterKeep(next);
     endDraftMutation?.(transaction);
     draftTransitionRef.current = false;
     if (!mountedRef.current) return false;
     setSwitchingDraft(false);
-    // A new version whose save failed still becomes the base, so a second try saves into it.
-    const next = kept ?? (replacing ? null : base);
-    afterKeep?.(next);
     if (!next || ownerKeyRef.current !== startOwner) return false;
     rebase(next, bodyRef.current);
     if (kept) toast.success(replacing ? 'Saved' : 'Saved as a new version');
