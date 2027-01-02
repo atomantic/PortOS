@@ -394,8 +394,12 @@ async function prepareResolvedWorkspace({ agentId, task, workspacePath: sourceWo
       expectedGithubIssue: { ...inboxIssue, login: task.metadata.githubAccount?.login },
       readOnly: true,
       inboxEnv,
-    }).then(() => ({ ok: true }), error => ({ code: error.code }));
+    }).then(() => ({ ok: true }), error => ({ code: error.code, message: error.message }));
     if (!result?.ok) {
+      if (result?.code === 'UPSTREAM_SCREEN_HELD') {
+        await blockTask(task, result.message, UPSTREAM_SCREEN_BLOCKED_CATEGORY);
+        return { outcome: 'blocked', reason: result.message };
+      }
       const reason = result?.code === 'ISSUE_IN_FLIGHT'
         ? 'This GitHub issue is now closed, claimed, or covered by an open pull request.'
         : 'PortOS could not verify that the GitHub issue is still claimable with the inbox account.';

@@ -257,6 +257,16 @@ router.get('/:id', loadApp, asyncHandler(async (req, res) => {
   res.json({ ...enrichedApp, ...privateLaunch, dependencyState, uiPort, devUiPort, apiPort, overallStatus, degraded, pm2Status: statuses, appVersion, hasSubmodules, hasDeployScript: deployScript, xcodeScripts });
 }));
 
+// Docker starts and pulls in the background. The app is already saved, so a failure here is logged and the
+// Workflow tab shows what Docker still needs.
+async function applySandboxChange(app, data) {
+  if (data.sandbox === undefined && data.contributionMode === undefined) return;
+  const { allowContainment, reconcileAppSandbox } = await import('../../services/appSandbox.js');
+  const allowed = data.sandbox === 'docker' ? allowContainment() : Promise.resolve();
+  await allowed.then(() => reconcileAppSandbox(app))
+    .catch((err) => console.error(`❌ Applying the sandbox setting for ${app.name} failed: ${err.message}`));
+}
+
 // POST /api/apps - Create new app
 router.post('/', asyncHandler(async (req, res, next) => {
   const data = validateRequest(appSchema, req.body);
@@ -268,6 +278,7 @@ router.post('/', asyncHandler(async (req, res, next) => {
   }
 
   const app = await appsService.createApp(data);
+  await applySandboxChange(app, data);
   notifyAppsChanged('create', app.id);
   res.status(201).json(app);
 }));
@@ -345,6 +356,7 @@ router.put('/:id', asyncHandler(async (req, res, next) => {
     app = await appsService.updateAppTaskTypeOverrides(req.params.id, taskTypeOverrides) || app;
   }
 
+  await applySandboxChange(app, data);
   notifyAppsChanged('update', req.params.id);
   res.json(app);
 }));

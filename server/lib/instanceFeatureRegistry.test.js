@@ -195,8 +195,8 @@ describe('shouldWarmInstanceFeature', () => {
 
   it('skips untouched off-by-default features without detectors, respects group-off, and fails open on corrupt settings', () => {
     expect(shouldWarmInstanceFeature('eidoverse', {})).toBe(false);
-    expect(shouldWarmInstanceFeature('docker-containment', {})).toBe(false);
-    expect(shouldWarmInstanceFeature('docker-containment', { instanceFeatures: { 'docker-containment': { enabled: true } } })).toBe(true);
+    expect(shouldWarmInstanceFeature('brain-research', {})).toBe(false);
+    expect(shouldWarmInstanceFeature('brain-research', { instanceFeatures: { 'brain-research': { enabled: true } } })).toBe(true);
 
     const commsOff = { instanceFeatureGroups: { comms: { enabled: false } } };
     expect(shouldWarmInstanceFeature('imessage', commsOff)).toBe(false);
@@ -206,7 +206,7 @@ describe('shouldWarmInstanceFeature', () => {
       instanceFeatures: { imessage: { enabled: true } },
     })).toBe(true);
 
-    expect(shouldWarmInstanceFeature('docker-containment', {}, { corrupt: true })).toBe(true);
+    expect(shouldWarmInstanceFeature('brain-research', {}, { corrupt: true })).toBe(true);
     expect(shouldWarmInstanceFeature('rigging', { instanceFeatures: { rigging: { enabled: false } } }, { corrupt: true })).toBe(true);
   });
 });

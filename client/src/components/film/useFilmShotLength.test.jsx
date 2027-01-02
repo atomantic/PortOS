@@ -43,6 +43,19 @@ describe('useFilmShotLength', () => {
     expect(toastError).not.toHaveBeenCalled();
   });
 
+  it('rolls the next shot with the script edit only when the film keeps its length', () => {
+    const settings = { finishing: { c: { before: {}, after: { clipStartSec: 2 } } } };
+    const onRollCut = vi.fn(() => settings);
+    const { result, onReplaceBody } = mount(body, 'b', { onRollCut });
+    result.current.onChange(8);
+    expect(onRollCut).not.toHaveBeenCalled();
+    act(() => result.current.onScope('next'));
+    result.current.onChange(8);
+    const kept = body.replace('b 6s', 'b 8s').replace('c 5s', 'c 3s');
+    expect(onRollCut).toHaveBeenCalledWith(body, kept, 'c');
+    expect(onReplaceBody).toHaveBeenLastCalledWith(kept, 'Change shot length', { save: true, settings });
+  });
+
   it('changes the film length on the last shot, whatever was picked', () => {
     const { result } = mount(body, 'c');
     act(() => result.current.onScope('next'));

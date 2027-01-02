@@ -4,9 +4,10 @@
  * across projects. Platforms that are off wait under More platforms.
  */
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, within } from '@testing-library/react';
 import PublishPlatformsPanel from './PublishPlatformsPanel.jsx';
 import PublishKitPanel from './PublishKitPanel.jsx';
+import PublishPostingPanel from './PublishPostingPanel.jsx';
 
 vi.mock('./PostReminder.jsx', () => ({ default: () => null }));
 vi.mock('../../media/MediaJobsQueue.jsx', () => ({ default: () => null }));
@@ -80,6 +81,55 @@ describe('PublishPlatformsPanel: merged release destinations (#9287)', () => {
     expect(screen.getByText('2 posts · 2 poor')).toBeInTheDocument();
     expect(screen.getByText('Last note: poorly received')).toBeInTheDocument();
     expect(screen.getAllByText('No posts yet').length).toBeGreaterThan(0);
+  });
+
+  it('keeps the two artwork tools with their corresponding destinations, including skipped and unknown settings', () => {
+    const project = { id: 'mp-grouping', name: 'Example Film', publishKit: {} };
+    const publishKit = { composeThumbnail: vi.fn(), composeCover: vi.fn() };
+    const initial = publishing({ platforms: { youtube: { enabled: true }, shorts: { enabled: true }, suno: { enabled: true }, sunoHook: { enabled: true }, distrokid: { enabled: true } },
+      enabledTargets: ['youtube', 'shorts', 'suno', 'sunoHook', 'distrokid'], setTargetSkipped: vi.fn() });
+    const panel = (value) => <PublishPlatformsPanel publishing={value} project={project} publishKit={publishKit} />;
+    const { rerender } = render(panel(initial));
+    const youtube = within(screen.getByRole('region', { name: 'YouTube publishing' }));
+    const music = within(screen.getByRole('region', { name: 'Music services' }));
+    expect(youtube.getByRole('checkbox', { name: 'Include YouTube', exact: true })).toBeChecked();
+    expect(youtube.queryByRole('checkbox', { name: 'Include YouTube Shorts' })).toBeNull();
+    for (const name of ['Suno', 'Suno Hook', 'DistroKid']) expect(music.getByRole('checkbox', { name: `Include ${name}`, exact: true })).toBeChecked();
+    const thumbnail = youtube.getByRole('region', { name: 'YouTube thumbnail' });
+    const cover = music.getByRole('region', { name: 'Cover art' });
+    const field = within(thumbnail).getByLabelText(/Title on the thumbnail/);
+    fireEvent.change(field, { target: { value: 'My pending artwork title' } });
+    rerender(panel({ ...initial, enabledTargets: [] }));
+    expect(youtube.getByRole('checkbox', { name: 'Include YouTube', exact: true })).not.toBeChecked();
+    expect(youtube.getByRole('region', { name: 'YouTube thumbnail' })).toBe(thumbnail);
+    expect(music.getByRole('region', { name: 'Cover art' })).toBe(cover);
+    expect(within(thumbnail).getByLabelText(/Title on the thumbnail/)).toHaveValue('My pending artwork title');
+    rerender(panel({ ...initial, platforms: null, enabledTargets: null }));
+    expect(screen.getAllByRole('region', { name: 'YouTube thumbnail' })).toEqual([thumbnail]);
+    expect(screen.getAllByRole('region', { name: 'Cover art' })).toEqual([cover]);
+    expect(within(thumbnail).getByLabelText(/Title on the thumbnail/)).toHaveValue('My pending artwork title');
+    expect(publishKit.composeThumbnail).not.toHaveBeenCalled();
+    expect(publishKit.composeCover).not.toHaveBeenCalled();
+  });
+
+  it('does not reset unsaved artwork controls when posting becomes available after building the kit', () => {
+    const initial = { id: 'mp-build-grouping', name: 'Example Film', publishKit: {} };
+    const p = publishing({ platforms: { youtube: { enabled: true } }, enabledTargets: ['youtube'], setTargetSkipped: vi.fn(),
+      drafts: {}, busy: {}, errors: {}, prepare: vi.fn(), discard: vi.fn(), recordPost: vi.fn() });
+    const publishKit = { saveCopy: vi.fn(), composeThumbnail: vi.fn(), composeCover: vi.fn() };
+    const board = project => <PublishPostingPanel publishing={p} project={project}>{renderPost =>
+      <PublishPlatformsPanel publishing={p} project={project} publishKit={publishKit} renderPost={renderPost} save={publishKit.saveCopy} />}
+    </PublishPostingPanel>;
+    const { rerender } = render(board(initial));
+    const thumbnail = screen.getByRole('region', { name: 'YouTube thumbnail' });
+    const field = within(thumbnail).getByLabelText(/Title on the thumbnail/);
+    fireEvent.change(field, { target: { value: 'Pending title before build' } });
+    expect(screen.queryByRole('button', { name: 'Fill draft' })).toBeNull();
+    rerender(board({ ...initial, publishKit: { builtAt: '2026-01-01', thumbnails: ['frame.jpg'] } }));
+    expect(screen.getByRole('region', { name: 'YouTube thumbnail' })).toBe(thumbnail);
+    expect(within(thumbnail).getByLabelText(/Title on the thumbnail/)).toHaveValue('Pending title before build');
+    expect(screen.getByRole('button', { name: 'Fill draft' })).toBeVisible();
+    expect(publishKit.composeThumbnail).not.toHaveBeenCalled();
   });
 
   it('renders nothing until the platforms load', () => {
