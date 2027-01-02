@@ -63,6 +63,23 @@ describe('mergeShotEffects', () => {
     }
   });
 
+  it('keeps what the first shot held past its end out of the second part', () => {
+    const first = { textEffect: words({ startSec: 5 }), glitches: [{ style: 'glitch', atSec: 6 }] };
+    for (const keepSecond of [false, true]) {
+      const merged = mergeShotEffects(first, {}, 4, { keepSecond });
+      expect(merged.textEffect).toBeUndefined();
+      expect(merged.glitches).toEqual([{ style: 'glitch', atSec: 3.999 }]);
+    }
+  });
+
+  it('drops switched-off glitches first and counts what it left out', () => {
+    const off = [0, 1, 2].map((atSec) => ({ style: 'glitch', atSec, strength: 0 }));
+    const live = [0, 1, 2, 3, 4, 5, 6, 7].map((atSec) => ({ style: 'glitch', atSec }));
+    const merged = mergeShotEffects({ glitches: off }, { glitches: live }, 4, { keepSecond: true });
+    expect(merged.glitches).toEqual(live.map((glitch) => ({ ...glitch, atSec: glitch.atSec + 4 })));
+    expect(merged.droppedGlitches).toBe(3);
+  });
+
   it('prefers the kept text and whole-shot glitch and keeps the earliest eight glitches', () => {
     const first = { textEffect: words({ startSec: 1 }), glitches: [whole, ...[4, 3, 2, 1].map((atSec) => ({ style: 'glitch', atSec }))] };
     const second = { textEffect: { text: 'Later' }, glitches: [{ ...whole, style: 'signal-tune', tuning: {} }, ...[0, 1, 2, 3].map((atSec) => ({ style: 'glitch', atSec }))] };

@@ -23,6 +23,8 @@ export default function useUnsavedSettings({ draft, autosaving, previz, applySet
   // Blocking moves whose script is saved, and what each split changed once it was carried.
   const ready = useRef([]);
   const carried = useRef(new WeakMap());
+  // The newest script known to be saved. After a reload it can be ahead of `savedBody`.
+  const savedScript = useRef(savedBody);
 
   const savedCount = (text) => Math.max(
     sends.current.findLast((sent) => sent.text === text)?.count ?? 0,
@@ -47,12 +49,18 @@ export default function useUnsavedSettings({ draft, autosaving, previz, applySet
     const moves = ready.current;
     if (!moves.length) return;
     ready.current = [];
-    previz.commit((current) => moves.reduce((state, { blocking, splits, redo }) => {
+    // A later save can have removed a new shot again (a merge), and the server refuses blocking for a shot it does not have.
+    const ids = stableFilmShotIds(filmScript(savedScript.current).scenes);
+    previz.commit((current) => moves.reduce((state, { blocking, splits: all, redo }) => {
+      const splits = redo ? all.filter(({ toId }) => ids.has(toId)) : all;
+      if (!splits.length) return state;
       const next = moveBlocking(state, splits, redo, carried.current.get(blocking) ?? null);
       if (next.changes) carried.current.set(blocking, next.changes);
       return next.previz;
     }, current));
   };
+
+  useEffect(() => { savedScript.current = savedBody; }, [savedBody]);
 
   useEffect(() => {
     if (saving) {
@@ -69,6 +77,7 @@ export default function useUnsavedSettings({ draft, autosaving, previz, applySet
   return {
     track: useCallback((settings, redo, text) => { unsaved.current.push({ settings, redo, text }); }, []),
     revert:(savedText = null) => {
+      if (savedText !== null) savedScript.current = savedText;
       land(savedText === null ? 0 : savedCount(savedText), savedText);
       const dropped = unsaved.current.splice(0).reverse();
       for (const { settings, redo } of dropped) applySettings(settings, !redo);

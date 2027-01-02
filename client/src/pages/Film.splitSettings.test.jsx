@@ -431,7 +431,8 @@ describe('Film merge and its settings (#28322)', () => {
 
   it.each([
     ['first', 'pier', 'next', {}], ['second', 'pier-2', 'previous', {}],
-    ['first of a reversed clip', 'pier', 'next', { reverse: true }], ['second of a reversed clip', 'pier-2', 'previous', { reverse: true }],
+    ['first of a reversed clip', 'pier', 'next', { reverse: true, speedFps: 24 }], ['second of a reversed clip', 'pier-2', 'previous', { reverse: true }],
+    ['second of a fast clip', 'pier-2', 'previous', { speedFps: 24, keptStart: 'seen' }],
   ])('gives the old shot back when a split is merged keeping the %s half', async (_name, kept, side, extra) => {
     const original = { ...ORIGINAL, ...extra };
     await openShot({ shots: { pier: original } });
@@ -478,8 +479,23 @@ describe('Film merge and its settings (#28322)', () => {
     expect(stored.finishing.shots).toEqual({ pier, cabin });
   });
 
+  it('says how far an untrimmed clip moves and how many glitches went', async () => {
+    vi.spyOn(toast, 'success');
+    const oneScene = SCRIPT.replace('INT. CABIN - DAY\n\n', '');
+    const glitches = (count) => Array.from({ length: count }, (_item, atSec) => ({ atSec: atSec / 4, style: 'glitch' }));
+    serve({ shots: { pier: { glitches: glitches(3) }, cabin: { glitches: glitches(8) } } });
+    stored.body = oneScene;
+    await openFilm(undefined, '/film/example/shot/pier');
+    await openSecondShot('cabin');
+    await merge('previous');
+    await waitFor(() => expect(stored.body).toContain('[[SHOT cabin 10s'));
+    await settled();
+    expect(toast.success).toHaveBeenCalledWith('Shot pier merged into cabin. Its clip has no more footage, so it now plays 4 s earlier. Glitches left out: 3, because a shot holds 8.');
+  });
+
   it('gives the old shot back when the merge is made while the split still saves', async () => {
-    await openShot({ shots: { pier: ORIGINAL } });
+    const shot = { set: { kind: 'builtin', id: 'floor' }, blocking: [] };
+    await openShot({ shots: { pier: ORIGINAL }, previz: { revision: 'p0', cast: [], shots: { pier: shot } } });
     const finish = holdSave();
     await split();
     await merge('next');
@@ -488,5 +504,6 @@ describe('Film merge and its settings (#28322)', () => {
     await settled();
     expect(stored.body).not.toContain('pier-2');
     expect(stored.finishing.shots.pier).toEqual(ORIGINAL);
+    expect(stored.previz.shots).toEqual({ pier: shot });
   });
 });

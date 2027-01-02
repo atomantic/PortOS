@@ -121,24 +121,32 @@ export default function useFilmFinishing({ work, onChange, onConflict }) {
   ), [commit]);
 
   // The opposite of `splitShot`: `keptId` now runs `firstSec + secondSec`, with `removedId` on `side` of it. Everything
-  // not merged here stays the kept shot's, and the removed shot's own settings stay for Undo.
-  const mergeShot = useCallback(({ keptId, removedId, side, firstSec, secondSec }) => (
-    editShots((current) => {
-      if (!current[keptId] && !current[removedId]) return current;
+  // not merged here stays the kept shot's, and the removed shot's own settings stay for Undo. Returns the `changes` for
+  // Undo, the `droppedGlitches`, and `heldSec`: how far the kept clip moves in the film for lack of footage (`video`).
+  const mergeShot = useCallback(({ keptId, removedId, side, firstSec, secondSec, video = false }) => {
+    let droppedGlitches = 0;
+    let heldSec = 0;
+    const changes = editShots((current) => {
       const kept = current[keptId] ?? {};
       const removed = current[removedId] ?? {};
       const [first, second] = side === 'next' ? [kept, removed] : [removed, kept];
       // The kept clip must play at the same film time. Forward it moves when the shot gains time before it; reversed,
       // when the shot gains time after it.
       const addedSec = kept.reverse ? (side === 'next' ? secondSec : 0) : (side === 'previous' ? firstSec : 0);
-      const clipStartSec = Math.max(0, Math.round(((kept.clipStartSec ?? 0) - addedSec * clipSpeedRate(kept)) * 1000) / 1000);
+      const rate = clipSpeedRate(kept);
+      const wanted = Math.round(((kept.clipStartSec ?? 0) - addedSec * rate) * 1000) / 1000;
+      if (video && wanted < 0) heldSec = Math.round((-wanted / rate) * 1000) / 1000;
+      if (!current[keptId] && !current[removedId]) return current;
+      const { droppedGlitches: dropped = 0, ...effects } = mergeShotEffects(first, second, firstSec, { keepSecond: side === 'previous' });
+      droppedGlitches = dropped;
       return applyShotPatch(current, keptId, {
-        ...mergeShotEffects(first, second, firstSec, { keepSecond: side === 'previous' }),
-        endFrame: second.endFrame, endFramePrompt: second.endFramePrompt,
-        ...(addedSec ? { clipStartSec } : {}),
+        ...effects,
+        endFrame: second.endFrame, endFramePrompt: second.endFramePrompt, keptStart: kept.keptStart ?? removed.keptStart,
+        ...(addedSec ? { clipStartSec: Math.max(0, wanted) } : {}),
       });
-    })
-  ), [commit]);
+    });
+    return { changes, droppedGlitches, heldSec };
+  }, [commit]);
 
   // Drops the settings of shots no longer in the script; only ever called from an explicit click, so undoing a deletion keeps them.
   const pruneShots = useCallback((liveIds) => {
