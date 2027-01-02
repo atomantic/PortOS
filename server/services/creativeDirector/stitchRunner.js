@@ -98,8 +98,8 @@ export async function runStitch(projectId) {
     // the user has since layered (a still, a fade, a clip volume) refuses a
     // clips-only save with SCHEMA_TOO_NEW, which would fail the whole retry.
     // The accepted scenes ARE the cut, so the lane is replaced wholesale — but
-    // as clip segments, which can carry those fields.
-    await updateTimelineProject(timelineProject.id, { segments: stitchSegments(clips, timelineProject.segments) });
+    // as clip segments, which can carry those fields. `null` takes the size and rate from these scenes, not from an earlier stitch.
+    await updateTimelineProject(timelineProject.id, { segments: stitchSegments(clips, timelineProject.segments), canvas: null, fps: null });
 
     const { jobId } = await renderTimelineProject(timelineProject.id);
     const outcome = await waitForTimelineRenderJob(jobId, {

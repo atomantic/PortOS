@@ -78,7 +78,7 @@ const OverlayPicture = memo(function OverlayPicture({ overlay, src, opacity, sel
 });
 
 export default function VideoTimelineWorkspace({
-  visible, lanes, playSegments, playTracks, total, canvasAspect, playheadRef, playersRef, reportBedDuration,
+  visible, lanes, playSegments, playTracks, total, canvasAspect, storedFps, playheadRef, playersRef, reportBedDuration,
   metaFor, imageFor, selection, setSelection, patchLane, removeFromLane, moveSegment, cutSegment,
   isSegmentMissing, isOverlayMissing, isBedMissing, bedName, bedDurationFor, finishing, onMatchFrame,
 }) {
@@ -100,7 +100,7 @@ export default function VideoTimelineWorkspace({
   const cutButtonRefs = useRef(new Map());
   const onFrameRef = useRef(null);
 
-  const fps = useMemo(() => timelineFps(playSegments, metaFor), [playSegments, metaFor]);
+  const fps = useMemo(() => timelineFps(playSegments, metaFor, storedFps), [playSegments, metaFor, storedFps]);
   const [effectsOn, setEffectsOn] = useLocalStorageBool('portos-timeline-effects', true);
   const effects = useMemo(
     () => (effectsOn ? timelineEffectsPlan(playSegments, { finishing, metaFor, fps }) : null),
@@ -175,7 +175,8 @@ export default function VideoTimelineWorkspace({
 
   useEffect(() => {
     playersRef.current.stopCut = () => { if (playing) togglePlaying(); };
-  }, [playing, togglePlaying, playersRef]);
+    playersRef.current.showAt = (sec) => { if (!playing) seek(clamp(sec, 0, total)); };
+  }, [playing, togglePlaying, seek, total, playersRef]);
   useEffect(() => { if (playing) { playersRef.current.stopLibrary?.(); playersRef.current.stopFit?.(); } }, [playing, playersRef]);
 
   useKeyCapture({
@@ -184,6 +185,8 @@ export default function VideoTimelineWorkspace({
       if (event.metaKey || event.ctrlKey || event.altKey) return false;
       // The source monitor has its own keys while the keyboard is in it.
       if (event.target.closest?.('[data-source-monitor]')) return false;
+      // While a slider of the clip's effects has the focus, a letter must not cut the clip and Delete must not remove it.
+      if (event.code !== 'Space' && event.target.closest?.('[data-clip-effects] input')) return false;
       if (event.key === 'Delete' || event.key === 'Backspace') {
         const focusedKey = event.target.closest?.('[data-entry-key]')?.dataset.entryKey;
         // Tab reaches a block without selecting it. The key must not remove another one than the ring shows.

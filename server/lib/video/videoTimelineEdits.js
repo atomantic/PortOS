@@ -10,6 +10,7 @@ import { minTrimSec, resolveClipSpan, resolveStillFades } from './videoTimelineS
 import { clipSpeedRate } from '../musicVideo/musicVideoLayers.js';
 import { splitFraming } from '../film/filmFrame.js';
 import { splitShotEffects } from '../film/shotText.js';
+import { DEFAULT_CANVAS, validTimelineCanvas, validTimelineFps } from './videoTimelineConstraints.js';
 
 /** Project-time length a clip's trim plays for at its speed, without any held tail. */
 export const playedDuration = (segment) => Math.max(0, (segment.outSec || 0) - (segment.inSec || 0)) / clipSpeedRate(segment);
@@ -131,10 +132,42 @@ export function clampTrim(segment, patch, sourceDur, fps) {
   return fitFadePatch(segment, { inSec, outSec }, segmentDuration({ ...segment, inSec, outSec }));
 }
 
-/** The export's frame rate: that of the first clip that reports one, else 24 (mirrors resolveTimeline). */
-export const timelineFps = (segments, metaFor) => segments
-  .map((segment) => (segment.type === 'still' ? 0 : metaFor(segment.clipId)?.fps))
-  .find((fps) => fps > 0) || 24;
+const clipRecords = (segments, metaFor) => segments.filter((segment) => segment.type !== 'still').map((segment) => metaFor(segment.clipId));
+// What the first clip that states it gives, else null. A downloaded clip has no known size or rate and is passed over.
+const clipFps = (records) => records.find((record) => record?.fps > 0)?.fps ?? null;
+// The encoder takes even sizes only.
+const evenSize = (pixels) => Math.max(2, Math.round(pixels / 2) * 2);
+const clipCanvas = (records) => {
+  const first = records.find((record) => record?.width > 0 && record.height > 0);
+  return first ? { width: evenSize(first.width), height: evenSize(first.height) } : null;
+};
+
+/** The export's frame rate: the one stored with the cut, else that of the first clip that reports one, else 24. */
+export const timelineFps = (segments, metaFor, stored = null) => (validTimelineFps(stored)
+  ? stored
+  : clipFps(clipRecords(segments, metaFor)) ?? DEFAULT_CANVAS.fps);
+
+/** The export's picture size, by the same rule. */
+export const timelineCanvas = (segments, metaFor, stored = null) => {
+  const { width, height } = validTimelineCanvas(stored) ? stored : clipCanvas(clipRecords(segments, metaFor)) ?? DEFAULT_CANVAS;
+  return { width, height };
+};
+
+/**
+ * The size and rate to store with a cut, so that moving its clips cannot change them: what it already stores, else what a
+ * clip states. Never a default, and nothing from a clip behind one whose record is missing: that one may state another.
+ */
+export function timelineFrameToStore({ segments, canvas, fps }, metaFor) {
+  const records = clipRecords(segments, metaFor);
+  const missing = records.findIndex((record) => !record);
+  const known = missing < 0 ? records : records.slice(0, missing);
+  const size = validTimelineCanvas(canvas) ? canvas : clipCanvas(known);
+  const rate = validTimelineFps(fps) ? fps : clipFps(known);
+  return {
+    ...(validTimelineCanvas(size) ? { canvas: { width: size.width, height: size.height } } : {}),
+    ...(validTimelineFps(rate) ? { fps: rate } : {}),
+  };
+}
 
 // Float slack when counting frames: a playhead on a frame boundary must count as on it.
 const FRAME_SLACK = 1e-6;

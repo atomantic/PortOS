@@ -5,7 +5,7 @@ import { useCallback, useMemo, useRef } from 'react';
 import { formatDurationSec } from '../../lib/formatters.js';
 import { Box, ChevronLeft, ChevronRight, Orbit, Pause, Play } from '../icons';
 import FilmLookFrame from '../media/FilmLookFrame.jsx';
-import { frameRatio } from '../../../../server/lib/film/filmFrame.js';
+import { FILM_FPS, frameRatio } from '../../../../server/lib/film/filmFrame.js';
 import CutEffectOverlay from './CutEffectOverlay.jsx';
 import { shotEdgePosters } from './filmTakes.js';
 import PreviewFilmLook from '../musicVideo/PreviewFilmLook.jsx';
@@ -17,7 +17,6 @@ import FilmStagePicture from './stage/FilmStagePicture.jsx';
 import FilmPrevizView from './FilmPrevizView.jsx';
 
 const time = formatDurationSec;
-const FILM_FPS = 24;
 
 export function FilmGuidePanel() {
   return (

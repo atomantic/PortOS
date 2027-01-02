@@ -201,9 +201,11 @@ async function renderAssemblyTimelineCut({ project, history, segments, posterSec
   if (!await session.isCurrent()) return null;
   await session.save({ timelineProjectId: timelineProject.id });
 
-  // Replace all lanes deliberately: reused timelines must not retain unrelated overlays or beds.
+  // Replace all lanes deliberately: reused timelines must not retain unrelated overlays or beds, or the size and rate of earlier scenes.
   const tracks = await buildSoundtrackTracks(soundtrack, segments);
-  await timeline.updateProject(timelineProject.id, { segments, overlays: [], audio: { clipVolume: audioMode === 'native' ? 1 : 0, tracks }, supportsAttachments: true });
+  await timeline.updateProject(timelineProject.id, {
+    segments, overlays: [], audio: { clipVolume: audioMode === 'native' ? 1 : 0, tracks }, canvas: null, fps: null, supportsAttachments: true,
+  });
 
   let { jobId, entry } = resolveReusableRenderJob(project, history, contentRevision, hasDialogue);
   if (!entry && !['running', 'pending'].includes(timeline.getRenderJobStatus(jobId)?.status)) {

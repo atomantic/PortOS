@@ -702,6 +702,20 @@ describe('publishing a Film or Timeline render', () => {
     expect(state.records.get('mp-original').versionHistory).toEqual([snapshot]);
   });
 
+  it('keeps the release of an unchanged film open when its MP4 has the rate of its first take, until the cut is edited (#28368)', async () => {
+    // As a film from before cuts stored their rate reads now: at 24 fps, with an MP4 whose hash has no rate.
+    const film = { ...cut, source: { ...cut.source, managed: true }, canvas: { width: 1280, height: 720 }, fps: 24 };
+    state.timelines = [film];
+    state.history = [{ ...master, fps: 30, numFrames: 3000, timelineCutHash: timelineCutHash({ ...film, fps: undefined }) }];
+    const save = (title) => request(app).patch(copy).set('x-portos-release-render', 'original').send({ youtube: { title } });
+    expect((await request(app).get(`${releases}/mp-original`)).body.filmVersion).toMatchObject({ state: 'current', canPublish: true });
+    expect((await save('Saved title')).status).toBe(200);
+
+    state.timelines = [{ ...film, audio: { ...film.audio, clipVolume: 0.5 } }];
+    expect((await request(app).get(`${releases}/mp-original`)).body.filmVersion).toMatchObject({ state: 'unrendered', canPublish: false });
+    expect((await save('Later title')).body.code).toBe('FILM_RELEASE_NOT_CURRENT');
+  });
+
   it('resolves the latest Film export to its canonical release and keeps copy/settings on deliberate same-format adoption', async () => {
     await request(app).patch(copy).set('x-portos-release-render', 'original').send({
       youtube: { title: 'Saved title', description: 'Saved description' }, skippedTargets: ['tiktok'], notes: 'Review the ending',

@@ -12,7 +12,7 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { useSortable } from '../../lib/dnd/index.js';
 import MediaImage from '../MediaImage';
-import { X, Film, Link2, Plus, Pause, Play } from '../icons';
+import { X, Film, Link2, Plus, Pause, Play, Zap } from '../icons';
 import SourceWaveform from './waveform/SourceWaveform.jsx';
 import { TrimHandles, useEdgeTrim } from './VideoTimelineTrimHandles.jsx';
 import { clipSpeedRate } from '../../lib/musicVideoLayers.js';
@@ -21,6 +21,7 @@ import usePointerDrag from '../../hooks/usePointerDrag.js';
 import useSwapFocus from '../../hooks/useSwapFocus.js';
 import { formatDateTime, formatDurationSec, libraryAudioName } from '../../lib/formatters';
 import { dndTransformToCss } from '../../lib/dndTransform';
+import { segmentEffectLabels } from '../../lib/timelineClipEffects.js';
 import { assetUrl, historySourceDuration, imageLabel, laneRows, segmentDuration, segmentLabel, segmentName, shortName } from '../../lib/videoTimelineModel';
 import { AUDIO_ASSET_KINDS } from '../../../../server/lib/video/videoTimelineConstraints.js';
 
@@ -87,6 +88,7 @@ export const TimelineBlock = memo(function TimelineBlock({
   const label = segmentLabel(clip, clipMeta, image);
   const caption = isMissing ? '(missing)' : label;
   const length = isStill ? `still · ${dur.toFixed(2)}s` : `${dur.toFixed(2)}s${clip.holdSec > 0 ? ' · hold' : ''}`;
+  const effects = segmentEffectLabels(clip).join(', ');
   const corners = width >= 16 ? 'rounded-md' : '';
   const thumbSrc = isStill
     ? assetUrl(clip.assetKind, clip.assetFile)
@@ -110,7 +112,7 @@ export const TimelineBlock = memo(function TimelineBlock({
         type="button"
         aria-pressed={isSelected}
         className={`absolute inset-0 h-full w-full text-left ${corners}`}
-        title={`${caption} · ${length}${isStill && caption !== clip.assetFile ? ` · ${clip.assetFile}` : ''}`}
+        title={`${caption} · ${length}${isStill && caption !== clip.assetFile ? ` · ${clip.assetFile}` : ''}${effects ? ` · effects: ${effects}` : ''}`}
         onClick={() => onSelect(clip._key)}
         {...attributes}
         {...listeners}
@@ -133,9 +135,17 @@ export const TimelineBlock = memo(function TimelineBlock({
         <span className={roomy ? 'absolute inset-x-0.5 bottom-0.5 rounded-b px-1 pb-0.5 pt-3 bg-linear-to-t from-black/80 via-black/65 via-60% to-transparent text-[10px] text-white truncate font-medium' : 'sr-only'}>
           {caption}
         </span>
-        <span className={roomy ? 'absolute top-1 left-1.5 text-[9px] port-media-overlay px-1 rounded' : 'sr-only'}>
+        <span className={roomy ? 'absolute top-1 left-1.5 flex items-center gap-0.5 text-[9px] port-media-overlay px-1 rounded' : 'sr-only'}>
           {length}
+          {effects && (
+            <>
+              {roomy && <Zap className="h-2.5 w-2.5 shrink-0" aria-hidden="true" data-testid="effects-mark" />}
+              <span className="sr-only">{` · effects: ${effects}`}</span>
+            </>
+          )}
         </span>
+        {/* A narrow block has no room for the badge. */}
+        {effects && !roomy && <span aria-hidden="true" data-testid="effects-mark" className="absolute inset-x-0 top-0 h-1 bg-port-accent pointer-events-none" />}
       </button>
       {/* The clip's own sound, between the length badge and the name. */}
       {!isStill && !isMissing && (

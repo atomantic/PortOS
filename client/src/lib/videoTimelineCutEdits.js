@@ -29,10 +29,10 @@ const sourceSecOf = (segment, metaFor) => (segment.type === 'still' ? null : his
 
 /**
  * What a plan was made from. It differs after any change to the video lane (an edit, an undo, a reload) or to what
- * is known about its sources, and a plan made before must then not be applied.
+ * is known about its sources, and a plan made before must then not be applied. `storedFps` is the rate stored with the cut.
  */
-export const cutEditBasis = (segments, metaFor) => JSON.stringify([
-  timelineFps(segments, metaFor),
+export const cutEditBasis = (segments, metaFor, storedFps) => JSON.stringify([
+  timelineFps(segments, metaFor, storedFps),
   segments,
   segments.map((segment) => sourceSecOf(segment, metaFor)),
 ]);
@@ -244,7 +244,7 @@ function planRoll({ segments, index, delta, fps, metaFor, isMissing }) {
  * `{ min, max, minBy, maxBy, delta, limitedBy?, refusal?, changes?, notes? }`: `delta` is what will apply,
  * `refusal` why it cannot, and `changes` the replacement entries by lane index.
  */
-export function planCutEdit(kind, { segments, index, delta, metaFor, isMissing = () => false }) {
-  const fps = timelineFps(segments, metaFor);
+export function planCutEdit(kind, { segments, index, delta, metaFor, storedFps, isMissing = () => false }) {
+  const fps = timelineFps(segments, metaFor, storedFps);
   return (kind === 'slip' ? planSlip : planRoll)({ segments, index, delta, fps, metaFor, isMissing });
 }

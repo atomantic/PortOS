@@ -6,10 +6,9 @@ import { createHash } from 'node:crypto';
 import { stat } from 'node:fs/promises';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { bt709TagFilter } from '../../../lib/ffmpeg.js';
-import { filmDefaultTake, filmScript } from '../../../lib/film/filmScript.js';
+import { filmScript } from '../../../lib/film/filmScript.js';
 import { sceneCutEffect } from '../../../lib/musicVideo/musicVideoCutEffects.js';
 import { sceneWipe } from '../../../lib/musicVideo/musicVideoWipes.js';
-import { timelineFps } from '../../../lib/video/videoTimelineEdits.js';
 import { timelineFinishing } from '../../../lib/video/videoTimelineScenes.js';
 import { timelineFrameBoundaries } from '../../../lib/video/videoTimelineSourceSpans.js';
 import { FILM_PREVIEW_MAX_FRAMES } from '../../../lib/film/filmChapterValidation.js';
@@ -35,21 +34,11 @@ const refuse = (message, code, context) => new ServerError(message, { status: 42
 const sha256 = (value) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const round3 = (value) => Math.round(value * 1e3) / 1e3;
 const shotSec = (shot) => round3(shot.endSec - shot.startSec);
-const takeFile = (shot) => {
-  const take = filmDefaultTake(shot);
-  return take?.video ? take.src.split('/').at(-1) : null;
-};
 
 function shotIndex(scenes, id) {
   const index = scenes.findIndex((shot) => shot.sceneId === id);
   if (index < 0) throw new ServerError(`There is no shot \`${id}\` in this version.`, { status: 404, code: 'NOT_FOUND' });
   return index;
-}
-
-/** The frame rate the whole film exports at. When #28368 stores a rate with the cut, this must return that one. */
-function filmFps(scenes, history) {
-  const clips = new Map(history.filter((entry) => entry?.id).map((entry) => [entry.filename, entry]));
-  return timelineFps(scenes.map((shot) => ({ clipId: takeFile(shot) })), (file) => clips.get(file));
 }
 
 /** Seconds the effect on the cut from `out` into `into` changes before the cut and after it. */
@@ -159,7 +148,7 @@ export async function planFilmPreview(workId, { startShotId, endShotId = startSh
   if (last < scenes.length - 1) segments[segments.length - 1].cutEffect = null;
 
   // The film's own frames, so each cut, grain and glitch falls where the film's render puts it.
-  const fps = filmFps(scenes, history);
+  const { fps } = asked.resolved;
   const filmBounds = timelineFrameBoundaries(scenes.map(shotSec), fps);
   const origin = filmBounds[first];
   const frameBounds = filmBounds.slice(first, last + 2).map((frame) => frame - origin);

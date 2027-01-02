@@ -32,7 +32,7 @@ export function timelineFitFilter({ mirror, crop } = {}, w, h) {
   return `${flip}crop='min(iw,ih*${w}/${h}/sar)${zoomed}':'min(ih,iw*${h}/${w}*sar)${zoomed}':(iw-ow)*${window.x}/100:(ih-oh)*${window.y}/100:exact=1,scale=${w}:${h},setsar=1`;
 }
 
-/** Whether a project's own `canvas` (a Film cut's frame) sets its geometry; otherwise the first clip does. */
+/** Whether a project's own `canvas` sets its geometry; otherwise the first clip does. */
 export const validTimelineCanvas = (canvas) => Number.isInteger(canvas?.width) && Number.isInteger(canvas?.height)
   && canvas.width >= 2 && canvas.height >= 2 && canvas.width <= 8192 && canvas.height <= 8192;
 
@@ -42,6 +42,11 @@ export const timelineCanvasDiffers = (a, b) => validTimelineCanvas(a) && validTi
 
 // A stills-only project has no clip to take geometry from; the server and the editor preview fall back to it.
 export const DEFAULT_CANVAS = { width: 1280, height: 720, fps: 24 };
+
+export const MAX_TIMELINE_FPS = 240;
+
+/** Whether a project's own `fps` sets its frame rate; otherwise the first clip does. */
+export const validTimelineFps = (fps) => Number.isFinite(fps) && fps > 0 && fps <= MAX_TIMELINE_FPS;
 
 export const TIMELINE_NAME_MAX = 200;
 export const TRACK_LABEL_MAX = 120;

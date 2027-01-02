@@ -15,6 +15,7 @@ import useTimelineSourceEdit from '../components/media/useTimelineSourceEdit.js'
 import { arrayMove } from '../lib/dnd/sortable.js';
 import { libraryAudioName } from '../lib/formatters';
 import { historySourceDuration, imageLabel, laneKey, segmentName, shortName, timelinePatch, withKeys } from '../lib/videoTimelineModel';
+import { editedFrame, framePatch, loadedFrame, resendFrame, savedFrame } from '../lib/timelineFrame.js';
 import { showBoardUndoToast } from '../components/ui/BoardUndoToast.jsx';
 import { uuidv4 } from '../lib/uuid.js';
 import useAttachmentEdits from '../components/media/useAttachmentEdits.js';
@@ -144,6 +145,8 @@ export function useTimelineProjectData(projectId) {
   const outdatedRef = useRef(false);
   // The saved Film Look, as the very object the lanes hold while it is unchanged.
   const savedFinishingRef = useRef(null);
+  // See timelineFrame.js. `project` shows its `cut`.
+  const frameRef = useRef(null);
 
   // Each instance owns one project; cleanup also invalidates reads during
   // StrictMode's setup/cleanup cycle and any late conflict-triggered reload.
@@ -180,8 +183,9 @@ export function useTimelineProjectData(projectId) {
       setImages(gallery);
       setCheckedImageNames(new Set(imageRefs));
     }
+    const clipRecords = new Map(Array.isArray(referencedClips) ? referencedClips.map(clip => [clip.id, clip]) : []);
     if (Array.isArray(referencedClips)) {
-      setClipMetadata(new Map(referencedClips.map(clip => [clip.id, clip])));
+      setClipMetadata(clipRecords);
       setCheckedClipIds(new Set(clipIds));
     }
     if (proj) {
@@ -190,6 +194,7 @@ export function useTimelineProjectData(projectId) {
       updatedAtRef.current = proj.updatedAt;
       outdatedRef.current = false;
       savedFinishingRef.current = nextLanes.finishing;
+      frameRef.current = loadedFrame(proj, (clipId) => clipRecords.get(clipId));
       showLanes(nextLanes);
       clearUndo();
       // Re-derive selection from its lane + prior position so a refresh — e.g. a
@@ -343,6 +348,11 @@ export function useTimelineProjectData(projectId) {
   // server named no revision and it is fetched on demand.
   const [conflict, setConflict] = useState(null);
   const [savePending, setSavePending] = useState(false);
+  // The fields of `project` that the answer to a saved edit changes. The first edit of a cut that Film managed makes it independent.
+  const showSavedEdit = useCallback(({ updatedAt, source }) => {
+    const { cut } = frameRef.current;
+    setProject((p) => ({ ...p, ...cut, source: source ?? p.source, updatedAt, cutEditedAt: updatedAt }));
+  }, []);
   const saveTimeline = useCallback((next) => queueWrite(async () => {
     if (updatedAtRef.current == null) return false;
     setSavePending(true);
@@ -350,8 +360,9 @@ export function useTimelineProjectData(projectId) {
     setConflict(null);
     // Compared inside the queue, after the write before this one has recorded what it saved.
     const look = next.finishing;
+    const sentFrame = frameRef.current;
     const updated = await writeProject({
-      ...timelinePatch(next), ...(look !== savedFinishingRef.current && { finishing: look }),
+      ...timelinePatch(next), ...(look !== savedFinishingRef.current && { finishing: look }), ...framePatch(sentFrame, next),
     }).catch((err) => {
       if (err.code === 'CONFLICT') {
         if (pendingLanesRef.current) {
@@ -370,7 +381,8 @@ export function useTimelineProjectData(projectId) {
     setSavePending(false);
     if (!updated) return false;
     savedFinishingRef.current = look;
-    setProject((p) => ({ ...p, updatedAt: updated.updatedAt, cutEditedAt: updated.updatedAt }));
+    frameRef.current = savedFrame(frameRef.current, sentFrame, next, updated);
+    showSavedEdit(updated);
     return true;
   }).then((saved) => {
     if (saved && pendingLanesRef.current === next) {
@@ -378,7 +390,7 @@ export function useTimelineProjectData(projectId) {
       setPendingLanes(null);
     }
     return saved;
-  }), [writeProject, refresh, queueWrite]);
+  }), [writeProject, refresh, queueWrite, showSavedEdit]);
 
   // Debounced save: trim/fade edits fire many PATCHes per drag if we don't
   // batch them. 400ms gives the user time to stop fiddling before we hit the
@@ -386,6 +398,7 @@ export function useTimelineProjectData(projectId) {
   const saveTimerRef = useRef(null);
   const queueSave = useCallback((next) => {
     clearTimeout(saveTimerRef.current);
+    frameRef.current = editedFrame(frameRef.current, next);
     pendingLanesRef.current = next;
     setPendingLanes(next);
     saveTimerRef.current = setTimeout(() => {
@@ -418,6 +431,7 @@ export function useTimelineProjectData(projectId) {
       return;
     }
     updatedAtRef.current = current;
+    frameRef.current = resendFrame(frameRef.current);
     saveTimeline(pendingLanesRef.current);
   };
   // Resolve a conflict in favour of the saved project: drop local edits and
@@ -561,7 +575,9 @@ export function useTimelineProjectData(projectId) {
   const keepClip = useCallback((clip) => {
     setClipMetadata(previous => previous.has(clip.id) ? previous : new Map(previous).set(clip.id, clip));
   }, []);
-  const sourceEdit = useTimelineSourceEdit({ lanesRef, outdatedRef, metaFor, entryName, updateLanes, setSelection, keepClip });
+  const storedCanvas = lanes.frame?.canvas ?? project?.canvas ?? null;
+  const storedFps = lanes.frame?.fps ?? project?.fps ?? null;
+  const sourceEdit = useTimelineSourceEdit({ lanesRef, outdatedRef, metaFor, storedFps, entryName, updateLanes, setSelection, keepClip });
 
   const addClip = useCallback((clip) => {
     const fullDur = historySourceDuration(clip) ?? 4;
@@ -653,7 +669,7 @@ export function useTimelineProjectData(projectId) {
         });
         setSavePending(false);
         if (updated) {
-          setProject((p) => ({ ...p, name: updated.name, updatedAt: updated.updatedAt }));
+          setProject((p) => ({ ...p, name: updated.name, source: updated.source ?? p.source, updatedAt: updated.updatedAt }));
           setNameDraft((draft) => (draft.trim() === trimmed ? updated.name : draft));
         }
       });
@@ -661,6 +677,9 @@ export function useTimelineProjectData(projectId) {
 
   // The Film cut's look (Writers Room → Prepare cut), removed from this timeline only. An edit like any other.
   const removeFinishing = () => commitLanes((prev) => ({ ...prev, finishing: null }), 'removal of the Film Look');
+
+  // `patch` has the value that was chosen: `canvas` or `fps`. The other one stays as it was, also when it is not stored.
+  const changeFrame = (patch) => commitLanes((prev) => ({ ...prev, frame: { ...prev.frame, ...patch } }), 'frame change');
 
   const flushForRender = () => {
     clearTimeout(saveTimerRef.current);
@@ -687,9 +706,10 @@ export function useTimelineProjectData(projectId) {
     // An edit made meanwhile keeps the old revision, so its save reports the conflict instead of overwriting these.
     if (lanesRef.current !== before) return true;
     updatedAtRef.current = saved.updatedAt;
-    setProject((p) => ({ ...p, updatedAt: saved.updatedAt, cutEditedAt: saved.updatedAt }));
+    frameRef.current = savedFrame(frameRef.current, frameRef.current, before, saved);
+    showSavedEdit(saved);
     // All lanes: the save also moved the overlays and sounds attached to an edited clip.
-    const savedLanes = lanesOf(saved);
+    const savedLanes = { ...lanesOf(saved), frame: before.frame };
     savedFinishingRef.current = savedLanes.finishing;
     showLanes(savedLanes);
     setSelection(null);
@@ -722,6 +742,9 @@ export function useTimelineProjectData(projectId) {
     setNameDraft,
     renameProject,
     removeFinishing,
+    storedCanvas,
+    storedFps,
+    changeFrame,
     metaFor,
     imageFor,
     clipsStatus,

@@ -59,6 +59,7 @@ import {
   resolveAsset,
   fitFades,
   segmentEffects,
+  storedFps,
 } from './segments.js';
 import { AUDIO_NORM, buildAudioBedMix, fmtSec } from './audioBedMix.js';
 import { dissolveHalfFilters, hasDissolve, planTimelineFinish } from './finish.js';
@@ -77,10 +78,11 @@ import { framingAt, isMovingCrop } from '../../lib/film/filmFrame.js';
 import { framingMoveFilters } from '../../lib/video/framingMoveFilter.js';
 import { timelineFinishingSchema, timelineSourceSchema } from '../../lib/video/videoTimelineValidation.js';
 import { timelineFinishing } from '../../lib/video/videoTimelineScenes.js';
-import { timelineCanvasDiffers, timelineFitFilter, timelinePictureFields, validTimelineCanvas, DEFAULT_CANVAS, TIMELINE_NAME_MAX } from '../../lib/video/videoTimelineConstraints.js';
+import { timelineFitFilter, timelinePictureFields, validTimelineCanvas, validTimelineFps, DEFAULT_CANVAS, TIMELINE_NAME_MAX } from '../../lib/video/videoTimelineConstraints.js';
 import { uniqueFilmCutName } from '../../lib/video/filmCutNames.js';
 import { renderedEntry } from '../../lib/video/videoTimelineAttachments.js';
-import { lastRenderOf, latestTimelineRenders, timelineCutHash } from '../../lib/video/timelineRenders.js';
+import { lastRenderOf, latestTimelineRenders, rendersTimelineCut, repeatsTimelineRender, timelineCutHash } from '../../lib/video/timelineRenders.js';
+import { timelineCanvas, timelineFps, timelineFrameToStore } from '../../lib/video/videoTimelineEdits.js';
 import { requireFfmpeg } from '../../lib/ffmpeg/missing.js';
 import { stillInputOptions } from '../../lib/ffmpeg/stillInput.js';
 
@@ -198,7 +200,21 @@ const announceFilmCuts = (project) => {
   if (project?.source?.workId) writersRoomEvents.emit('film-cuts', { workId: project.source.workId });
 };
 
-async function createProjectNow(name, { segments: input, overlays: overlayInput, audio, finishing: finishingInput, canvas, source: sourceInput } = {}) {
+/**
+ * `project` with the size and rate it exports at, for a save to store, so that later edits cannot change them. A cut saved
+ * before they were stored already renders with the ones of its clips as they were (`before`).
+ */
+export async function withTimelineFrame(project, before = project) {
+  if (validTimelineCanvas(project.canvas) && validTimelineFps(project.fps)) return project;
+  const history = await loadHistory();
+  const clips = new Map((Array.isArray(history) ? history : []).map((entry) => [entry.id, entry]));
+  return [before, project].reduce(
+    (framed, { segments }) => ({ ...framed, ...timelineFrameToStore({ ...framed, segments }, (id) => clips.get(id)) }),
+    project,
+  );
+}
+
+async function createProjectNow(name, { segments: input, overlays: overlayInput, audio, finishing: finishingInput, canvas, fps, source: sourceInput } = {}) {
   const trimmed = (name || '').trim();
   if (!trimmed) throw new ServerError('Project name required', { status: 400, code: 'VALIDATION_ERROR' });
   const { segments, ...freeLanes } = await settlePlacements(null, {
@@ -208,7 +224,7 @@ async function createProjectNow(name, { segments: input, overlays: overlayInput,
   const source = sourceInput == null ? null : timelineSourceSchema.parse(sourceInput);
   const projects = await loadProjects();
   const now = new Date().toISOString();
-  const project = {
+  const project = await withTimelineFrame({
     id: randomUUID(),
     name: source ? cutNameFor(trimmed, source, projects) : trimmed,
     createdAt: now,
@@ -219,8 +235,9 @@ async function createProjectNow(name, { segments: input, overlays: overlayInput,
     clips: deriveLegacyClips(segments),
     ...(finishing ? { finishing } : {}),
     ...(validTimelineCanvas(canvas) ? { canvas: { width: canvas.width, height: canvas.height } } : {}),
+    ...storedFps({ source, fps }),
     ...(source ? { source: { ...source, namedByFilm: true } } : {}),
-  };
+  });
   if (project.source?.nativeReleaseId) project.source.nativeContentHash = nativeFilmContentHash(project);
   await checkAudioTrackGrowth(0, project.audio.tracks.length);
   projects.unshift(project);
@@ -243,7 +260,7 @@ export const duplicateProject = (id) => queueProjectWrite(async () => {
   const { nativeReleaseId: _release, nativeContentHash: _hash, ...link } = source?.kind === 'film' && !source.adoptedTimeline ? source : {};
   const now = new Date().toISOString();
   const copy = {
-    ...cut,
+    ...await withTimelineFrame(cut),
     id: randomUUID(),
     name: uniqueFilmCutName(`${cut.name.slice(0, TIMELINE_NAME_MAX - ' copy'.length)} copy`, projects.map((p) => p.name)),
     createdAt: now,
@@ -273,7 +290,7 @@ async function updateProjectNow(id, patch, expectedUpdatedAt) {
   const idx = projects.findIndex((p) => p.id === id);
   if (idx === -1) throw new ServerError('Project not found', { status: 404, code: 'NOT_FOUND' });
   const before = projects[idx];
-  const project = { ...before };
+  let project = { ...before };
   // Treat any explicitly-provided value (including '' or wrong type) as a
   // concurrency assertion — only `undefined` skips the check. A truthy guard
   // would silently let an empty-string `expectedUpdatedAt` clobber a
@@ -338,6 +355,11 @@ async function updateProjectNow(id, patch, expectedUpdatedAt) {
   // Service-only (not in the HTTP PATCH keys): a Film cut refreshed in place records the revisions it now matches.
   if (patch.source !== undefined) project.source = timelineSourceSchema.parse(patch.source);
   if (validTimelineCanvas(patch.canvas)) project.canvas = { width: patch.canvas.width, height: patch.canvas.height };
+  if (validTimelineFps(patch.fps)) project.fps = patch.fps;
+  // `null` forgets the saved one: the clips of this save give it again, and a film its own rate.
+  if (patch.canvas === null) delete project.canvas;
+  if (patch.fps === null) delete project.fps;
+  Object.assign(project, storedFps(project));
   // Taking over a Film output in the editor makes a separate cut. A later Film export must not rewrite manual edits.
   if (before.source?.managed && !patch.source && (patch.name != null || timelineCutHash(project) !== timelineCutHash(before))) {
     project.source = { ...project.source, managed: false, independent: true };
@@ -347,6 +369,8 @@ async function updateProjectNow(id, patch, expectedUpdatedAt) {
   project.schemaVersion = TIMELINE_SCHEMA_VERSION;
   project.clips = deriveLegacyClips(project.segments || []);
   project.updatedAt = new Date().toISOString();
+  // After the check above: storing the frame a cut already renders with is not an edit.
+  project = await withTimelineFrame(project, patch.canvas === null || patch.fps === null ? project : before);
   projects[idx] = project;
   await saveProjects(projects);
   modelLifecycleEvents.emit('video-timeline:changed', { id, updatedAt: project.updatedAt });
@@ -405,7 +429,7 @@ export async function retireEarlierFilmRenders(id, preview) {
       const project = await getProject(id);
       if (!project) throw new ServerError('Project not found', { status: 404, code: 'NOT_FOUND' });
       const last = latestTimelineRenders(await loadHistory()).get(id);
-      if (!project.source?.managed || !last?.inputStamp || last.timelineCutHash !== timelineCutHash(project)
+      if (!project.source?.managed || !last?.inputStamp || !rendersTimelineCut(last, project)
         || !await usableFilmExport(last)) throw new ServerError('Render the current Film before retiring earlier exports.', { status: 409, code: 'CONFLICT' });
       const timeline = await resolveTimeline(project);
       if (!await isStillCurrent(project, last.inputStamp, timeline)) throw new ServerError('Render the current Film before retiring earlier exports.', { status: 409, code: 'CONFLICT' });
@@ -436,7 +460,7 @@ async function boundFilmReplacement(releaseId, replacementId) {
   if (!project || project.source?.kind !== 'film' || project.source.workId !== release.source.workId || project.source.chapterId !== null
     || !(project.source.managed === true && !project.source.independent || project.source.nativeReleaseId === releaseId)
     || entry.timelineProjectId !== binding.source.timelineId || entry.filename !== binding.source.filename
-    || entry.width !== binding.width || entry.height !== binding.height || entry.timelineCutHash !== timelineCutHash(project)
+    || entry.width !== binding.width || entry.height !== binding.height || !rendersTimelineCut(entry, project)
     || (binding.source.timelineCutHash && binding.source.timelineCutHash !== entry.timelineCutHash)
     || (binding.source.renderedAt && binding.source.renderedAt !== entry.createdAt)
     || !await usableFilmExport(entry)) return null;
@@ -648,24 +672,16 @@ export async function resolveTimeline(rawProject, { pictureOnly = false } = {}) 
       ...segmentEffects(p.seg),
     }));
 
-  // Pick the geometry off the first clip that actually HAS dimensions. An
-  // uploaded or downloaded clip carries no width/height (videoUpload.js /
-  // videoDownload.js write no dims), so taking the first clip unconditionally
-  // would letterbox a whole project into the 720p fallback because of one
-  // dims-less entry — and the editor's preview, which skips those, would then
-  // show a different canvas than the render produces.
-  const firstClip = resolvedSegments.find((seg) => seg.type === 'clip' && seg.width > 0 && seg.height > 0);
-  const firstFps = resolvedSegments.find((seg) => seg.type === 'clip' && seg.fps > 0);
+  // The stored frame, or that of the clips. The editor's preview and its frame steps read the same two functions.
+  const canvas = timelineCanvas(segments, (id) => historyMap.get(id), project.canvas);
   return {
     segments: resolvedSegments,
     overlays,
     audioTracks,
     clipVolume: project.audio?.clipVolume ?? 1,
-    // A stills-only project has no intrinsic geometry — fall back to 720p/24
-    // rather than letting scale/pad inherit `undefined` and fail the graph.
-    canonW: (validTimelineCanvas(project.canvas) ? project.canvas.width : firstClip?.width) || DEFAULT_CANVAS.width,
-    canonH: (validTimelineCanvas(project.canvas) ? project.canvas.height : firstClip?.height) || DEFAULT_CANVAS.height,
-    fps: firstFps?.fps || DEFAULT_CANVAS.fps,
+    canonW: canvas.width,
+    canonH: canvas.height,
+    fps: timelineFps(segments, (id) => historyMap.get(id), project.fps),
   };
 }
 
@@ -1031,8 +1047,7 @@ async function renderAdmittedProject(job, { posterSec, refuseUnchanged = false, 
   const cutHash = timelineCutHash(project);
   if (refuseUnchanged) {
     const last = latestTimelineRenders(await loadHistory()).get(projectId);
-    if (last?.timelineCutHash === cutHash && !timelineCanvasDiffers(last, project.canvas)
-      && (!managed || (inputStamp === last.inputStamp && await usableFilmExport(last)))) {
+    if (repeatsTimelineRender(last, project) && (!managed || (inputStamp === last.inputStamp && await usableFilmExport(last)))) {
       throw new ServerError('This cut has not changed since its last render. Send { again: true } to render it again.', {
         status: 409, code: 'RENDER_UNCHANGED', context: lastRenderOf(last),
       });
