@@ -108,6 +108,24 @@ function cueRun(cue, runs) {
   return near.filter((run) => run.startSec <= cue.startSec + 0.001).sort((left, right) => right.startSec - left.startSec)[0] ?? near[0];
 }
 
+// How early a recording can begin and still be a read of the line that starts next.
+const EARLY_SEC = 0.5;
+
+// `cues` by the run each times. A run that kept its start and has no cue takes one that begins just before it, when that
+// cue is nearer to it than to the start of its own run. From the last run back, so each early cue goes to the run it leads.
+function cuesByRun(cues, runs) {
+  const runOf = new Map(cues.map((cue) => [cue, cueRun(cue, runs)]));
+  for (const run of runs.filter(({ kept }) => kept).sort((left, right) => right.startSec - left.startSec)) {
+    if ([...runOf.values()].includes(run)) continue;
+    const early = cues.findLast((cue) => {
+      const bySec = run.startSec - cue.startSec;
+      return bySec > 0 && bySec <= EARLY_SEC && bySec < cue.startSec - (runOf.get(cue)?.startSec ?? -Infinity);
+    });
+    if (early) runOf.set(early, run);
+  }
+  return Map.groupBy(cues, (cue) => runOf.get(cue));
+}
+
 // A single take that names its script line (#28664) times that line from where it is placed, in whichever shot says it
 // now. Fills `spans` and returns the takes that name a line, which time nothing else.
 function takeTimes(spoken, takes, spans) {
@@ -142,7 +160,7 @@ export function filmSubtitles(scenes, { tracks = [], voices = {}, current = fals
   const cues = takes.filter((take) => take.role === 'voiceover' && !named.has(take));
   let estimated = 0;
   const runs = filmLineRuns(spoken.map((line, index) => ({ ...line, index })));
-  const heardBy = Map.groupBy(cues, (cue) => cueRun(cue, runs));
+  const heardBy = cuesByRun(cues, runs);
   for (const run of runs) {
     const { startSec, endSec, kept } = run;
     const here = run.lines.map((line) => line.index);
