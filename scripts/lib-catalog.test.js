@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { areaDocs, areaUses, fileTests } from './lib/areaUses.js';
 import { catalogModuleNames, discoverSearchDirs, exportedNames, formatEntry, moduleSummary, runCli, searchCatalog, summaryProblems, SUMMARY_MAX } from './lib-catalog.js';
 
 const SCRIPT = join(import.meta.dirname, './lib-catalog.js');
@@ -251,7 +252,16 @@ describe('repository discovery from the CLI', () => {
     expect(byFile.status, byFile.stderr).toBe(0);
     expect(byId.stdout).toMatch(/^post — /);
     expect(byId.stdout).toContain('  client/src/pages/Post.jsx\n');
-    expect(byFile.stdout).toBe(byId.stdout);
+    expect(byFile.stdout.startsWith(`${byId.stdout}Tests:\n`)).toBe(true);
+  });
+
+  it('takes a Film page to its route, the services it uses and its tests', async () => {
+    const result = await run('--area', 'client/src/pages/Film.jsx');
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toMatch(/^film — Film\n/);
+    expect(result.stdout).toContain('server/routes/film/filmWork.js');
+    expect(result.stdout).toMatch(/\nAlso uses:\n(?: {2}.+\n)* {2}server\/services\/writersRoom — /);
+    expect(result.stdout).toMatch(/\nTests:\n {2}client\/src\/pages\/Film\.[\s\S]*\nnpm test --prefix client -- src\/pages\/Film\./);
   });
 
   it.each([['--routes', 'catalogCliMissingProbe'], ['--nav', 'catalogCliMissingProbe']])(
@@ -276,7 +286,7 @@ describe('repository discovery from the CLI', () => {
   it('identifies tracked files shared across feature areas', async () => {
     const result = await run('--area', 'AGENTS.md');
     expect(result.status, result.stderr).toBe(0);
-    expect(result.stdout.trim()).toBe('shared code: no feature area (server/lib/featureAreas.js)');
+    expect(result.stdout.split('\n')[0]).toBe('shared code: no feature area (server/lib/featureAreas.js)');
   });
 
   it.each(['server/services/xSavedNotTracked.js', 'server/services/xSaved*', '../outside.js'])(
@@ -326,6 +336,44 @@ describe('repository discovery from the CLI', () => {
     const result = await run('--area', 'client/src/components/dashboard');
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout).toMatch(/dashboard — .*: \d+ files/i);
+  });
+});
+
+describe('derived area sections over a fixed tree', () => {
+  const widgets = ['WidgetList', 'WidgetRow', 'WidgetForm', 'WidgetMenu', 'WidgetBadge'].map((name) => `client/src/components/widget/${name}.jsx`);
+  const tree = {
+    ...Object.fromEntries(widgets.map((path) => [path, ''])),
+    'client/src/components/widget/WidgetList.jsx': "import Row from './WidgetRow';\nimport Dial from '../dial/Dial';\nimport Button from '../ui/Button';\nimport { pad } from '../../lib/pad.js';",
+    'client/src/components/widget/WidgetRow.jsx': "import Dial from '../dial/Dial';\nconst knob = () => import('../dial/Knob');",
+    'client/src/components/dial/Dial.jsx': '',
+    'client/src/components/dial/Knob.jsx': '',
+    'client/src/components/ui/Button.jsx': '',
+    'client/src/lib/pad.js': '',
+    'client/src/components/widget/WidgetList.test.jsx': "import List from './WidgetList';",
+    'docs/features/widget.md': widgets.map((path) => path.split('/').pop()).join(' '),
+    'docs/features/brief.md': 'WidgetList.jsx and WidgetRow.jsx',
+    'docs/internal/AUDIT_LEDGER.md': widgets.join(' '),
+  };
+  const inputs = { areaFiles: widgets, trackedFiles: Object.keys(tree), readText: (path) => tree[path] };
+
+  it('counts the folders an area imports but does not own, without the ones every area uses', () => {
+    expect(areaUses(inputs)).toEqual([{ folder: 'client/src/components/dial', modules: 2, importers: 2 }]);
+  });
+
+  it('names the docs that mention enough of the area files, never the ledger', () => {
+    expect(areaDocs(inputs)).toEqual(['docs/features/widget.md']);
+  });
+
+  it('lists the tests nearest to a file with the command that runs them', async () => {
+    const result = await fileTests({
+      file: 'client/src/components/widget/WidgetList.jsx',
+      trackedFiles: inputs.trackedFiles,
+      readText: async (path) => tree[path],
+    });
+    expect(result).toEqual({
+      tests: ['client/src/components/widget/WidgetList.test.jsx'],
+      commands: ['npm test --prefix client -- src/components/widget/WidgetList.test.jsx'],
+    });
   });
 });
 
