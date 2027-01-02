@@ -47,6 +47,7 @@ describe.skipIf(!executablePath)('Native release render browser flow', () => {
               if (path?.startsWith('/api/')) {
                 res.setHeader('Content-Type', 'application/json');
                 calls.push([req.method, path]);
+                if (path.endsWith('/portrait-design')) return res.end(JSON.stringify(null));
                 if (path.endsWith('/native-renders')) return res.end(JSON.stringify(req.method === 'POST' ? { ...master, nativeRenders: [portrait] } : [portrait]));
                 return res.end(JSON.stringify([]));
               }
@@ -72,7 +73,7 @@ describe.skipIf(!executablePath)('Native release render browser flow', () => {
       await page.goto(fixture.origin);
       await page.getByLabel(/Original master.*1920/).waitFor();
       await page.getByRole('button', { name: 'Find another native render' }).click();
-      await page.getByLabel('Finished timeline render').selectOption('portrait');
+      await page.getByLabel('Finished native render').selectOption('portrait');
       expect(await page.getByLabel('Candidate native render').getAttribute('src')).toBe('/data/videos/portrait.mp4');
       expect(calls.some(([method]) => method === 'POST')).toBe(false);
       await page.getByRole('button', { name: 'Attach this exact render' }).click();
