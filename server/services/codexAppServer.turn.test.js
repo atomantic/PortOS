@@ -31,6 +31,7 @@ const {
   peekCodexModels,
   peekCodexModelCatalog,
   runCodexTextTurn,
+  startCodexChatGptLogin,
   stopCodexAppServer,
 } = await import('./codexAppServer.js');
 
@@ -673,5 +674,142 @@ describe('a new sign-in is a different account', () => {
     child.notify('account/login/completed', { loginId: 'other-client', success: true });
 
     expect(peekCodexModels()).toBeNull();
+  });
+});
+
+describe('a thread start the app-server does not answer in time (#28559)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.mocked(console.log).mockRestore();
+  });
+
+  const replacementChild = () => {
+    const next = makeChild();
+    spawn.mockReturnValueOnce(child).mockReturnValueOnce(next);
+    return next;
+  };
+  const sent = (method, ...children) => children.flatMap((c) => c.written).filter((f) => f.method === method);
+  const complete = (target, id) => {
+    target.notify('item/agentMessage/delta', { threadId: `thread-${id}`, turnId: `turn-${id}`, itemId: 'i1', delta: id });
+    target.notify('turn/completed', { threadId: `thread-${id}`, turn: { id: `turn-${id}`, items: [], status: 'completed' } });
+  };
+  const startThread = async (target, id) => {
+    await awaitRequest(target, 'thread/start', { thread: { id: `thread-${id}` } });
+    await awaitRequest(target, 'turn/start', { turn: { id: `turn-${id}`, items: [], status: 'inProgress' } });
+  };
+  const ignore = async (target, method, ms) => {
+    await awaitRequest(target, method, () => {});
+    await vi.advanceTimersByTimeAsync(ms);
+  };
+
+  it.each([
+    ['thread/start', 15_000],
+    ['initialize', 20_000],
+  ])('replaces the app-server after an unanswered %s and sends one turn', async (method, limit) => {
+    const second = replacementChild();
+    const promise = runCodexTextTurn({ prompt: 'review' });
+    if (method !== 'initialize') await handshake();
+    await ignore(child, method, limit);
+
+    await awaitRequest(second, 'initialize', {});
+    // The second try allows 60s, well past the first limit.
+    await ignore(second, 'thread/start', 59_000);
+    second.reply(second.lastRequest('thread/start'), { thread: { id: 'thread-b' } });
+    await awaitRequest(second, 'turn/start', { turn: { id: 'turn-b', items: [], status: 'inProgress' } });
+    complete(second, 'b');
+
+    await expect(promise).resolves.toMatchObject({ text: 'b' });
+    expect(child.kill).toHaveBeenCalled();
+    expect(sent('turn/start', child, second)).toHaveLength(1);
+  });
+
+  it('reports the timeout after two unanswered tries, with no turn sent', async () => {
+    const second = replacementChild();
+    const promise = runCodexTextTurn({ prompt: 'review' });
+    const outcome = expect(promise).rejects.toMatchObject({ code: CODEX_ERROR_CODES.timeout });
+    await handshake();
+    await ignore(child, 'thread/start', 15_000);
+    await awaitRequest(second, 'initialize', {});
+    await ignore(second, 'thread/start', 60_000);
+
+    await outcome;
+    expect(spawn).toHaveBeenCalledTimes(2);
+    expect(sent('turn/start', child, second)).toHaveLength(0);
+  });
+
+  it('never retries once turn/start has been sent', async () => {
+    const promise = runCodexTextTurn({ prompt: 'review', timeoutMs: 1000 });
+    const outcome = expect(promise).rejects.toMatchObject({ code: CODEX_ERROR_CODES.timeout });
+    await handshake();
+    await awaitRequest(child, 'thread/start', { thread: { id: 'thread-a' } });
+    await ignore(child, 'turn/start', 1000);
+
+    await outcome;
+    expect(spawn).toHaveBeenCalledTimes(1);
+    expect(sent('thread/start', child)).toHaveLength(1);
+    expect(sent('turn/start', child)).toHaveLength(1);
+  });
+
+  it('retries on a private child, leaving the connection that has an active turn alone', async () => {
+    const second = replacementChild();
+    const running = runCodexTextTurn({ prompt: 'first' });
+    await handshake();
+    await startThread(child, 'a');
+
+    const retried = runCodexTextTurn({ prompt: 'second' });
+    await ignore(child, 'thread/start', 15_000);
+    await awaitRequest(second, 'initialize', {});
+    await startThread(second, 'b');
+    complete(second, 'b');
+
+    await expect(retried).resolves.toMatchObject({ text: 'b' });
+    expect(second.kill).toHaveBeenCalled();
+    expect(child.kill).not.toHaveBeenCalled();
+    complete(child, 'a');
+    await expect(running).resolves.toMatchObject({ text: 'a' });
+  });
+
+  it('stops at once during the second try without interrupting the other turn', async () => {
+    const second = replacementChild();
+    const running = runCodexTextTurn({ prompt: 'first' });
+    await handshake();
+    await startThread(child, 'a');
+
+    const controller = new AbortController();
+    const stopped = runCodexTextTurn({ prompt: 'second', signal: controller.signal });
+    await ignore(child, 'thread/start', 15_000);
+    await awaitRequest(second, 'initialize', {});
+    await awaitRequest(second, 'thread/start', () => {});
+    controller.abort();
+
+    await expect(stopped).rejects.toMatchObject({ code: CODEX_TURN_ERROR_CODES.turnInterrupted });
+    expect(second.kill).toHaveBeenCalled();
+    expect(child.kill).not.toHaveBeenCalled();
+    expect(sent('turn/interrupt', child, second)).toHaveLength(0);
+    expect(__codexActiveTurnCount()).toBe(1);
+    complete(child, 'a');
+    await expect(running).resolves.toMatchObject({ text: 'a' });
+  });
+
+  it('keeps the connection that a pending sign-in lives in', async () => {
+    const second = replacementChild();
+    const login = startCodexChatGptLogin();
+    await handshake();
+    await awaitRequest(child, 'account/login/start', { loginId: 'login-1', authUrl: 'https://auth.example.com/x' });
+    await login;
+
+    const promise = runCodexTextTurn({ prompt: 'review' });
+    await ignore(child, 'thread/start', 15_000);
+    await awaitRequest(second, 'initialize', {});
+    await startThread(second, 'b');
+    complete(second, 'b');
+
+    await expect(promise).resolves.toMatchObject({ text: 'b' });
+    expect(child.kill).not.toHaveBeenCalled();
   });
 });
