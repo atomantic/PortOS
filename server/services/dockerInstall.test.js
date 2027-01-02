@@ -99,11 +99,14 @@ describe('installDocker', () => {
     process.getuid.mockRestore();
   });
 
-  it('claims neither a virtual machine its start did not create nor a package it got no answer about', async () => {
+  it.each([
+    [{ success: false, timedOut: true, code: null }],
+    [{ success: false, code: 2, stderr: 'Package database unavailable' }],
+  ])('claims neither a virtual machine its start did not create nor a package the manager answered %j about', async (noAnswer) => {
     const answer = mocks.bufferedSpawn.getMockImplementation();
     const asked = new Set();
     mocks.bufferedSpawn.mockImplementation(async (cmd, args) => {
-      if (args.at(-1) === 'docker' && args.includes('--versions') && !asked.has('docker')) { asked.add('docker'); return { success: false, timedOut: true, code: null }; }
+      if (args.at(-1) === 'docker' && args.includes('--versions') && !asked.has('docker')) { asked.add('docker'); return noAnswer; }
       return answer(cmd, args);
     });
     const stream = mocks.stream.getMockImplementation();

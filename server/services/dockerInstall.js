@@ -103,7 +103,8 @@ async function queryPackages(plan, names, env) {
   const [query, ...args] = plan.manager === 'brew' ? [plan.brew, 'list', '--formula', '--versions'] : plan.query;
   return new Map(await Promise.all(names.map(async (name) => {
     const result = await bufferedSpawn(query, [...args, name], { timeoutMs: PROBE_TIMEOUT_MS, shell: false, env });
-    if (result.timedOut || !Number.isInteger(result.code) || result.code < 0) return [name, null];
+    // Each of these managers exits 1 for a package it does not have; anything else is a failure to answer.
+    if (result.timedOut || ![0, 1].includes(result.code)) return [name, null];
     // dpkg also answers for a package it only remembers.
     return [name, result.success && (query !== 'dpkg-query' || result.stdout.includes('ok installed'))];
   })));
