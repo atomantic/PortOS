@@ -82,9 +82,10 @@ export default function useBrowserLiveView(targetId, { autoControl = false } = {
         update({ frameUrl: `data:${mime};base64,${data}`, frameViewId: viewId, page });
         socket.emit('browser-live:ack', { viewId, seq });
       })),
-      subscribeSocketEvent('browser-live:control', own(({ holder, controlId, ended: reason }) => {
+      subscribeSocketEvent('browser-live:control', own(({ holder, controlId, ended: reason, takeSeq }) => {
         const pending = pendingTakeRef.current?.viewId === viewId ? pendingTakeRef.current : null;
-        if (controlId && pending?.settleOnArrival) {
+        const matchesPending = Boolean(pending && takeSeq === pending.generation);
+        if (controlId && matchesPending && pending.settleOnArrival) {
           pendingTakeRef.current = null;
           grantRef.current = null;
           const settledWaiters = [...releaseWaitersRef.current].filter(
@@ -100,7 +101,7 @@ export default function useBrowserLiveView(targetId, { autoControl = false } = {
         }
         if (!controlId) {
           grantRef.current = null;
-          if (holder === 'other' && pending && !pending.takeover) {
+          if (matchesPending) {
             pendingTakeRef.current = null;
             settleReleaseWaiters(
               (waiter) => waiter.viewId === viewId && waiter.pendingGeneration === pending.generation,
@@ -108,12 +109,12 @@ export default function useBrowserLiveView(targetId, { autoControl = false } = {
             );
           }
         } else {
-          if (pending) pendingTakeRef.current = null;
+          if (matchesPending) pendingTakeRef.current = null;
           if (grantRef.current?.controlId !== controlId) {
             grantRef.current = {
               viewId,
               controlId,
-              takeGeneration: pending ? pending.generation : null,
+              takeGeneration: matchesPending ? pending.generation : null,
               queue: createInputQueue((batch) => socket.emit('browser-live:input', { viewId, controlId, ...batch })),
             };
           }
@@ -169,12 +170,12 @@ export default function useBrowserLiveView(targetId, { autoControl = false } = {
     if (!currentViewId) return;
     const generation = takeGenRef.current + 1;
     takeGenRef.current = generation;
-    pendingTakeRef.current = { viewId: currentViewId, generation, takeover: Boolean(takeover), settleOnArrival: false };
+    pendingTakeRef.current = { viewId: currentViewId, generation, settleOnArrival: false };
     settleReleaseWaiters(
       (waiter) => waiter.viewId === currentViewId && waiter.pendingGeneration != null && waiter.pendingGeneration < generation,
       true,
     );
-    socket.emit('browser-live:take-control', { viewId: currentViewId, takeover });
+    socket.emit('browser-live:take-control', { viewId: currentViewId, takeover, takeSeq: generation });
   }, [settleReleaseWaiters]);
   const release = useCallback(() => {
     if (grantRef.current) socket.emit('browser-live:release-control', { viewId: viewIdRef.current, controlId: grantRef.current.controlId });
@@ -291,8 +292,8 @@ export default function useBrowserLiveView(targetId, { autoControl = false } = {
     if (autoControl && control.holder === 'none' && viewIdRef.current) {
       const generation = takeGenRef.current + 1;
       takeGenRef.current = generation;
-      pendingTakeRef.current = { viewId: viewIdRef.current, generation, takeover: false, settleOnArrival: false };
-      socket.emit('browser-live:take-control', { viewId: viewIdRef.current, takeover: false });
+      pendingTakeRef.current = { viewId: viewIdRef.current, generation, settleOnArrival: false };
+      socket.emit('browser-live:take-control', { viewId: viewIdRef.current, takeover: false, takeSeq: generation });
     }
   }, [status, frameViewId, autoControl, control.holder]);
   return { ...viewState, status, retry, control: { ...control, take, release, captureHandoff, releaseHandoff, send, navigate } };

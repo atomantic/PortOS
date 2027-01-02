@@ -215,8 +215,12 @@ describe('a request for help', () => {
 describe('controlling', () => {
   const shortcut = installVoiceHotkeySpy({ keyup: true });
   const CONTROL_ID = '00000000-0000-4000-8000-0000000000aa';
-  const grant = () => receive('control', { holder: 'you', controlId: CONTROL_ID, ended: null });
-  const lose = (holder, ended) => receive('control', { holder, controlId: null, ended });
+  const grant = (takeSeq = sent('take-control').at(-1)?.takeSeq) => receive('control', {
+    holder: 'you', controlId: CONTROL_ID, ended: null, ...(takeSeq != null ? { takeSeq } : {}),
+  });
+  const lose = (holder, ended, takeSeq) => receive('control', {
+    holder, controlId: null, ended, ...(takeSeq != null ? { takeSeq } : {}),
+  });
   const events = () => sent('input').flatMap((batch) => batch.events);
   /** Runs `act`, lets the server take every batch, and returns what was sent. */
   const input = (send) => {
@@ -238,7 +242,7 @@ describe('controlling', () => {
     // The picture is shown at half its size.
     vi.spyOn(screen.getByRole('img'), 'getBoundingClientRect').mockReturnValue({ left: 100, top: 50, width: 500, height: 250 });
     await userEvent.click(screen.getByRole('button', { name: 'Control this tab' }));
-    expect(sent('take-control')).toEqual([{ viewId, takeover: false }]);
+    expect(sent('take-control')).toEqual([{ viewId, takeover: false, takeSeq: 1 }]);
     grant();
     field = screen.getByLabelText('Type into the tab');
     surface = field.parentElement;
@@ -386,7 +390,7 @@ describe('controlling', () => {
     lose('other', null);
     expect(screen.getByText('Another viewer controls this tab.')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Take over control' }));
-    expect(sent('take-control')).toEqual([{ viewId, takeover: true }]);
+    expect(sent('take-control')).toEqual([{ viewId, takeover: true, takeSeq: 1 }]);
     grant();
     lose('other', 'taken-over');
     expect(screen.getByText('Another viewer took control of this tab.')).toBeInTheDocument();
@@ -415,7 +419,7 @@ describe('controlling', () => {
     viewId = sent('open')[0].viewId;
     expect(sent('take-control')).toEqual([]);
     goLive();
-    expect(sent('take-control')).toEqual([{ viewId, takeover: false }]);
+    expect(sent('take-control')).toEqual([{ viewId, takeover: false, takeSeq: 1 }]);
     grant();
 
     // Releasing control does not trigger another auto-acquire.
@@ -447,7 +451,7 @@ describe('controlling', () => {
     expect(img).toHaveClass('max-h-[75dvh]', 'object-contain');
 
     await userEvent.click(screen.getByRole('button', { name: 'Start controlling this tab' }));
-    expect(sent('take-control')).toEqual([{ viewId, takeover: false }]);
+    expect(sent('take-control')).toEqual([{ viewId, takeover: false, takeSeq: 1 }]);
     expect(sent('input')).toEqual([]);
 
     lose('other', null);
@@ -489,14 +493,14 @@ describe('controlling', () => {
     renderPage('/browser/live/TAB1?control=1');
     goLive();
     viewId = sent('open')[0].viewId;
-    expect(sent('take-control')).toEqual([{ viewId, takeover: false }]);
+    expect(sent('take-control')).toEqual([{ viewId, takeover: false, takeSeq: 1 }]);
 
     // Click Done while the control=1 grant is still pending: complete must NOT be called yet.
     await userEvent.click(await screen.findByRole('button', { name: 'Done' }));
     expect(resolveReviewQueueItem).not.toHaveBeenCalled();
 
     // Auto-control grant arrives: immediately released without entering controlling mode, still waiting for ack.
-    grant();
+    grant(1);
     expect(sent('release-control')).toEqual([{ viewId, controlId: CONTROL_ID }]);
     expect(screen.queryByLabelText('Type into the tab')).not.toBeInTheDocument();
     expect(resolveReviewQueueItem).not.toHaveBeenCalled();
@@ -510,19 +514,55 @@ describe('controlling', () => {
     await waitFor(() => expect(screen.queryByText('Sign in')).not.toBeInTheDocument());
   });
 
-  it('settles a pending auto-control request when denied by another holder before calling complete', async () => {
+  it('waits past unrelated holder broadcasts after Done until the matching takeSeq outcome and release ack arrive', async () => {
+    getBrowserHelpRequests.mockResolvedValue([{ targetId: 'TAB1', reason: 'Sign in', status: 'waiting' }]);
+    let resolveDone;
+    resolveReviewQueueItem.mockImplementation(() => new Promise((resolve) => { resolveDone = resolve; }));
+    renderPage('/browser/live/TAB1?control=1');
+    goLive();
+    viewId = sent('open')[0].viewId;
+    expect(sent('take-control')).toEqual([{ viewId, takeover: false, takeSeq: 1 }]);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Done' }));
+    expect(resolveReviewQueueItem).not.toHaveBeenCalled();
+
+    // Replay server broadcasts from another viewer taking and releasing while our takeSeq=1 check was pending.
+    lose('other', null);
+    expect(resolveReviewQueueItem).not.toHaveBeenCalled();
+    lose('none', null);
+    expect(resolveReviewQueueItem).not.toHaveBeenCalled();
+
+    // Our deferred takeSeq=1 now grants: immediately release and still wait for release ack before completing.
+    grant(1);
+    expect(sent('release-control')).toEqual([{ viewId, controlId: CONTROL_ID }]);
+    expect(screen.queryByLabelText('Type into the tab')).not.toBeInTheDocument();
+    expect(resolveReviewQueueItem).not.toHaveBeenCalled();
+
+    // Release ack arrives: now complete is sent and finishes in watch-only mode.
+    lose('none', 'released');
+    await waitFor(() => expect(resolveReviewQueueItem).toHaveBeenCalledExactlyOnceWith('browser-tab:TAB1', { operation: 'complete' }));
+    await act(async () => { resolveDone({ resolved: true }); });
+    await waitFor(() => expect(screen.queryByText('Sign in')).not.toBeInTheDocument());
+    expect(screen.queryByLabelText('Type into the tab')).not.toBeInTheDocument();
+  });
+
+  it('settles a pending auto-control request only on a matching takeSeq denial before calling complete', async () => {
     getBrowserHelpRequests.mockResolvedValue([{ targetId: 'TAB1', reason: 'Sign in', status: 'waiting' }]);
     resolveReviewQueueItem.mockResolvedValue({ resolved: true });
     renderPage('/browser/live/TAB1?control=1');
     goLive();
     viewId = sent('open')[0].viewId;
-    expect(sent('take-control')).toEqual([{ viewId, takeover: false }]);
+    expect(sent('take-control')).toEqual([{ viewId, takeover: false, takeSeq: 1 }]);
 
     await userEvent.click(await screen.findByRole('button', { name: 'Done' }));
     expect(resolveReviewQueueItem).not.toHaveBeenCalled();
 
-    // Non-forcing auto-control is denied because another viewer holds control.
+    // Uncorrelated holder broadcast does not settle the pending request.
     lose('other', null);
+    expect(resolveReviewQueueItem).not.toHaveBeenCalled();
+
+    // Correlated denial for takeSeq=1 settles the pending request and calls complete without release.
+    lose('other', null, 1);
     await waitFor(() => expect(resolveReviewQueueItem).toHaveBeenCalledExactlyOnceWith('browser-tab:TAB1', { operation: 'complete' }));
     await waitFor(() => expect(screen.queryByText('Sign in')).not.toBeInTheDocument());
     expect(sent('release-control')).toEqual([]);
@@ -556,7 +596,7 @@ describe('controlling', () => {
 
     // User manually requests control in watch-only mode, then clicks Done before the server grants.
     await userEvent.click(screen.getByRole('button', { name: 'Control this tab' }));
-    expect(sent('take-control')).toEqual([{ viewId, takeover: false }]);
+    expect(sent('take-control')).toEqual([{ viewId, takeover: false, takeSeq: 1 }]);
 
     await userEvent.click(await screen.findByRole('button', { name: 'Done' }));
     expect(resolveReviewQueueItem).not.toHaveBeenCalled();
@@ -732,7 +772,7 @@ describe('return navigation', () => {
     expect(screen.getByRole('link', { name: 'Back' })).toHaveAttribute('href', '/x');
 
     goLive();
-    expect(sent('take-control')).toEqual([{ viewId: sent('open').at(-1).viewId, takeover: false }]);
+    expect(sent('take-control')).toEqual([{ viewId: sent('open').at(-1).viewId, takeover: false, takeSeq: 1 }]);
 
     await userEvent.click(screen.getByRole('link', { name: 'Back' }));
     expect(screen.getByText('Origin X page')).toBeInTheDocument();
