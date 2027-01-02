@@ -579,3 +579,27 @@ describe('Media3D — RenderPracticeOffer', () => {
     expect(localStorage.getItem('portos.post.renderOfferHidden')).toBe(new Date(2026, 11, 23, 10).toDateString());
   });
 });
+
+describe('Media3D — name search', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.matchMedia = vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+    getImageTo3dTargets.mockResolvedValue({ targets: [] });
+    getHfTokenStatus.mockResolvedValue({ hfTokenPresent: false, source: 'none' });
+    listImageTo3dModelSummaries.mockResolvedValue([
+      { id: 'm-1', name: 'Clock Tower', status: 'ready' },
+      { id: 'm-2', name: 'Harbor Crane', status: 'ready' },
+    ]);
+  });
+
+  it('finds a model by part of its name', async () => {
+    renderAt('/3d', <LocationProbe />);
+    await screen.findByText('Clock Tower');
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search 3D models' }), { target: { value: 'tow' } });
+    expect(screen.getByText('Clock Tower')).toBeInTheDocument();
+    expect(screen.queryByText('Harbor Crane')).toBeNull();
+    expect(screen.getByLabelText('Current query')).toHaveTextContent('?q=tow');
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search 3D models' }), { target: { value: 'zz' } });
+    expect(screen.getByText('No 3D models match “zz”.')).toBeInTheDocument();
+  });
+});

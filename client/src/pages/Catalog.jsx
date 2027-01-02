@@ -39,11 +39,15 @@ import {
   rerunCatalogMigration,
   getCatalogExportUrl,
   queueSelectedCatalogIdeaReviews,
+  tagCatalogIngredients,
 } from '../services/apiCatalog';
 import { listUniverseNames } from '../services/apiUniverseBuilder';
 import useListResource from '../hooks/useListResource';
 import ListLoadError from '../components/ui/ListLoadError';
-import SearchField from '../components/ui/SearchField';
+import LibraryToolbar from '../components/ui/LibraryToolbar';
+import { CATALOG_SORTS, CatalogTagSelect } from '../components/catalog/CatalogListControls';
+import useCatalogChanges from '../components/catalog/useCatalogChanges';
+import useSortParam from '../hooks/useSortParam';
 import CatalogCard from '../components/catalog/CatalogCard';
 import { PICTURE_GRID_CLASS } from '../components/catalog/CardCover';
 import CatalogAlbumsView from '../components/catalog/CatalogAlbumsView';
@@ -120,6 +124,9 @@ export default function Catalog() {
   const selectedUniverse = searchParams.get('universe') || '';
   const selectedSeries = searchParams.get('series') || '';
   const selectedTag = searchParams.get('tag') || '';
+  const [sort] = useSortParam(CATALOG_SORTS);
+  // The default order is never sent or written to the URL.
+  const sortQuery = sort === CATALOG_SORTS[0][0] ? '' : sort;
   // Source-scrap filter (#7617) — "everything extracted from this piece", set by
   // the "From the same source" link on the ingredient detail page. Orthogonal to
   // the album view: it always renders as a flat grid (a scrap's siblings aren't
@@ -154,6 +161,9 @@ export default function Catalog() {
   // albums to remount and re-fetch their membership. The grid mutates its own
   // state optimistically, so it is NOT keyed on this.
   const [dataVersion, setDataVersion] = useState(0);
+  // Bump to have opened albums re-read what they hold without closing.
+  const [albumRevision, setAlbumRevision] = useState(0);
+  const [tagging, setTagging] = useState(false);
 
   // Multi-select. `selectedIds` is the membership Set (drives the action-bar
   // count + card highlight); `selectedItems` keeps the full ingredient objects
@@ -226,12 +236,13 @@ export default function Catalog() {
     const p = {};
     if (selectedType) p.type = selectedType;
     if (selectedTag) p.tag = selectedTag;
+    if (sortQuery) p.sort = sortQuery;
     if (q) p.q = q;
     if (selectedSeries) { p.refKind = 'series'; p.refId = selectedSeries; }
     else if (selectedUniverse) { p.refKind = 'universe'; p.refId = selectedUniverse; }
     if (selectedScrap) p.scrapId = selectedScrap;
     return p;
-  }, [selectedType, selectedTag, q, selectedSeries, selectedUniverse, selectedScrap]);
+  }, [selectedType, selectedTag, sortQuery, q, selectedSeries, selectedUniverse, selectedScrap]);
 
   const clearSelection = useCallback(() => {
     setSelectedIds(new Set());
@@ -255,13 +266,16 @@ export default function Catalog() {
 
   // Set for a reload that keeps the current cards (and the reading position) on screen.
   const quietReload = useRef(false);
+  // The query whose cards are on screen; a failed quiet reload of it keeps them.
+  const shownQuery = useRef(null);
 
   // All first-page reads use the current filters, including reloads triggered
   // by a mutation that started before the user changed filters.
   useEffect(() => {
     if (view !== 'grid') return undefined;
     const generation = ++pageGeneration.current;
-    if (!quietReload.current) setLoading(true);
+    const quiet = quietReload.current;
+    if (!quiet) setLoading(true);
     quietReload.current = false;
     setLoadingMore(false);
     const loadList = async () => {
@@ -277,12 +291,15 @@ export default function Catalog() {
     };
     loadList().then(({ list, more }) => {
       if (generation !== pageGeneration.current) return;
+      shownQuery.current = fetchListPage;
       setItems(list);
       setHasMore(more);
       setListError(null);
       setLoading(false);
     }).catch((error) => {
       if (generation !== pageGeneration.current) return;
+      if (quiet && shownQuery.current === fetchListPage) return;
+      shownQuery.current = null;
       setItems([]);
       setHasMore(false);
       setListError(error);
@@ -309,6 +326,43 @@ export default function Catalog() {
     window.addEventListener(CATALOG_RESTORED_EVENT, onRestored);
     return () => window.removeEventListener(CATALOG_RESTORED_EVENT, onRestored);
   }, [view, loadStats, loadFacets]);
+
+  // Re-read what is on screen, in place, after items changed here or elsewhere.
+  const refreshInPlace = () => {
+    if (view === 'grid') {
+      quietReload.current = true;
+      setListVersion((version) => version + 1);
+    }
+    loadStats();
+    loadFacets();
+    setAlbumRevision((v) => v + 1);
+  };
+  useCatalogChanges(refreshInPlace);
+
+  const applyTag = async (action, tag) => {
+    setActivePopover(null);
+    setTagging(true);
+    const result = await tagCatalogIngredients({ ids: [...selectedIds], tag, action }, { silent: true }).catch((error) => {
+      toast.error(error?.message || 'Could not change tags');
+      return null;
+    });
+    setTagging(false);
+    if (!result) return;
+    const tagsById = new Map(result.updated.map((item) => [item.id, item.tags]));
+    const retag = (item) => (tagsById.has(item.id) ? { ...item, tags: tagsById.get(item.id) } : item);
+    setItems((prev) => prev.map(retag));
+    setSelectedItems((prev) => new Map([...prev].map(([id, item]) => [id, retag(item)])));
+    const { readOnly, full, missing } = result.skipped;
+    const count = result.updated.length;
+    const noun = (n) => `${formatCount(n, { fallback: '0' })} item${n === 1 ? '' : 's'}`;
+    const parts = [action === 'add' ? `Added "${tag}" to ${noun(count)}` : `Removed "${tag}" from ${noun(count)}`];
+    if (result.unchanged) parts.push(`${noun(result.unchanged)} needed no change`);
+    if (readOnly) parts.push(`skipped ${noun(readOnly)} that ${readOnly === 1 ? 'is' : 'are'} read-only`);
+    if (full) parts.push(`skipped ${noun(full)} with no room for another tag`);
+    if (missing) parts.push(`${noun(missing)} no longer exist${missing === 1 ? 's' : ''}`);
+    toast.success(parts.join(' · '));
+    refreshInPlace();
+  };
 
   const loadMore = () => {
     const generation = pageGeneration.current;
@@ -415,8 +469,8 @@ export default function Catalog() {
       // The list query changed during the request. Reload against its current filters.
       loadFirstPage();
     } else if (view === 'grid' && matchesUniverse && matchesType && matchesTag && !selectedSeries && !selectedScrap) {
-      if (q || loading || listError) {
-        // Search uses server-side full-text matching and ranking. A pending
+      if (q || sort === 'name' || loading || listError) {
+        // A name order places the entry somewhere the client cannot know. Search uses server-side full-text matching and ranking. A pending
         // first-page read could also overwrite a local prepend.
         loadFirstPage();
       } else {
@@ -768,7 +822,10 @@ export default function Catalog() {
       {view !== 'deleted' && <>
       {/* Search sits directly under the header so the primary way to find an
           ingredient stays above the fold on a phone, ahead of the filters. */}
-      <SearchField label="Search catalog" value={searchInput} onChange={setSearchInput} placeholder="Search by name, tag, or text…" className="mb-4" />
+      <div className="mb-4">
+        <LibraryToolbar searchLabel="Search catalog" query={searchInput} onQueryChange={setSearchInput} placeholder="Search by name, tag, or text…"
+          sorts={CATALOG_SORTS} sort={sort} onSortChange={(value) => changeFilter({ sort: value === CATALOG_SORTS[0][0] ? '' : value })} />
+      </div>
 
       {/* Type chips. Under `sm` they stay on one swipeable row (bleeding to the
           screen edge) instead of wrapping into 3-4 stacked rows that push the
@@ -853,17 +910,14 @@ export default function Catalog() {
         </div>
         <div className="min-w-0">
           <label htmlFor="catalog-filter-tag" className="block text-[10px] uppercase tracking-wider text-gray-500 mb-1">Tag</label>
-          <select
+          <CatalogTagSelect
             id="catalog-filter-tag"
             value={selectedTag}
-            onChange={(e) => changeFilter({ tag: e.target.value })}
+            tags={facets?.tags}
+            showCounts
+            onChange={(tag) => changeFilter({ tag })}
             className="w-full sm:w-auto px-3 py-2 bg-port-card border border-port-border rounded text-white text-sm sm:min-w-[140px]"
-          >
-            <option value="">All tags</option>
-            {(facets?.tags || []).map((t) => (
-              <option key={t.tag} value={t.tag}>{t.tag} ({t.count})</option>
-            ))}
-          </select>
+          />
         </div>
         {hasActiveFilters && (
           <button
@@ -899,9 +953,10 @@ export default function Catalog() {
         <CatalogAlbumsView
           // Remount on a mutation OR any filter change so the lazy album loads
           // re-run against fresh data and honor the active filters.
-          key={`${dataVersion}|${selectedType}|${selectedTag}|${q}|${selectedUniverse}|${selectedSeries}`}
+          key={`${dataVersion}|${selectedType}|${selectedTag}|${sort}|${q}|${selectedUniverse}|${selectedSeries}`}
           facets={facets}
-          filters={{ type: selectedType || undefined, tag: selectedTag || undefined, q: q || undefined }}
+          filters={{ type: selectedType || undefined, tag: selectedTag || undefined, sort: sortQuery || undefined, q: q || undefined }}
+          refreshToken={albumRevision}
           selectedUniverse={selectedUniverse}
           selectedSeries={selectedSeries}
           cardProps={cardProps}
@@ -973,6 +1028,12 @@ export default function Catalog() {
           onRemix={handleRemix}
           onPlace={handleAddToRef}
           onClear={clearSelection}
+          tagging={{
+            pending: tagging,
+            suggestions: (facets?.tags || []).map((t) => t.tag),
+            removable: [...new Set([...selectedItems.values()].flatMap((item) => item.tags || []))].sort((a, b) => a.localeCompare(b)),
+            onApply: applyTag,
+          }}
           ideaReviews={selectedIdeas.length ? { count: selectedIdeas.length, pending: queueingIdeaReviews, onQueue: queueSelectedIdeas } : null}
         />
       )}

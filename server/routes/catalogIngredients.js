@@ -20,6 +20,7 @@ import {
   catalogRevisionRestoreSchema, catalogBatchMediaQuerySchema, catalogMergeSchema,
   catalogMergeHistoryQuerySchema, catalogMergeRecoverSchema, catalogIncludeEmbeddingQuerySchema,
   catalogIdeaRatingSchema, catalogIdeaReviewBatchSchema, catalogIdeaReviewQueueSchema, catalogDeletedQuerySchema,
+  catalogIngredientBulkTagSchema,
 } from '../lib/catalog/catalogValidation.js';
 import { resolveImageInputPath } from '../lib/fileUtils.js';
 import { embedIngredient, embedBatch, ingredientEmbedSeed, getEmbeddingsConfig } from '../services/embeddings.js';
@@ -67,6 +68,7 @@ router.get('/ingredients', asyncHandler(async (req, res) => {
     type: params.type,
     tag: params.tag,
     query: params.q,
+    sort: params.sort,
     refKind: params.refKind,
     refId: params.refId,
     unlinked: params.unlinked === true,
@@ -183,6 +185,13 @@ router.get('/ingredients/:id/related-images', asyncHandler(async (req, res) => {
   const media = await catalogDB.listMediaForIngredient(ingredient.id);
   const { listRelatedImages } = await import('../services/catalog/catalogRelatedImages.js');
   res.json(await listRelatedImages(ingredient, media, pagination));
+}));
+
+router.post('/ingredients/tags', asyncHandler(async (req, res) => {
+  const body = validateRequest(catalogIngredientBulkTagSchema, req.body);
+  const result = await catalogDB.tagIngredients(body);
+  res.json(result);
+  for (const { id } of result.updated) catalogEvents.emit('primitive-changed', { ingredientId: id });
 }));
 
 // Merge is preview-first and never unlocks either record.
