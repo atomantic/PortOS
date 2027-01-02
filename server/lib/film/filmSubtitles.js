@@ -4,13 +4,12 @@
  * Shared with the client, so no Node-only imports.
  */
 import { writeSrt } from '../srt.js';
-import { filmSpokenLines } from './filmScript.js';
+import { FILM_LINE_MIN_SEC as MIN_PART_SEC, filmLineRuns, filmSpokenLines } from './filmScript.js';
 import { FILM_VOICE_RECORDED, spokenWords } from './filmVoiceLines.js';
 import { resolveSoundtrackCues } from './soundtrack/cues.js';
 
 const ROW_CHARS = 42;
 const ROWS = 2;
-const MIN_PART_SEC = 0.9;
 // Sentence ends, then commas, then spaces.
 const BREAKS = [/(?<=[.!?…]["'”’)\]]*)\s+/, /(?<=[,;:—])\s+/, /\s+/];
 
@@ -78,14 +77,14 @@ function share(start, end, texts) {
   });
 }
 
-// The stored line of the rendered stem (it has a `source`) that says each script line, matched within its shot. A stem
-// that is out of date only counts while the line still starts inside that shot, and a speaker now marked recorded is no
-// longer said by it.
+// The stored line of the rendered stem (it has a `source`) that says each script line. The shot it was made under may have
+// been merged into another since. A stem that is out of date only counts while the line still starts inside its shot, and a
+// speaker now marked recorded is no longer said by it.
 function stemTimes(spoken, stem, current, voices) {
   const left = (stem?.lines ?? []).map((line) => ({ ...line, startSec: line.startSec + (stem.offsetSec ?? 0) }));
   return spoken.map(({ shot, speaker, text }) => {
     if (voices[speaker] === FILM_VOICE_RECORDED) return null;
-    const at = left.findIndex((line) => line.shotId === shot.sceneId && line.speaker === speaker && line.text === text
+    const at = left.findIndex((line) => line.speaker === speaker && line.text === text
       && (current || (line.startSec >= shot.startSec - 0.001 && line.startSec < shot.endSec)));
     if (at === -1) return null;
     const [line] = left.splice(at, 1);
@@ -93,14 +92,21 @@ function stemTimes(spoken, stem, current, voices) {
   });
 }
 
-// A placed cue plays until its stop or the end of its file, and through its shot when neither is known.
-function cueSpan(cue, shot) {
+// A placed cue plays until its stop or the end of its file, and through `within` (a shot or a run of its lines) when neither is known.
+function cueSpan(cue, within) {
   const ends = [cue.stopSec, cue.durationSec ? cue.startSec + cue.durationSec : null].filter((sec) => sec !== null);
-  return { startSec: cue.startSec, endSec: ends.length ? Math.min(...ends) : Math.max(shot.endSec, cue.startSec + MIN_PART_SEC) };
+  return { startSec: cue.startSec, endSec: ends.length ? Math.min(...ends) : Math.max(within.endSec, cue.startSec + MIN_PART_SEC) };
 }
 
 const holds = (shot, sec) => sec >= shot.startSec && sec < shot.endSec;
 const onShot = (cue, shot) => (cue.anchorShotId && !cue.anchorMissing ? cue.anchorShotId === shot.sceneId : holds(shot, cue.startSec));
+
+// The run of lines (`filmLineRuns`) a cue times: of those in its shot, and those that keep their start across a cut from it,
+// the last one that has started.
+function cueRun(cue, runs) {
+  const near = runs.filter((run) => onShot(cue, run.shot) || (run.kept && cue.startSec >= run.startSec - 0.001 && cue.startSec < run.endSec));
+  return near.filter((run) => run.startSec <= cue.startSec + 0.001).sort((left, right) => right.startSec - left.startSec)[0] ?? near[0];
+}
 
 // A single take that names its script line (#28664) times that line from where it is placed, in whichever shot says it
 // now. Fills `spans` and returns the takes that name a line, which time nothing else.
@@ -135,20 +141,24 @@ export function filmSubtitles(scenes, { tracks = [], voices = {}, current = fals
   const named = takeTimes(spoken, takes, spans);
   const cues = takes.filter((take) => take.role === 'voiceover' && !named.has(take));
   let estimated = 0;
-  for (const shot of new Set(spoken.map((line) => line.shot))) {
-    const here = spoken.map((line, index) => index).filter((index) => spoken[index].shot === shot);
+  const runs = filmLineRuns(spoken.map((line, index) => ({ ...line, index })));
+  const heardBy = Map.groupBy(cues, (cue) => cueRun(cue, runs));
+  for (const run of runs) {
+    const { startSec, endSec, kept } = run;
+    const here = run.lines.map((line) => line.index);
     const untimed = here.filter((index) => !spans[index]);
     if (!untimed.length) continue;
     const texts = untimed.map((index) => spoken[index].text);
-    const heard = cues.filter((cue) => onShot(cue, shot)).map((cue) => cueSpan(cue, shot));
+    const heard = (heardBy.get(run) ?? []).map((cue) => cueSpan(cue, run));
     let given;
     // One cue for each line is a read per line; any other number of cues is one span the lines share.
     if (heard.length === untimed.length) given = heard;
     else if (heard.length) given = share(heard[0].startSec, Math.max(...heard.map((cue) => cue.endSec)), texts);
     else {
-      // The rest of the shot after the lines already heard in it, while there is room to read.
-      const after = Math.max(shot.startSec, ...here.map((index) => spans[index]?.endSec ?? 0));
-      given = share(shot.endSec - after >= untimed.length * MIN_PART_SEC ? after : shot.startSec, shot.endSec, texts);
+      // A line with its own start keeps it. Others take the rest of the run after the lines already heard in it, while
+      // there is room to read.
+      const after = kept && untimed[0] === here[0] ? startSec : Math.max(startSec, ...here.map((index) => spans[index]?.endSec ?? 0));
+      given = share(endSec - after >= untimed.length * MIN_PART_SEC ? after : startSec, endSec, texts);
       estimated += untimed.length;
     }
     untimed.forEach((index, at) => { spans[index] = given[at]; });

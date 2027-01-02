@@ -1,11 +1,11 @@
 // A merge joins the sound that follows shots, the cues and the 3D blocking as well as the finishing, and Undo and Redo move
 // them with the script. Runs against a stand-in for the server's stored draft.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, waitFor } from '@testing-library/react';
-import { draft, openFilm, pushWorkChanged, slotsSaved, settleFilm } from '../test/filmPageMocks.jsx';
+import { act, cleanup, fireEvent, waitFor } from '@testing-library/react';
+import { draft, findVoices, openFilm, openPanel, panel, pushWorkChanged, slotsSaved, settleFilm, staleVoiceLines } from '../test/filmPageMocks.jsx';
 import { getWritersRoomWork, saveWritersRoomDraft } from '../services/apiWritersRoom.js';
 import { buildFilmFollowShots, saveWritersRoomFinishing, saveWritersRoomPreviz, saveWritersRoomSoundtrack } from '../services/apiFilm.js';
-import { filmScript, followShotsLayout, splitFilmShot, stableFilmShotIds } from '../lib/filmScript.js';
+import { filmScript, filmVoiceSource, followShotsLayout, splitFilmShot, stableFilmShotIds } from '../lib/filmScript.js';
 import toast from '../components/ui/Toast';
 
 const timeline = vi.hoisted(() => ({ props: null }));
@@ -22,10 +22,10 @@ const current = () => structuredClone({ ...draft, activeDraftBody: stored.body, 
   drafts: [{ id: stored.id, contentHash: stored.hash, finishing: stored.finishing, previz: stored.previz, soundtrack: stored.soundtrack }] });
 const refuse = (message) => Object.assign(new Error(message), { status: 409 });
 
-function serve({ shots = {}, previz, tracks, body: script = SCRIPT } = {}) {
+function serve({ shots = {}, previz, tracks, voices, body: script = SCRIPT } = {}) {
   revision = 0;
   const next = () => `r${++revision}`;
-  stored = { id: 'one', body: script, hash: 'h0', finishing: { revision: 'f0', filmLook: null, shots }, previz, soundtrack: tracks && { revision: 's0', tracks } };
+  stored = { id: 'one', body: script, hash: 'h0', finishing: { revision: 'f0', filmLook: null, shots }, previz, soundtrack: tracks && { revision: 's0', tracks, voices } };
   getWritersRoomWork.mockImplementation(async () => current());
   saveWritersRoomDraft.mockImplementation(async (_id, body) => { stored.body = body; stored.hash = next(); return current(); });
   saveWritersRoomFinishing.mockImplementation(async (_id, _draftId, { baseRevision, ...finishing }) => {
@@ -335,5 +335,51 @@ describe('Film merge, Undo and what changed since (#28487)', () => {
     await scriptHas('[[SHOT pier 10s');
     await settled();
     expect(stored.previz.shots.pier.camera).toEqual(marked.camera);
+  });
+
+  const voices = { ME: 'piper:alpha', CAPTAIN: 'piper:beta' };
+  const stem = (body) => ({ role: 'dialogue', filename: 'film-dialogue-1.wav', label: 'Voice lines', offsetSec: 0, gain: 1, muted: false,
+    source: filmVoiceSource(filmScript(body).scenes, voices), lines: [] });
+
+  it.each([
+    ['a merge', () => merge('next'), '[[SHOT pier 10s', '(at +4s)'],
+    ['a moved cut', () => act(async () => { timeline.props.onMoveCut('cabin', 'start', 2.5); }), '[[SHOT pier 2.5s', '(at +1.5s)'],
+  ])('keeps the voice lines current over %s, and one Undo gives the script back exactly (#28660)', async (_name, edit, marker, note) => {
+    await open({ tracks: [stem(SCRIPT)], voices });
+    await edit();
+    await scriptHas(marker);
+    await settled();
+    expect(stored.body).toContain(`CAPTAIN\n${note}\nCome in.`);
+    openPanel('soundtrack');
+    expect(staleVoiceLines()).toBeNull();
+    await undo();
+    await waitFor(() => expect(stored.body).toBe(SCRIPT));
+    await settled();
+    expect(staleVoiceLines()).toBeNull();
+  });
+
+  it('sets and takes away when a line starts under Voice lines, with Undo (#28660)', async () => {
+    await open({ tracks: [stem(SCRIPT)], voices });
+    openPanel('soundtrack');
+    await findVoices();
+    fireEvent.click(panel('soundtrack').getByText('Lines', { selector: 'summary' }));
+    const starts = await panel('soundtrack').findByLabelText('Starts: CAPTAIN, Come in.');
+    const set = (value) => act(async () => { fireEvent.change(starts, { target: { value } }); fireEvent.blur(starts); });
+    expect(starts).toHaveValue(0);
+    await set('-0.5');
+    await scriptHas('CAPTAIN\n(at -0.5s)\nCome in.');
+    await settled();
+    expect(starts).toHaveValue(-0.5);
+    expect(staleVoiceLines()).toBeVisible();
+    await undo();
+    await waitFor(() => expect(stored.body).toBe(SCRIPT));
+    await settled();
+    expect(starts).toHaveValue(0);
+    // The film starts 4 s before this shot.
+    await set('-9');
+    await scriptHas('CAPTAIN\n(at -4s)\nCome in.');
+    await set('');
+    await waitFor(() => expect(stored.body).toBe(SCRIPT));
+    await settled();
   });
 });

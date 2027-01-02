@@ -51,15 +51,35 @@ export function filmCastVoices(speakers, own = {}, characters = []) {
 export const filmVoiceMap = (resolved) => Object.fromEntries(Object.entries(resolved).flatMap(([speaker, { voice }]) => (voice ? [[speaker, voice]] : [])));
 
 /**
- * Signature of what the Dialogue stem depends on: each spoken line's speaker, text, voice,
- * shot and shot span, in order. TAKE notes and unspoken prose are not part of it. The shot end
- * is included so lengthening a spoken shot (even the last one) makes the stem stale.
- * A recorded speaker's lines are not in the stem, so they are not signed.
+ * `filmSpokenLines` that the Dialogue stem says: all but those of a speaker set to Recorded. Such a line takes no time in
+ * the stem, so the line after it starts where the recorded one was to start.
+ */
+export function filmVoicedLines(scenes, voices = {}) {
+  let given = null;
+  return filmSpokenLines(scenes).flatMap((line) => {
+    const atSec = line.atSec ?? given;
+    const recorded = voices[line.speaker] === FILM_VOICE_RECORDED;
+    given = recorded ? atSec : null;
+    return recorded ? [] : [{ ...line, atSec }];
+  });
+}
+
+/**
+ * Signature of what the Dialogue stem depends on: each spoken line's speaker, text, voice and film second (null when it
+ * follows the line before it), in order, and the film's length. TAKE notes, unspoken prose and which shot a line
+ * is written under are not part of it. A recorded speaker's lines are not in the stem, so they are not signed.
  */
 export function filmVoiceSource(scenes, voices = {}) {
-  const spoken = filmSpokenLines(scenes).filter(({ speaker }) => voices[speaker] !== FILM_VOICE_RECORDED)
-    .map(({ shot, speaker, text }) => [speaker, text, voices[speaker] ?? null, shot.sceneId, shot.startSec, shot.endSec]);
-  return hash(JSON.stringify(spoken));
+  return hash(JSON.stringify([filmVoicedLines(scenes, voices).map(({ speaker, text, atSec }) => [speaker, text, voices[speaker] ?? null, atSec]), scenes.at(-1)?.endSec ?? 0]));
+}
+
+// The signature a stem got before #28660: each line with its shot and the shot's span. Null once a line has a start of its
+// own, which those renders did not know: the old signature would not show that the line moved.
+function shotSpanSource(scenes, voices) {
+  const lines = filmSpokenLines(scenes);
+  if (lines.some(({ shot, atSec }, index) => atSec !== (lines[index - 1]?.shot === shot ? null : shot.startSec))) return null;
+  return hash(JSON.stringify(lines.filter(({ speaker }) => voices[speaker] !== FILM_VOICE_RECORDED)
+    .map(({ shot, speaker, text }) => [speaker, text, voices[speaker] ?? null, shot.sceneId, shot.startSec, shot.endSec])));
 }
 
 /**
@@ -79,10 +99,13 @@ export function filmVoiceTakes(lines, stored = []) {
   return takes.map((take) => take ?? 0);
 }
 
-/** `unknown` for a track made before signatures, else whether the script and voices still match it. */
-export function filmVoiceLinesStatus(track, source) {
-  if (!track?.source || !source) return 'unknown';
-  return track.source === source ? 'current' : 'stale';
+/**
+ * `unknown` for a track made before signatures or while `voices` (a speaker → voice map) are not known, else whether the
+ * script and voices still match it.
+ */
+export function filmVoiceLinesStatus(track, scenes, voices) {
+  if (!track?.source || !voices) return 'unknown';
+  return track.source === filmVoiceSource(scenes, voices) || track.source === shotSpanSource(scenes, voices) ? 'current' : 'stale';
 }
 
 export const spokenWords = (text) => text.replace(/\s+/g, ' ').trim();

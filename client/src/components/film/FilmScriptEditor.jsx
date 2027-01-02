@@ -14,10 +14,11 @@ export function ScriptLines({ shot, manuscript = false, compact = false }) {
           {shot.direction}
         </p>
       )}
-      {shot.blocks.map(({ name, text }, i) => (name
+      {shot.blocks.map(({ name, text, startNote }, i) => (name
         ? (
           <blockquote key={i} className={manuscript ? 'mx-auto max-w-sm px-3' : 'border-l-2 border-port-accent pl-2.5'}>
             <div className={manuscript ? 'text-center text-xs font-semibold text-port-accent' : 'text-[11px] font-semibold text-port-accent'}>{name}</div>
+            {startNote && <div className={`text-[11px] text-port-text-muted ${manuscript ? 'text-center' : ''}`}>{startNote.text}</div>}
             {text}
           </blockquote>
         )

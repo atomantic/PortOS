@@ -15,7 +15,7 @@ import { runFfmpegProcess } from '../../lib/ffmpeg.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { filmScript, filmSpokenLines } from '../../lib/film/filmScript.js';
 import { removeTrackTake, selectTrackTake, takeLimitReason } from '../../lib/film/soundtrack/takes.js';
-import { FILM_DIALOGUE_LINES_MAX, FILM_VOICE_RECORDED, filmCastVoices, filmVoiceMap, filmVoiceSource, filmVoiceTakes } from '../../lib/film/filmVoiceLines.js';
+import { FILM_DIALOGUE_LINES_MAX, filmCastVoices, filmVoicedLines, filmVoiceLinesStatus, filmVoiceMap, filmVoiceSource, filmVoiceTakes } from '../../lib/film/filmVoiceLines.js';
 import { FILM_DIALOGUE_FILE_PREFIX } from '../../lib/musicFilename.js';
 import { ffmpegMissingError } from '../../lib/ffmpeg/missing.js';
 
@@ -94,7 +94,7 @@ async function renderLines(workId, draftId, { contentHash, baseRevision, respeak
   if (!scripted.length) throw refuse('Write spoken lines under a speaker name before rendering voice lines.', 'FILM_VOICE_LINES_EMPTY');
   const own = draft.soundtrack?.voices ?? {};
   // Lines of a speaker set to "Recorded, don't speak" are left to the user's own audio.
-  const spoken = scripted.filter(line => own[line.speaker] !== FILM_VOICE_RECORDED);
+  const spoken = filmVoicedLines(plan.scenes, own);
   if (!spoken.length) {
     throw refuse("Every speaker is set to Recorded, don't speak, so there is nothing to speak.", 'FILM_VOICE_LINES_EMPTY');
   }
@@ -133,7 +133,7 @@ async function renderLines(workId, draftId, { contentHash, baseRevision, respeak
   const priorLines = [prior, ...prior?.takes ?? []].find(audio => audio?.source && audio.lines)?.lines;
   const chosen = filmVoiceTakes(spoken.map(({ shot, speaker, text }) => ({ shotId: shot.sceneId, speaker, text })), priorLines);
   if (respeak !== undefined) {
-    if (prior?.source !== filmVoiceSource(plan.scenes, voices) || !lines[respeak]) {
+    if (filmVoiceLinesStatus(prior, plan.scenes, voices) !== 'current' || !lines[respeak]) {
       throw refuse('Render voice lines first, then speak one line again.', 'FILM_VOICE_LINES_STALE', 409);
     }
     chosen[respeak] = unusedVoiceTake(lines[respeak], chosen[respeak]);
@@ -167,13 +167,13 @@ async function renderLines(workId, draftId, { contentHash, baseRevision, respeak
     throw refuse(`Shot ${shot.sceneId}: could not speak ${speaker}'s line. ${rendered[failed].error ?? ''}`.trim(), 'FILM_VOICE_LINES_RENDER', 422, { speakers: [speaker] });
   }
 
-  // Each line starts at its shot, after the lines before it in that shot. Shot lengths never change.
+  // Each line starts where the script puts it, else after the line before it. Shot lengths never change.
   const placed = [];
   const stored = [];
   const overBy = new Map();
   let cursor = 0;
-  for (const [index, { shot }] of spoken.entries()) {
-    cursor = spoken[index - 1]?.shot === shot ? cursor + LINE_GAP_SEC : shot.startSec;
+  for (const [index, { shot, atSec }] of spoken.entries()) {
+    cursor = atSec ?? cursor + LINE_GAP_SEC;
     placed.push({ filename: rendered[index].filename, path: join(PATHS.audio, rendered[index].filename), offsetSec: rounded(cursor) });
     const { shot: lineShot, speaker, text } = spoken[index];
     stored.push({ shotId: lineShot.sceneId, speaker, text, startSec: rounded(cursor), durationSec: rounded(rendered[index].durationSec),

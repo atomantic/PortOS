@@ -37,19 +37,34 @@ describe('filmVoiceSource', () => {
     expect(source(script().replace('Dust falls.', 'Smoke rises.').replace('First', 'Second'))).toBe(base);
   });
 
-  it('changes when the last spoken shot is lengthened, but not when an unspoken shot after it changes', () => {
+  it('changes with the length of the film, not with a shot id or a cut that leaves the lines where they are (#28660)', () => {
     const base = source(script());
     expect(source(script().replace('[[SHOT A2 6.5s]]', '[[SHOT A2 7.5s]]'))).not.toBe(base);
+    expect(source(script().replace('SHOT A1', 'SHOT hall'))).toBe(base);
     const withTail = `${script()}\n[[SHOT A3 3s]]\nThe credits roll.\n`;
-    expect(source(withTail.replace('[[SHOT A3 3s]]', '[[SHOT A3 5s]]'))).toBe(source(withTail));
+    expect(source(withTail.replace('A2 6.5s', 'A2 5.5s').replace('A3 3s', 'A3 4s'))).toBe(source(withTail));
   });
 
   it('reports a track without a signature as unknown, never stale', () => {
+    const status = (track, body = script(), v = voices) => filmVoiceLinesStatus(track, filmScript(body).scenes, v);
     const current = source(script());
-    expect(filmVoiceLinesStatus({ role: 'dialogue' }, current)).toBe('unknown');
-    expect(filmVoiceLinesStatus({ source: current }, current)).toBe('current');
-    expect(filmVoiceLinesStatus({ source: current }, source(script('Goodbye.')))).toBe('stale');
-    expect(filmVoiceLinesStatus({ source: current }, null)).toBe('unknown');
+    expect(status({ role: 'dialogue' })).toBe('unknown');
+    expect(status(undefined)).toBe('unknown');
+    expect(status({ source: current })).toBe('current');
+    expect(status({ source: current }, script('Goodbye.'))).toBe('stale');
+    expect(status({ source: current }, script(), null)).toBe('unknown');
+  });
+
+  it('keeps a track from before line starts current until a line moves, gets a start or changes (#28660)', () => {
+    // What PortOS stored for `script()` and these voices before the signature changed.
+    const stem = { source: '1e59e6399043d5' };
+    const status = (body) => filmVoiceLinesStatus(stem, filmScript(body).scenes, voices);
+    expect(status(script())).toBe('current');
+    expect(status(script().replace('Dust falls.', 'Smoke rises.'))).toBe('current');
+    expect(status(script('Goodbye.'))).toBe('stale');
+    expect(status(script().replace('4s | Wide', '5s | Wide'))).toBe('stale');
+    expect(status(script().replace('ME\n', 'ME\n(at +1s)\n'))).toBe('stale');
+    expect(status(script().replace('(quietly)', '(quietly)\n(at -1s)'))).toBe('stale');
   });
 });
 

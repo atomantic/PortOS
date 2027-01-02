@@ -3,7 +3,7 @@ import { frameTimecode, planCoverage } from './coveragePlan.js';
 import { checkCoveragePlan, coveragePlanCsv, coveragePlanLocks, moveCoverageCut, setCoverageException, setCoverageLock, setCoverageTake } from './coveragePlanCheck.js';
 import { filmCoverageInput, framingFromText, musicVideoCoverageInput } from './coveragePlanInputs.js';
 import { coveragePlanInputSchema } from './coveragePlanValidation.js';
-import { filmScript } from '../film/filmScript.js';
+import { filmScript, mergeFilmShot } from '../film/filmScript.js';
 
 const dialogueInput = (over = {}) => ({
   editor: 'film',
@@ -212,6 +212,9 @@ describe('Music Video and Film inputs', () => {
     expect(input.cues.map((cue) => [cue.kind, cue.source, cue.speaker])).toEqual([['line', 'observed', 'ANNA'], ['line', 'observed', 'BEN']]);
     const estimated = filmCoverageInput(script, { startSec: 0, endSec: 8 }, { revision: 'film-1' });
     expect(estimated.cues.map((cue) => [cue.startSec, cue.endSec, cue.source])).toEqual([[0, 4, 'suggested'], [4, 8, 'suggested']]);
+    // A merge writes where the second line starts, so the estimate stays what it was (#28660).
+    const merged = filmScript(mergeFilmShot('[[SHOT ask 4s]]\nANNA\nDid you lock the door?\n\n[[SHOT answer 4s]]\nBEN\nI thought you did.', 'ask', 'next').body);
+    expect(filmCoverageInput(merged, { startSec: 0, endSec: 8 }, { revision: 'film-1' }).cues).toEqual(estimated.cues);
     const plan = planCoverage(input);
     expect(plan.segments.map((seg) => [seg.startTc, seg.takeId, seg.coverage])).toEqual([['00:00:00:00', 'ask:ask.mp4', 'available'], ['00:00:04:00', null, 'missing']]);
     expect(framingFromText('slow dolly in, over the shoulder')).toBe('over-the-shoulder');
