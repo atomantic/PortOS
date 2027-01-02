@@ -195,13 +195,16 @@ export default function useFilmFinishing({ work, onChange, onConflict, onRecord,
     })
   ), [commit]);
 
-  // The cut into `shotId` moves `delta` seconds and both pictures stay where they are in film time. `previous` is the
-  // shot before the cut. Returns the changed fields, for the undo entry of the script edit, and what could not be kept.
-  const rollShotStart = useCallback((shotId, delta, { previous, ...later } = {}) => {
+  // Each of `cuts` moves and both pictures stay where they are in film time. A cut is `{ shotId, delta, video, takeSec, previous }`:
+  // shot `shotId` starts `delta` seconds later and plays a clip of `takeSec` seconds if `video`, and `previous` is the same for
+  // the shot before it. Returns the changed fields, for the undo entry of the script edit, and what could not be kept.
+  const rollCuts = useCallback((cuts) => {
     let lost = [];
     const changes = editShots((current) => {
-      const sides = [{ shotId, ...rolledStartPatch(current[shotId], delta, later) }];
-      if (previous) sides.push({ shotId: previous.shotId, ...rolledEndPatch(current[previous.shotId], delta, previous) });
+      const sides = cuts.flatMap(({ previous, ...later }) => [
+        { shotId: later.shotId, ...rolledStartPatch(current[later.shotId], later.delta, later) },
+        { shotId: previous.shotId, ...rolledEndPatch(current[previous.shotId], later.delta, previous) },
+      ]);
       lost = sides.flatMap((side) => side.lost.map((kind) => ({ shotId: side.shotId, kind })));
       const shots = sides.reduce((next, side) => applyShotPatch(next, side.shotId, side.patch), current);
       return Object.keys(fieldChanges(current, shots)).length ? shots : current;
@@ -301,7 +304,7 @@ export default function useFilmFinishing({ work, onChange, onConflict, onRecord,
     editCameras,
     holdShots,
     splitShot,
-    rollShotStart,
+    rollCuts,
     mergeShot,
     pruneShots,
     previewShot,

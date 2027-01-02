@@ -6,6 +6,7 @@ import { fieldChanges, restoreChanges } from './undo/settingChanges.js';
 import useMounted from '../../hooks/useMounted';
 import { useSingleFlight } from '../../hooks/useSingleFlight';
 import useVideoAudioTrackLimit from '../../hooks/useVideoAudioTrackLimit.js';
+import { cuePlaceFrom, reversedCuts, rolledCue } from '../../../../server/lib/film/retime/rolledCutPatch.js';
 import { audioTrackLimitMessage } from '../../../../server/lib/video/videoTimelineConstraints.js';
 import { keepTrackTake, mergeFollowPiece, removeTrackTake, selectTrackTake, soundtrackTrackKey, splitFollowPiece, takeLimitReason } from '../../lib/filmScript.js';
 import { renderFilmVoiceLines, saveWritersRoomSoundtrack } from '../../services/apiFilm';
@@ -29,28 +30,38 @@ export function soundChanges(before, after) {
   return changes;
 }
 
-// `restoreChanges`, except that a cue's anchor and offset move together: an offset changed by hand since gets the same
-// shift taken back, so the cue stays at the film second it was last given. A cue anchored elsewhere since is left alone.
-export function restoreSound(tracks, changes, direction) {
+const samePlace = (track, place) => ['anchorShotId', 'offsetSec'].every((field) => !(field in place) || track[field] === place[field]);
+
+/**
+ * `restoreChanges`, except that a cue's anchor and offset move together: an offset changed by hand since gets the same
+ * shift taken back, so the cue stays at the film second it was last given. A cue anchored elsewhere since is left alone.
+ *
+ * `step` is undo/cutChanges.js's: a cue due before its shot goes to the shot of `scenes` that covers it, and a cue that got
+ * its place after the edit moved `cuts` keeps its film second as well.
+ */
+export function restoreSound(tracks, changes, direction, { scenes = [], cuts = [], last = {}, own = tracks } = {}) {
   const [left, wanted] = direction === 'redo' ? ['before', 'after'] : ['after', 'before'];
-  const moves = Object.entries(changes).filter(([, change]) => 'anchorShotId' in change.after);
   const fields = Object.fromEntries(Object.entries(changes).map(([key, change]) => {
     if (!('anchorShotId' in change.after)) return [key, change];
     const { anchorShotId: _a, offsetSec: _o, anchorAtSec: _s, ...before } = change.before;
     const { anchorShotId: _b, offsetSec: _p, anchorAtSec: _t, ...after } = change.after;
     return [key, { before, after }];
   }));
-  let next = restoreChanges(tracks, fields, direction);
-  for (const [key, change] of moves) {
-    const track = next[key];
-    const from = change[left];
-    const to = change[wanted];
-    const there = ['anchorShotId', 'offsetSec', 'anchorAtSec'].every((field) => !(field in to) || track?.[field] === to[field]);
-    if (!track || there || track.anchorShotId !== from.anchorShotId) continue;
-    const offsetSec = 'offsetSec' in to ? Math.max(0, Math.round((track.offsetSec - (from.offsetSec - to.offsetSec)) * 1000) / 1000) : track.offsetSec;
-    next = { ...next, [key]: { ...track, anchorShotId: to.anchorShotId, offsetSec, ...('anchorAtSec' in to ? { anchorAtSec: to.anchorAtSec } : {}) } };
-  }
-  return next;
+  const moved = direction === 'redo' ? cuts : reversedCuts(cuts);
+  const placed = (key, track) => {
+    const exact = last[key] && samePlace(track, last[key][left]);
+    const { [left]: from, [wanted]: to } = (exact ? last : changes)[key] ?? {};
+    if (!to || !('anchorShotId' in to) || track.anchorShotId !== from.anchorShotId) {
+      const mine = track.anchorShotId === own[key]?.anchorShotId && track.offsetSec === own[key]?.offsetSec;
+      return mine ? rolledCue(track, moved, scenes).cue : track;
+    }
+    if (['anchorShotId', 'offsetSec', 'anchorAtSec'].every((field) => !(field in to) || track[field] === to[field])) return track;
+    const { place } = cuePlaceFrom(scenes, to.anchorShotId, 'offsetSec' in to ? track.offsetSec - (from.offsetSec - to.offsetSec) : track.offsetSec);
+    // A cue that was never given its shot's second gets none back.
+    return { ...track, ...place, ...(place.anchorShotId === to.anchorShotId && 'anchorAtSec' in to ? { anchorAtSec: to.anchorAtSec } : {}) };
+  };
+  const next = restoreChanges(tracks, fields, direction);
+  return Object.fromEntries(Object.entries(next).map(([key, track]) => [key, placed(key, track)]));
 }
 
 // `plan` is the script's parsed shots: it stamps each anchored cue with its shot's film second, kept if the shot later leaves the script.
@@ -125,6 +136,16 @@ export default function useFilmSoundtrack({ work, plan, onChange, onConflict, on
     edit: (edit, version) => commit(withTracks(edit), { base: version ? { tracks: tracksOf(version) } : base, version }),
     editStored: (version, edit) => saveStored(version, withTracks(edit), { tracks: tracksOf(version) }),
     whenStored,
+  };
+  // Edits the tracks on screen by key, and returns the fields that changed.
+  const editTracks = (edit) => {
+    let changes = {};
+    versions.edit((entries) => {
+      const next = edit(entries);
+      changes = soundChanges(entries, next);
+      return next;
+    });
+    return changes;
   };
 
   // With `cue` ({ anchorShotId }) a take is added as one more cue; otherwise it plays on the role's film-wide track.
@@ -362,7 +383,18 @@ export default function useFilmSoundtrack({ work, plan, onChange, onConflict, on
       }
       return { changes, silenced };
     },
-    restoreFields: (changes, direction) => versions.edit((entries) => restoreSound(entries, changes, direction)),
+    // Cues stay at their film second when `cuts` moved in the script whose shots are now `scenes` (server/lib/film/retime/
+    // rolledCutPatch.js). Returns the changed fields, and the shots whose cue could not and now starts with them.
+    rollCuts: (cuts, scenes) => {
+      const lost = [];
+      const changes = editTracks((entries) => Object.fromEntries(Object.entries(entries).map(([key, track]) => {
+        const rolled = rolledCue(track, cuts, scenes);
+        if (rolled.lost) lost.push({ shotId: track.anchorShotId, kind: 'cue' });
+        return [key, rolled.cue];
+      })));
+      return { changes, lost };
+    },
+    restoreFields: (changes, direction, step) => editTracks((entries) => restoreSound(entries, changes, direction, step)),
     versions,
     remove: (key) => update((tracks) => tracks.filter((track) => soundtrackTrackKey(track) !== key)),
     canAddCue: !limitReason && !tracks.some((track) => track.role === 'master'),

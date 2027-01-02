@@ -65,6 +65,7 @@ import { FilmGuidePanel, FilmStagePanel } from './FilmStagePanel.jsx';
 import { shotChoices, shotPosters } from './filmTakes.js';
 import { approveFilmTake, filmDefaultTake, followShotsTrack, hasUsableFilmClip, stableFilmShotIds, filmScript, filmSpeakers, filmSrt, filmVoiceLinesStatus, filmVoiceSource, insertFilmNote, insertFilmShotAfter, insertFilmTake, promoteFilmShot, rejectFilmTakes, setFilmTakeNote, lengthenFilmShot, mergeFilmShot, removeFilmShot, moveFilmShotCut, moveFilmTakeFirst, removeFilmNote, removeFilmTake, reorderFilmShot, resolveSoundtrackCues, selectTrackTake, setFilmStartStill, setFilmTakeReview, soundtrackTrackKey, splitFilmShot } from '../../lib/filmScript.js';
 import { filmOpenScriptRecoveryAction, toastFilmRecoveryError } from './filmRecoveryToast.jsx';
+import { movedCuts } from '../../../../server/lib/film/retime/rolledCutPatch.js';
 import { staleShotFinishingIds } from '../../../../server/lib/film/shotFinishing.js';
 import { takeRepairNeighbors } from '../../../../server/lib/film/takeRepair/takeRepairPin.js';
 import { FILM_EFFECT_OPTIONS } from './filmEffectOptions.js';
@@ -97,6 +98,7 @@ const ROLL_LOSSES = Object.freeze({
   clip: (id) => `Shot ${id}'s clip could not keep its place, so its picture moved with the cut.`,
   text: (id) => `Shot ${id}'s text ended before the cut and is now hidden.`,
   glitch: (id) => `Shot ${id} lost a glitch that fell before the cut.`,
+  cue: (id) => `A sound cue placed at shot ${id} could not keep its time, so it now starts with the shot.`,
 });
 const FilmCreditsEditor = lazyWithReload(() => import('./FilmCreditsEditor.jsx'));
 
@@ -745,23 +747,24 @@ export default function FilmWorkspace({
     soundtrack.clearOverrun(sceneId);
   };
 
-  // Moving the start of shot `laterId` from `from` to `to` keeps both pictures in place in film time. Returns the
-  // `settings` of the script edit (undo/useFilmBodyEdits.js). The last shot's end has no shot after it.
-  function rollCut(from, to, laterId) {
-    if (!laterId || !finishing.available) return undefined;
-    const shots = filmScript(from).scenes;
-    const index = shots.findIndex((item) => item.sceneId === laterId);
-    const startOf = filmScript(to).scenes[index].startSec;
-    const side = (item) => {
-      const take = filmDefaultTake(item);
-      return { shotId: item.sceneId, video: Boolean(take?.video), takeSec: takeSeconds?.get(take?.filename) };
+  // `from` and `to` are the script around an edit that only moves cuts. The pictures, text, glitches and cues of the shots
+  // beside them stay where they are in film time. Returns the `settings` of the script edit (undo/useFilmBodyEdits.js).
+  function rollCuts(from, to) {
+    if (!finishing.available) return undefined;
+    const { scenes } = filmScript(to);
+    const side = (shotId) => {
+      const take = filmDefaultTake(scenes.find((item) => item.sceneId === shotId));
+      return { shotId, video: Boolean(take?.video), takeSec: takeSeconds?.get(take?.filename) };
     };
-    const { changes, lost } = finishing.rollShotStart(laterId, Math.round((startOf - shots[index].startSec) * 1000) / 1000, {
-      ...side(shots[index]), previous: side(shots[index - 1]),
-    });
+    const cuts = movedCuts(filmScript(from).scenes, scenes).map(({ shotId, delta, previousId }) => ({ ...side(shotId), delta, previous: side(previousId) }));
+    // The end of the film has no shot after it.
+    if (!cuts.length) return undefined;
+    const shots = finishing.rollCuts(cuts);
+    const sound = soundtrack.rollCuts?.(cuts, scenes);
     // Moving the cut back does not restore these, so say what happened.
-    if (lost.length) toast.warning(`${lost.map(({ shotId, kind }) => ROLL_LOSSES[kind](shotId)).join(' ')} Undo brings it back.`);
-    return { finishing: changes };
+    const lost = new Set([...shots.lost, ...(sound?.lost ?? [])].map(({ shotId, kind }) => ROLL_LOSSES[kind](shotId)));
+    if (lost.size) toast.warning(`${[...lost].join(' ')} Undo brings it back.`);
+    return { finishing: shots.changes, soundtrack: sound?.changes, cuts };
   }
   // A moved cut is a script edit that saves itself; a provisional shot or an out-of-range length cannot be edited this way.
   const moveCut = (sceneId, edge, t) => {
@@ -780,9 +783,7 @@ export default function FilmWorkspace({
       );
       return;
     }
-    const scenes = filmScript(next).scenes;
-    const laterId = edge === 'start' ? sceneId : scenes[scenes.findIndex((item) => item.sceneId === sceneId) + 1]?.sceneId;
-    onReplaceBody(next, 'Move cut', { save: true, settings: rollCut(bodyRef.current, next, laterId) });
+    onReplaceBody(next, 'Move cut', { save: true, settings: rollCuts(bodyRef.current, next) });
   };
   const splitShot = (sceneId, atSec) => {
     const before = filmScript(bodyRef.current).scenes.find((item) => item.sceneId === sceneId);
@@ -1024,7 +1025,7 @@ export default function FilmWorkspace({
     saving: Boolean(saving || autosaving || activeDraftTextPending), draftKey: `${workId ?? ''}:${activeDraftId ?? ''}`,
     preview: playback.preview,
     onReplaceBody: (next, label, options) => onReplaceBody(next, label, { ...options, announce: !reviewing }),
-    onRollCut: rollCut,
+    onRollCut: rollCuts,
     onPromoteShot: canPromote ? promoteShot : null, onOpenScript: openShotInScript });
   const startFromPreviousBlock = useMemo(() => {
     const at = filmProject.scenes.findIndex((scene) => scene.sceneId === shot?.sceneId);

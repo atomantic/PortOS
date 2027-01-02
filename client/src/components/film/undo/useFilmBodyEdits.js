@@ -3,6 +3,8 @@
 //
 // An edit can change saved settings with the text. It passes them as `settings`, and its Undo and Redo change both:
 // `{ finishing, soundtrack }` are the fields it changed (settingChanges.js), and `blocking` is a split (blockingSplits.js).
+// `cuts` are the cuts it moved (server/lib/film/retime/rolledCutPatch.js): a setting of their shots that changed since has to
+// keep its place in film time as well when they move back.
 //
 // A change of a look, crop, speed, transition, effect or text has no script text. Its entry is `{ visit, settings }`, in
 // the same list and in the order the director made the changes, so Undo always reverses the last one. Such an entry does
@@ -15,8 +17,9 @@ import { showBoardUndoToast } from '../../ui/BoardUndoToast.jsx';
 import useBoardUndoShortcut from '../../../hooks/useBoardUndoShortcut.js';
 import useUndoStack from '../../../hooks/useUndoStack.js';
 import useUnsavedSettings from './useUnsavedSettings.js';
-import { joinChanges } from './settingChanges.js';
+import { joinChanges, swapChanges } from './settingChanges.js';
 import { settingLabel } from './settingLabels.js';
+import { filmScript } from '../../../lib/filmScript.js';
 
 // Steps of the same settings closer together than this are one: arrow keys on a slider, clicks on the speed buttons.
 const JOIN_MS = 1000;
@@ -47,11 +50,18 @@ export default function useFilmBodyEdits({ draft, workId, activeDraftVersionId, 
     }
   }, [body, savedBody, saving, switchingDraft, saveQuietly]);
 
-  // The settings that save at once. Blocking follows the saved script instead (useUnsavedSettings.js).
-  const applySettings = (settings, redo) => {
+  // The settings that save at once, for the step that leads to the script `text`. Blocking follows the saved script instead
+  // (useUnsavedSettings.js). A setting changed since a cut moved can lose its exact place when the cut moves back, so the
+  // step keeps what it changed as `last`, and the next one starts from that.
+  const applySettings = (settings, redo, text) => {
     const direction = redo ? 'redo' : 'undo';
-    if (settings.finishing) finishing.restoreFields(settings.finishing, direction);
-    if (settings.soundtrack) soundtrack.restoreFields(settings.soundtrack, direction);
+    const { cuts, last } = settings;
+    const step = (slot) => ({ cuts, scenes: filmScript(text).scenes, last: last?.[slot] });
+    const made = {
+      finishing: settings.finishing && finishing.restoreFields(settings.finishing, direction, undefined, step('finishing')),
+      soundtrack: settings.soundtrack && soundtrack.restoreFields(settings.soundtrack, direction, step('soundtrack')),
+    };
+    if (cuts) settings.last = redo ? made : { finishing: swapChanges(made.finishing), soundtrack: swapChanges(made.soundtrack) };
   };
   const { track, revert: revertUnsavedSettings, separate, whenStored: settingsStored } = useUnsavedSettings({
     draft, workId, activeDraftVersionId, autosaving, finishing, soundtrack, previz,
@@ -98,8 +108,8 @@ export default function useFilmBodyEdits({ draft, workId, activeDraftVersionId, 
         return;
       }
       if (settings) {
-        applySettings(settings, redo);
-        if (before !== bodyRef.current) track(settings, redo, before);
+        applySettings(settings, redo, before);
+        if (before !== bodyRef.current) track(settings, redo, before, bodyRef.current);
       }
       if (!waits) savesItself(before);
       replaceBodyRaw(before);
@@ -122,7 +132,7 @@ export default function useFilmBodyEdits({ draft, workId, activeDraftVersionId, 
   const recordEdit = useCallback((next, label, announce, saves, settings) => {
     // An edit that changes nothing is not undoable, and leaves what can be redone.
     if (next === bodyRef.current && !settings) return;
-    if (settings && next !== bodyRef.current) track(settings, true, next);
+    if (settings && next !== bodyRef.current) track(settings, true, next, bodyRef.current);
     const id = record(label, { before: bodyRef.current, after: next, saves, settings });
     if (announce) showBoardUndoToast(label, async () => {
       if (undo(id)) return true;

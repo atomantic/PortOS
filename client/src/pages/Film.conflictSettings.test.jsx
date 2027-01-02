@@ -314,6 +314,47 @@ describe('Film shot settings after the script changed elsewhere (#28448)', () =>
     });
   });
 
+  // `cabin` starts at film second 4, and at 3 once the cut before it moved.
+  describe('with a cue on the later shot of a waiting cut move (#28563)', () => {
+    const cue = { id: 'bell', role: 'effects', filename: 'bell.wav', label: 'Bell', offsetSec: 0.5, gain: 1, muted: false, anchorShotId: 'cabin', anchorAtSec: 4 };
+    const place = (id) => version(id).soundtrack.tracks.map(({ anchorShotId, offsetSec, anchorAtSec }) => [anchorShotId, offsetSec, anchorAtSec]);
+    // Film 4.5 s is nudged to 3.25 s, before the start `cabin` has in the saved script, and another cue is placed at 5 s.
+    const openNudged = async () => {
+      await openWaiting([(props) => props.onMoveCut('pier', 'end', 3)], { tracks: [cue] });
+      expect(place('one')).toEqual([['cabin', 1.5, 3]]);
+      const [moved] = version('one').soundtrack.tracks;
+      version('one').soundtrack = { revision: nextRevision(), tracks: [{ ...moved, offsetSec: 0.25 }, { ...moved, id: 'gull', offsetSec: 2 }] };
+      await pushWorkChanged({ draftId: 'one', part: 'soundtrack' });
+      await settleFilm();
+      await changeElsewhere();
+    };
+    const back = [['pier', 3.25, 0], ['cabin', 1, 4]];
+
+    it.each([['Discard', discard], ['Reload', reload]])('%s leaves the cues at their film seconds', async (_name, choice) => {
+      await openNudged();
+      await choice();
+      await waitFor(() => expect(place('one')).toEqual(back));
+    });
+
+    it('Keep both leaves the cues at their film seconds in both versions', async () => {
+      await openNudged();
+      await keepBoth();
+      await waitFor(() => expect(place('one')).toEqual(back));
+      await settled();
+      expect(place('two')).toEqual([['cabin', 0.25, 3], ['cabin', 2, 3]]);
+    });
+
+    it('Keep both leaves a cue that another tab placed in the version it made', async () => {
+      const copiedThere = () => { copyVersion(); version('two').soundtrack.tracks.push({ ...cue, id: 'horn', offsetSec: 2 }); };
+      await openWaiting([(props) => props.onMoveCut('pier', 'end', 3)], { tracks: [cue], before: copiedThere });
+      await changeElsewhere();
+      await keepBoth();
+      await waitFor(() => expect(place('one')).toEqual([['cabin', 0.5, 4]]));
+      await settled();
+      expect(place('two')).toEqual([['cabin', 0.5, 4], ['cabin', 2, 4]]);
+    });
+  });
+
   describe('with a track that follows shots', () => {
     const followShots = { pieces: [{ shotId: 'pier', inSec: 0, durationSec: 4, clipStartSec: 0 }] };
     const tracks = [{ role: 'effects', filename: 'sea.wav', label: 'Sea', offsetSec: 0, gain: 1, muted: false, followShots }];

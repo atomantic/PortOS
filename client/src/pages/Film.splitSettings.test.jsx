@@ -8,7 +8,7 @@ import { getWritersRoomWork, saveWritersRoomDraft, snapshotWritersRoomDraft } fr
 import { buildFilmFollowShots, saveWritersRoomFinishing, saveWritersRoomPreviz, saveWritersRoomSoundtrack } from '../services/apiFilm.js';
 import { getVideoHistoryByIds } from '../services/apiImageVideo.js';
 import { checkCoveragePlan, previewCoveragePlan } from '../services/apiPlanCoverage.js';
-import { filmScript, stableFilmShotIds } from '../lib/filmScript.js';
+import { filmScript, resolveSoundtrackCues, stableFilmShotIds } from '../lib/filmScript.js';
 import { planCoverage } from '../../../server/lib/video/coveragePlan.js';
 import { splitFilmPrevizShot } from '../../../server/lib/film/filmPreviz.js';
 import toast from '../components/ui/Toast';
@@ -604,6 +604,73 @@ describe('Film cut move and its settings (#28326)', () => {
     await moveCut(t);
     await settled();
     expect(toast.warning).toHaveBeenCalledExactlyOnceWith(`${message} Undo brings it back.`);
+  });
+
+  describe('with a sound cue placed at the later shot (#28563)', () => {
+    // Shot `cabin` starts at 4 s, so the bell is heard at 4.5 s.
+    const bell = { id: 'bell', role: 'effects', filename: 'bell.wav', label: 'Bell', offsetSec: 0.5, gain: 1, muted: false, anchorShotId: 'cabin', anchorAtSec: 4 };
+    const placed = (anchorShotId, offsetSec, anchorAtSec) => ({ ...bell, anchorShotId, offsetSec, anchorAtSec });
+    const heard = () => resolveSoundtrackCues(filmScript(stored.body), stored.soundtrack.tracks).map((track) => track.startSec);
+    const changeSound = async (edit) => {
+      stored.soundtrack = { revision: 'by-hand', tracks: edit(stored.soundtrack.tracks) };
+      await pushWorkChanged({ draftId: 'one', part: 'soundtrack' });
+      await settled();
+    };
+    const nudge = (offsetSec) => changeSound((tracks) => tracks.map((track) => ({ ...track, offsetSec })));
+    const moveTo = async (t) => {
+      await moveCut(t);
+      await waitFor(() => expect(stored.body).toContain(`[[SHOT pier ${t}s`));
+      await settled();
+    };
+    const undone = async () => { await undo(); await waitFor(() => expect(stored.body).toBe(SCRIPT)); await settled(); };
+    const redone = async (t) => { await redo(); await waitFor(() => expect(stored.body).toContain(`[[SHOT pier ${t}s`)); await settled(); };
+
+    it.each([
+      ['earlier', 3, placed('cabin', 1.5, 3)],
+      ['later, past the cue', 5, placed('pier', 4.5, 0)],
+    ])('keeps its film second when the cut moves %s, through Undo and Redo', async (_name, t, moved) => {
+      await openShot({ shots: { cabin: LATER }, tracks: [bell] });
+      await moveTo(t);
+      expect(stored.soundtrack.tracks).toEqual([moved]);
+      await undone();
+      expect(stored.soundtrack.tracks).toEqual([bell]);
+      await redone(t);
+      expect(stored.soundtrack.tracks).toEqual([moved]);
+      expect(toast.warning).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['in the later shot', 3, 2.5, placed('cabin', 1.5, 4)],
+      // The later shot starts at 4 s again, so the shot before it holds a cue at 3.25 s.
+      ['before the start that Undo gives the later shot', 3, 0.25, placed('pier', 3.25, 0)],
+      ['in the shot that took it over', 5, 5.5, placed('cabin', 1.5, 4)],
+      ['early in the shot that took it over', 5, 2, placed('pier', 2, 0)],
+    ])('keeps the film second it was nudged to %s, and Redo gives the same sound back', async (_name, t, offsetSec, after) => {
+      await openShot({ tracks: [bell] });
+      await moveTo(t);
+      await nudge(offsetSec);
+      const before = structuredClone(stored.soundtrack.tracks);
+      const at = heard();
+      await undone();
+      expect(stored.soundtrack.tracks).toEqual([after]);
+      expect(heard()).toEqual(at);
+      await redone(t);
+      expect(stored.soundtrack.tracks).toEqual(before);
+    });
+
+    it('keeps a cue added after the move at its film second, and one nudged between Undo and Redo', async () => {
+      await openShot({ tracks: [bell] });
+      await moveTo(3);
+      await changeSound((tracks) => [...tracks, { ...bell, id: 'gull', offsetSec: 2, anchorAtSec: 3 }]);
+      expect(heard()).toEqual([4.5, 5]);
+      await undone();
+      expect(heard()).toEqual([4.5, 5]);
+      await changeSound((tracks) => tracks.map((track) => (track.id === 'gull' ? { ...track, offsetSec: 2.2 } : track)));
+      await redone(3);
+      expect(heard()).toEqual([4.5, 6.2]);
+      await undone();
+      expect(heard()).toEqual([4.5, 6.2]);
+    });
   });
 
   it('starts a held clip early enough to leave a frame to hold', async () => {

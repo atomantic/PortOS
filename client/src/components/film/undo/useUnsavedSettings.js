@@ -34,12 +34,13 @@ function takeBack(entries, { edits, added }, slot, own = entries) {
   let next = entries;
   let mine = own;
   const dropped = new Set(slot === 'finishing' ? added : []);
-  for (const { settings, redo } of edits) {
+  for (const { settings, redo, from } of edits) {
     const changes = settings[slot] ?? {};
     const direction = redo ? 'undo' : 'redo';
-    if (hasEdit(next, mine, changes, direction)) next = RESTORE[slot](next, changes, direction);
+    const step = { cuts: settings.cuts, scenes: filmScript(from).scenes, last: settings.last?.[slot] };
+    if (hasEdit(next, mine, changes, direction)) next = RESTORE[slot](next, changes, direction, { ...step, own: mine });
     else for (const id of Object.keys(changes)) dropped.delete(id);
-    mine = RESTORE[slot](mine, changes, direction);
+    mine = RESTORE[slot](mine, changes, direction, step);
   }
   return withoutShots(next, dropped);
 }
@@ -54,8 +55,8 @@ function asAccepted(next, stored, ids) {
 }
 
 /**
- * `track(settings, redo, text)` notes that an edit was made or made again (`redo`), or undone, and left the script as
- * `text`. `finishing` and `soundtrack` are the page's slots, which edit any version of the work through `versions`.
+ * `track(settings, redo, text, from)` notes that an edit was made or made again (`redo`), or undone, and took the script
+ * from `from` to `text`. `finishing` and `soundtrack` are the page's slots, which edit any version of the work through `versions`.
  */
 export default function useUnsavedSettings({ draft, workId, activeDraftVersionId, autosaving, finishing, soundtrack, previz }) {
   const { body, savedBody, saving, switchingDraft, bodyRef, savedBodyRef } = draft;
@@ -163,7 +164,7 @@ export default function useUnsavedSettings({ draft, workId, activeDraftVersionId
   }, [body, savedBody, saving, switchingDraft, autosaving]);
 
   return {
-    track: useCallback((settings, redo, text) => { unsaved.current.push({ settings, redo, text }); }, []),
+    track: useCallback((settings, redo, text, from) => { unsaved.current.push({ settings, redo, text, from }); }, []),
     whenStored: () => whenStored(SLOTS),
     /**
      * For dropping the unsaved script: takes back every change that the script of `saved` does not have. `saved` is the work

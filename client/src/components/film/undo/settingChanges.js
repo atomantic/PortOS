@@ -30,6 +30,9 @@ export function joinChanges(first = {}, second = {}) {
   return joined;
 }
 
+/** `changes` of a step that took an edit back, as the edit would make them again. */
+export const swapChanges = (changes = {}) => Object.fromEntries(Object.entries(changes).map(([id, { before, after }]) => [id, { before: after, after: before }]));
+
 /**
  * Whether `entries` are a copy of `own` that has the edit `changes`: each of its fields is as the edit left it, or as
  * `own` has it now. One field alone proves nothing, as a field that the edit cleared can have been cleared by hand.
