@@ -699,6 +699,40 @@ describe('publish drafts (#9282)', () => {
     await expect(preparePublishDraft(id, 'stackerNews', {}, deps)).resolves.toMatchObject({ target: 'stackerNews' });
   });
 
+  it('preserves a reserved native draft separately from a possible video upload across retries', async () => {
+    const { id } = await projects.createProject({ name: 'Synthetic release' });
+    const filename = 'substack-partial-test.mp4';
+    await projects.mutateProjectRecord(id, current => ({ project: { ...current, publishKit: {
+      master: { filename, renderHistoryId: current.renderHistoryId }, copy: { substack: { title: 'Release', body: 'Body' } },
+    } } }));
+    await mkdir(PATHS.videos, { recursive: true });
+    await writeFile(join(PATHS.videos, filename), 'synthetic fixture');
+    const { connect, pages } = fakeBrowser();
+    const partial = uploaded => Object.assign(new Error('Native draft interrupted'), {
+      status: 409, code: 'PUBLISH_PARTIAL_FILL', context: { uploaded },
+    });
+    const prepare = vi.fn().mockRejectedValueOnce(partial(false)).mockRejectedValueOnce(partial(true)).mockRejectedValueOnce(partial(false));
+    const deps = { connect, adapters: { substack: adapter({ label: 'Substack', prepare }) }, platforms: { substack: { enabled: true, account: 'example' } } };
+    await expect(preparePublishDraft(id, 'substack', {}, deps)).rejects.toMatchObject({ context: { uploaded: false } });
+    expect(pages[0].closed).toBe(false);
+    await expect(preparePublishDraft(id, 'substack', {}, deps)).rejects.toMatchObject({
+      code: 'PUBLISH_PARTIAL_FILL', context: { uploaded: false, retry: true }, message: expect.stringContaining('No video upload was started'),
+    });
+    expect(prepare).toHaveBeenCalledTimes(1);
+    expect(pages).toHaveLength(1);
+    await expect(preparePublishDraft(id, 'substack', { uploadAgain: true }, deps)).rejects.toMatchObject({ context: { uploaded: true } });
+    await expect(preparePublishDraft(id, 'substack', { uploadAgain: true }, deps)).rejects.toMatchObject({
+      context: { uploaded: true }, message: expect.stringContaining('An earlier attempt'),
+    });
+    await expect(preparePublishDraft(id, 'substack', {}, deps)).rejects.toMatchObject({
+      context: { uploaded: true, retry: true }, message: expect.stringContaining('A video upload may already have started'),
+    });
+    expect(prepare).toHaveBeenCalledTimes(3);
+    expect(pages).toHaveLength(3);
+    prepare.mockResolvedValueOnce({ title: 'Release' });
+    await expect(preparePublishDraft(id, 'substack', { uploadAgain: true }, deps)).resolves.toMatchObject({ target: 'substack' });
+  });
+
   it('refuses an already queued second fill after the first leaves an ambiguous upload', async () => {
     const id = await readyProject();
     const { connect, pages } = fakeBrowser();

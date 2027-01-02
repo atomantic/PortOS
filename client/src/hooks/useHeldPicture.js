@@ -1,0 +1,101 @@
+/**
+ * Keep the outgoing shot's last picture through a cut, for the preview effects that still show it afterwards: wipes and Film's dissolves.
+ *
+ * The cut stays where it is: from it on, the figure already shows the incoming shot. The held picture is the
+ * figure's own frame just before the cut, or the outgoing shot's poster when playback jumped straight in.
+ */
+
+import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { drawFigurePicture, drawFitted } from '../components/musicVideo/animaticPicture.js';
+import { pictureCropStyle } from '../lib/videoFrame.js';
+
+// The canvas paints at most this wide, as the glitch overlay does.
+const MAX_CANVAS_PX = 960;
+// How close to a cut (in frames) the outgoing picture is held.
+const HOLD_FRAMES = 3;
+
+const cutAhead = (cuts, frame) => cuts.find((cut) => frame < cut.cutFrame && frame >= cut.cutFrame - HOLD_FRAMES) || null;
+
+/** The pixel size an overlay canvas paints at, or null while it has no box. */
+export function overlaySize(canvas) {
+  const box = canvas.getBoundingClientRect();
+  if (!box.width || !box.height) return null;
+  const width = Math.min(MAX_CANVAS_PX, Math.round(box.width * (window.devicePixelRatio || 1)));
+  return { width, height: Math.round(width * box.height / box.width) };
+}
+
+/** `canvas` at that size, and its 2D context. */
+export function sizeCanvas(canvas, { width, height }) {
+  if (canvas.width !== width) canvas.width = width;
+  if (canvas.height !== height) canvas.height = height;
+  return canvas.getContext('2d');
+}
+
+/**
+ * `cuts` are `{ cutFrame, fromSceneId }` in order. Call `hold(frame, size)` on every painted frame: near a cut it
+ * copies what the figure shows. `heldPicture(cut, size)` is that copy as a canvas, or null while nothing has loaded.
+ * `stills` are the outgoing pictures it falls back to, loaded ahead.
+ */
+export default function useHeldPicture({ scenes, cuts, posters, figureRef }) {
+  const heldRef = useRef({ key: null, canvas: null });
+  const stills = useMemo(() => {
+    const byId = new Map((scenes || []).map((scene) => [scene.sceneId, scene]));
+    const map = new Map();
+    for (const cut of cuts) {
+      const scene = byId.get(cut.fromSceneId);
+      const src = posters?.get?.(cut.fromSceneId) || (scene?.referenceImageId ? `/data/images/${scene.referenceImageId}` : null);
+      if (!src || typeof Image === 'undefined') continue;
+      const img = new Image();
+      img.src = src;
+      const mirror = scene?.mirror === true;
+      const style = pictureCropStyle(scene?.crop, mirror) ?? { objectFit: 'contain' };
+      map.set(cut.fromSceneId, { img, mirror, style });
+    }
+    return map;
+  }, [scenes, cuts, posters]);
+
+  const keyOf = useCallback((cut, { width, height }) => {
+    const still = stills.get(cut.fromSceneId);
+    return `${cut.cutFrame}:${width}x${height}:${still?.img.src ?? ''}:${still?.mirror}:${still?.style.objectPosition}`;
+  }, [stills]);
+
+  // Draw `picture` on black, as the render letterboxes it. False keeps nothing.
+  const draw = useCallback((key, size, picture) => {
+    const held = heldRef.current;
+    held.canvas ||= document.createElement('canvas');
+    const ctx = sizeCanvas(held.canvas, size);
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, size.width, size.height);
+    held.key = picture(ctx) === false ? null : key;
+  }, []);
+
+  const hold = useCallback((frame, size) => {
+    const ahead = cutAhead(cuts, frame);
+    if (ahead) draw(keyOf(ahead, size), size, (ctx) => drawFigurePicture(ctx, figureRef.current, size.width, size.height));
+  }, [cuts, draw, keyOf, figureRef]);
+
+  const heldPicture = useCallback((cut, size) => {
+    const key = keyOf(cut, size);
+    if (heldRef.current.key !== key) {
+      const { img, mirror, style } = stills.get(cut.fromSceneId) || {};
+      if (!img?.complete || !img.naturalWidth) return null;
+      draw(key, size, (ctx) => drawFitted(ctx, img, size.width, size.height, style, mirror));
+    }
+    return heldRef.current.canvas;
+  }, [stills, draw, keyOf]);
+
+  return { stills, hold, heldPicture };
+}
+
+/** Paint again when one of `stills` loads after a paused seek has settled. */
+export function useLateStillPaint(stills, paint, { clock = null, audioRef = null, time }) {
+  useEffect(() => {
+    const repaint = () => {
+      const audio = audioRef?.current;
+      if (clock?.playing || audio?.paused === false) return;
+      paint(clock?.read().t ?? audio?.currentTime ?? time);
+    };
+    for (const { img } of stills.values()) img.onload = repaint;
+    return () => { for (const { img } of stills.values()) img.onload = null; };
+  }, [stills, paint, clock, audioRef, time]);
+}

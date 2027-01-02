@@ -11,7 +11,6 @@ import { clamp } from './formatters';
 import { fitFadePatch, historySourceDuration, playedDuration, segmentDuration, timelineFps } from './videoTimelineModel.js';
 import { MAX_STILL_SEC } from '../../../server/lib/video/videoTimelineConstraints.js';
 import { minTrimSec, timelineFrameBoundaries } from '../../../server/lib/video/videoTimelineSourceSpans.js';
-import { dissolveHasFootage } from '../../../server/lib/video/videoTimelineCutFrames.js';
 import { clipSpeedRate } from '../../../server/lib/musicVideo/musicVideoLayers.js';
 import { blenderCutEffects, sceneCutEffect } from '../../../server/lib/musicVideo/musicVideoCutEffects.js';
 import { sceneWipeCuts } from '../../../server/lib/musicVideo/musicVideoTransitions.js';
@@ -39,7 +38,7 @@ export const cutEditBasis = (segments, metaFor) => JSON.stringify([
 ]);
 
 /** The cut effects each boundary renders, in frames: `[{ dissolve, fade, wipe }]` by the outgoing segment. */
-function renderedCutEffects(segments, fps, metaFor) {
+function renderedCutEffects(segments, fps) {
   const bounds = timelineFrameBoundaries(segments.map(segmentDuration), fps);
   const shots = segments.map((segment, index) => ({ segment, startFrame: bounds[index], endFrame: bounds[index + 1] }));
   const rendered = segments.map(() => ({ dissolve: 0, fade: 0, wipe: 0 }));
@@ -47,11 +46,8 @@ function renderedCutEffects(segments, fps, metaFor) {
     { id, startFrame, endFrame, cutEffect: sceneCutEffect(segment) }
   )), { fps });
   for (const blend of blends) {
-    const { index } = blend;
-    if (blend.style === 'fade-black') rendered[index].fade = blend.outFrames + blend.inFrames;
-    if (blend.style !== 'dissolve' || index === segments.length - 1) continue;
-    const outgoing = { ...segments[index], sourceSec: sourceSecOf(segments[index], metaFor) };
-    if (dissolveHasFootage(outgoing, segments[index + 1], blend, fps)) rendered[index].dissolve = blend.beforeFrames + blend.afterFrames;
+    if (blend.style === 'fade-black') rendered[blend.index].fade = blend.outFrames + blend.inFrames;
+    if (blend.style === 'dissolve') rendered[blend.index].dissolve = blend.beforeFrames + blend.afterFrames;
   }
   const scenes = shots.map(({ segment, startFrame, endFrame }, index) => {
     const { cutEffect, transitionOut, wipeIn, wipeOut } = segment;
@@ -63,15 +59,14 @@ function renderedCutEffects(segments, fps, metaFor) {
 
 const CUT_EFFECT_NAMES = { dissolve: 'dissolve', fade: 'fade through black', wipe: 'wipe' };
 
-/** Why an edit cannot keep a cut effect the render now draws, or null. */
-function lostCutEffect(before, after, fps, metaFor) {
-  const now = renderedCutEffects(before, fps, metaFor);
-  const next = renderedCutEffects(after, fps, metaFor);
+/** Why a roll cannot keep a cut effect the render now draws, or null. */
+function lostCutEffect(before, after, fps) {
+  const now = renderedCutEffects(before, fps);
+  const next = renderedCutEffects(after, fps);
   for (let index = 0; index < now.length; index++) {
     for (const kind of Object.keys(CUT_EFFECT_NAMES)) {
       if (next[index][kind] < now[index][kind]) {
-        const need = kind === 'dissolve' ? 'spare footage past both trims' : 'longer clips around it';
-        return `This would drop or shorten the ${CUT_EFFECT_NAMES[kind]} between clips ${index + 1} and ${index + 2}, which needs ${need}.`;
+        return `This would drop or shorten the ${CUT_EFFECT_NAMES[kind]} between clips ${index + 1} and ${index + 2}, which needs longer clips around it.`;
       }
     }
   }
@@ -102,9 +97,7 @@ function planSlip({ segments, index, delta, fps, metaFor, isMissing }) {
   }
   const shift = ((segment.reverse ? -1 : 1) * delta) / fps;
   const clip = { ...segment, inSec: inSource(segment.inSec + shift, sourceSec), outSec: inSource(segment.outSec + shift, sourceSec) };
-  const next = segments.with(index, clip);
-  const refusal = delta ? lostCutEffect(segments, next, fps, metaFor) : null;
-  return { ...range, delta, refusal, changes: { [index]: clip }, notes: [] };
+  return { ...range, delta, refusal: null, changes: { [index]: clip }, notes: [] };
 }
 
 /** How far one side of a cut can grow or shrink, in timeline seconds. */
@@ -238,7 +231,7 @@ function planRoll({ segments, index, delta, fps, metaFor, isMissing }) {
   const notes = [...hiddenOnFirst(first, segmentDuration(first), segmentDuration(newFirst)), ...retimed.notes];
   if (fadesChanged(grown, newFirst)) notes.push("The first clip's fades are shortened to fit.");
   if (fadesChanged(retimed.segment, newSecond)) notes.push("The second clip's fades are shortened to fit.");
-  const refusal = lostCutEffect(segments, next, fps, metaFor);
+  const refusal = lostCutEffect(segments, next, fps);
   return {
     ...range, delta: effective, limitedBy, refusal,
     changes: { [index]: newFirst, [index + 1]: newSecond }, notes,

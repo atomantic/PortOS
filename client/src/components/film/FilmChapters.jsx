@@ -24,7 +24,7 @@ import FilmRenderCleanup from './FilmRenderCleanup.jsx';
 
 // The server lists a cut's saved identity; the create response is the whole project, so reduce it to the same row.
 const cutRow = project => ({
-  managed: project.source?.managed, independent: project.source?.independent,
+  managed: project.source?.managed, independent: project.source?.independent, copy: project.source?.copy,
   projectId: project.id, name: project.name, chapterId: project.source?.chapterId ?? null,
   draftId: project.source?.draftId, contentHash: project.source?.contentHash,
   ...(project.source?.soundtrackRevision !== undefined ? { soundtrackRevision: project.source.soundtrackRevision } : {}),
@@ -269,7 +269,7 @@ export default function FilmChapters({ visible = true, workId, workTitle, body, 
           )}
         </span>
         <span className="flex flex-wrap items-center gap-1">
-          {stale && !item.managed && <button type="button" className="port-studio-btn" disabled={cutBlocked} aria-label={`Update ${item.name}`} onClick={() => updateCut(item)}>Update cut</button>}
+          {stale && !item.managed && !item.copy && <button type="button" className="port-studio-btn" disabled={cutBlocked} aria-label={`Update ${item.name}`} onClick={() => updateCut(item)}>Update cut</button>}
           {item !== current && <Link className="port-studio-btn" aria-label={`Open separate timeline for ${item.name}`} to={`/media/timeline/${encodeURIComponent(item.projectId)}`}>Open separate timeline</Link>}
           {item.lastRender && <Link className="port-studio-btn" aria-label={`Open ${older ? 'older render' : 'render'} of ${item.name}`} title={older ? 'The edit changed since this was rendered.' : undefined} to={item.lastRender.historyId ? `/media/history?preview=${encodeURIComponent(`video:${item.lastRender.historyId}`)}` : `/media/history?kind=video&q=${encodeURIComponent(`Timeline: ${item.name}`)}`}>{older ? 'Open older render' : 'Open render'}</Link>}
           {!(item.managed && previous) && (!item.lastRender || item.lastRender.olderCut) && (

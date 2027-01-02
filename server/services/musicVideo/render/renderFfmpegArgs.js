@@ -307,6 +307,7 @@ function buildSectionGraph(plan, layout, grade) {
   // Cut transitions repaint a few frames around their cuts, under the typography, and add no time.
   const pieces = plan.map(({ c, startSec, endSec }) => ({
     sceneId: c.sceneId, startFrame: Math.round(startSec * fps), endFrame: Math.round(endSec * fps),
+    transitionInPlacement: c.transitionInPlacement, transitionOutPlacement: c.transitionOutPlacement,
     partner: !!c.intercutOf, transitionIn: c.transitionIn, transitionOut: c.transitionOut, wipeOut: c.wipeOut, effect: c.effect, effectAtSec: c.effectAtSec,
     shotGlitches: c.shotGlitches,
   }));

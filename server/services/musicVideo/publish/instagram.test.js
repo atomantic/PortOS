@@ -88,7 +88,7 @@ describe('Instagram adapter', () => {
     const page = fakePage();
     const summary = await instagramAdapter.prepare(page, payload);
     expect(page.log).toContainEqual(['toggle', 'Add AI label']);
-    expect(summary).toEqual({ caption: 'A new song', aiLabel: true });
+    expect(summary).toMatchObject({ caption: 'A new song', aiLabel: true, 'Facebook reel sharing': expect.stringContaining('Could not verify') });
     const kinds = page.log.map(([kind]) => kind);
     expect(kinds.indexOf('toggle')).toBeGreaterThan(kinds.indexOf('advanced'));
   });

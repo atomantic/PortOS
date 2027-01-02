@@ -4,7 +4,8 @@ import FilmRenderCleanup from '../components/film/FilmRenderCleanup.jsx';
 import useConfirmDelete from '../hooks/useConfirmDelete';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from '../lib/router/index.js';
-import { Plus, Film, Trash2, Clock, Settings as SettingsIcon } from '../components/icons';
+import { Plus, Film, Trash2, Clock, Copy, Settings as SettingsIcon } from '../components/icons';
+import TimelineDuplicate from '../components/media/TimelineDuplicate.jsx';
 import MediaSettingsDrawer from '../components/settings/MediaSettingsDrawer';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import ListLoadError from '../components/ui/ListLoadError';
@@ -64,6 +65,8 @@ function DeleteTimeline({ project, onDelete, onCancel }) {
   }, [project.id]);
   const rows = inventory?.rows ?? [];
   const removable = rows.filter(row => !row.reason);
+  // "Move to Film" owners use a reserved id namespace (server/lib/film/timelineImportIdentity.js).
+  const adopted = !!project.filmWorkId?.startsWith('wr-work-f11e-');
   return (
     <div className="basis-full min-w-0 space-y-2 text-xs">
       {!inventory && <p role="status">Checking exports…</p>}
@@ -75,9 +78,10 @@ function DeleteTimeline({ project, onDelete, onCancel }) {
             <ul className="max-h-48 overflow-y-auto">{rows.map(row => <li key={row.id} className="break-all">{row.filename} · {formatBytes(row.bytes)} · {row.reason || (keep ? 'Keep' : 'Trash')}</li>)}</ul>
           </details>
           {!!removable.length && <label className="flex gap-2"><input type="checkbox" checked={keep} onChange={event => setKeep(event.target.checked)} />Keep all exports</label>}
-          <p>Source footage and Film versions stay in your library.</p>
+          <p>{adopted ? 'Source footage stays in your library.' : 'Source footage and Film versions stay in your library.'}</p>
         </>
       )}
+      {adopted && <p>This also removes its Film from the Film library.</p>}
       <ConfirmButtonPair prompt="Delete project?" ariaLabel={`Delete project ${project.name}?`}
         confirmDisabled={!inventory?.preview} onConfirm={() => onDelete(keep ? undefined : inventory.preview)} onCancel={onCancel} className="flex-wrap" />
     </div>
@@ -234,14 +238,23 @@ export default function VideoTimeline() {
                     {isConfirming(project.id) ? (
                       <DeleteTimeline project={project} onDelete={preview => confirmDelete(() => handleDelete(project, preview))} onCancel={cancelDelete} />
                     ) : (
-                      <button
-                        type="button"
-                        onClick={() => requestDelete(project.id)}
-                        className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-port-text-muted hover:text-port-error transition-colors"
-                        title="Delete project" aria-label={`Delete project ${project.name}`}
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                      <div className="flex items-center">
+                        <TimelineDuplicate
+                          projectId={project.id}
+                          className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-port-text-muted hover:text-port-text transition-colors disabled:opacity-40"
+                          title="Duplicate project" aria-label={`Duplicate project ${project.name}`}
+                        >
+                          <Copy className="w-4 h-4" />
+                        </TimelineDuplicate>
+                        <button
+                          type="button"
+                          onClick={() => requestDelete(project.id)}
+                          className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-port-text-muted hover:text-port-error transition-colors"
+                          title="Delete project" aria-label={`Delete project ${project.name}`}
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
                     )}
                   </div>
                   {project.managed && !project.independent && project.filmChapterId === null && <FilmRenderCleanup projectId={project.id} />}

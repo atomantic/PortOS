@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation } from '../../lib/router/index.js';
-import { ArrowRight, ArrowUpRight, BookOpen, Clapperboard, Clock3, ExternalLink, Film, PencilLine } from '../icons';
+import { ArrowRight, ArrowUpRight, BookOpen, Clapperboard, Clock3, ExternalLink, Film, PencilLine, Trash2 } from '../icons';
+import InlineConfirmRow from '../ui/InlineConfirmRow.jsx';
+import toast from '../ui/Toast';
+import useConfirmDelete from '../../hooks/useConfirmDelete';
+import { useSocketEvent } from '../../hooks/useSocketEvent';
 import InfiniteScrollFooter from '../ui/InfiniteScrollFooter';
 import LibraryToolbar, { LIBRARY_SELECT_CLASS } from '../ui/LibraryToolbar.jsx';
 import ProjectCard from '../ui/ProjectCard.jsx';
@@ -12,7 +16,7 @@ import useWritingLibrary from '../../hooks/useWritingLibrary';
 import useCancelableDebounce from '../../hooks/useCancelableDebounce';
 import useUrlParams from '../../hooks/useUrlParams';
 import { useSocketResource } from '../../hooks/useSocketResource';
-import { getWritersRoomWork } from '../../services/apiWritersRoom';
+import { deleteWritersRoomWork, getWritersRoomWork } from '../../services/apiWritersRoom';
 import { filmScript, filmShotStatus } from '../../lib/filmScript.js';
 import { shotPicture } from './filmTakes.js';
 import { formatDateShort, formatDurationSec, plural, formatCount } from '../../lib/formatters';
@@ -109,8 +113,10 @@ function FeaturedFilm({ work, resume, search }) {
   </section>;
 }
 
-function FilmCard({ work, search, thread }) {
+function FilmCard({ work, search, thread, confirmingRemove, onRequestRemove, onCancelRemove, onRemove }) {
   const path = filmPath(work);
+  // An adopted Film whose timeline was deleted has nothing left to edit, only to remove.
+  const dead = !!work.timelineImport?.missing;
   const Icon = work.kind === 'screenplay' ? Film : BookOpen;
   const film = filmLibrarySummary(work.film);
   const state = libraryState(search);
@@ -118,7 +124,7 @@ function FilmCard({ work, search, thread }) {
   const meta = [
     film?.text,
     film && formatDurationSec(film.runtimeSec),
-    work.timelineImport ? 'Independent cut · Local only' : KIND_LABELS[work.kind],
+    dead ? 'Timeline deleted' : work.timelineImport ? 'Independent cut · Local only' : KIND_LABELS[work.kind],
     !work.timelineImport && plural(work.wordCount, 'word'),
     formatDateShort(work.updatedAt),
     plural(work.draftCount, 'version'),
@@ -140,9 +146,15 @@ function FilmCard({ work, search, thread }) {
       meta={meta}
       pill={<span className="film-status px-2 py-0.5" data-status={work.status}>{STATUS_LABELS[work.status] || 'Unspecified'}</span>}
       menu={[
-        work.timelineImport ? { id: 'cut', label: 'Edit cut', icon: PencilLine, to: cutPath(work), state } : { id: 'script', label: 'Edit script', icon: PencilLine, to: path + '/script', state },
+        dead ? { id: 'remove', label: 'Remove', icon: Trash2, tone: 'danger', onSelect: onRequestRemove }
+          : work.timelineImport ? { id: 'cut', label: 'Edit cut', icon: PencilLine, to: cutPath(work), state }
+            : { id: 'script', label: 'Edit script', icon: PencilLine, to: path + '/script', state },
         isHttpUrl(work.releaseUrl) && { id: 'watch', label: 'Watch', icon: ExternalLink, href: work.releaseUrl, external: true },
       ].filter(Boolean)}
+      confirm={dead && confirmingRemove ? (
+        <InlineConfirmRow variant="separator" question={`Remove "${work.title}"?`} confirmText="Remove"
+          onConfirm={onRemove} onCancel={onCancelRemove} autoFocus />
+      ) : null}
     >
       {work.scriptMatch || thread ? (
         <>
@@ -167,6 +179,13 @@ export default function FilmLibrary() {
   const [last] = useState(() => safeReadJsonStorage('film.lastShot'));
   const library = useWritingLibrary({ kind: kind || undefined, q: q || undefined, sort, status: STATUS_FILTERS[statusKey].status });
   const { index: threadIndex } = useOpenThreadIndex();
+  const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
+  // Renaming or deleting a timeline changes its adopted Film from another page.
+  useSocketEvent('writers-room:work-changed', payload => {
+    if (library.items.some(item => item.id === payload?.workId && item.timelineImport)) library.replaceFirst();
+  });
+  const removeFilm = id => confirmDelete(() => deleteWritersRoomWork(id, { silent: true })
+    .then(() => library.removeItem(id), error => toast.error(`Failed to remove: ${error.message}`)));
   // Back/forward or "Browse all writing" change the URL query without typing.
   useEffect(() => { setTerm(prev => (prev.trim() === q ? prev : q)); }, [q]);
   const changeTerm = value => { setTerm(value); schedule(() => updateParams({ q: value.trim() }, { replace: true }), 220); };
@@ -189,7 +208,8 @@ export default function FilmLibrary() {
     </LibraryToolbar>
     <h2 className="flex items-center gap-2 text-lg font-semibold">Projects {library.total != null && <span className="film-count">{formatCount(library.total)}</span>}</h2>
     {library.items.length > 0 && <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3" aria-label="Film projects">
-      {library.items.map(work => <li key={work.id} className="min-w-0"><FilmCard work={work} search={search} thread={threadForProject(threadIndex, 'film', work)} /></li>)}
+      {library.items.map(work => <li key={work.id} className="min-w-0"><FilmCard work={work} search={search} thread={threadForProject(threadIndex, 'film', work)}
+        confirmingRemove={isConfirming(work.id)} onRequestRemove={() => requestDelete(work.id)} onCancelRemove={cancelDelete} onRemove={() => removeFilm(work.id)} /></li>)}
     </ul>}
     {empty && <div className="film-panel py-10 text-center">
       <Clapperboard className="mx-auto mb-3 text-port-text-muted" size={32} />

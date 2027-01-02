@@ -4,7 +4,8 @@
  * Index semantics: an operation's `index` is the clip's place in the cut the proposal was made from (the base), never
  * its place after an earlier operation. The base clip's fingerprint must match too. A split clip has two parts, so
  * every later operation on it must say `part`: without it the target is ambiguous and the proposal is refused.
- * Each kind of edit may name a clip (or part) once, and a clip can be split once.
+ * Each kind of edit may name a clip (or part) once, and a clip can be split once. A removed clip (or part) leaves
+ * the lane only: its media file is untouched, no later operation may name it, and the cut keeps at least one clip.
  *
  * Edits go through the editor's own rules (videoTimelineEdits.js). Where the editor pulls a value back into range,
  * for example an Out point past the end of the source, a proposal is refused instead: the user must review exactly
@@ -87,17 +88,22 @@ function fades(segment, edit, { source }) {
 const EDITS = { trim, split, volume, fades };
 
 /**
- * `segments` with `operations` applied in order, as `{ items: [{ index, part, segment, moved }] }` in playing order,
- * or `{ refusal: { code, message } }` for the first operation that cannot be applied exactly as it is written.
+ * `segments` with `operations` applied in order, as `{ items: [{ index, part, segment, moved }], removed }`, `items`
+ * in playing order and `removed` the entries taken out, or `{ refusal: { code, message } }` for the first operation
+ * that cannot be applied exactly as it is written.
  * `metaFor(clipId)` gives a clip's Media History entry, or null.
  */
 export function applyTimelineOperations(segments, operations, metaFor) {
   const fingerprints = segments.map(timelineFingerprint);
   const used = new Set();
   let items = segments.map((segment, index) => ({ index, part: null, segment, moved: false }));
+  const removed = [];
 
   const find = ({ index, fingerprint, part }) => {
     if (fingerprints[index] !== fingerprint) return refuse('UNKNOWN_TARGET', 'is not a clip of this cut: its index and fingerprint do not match');
+    const gone = !items.some((item) => item.index === index)
+      || removed.some((item) => item.index === index && item.part === (part ?? null));
+    if (gone) return refuse('REMOVED_TARGET', 'was removed by an earlier edit');
     const at = items.findIndex((item) => item.index === index && item.part === (part ?? null));
     if (at >= 0) return { at };
     return part
@@ -112,11 +118,19 @@ export function applyTimelineOperations(segments, operations, metaFor) {
     const { op, index, part } = operation;
     const number = order + 1;
     const key = op === 'split' ? `split:${index}` : `${op}:${index}:${part ?? ''}`;
-    if (used.has(key)) return failed(number, op, operation, { code: 'DUPLICATE_OPERATION', message: 'already has an edit of this kind' });
+    // A second removal of one clip is refused by `find`, which says that it is gone.
+    if (op !== 'remove' && used.has(key)) return failed(number, op, operation, { code: 'DUPLICATE_OPERATION', message: 'already has an edit of this kind' });
     used.add(key);
     const target = find(operation);
     if (target.refusal) return failed(number, op, operation, target.refusal);
     const item = items[target.at];
+
+    if (op === 'remove') {
+      if (items.length === 1) return failed(number, op, operation, { code: 'EMPTY_CUT', message: 'is the last clip left, and a cut needs at least one' });
+      removed.push(item);
+      items = items.toSpliced(target.at, 1);
+      continue;
+    }
 
     if (op === 'move') {
       const anchor = operation.after && find(operation.after);
@@ -139,7 +153,7 @@ export function applyTimelineOperations(segments, operations, metaFor) {
   if (canonicalStringify(items.map((item) => item.segment)) === canonicalStringify(segments)) {
     return refuse('NO_CHANGE', 'The edits change nothing in this cut.');
   }
-  return { items };
+  return { items, removed };
 }
 
 const ENTRY_NAMES = { overlay: 'Overlay', audio: 'Audio track' };

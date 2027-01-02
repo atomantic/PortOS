@@ -1,6 +1,6 @@
 // Exercise real MP4 replacement in an isolated library.
 import { afterAll, expect, it, vi } from 'vitest';
-import { copyFile, mkdir, rm, utimes, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy, mockTestIdentity } from '../../lib/mockPathsDataRoot.js';
@@ -30,7 +30,7 @@ const { PATHS } = await import('../../lib/paths.js');
 const { renderFilm } = await import('./filmOutput.js');
 const { getRenderJobStatus, listProjects, deleteProject, keepProjectRender, updateProject, retireEarlierFilmRenders, retireFilmReleaseRenderStorage, renderProject } = await import('../videoTimeline/local.js');
 const { renderInventory, earlierExports } = await import('../videoTimeline/renderStorage.js');
-const { loadHistory } = await import('../videoGen/history.js');
+const { loadHistory, mutateVideoHistory } = await import('../videoGen/history.js');
 
 const setDraft = (duration, aspect = '16:9') => {
   body = `INT. ROOM\n[[SHOT a ${duration}s]]\n[[TAKE card.png]]\nWait.`;
@@ -88,6 +88,28 @@ const newSource = async () => {
   await writeFile(source, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64'));
   return source;
 };
+
+it.for([
+  ['dissolve', true],
+  ['fade-black', false],
+])('checking an unedited film whose MP4 an older version made, with a %s cut, renders it again: %s', async ([style, again], { skip }) => {
+  if (!await findFfmpeg() || !await findFfprobe()) skip();
+  const source = await newSource();
+  const input = setDraft(1);
+  body += '\n[[SHOT b 1s]]\n[[TAKE card.png]]\nWait again.';
+  input.contentHash = sha256Text(body);
+  Object.assign(work.drafts[0], { contentHash: input.contentHash, finishing: { ...work.drafts[0].finishing, shots: { a: { cutEffect: { style, enabled: true, overlapSec: 0.5 } } } } });
+  const check = () => renderFilm(`older-${style}`, input);
+  const older = (await check()).jobId;
+  await finish(older);
+  // The stamp of an export made before a dissolve could hold its picture.
+  const { size, mtimeMs } = await stat(source);
+  await mutateVideoHistory(rows => rows.map(row => (row.id === older ? { ...row, inputStamp: sha256Text(JSON.stringify([1, [[source, size, mtimeMs]]])) } : row)));
+  const checked = await check();
+  expect(Boolean(checked.jobId)).toBe(again);
+  if (again) await finish(checked.jobId);
+  expect((await check()).lastRender.historyId).toBe(again ? checked.jobId : older);
+}, 100000);
 
 it('keeps a verified latest master per measured native format and retires only old files with the reviewed preview', async ({ skip }) => {
   if (!await findFfmpeg() || !await findFfprobe()) skip();

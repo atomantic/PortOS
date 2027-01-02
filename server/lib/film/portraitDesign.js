@@ -18,13 +18,20 @@ const band = z.object({
 export const portraitPlanSchema = z.object({ top: band, bottom: band, rationale: z.string().max(1200) }).strict();
 const artFilename = z.string().max(255).regex(/^[a-zA-Z0-9][a-zA-Z0-9_. -]*\.png$/i).refine(s => !s.includes('..'));
 export const portraitArtworkSchema = z.object({ top: artFilename, bottom: artFilename }).strict();
+export const AUTHORED_PORTRAIT_PROFILES = Object.freeze(['portos-standard', 'h264-fast-crf17-6threads']);
+const importedVideoSchema = z.object({
+  videoHistoryId: z.string().regex(/^upload-[a-zA-Z0-9_-]{1,120}$/),
+  sha256: z.string().regex(/^[a-f0-9]{64}$/),
+  profile: z.enum(AUTHORED_PORTRAIT_PROFILES),
+}).strict();
 export const portraitDesignInputSchema = z.object({
   brief: z.string().trim().min(1).max(PORTRAIT_BRIEF_MAX),
   providerId: z.string().min(1).max(128).optional(),
   model: z.string().min(1).max(256).optional(),
   effort: z.string().max(40).optional(),
   artwork: portraitArtworkSchema.optional(),
-}).strict().refine(input => input.artwork ? !input.providerId && !input.model && !input.effort : Boolean(input.providerId && input.model), {
+  importedVideo: importedVideoSchema.optional(),
+}).strict().refine(input => input.artwork ? !input.providerId && !input.model && !input.effort : Boolean(input.providerId && input.model && !input.importedVideo), {
   message: 'Choose an exact provider and model, or two explicit reviewed artwork strips.'
 });
 

@@ -6,6 +6,7 @@ import { supportsImageReview } from '../../lib/providers/providerSelection.js';
 import ProviderModelSelector from '../ProviderModelSelector.jsx';
 import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import GalleryImagePicker from '../imageGen/GalleryImagePicker.jsx';
+import GalleryVideoPicker from '../videoGen/GalleryVideoPicker.jsx';
 import { attachReleaseNativeRender, getReleasePortraitDesign, startReleasePortraitDesign } from '../../services/apiImageVideo.js';
 
 const events = ['media-publish:portrait-design-changed'];
@@ -21,6 +22,10 @@ export default function ReleasePortraitDesign({ project, replaceProject }) {
   const [error, setError] = useState(null);
   const [artwork, setArtwork] = useState({ top: '', bottom: '' });
   const [artPicker, setArtPicker] = useState(null);
+  const [authoredPicker, setAuthoredPicker] = useState(false);
+  const [authored, setAuthored] = useState(null);
+  const [authoredSha, setAuthoredSha] = useState('');
+  const [authoredProfile, setAuthoredProfile] = useState('portos-standard');
   const eligible = Boolean(project.filmVersion?.canPublish && portraitGeometry(project.renderMedia || {}));
   const { data: status, error: readError, refetch } = useSocketResource(({ signal }) => getReleasePortraitDesign(project.id, { silent: true, signal }), {
     enabled: eligible, events, resourceKey: project.id, matchesEvent: payload => payload?.id === project.id,
@@ -74,7 +79,25 @@ export default function ReleasePortraitDesign({ project, replaceProject }) {
           <button type="button" className="port-btn port-btn-secondary" disabled={busy} onClick={() => setArtPicker(side)}>Choose {side} artwork</button><span>{artwork[side] || 'Not selected'}</span>
         </div>)}
         <button type="button" className="port-btn port-btn-secondary" disabled={busy || !inputValid || !artwork.top || !artwork.bottom} onClick={() => request({ artwork })}>Render reviewed artwork</button>
+        <details className="space-y-2 rounded border border-port-border p-2">
+          <summary className="cursor-pointer">Verify an already rendered portrait instead</summary>
+          <p className="text-xs text-port-text-muted">Choose the exact uploaded MP4 and its original file SHA-256, plus the approved artwork above. PortOS builds a disposable trusted replay and checks every decoded frame, source timing, and audio. It stores only the selected original bytes if all checks pass.</p>
+          <button type="button" className="port-btn port-btn-secondary" disabled={busy} onClick={() => setAuthoredPicker(true)}>Choose authored MP4</button>
+          <p className="text-xs break-all">{authored?.filename || 'No MP4 selected'}</p>
+          <label className="block text-xs">Original MP4 SHA-256
+            <input type="text" spellCheck={false} maxLength={64} className="w-full rounded border border-port-border bg-port-bg p-2 font-mono" value={authoredSha} onChange={event => setAuthoredSha(event.target.value)} disabled={busy} />
+          </label>
+          <label className="block text-xs">Trusted replay encoder
+            <select className="w-full rounded border border-port-border bg-port-bg p-2" value={authoredProfile} onChange={event => setAuthoredProfile(event.target.value)} disabled={busy}>
+              <option value="portos-standard">PortOS standard H.264</option>
+              <option value="h264-fast-crf17-6threads">H.264 fast · CRF 17 · six threads</option>
+            </select>
+          </label>
+          <button type="button" className="port-btn port-btn-secondary" disabled={busy || !inputValid || !artwork.top || !artwork.bottom || !/^upload-[a-zA-Z0-9_-]+$/.test(authored?.id || '') || !authored?.filename?.endsWith('.mp4') || !/^[a-f0-9]{64}$/i.test(authoredSha)}
+            onClick={() => request({ artwork, importedVideo: { videoHistoryId: authored.id, sha256: authoredSha.toLowerCase(), profile: authoredProfile } })}>Verify exact authored portrait</button>
+        </details>
       </details>
+      <GalleryVideoPicker open={authoredPicker} onClose={() => setAuthoredPicker(false)} allowUpload uploadToGallery accept="video/mp4,.mp4" onSelect={item => { setAuthored(item); setAuthoredPicker(false); }} />
       <GalleryImagePicker open={!!artPicker} onClose={() => setArtPicker(null)} allowUpload onSelect={item => {
         if (item?.filename && artPicker) setArtwork(previous => ({ ...previous, [artPicker]: item.filename }));
         setArtPicker(null);
@@ -86,6 +109,7 @@ export default function ReleasePortraitDesign({ project, replaceProject }) {
       {status.error && <p role="alert" className="text-port-warning">{status.error}</p>}
       {ready && <>
         <video controls playsInline preload="metadata" aria-label="Designed portrait preview" className="max-h-80 w-full rounded object-contain bg-port-bg" src={`/data/videos/${encodeURIComponent(status.render.source.filename)}`} />
+        {status.authoredProof && <p className="text-xs text-port-success">Original MP4 bytes verified · {status.authoredProof.frames} decoded frames match the trusted replay · max timestamp drift {(status.authoredProof.maxPresentationDriftSec * 1000).toFixed(3)} ms.</p>}
         {status.plan?.rationale && <p className="text-xs text-port-text-muted">{status.plan.rationale}</p>}
         {attached ? <p className="text-port-success">Attached to this release</p> : <button type="button" className="port-btn port-btn-primary" disabled={busy} onClick={attach}>Attach reviewed portrait to release</button>}
       </>}

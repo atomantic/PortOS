@@ -37,8 +37,8 @@ it('names an effect the render played as a plain cut when it completes', async (
   renderTimelineProject.mockResolvedValueOnce({ jobId: 'job-n' });
   const { result } = mountRenderJob();
   await act(() => result.current.handleRender());
-  act(() => lastEventSource().emit({ type: 'complete', result: { id: 'clip', notes: ['Segment 1: the dissolve into segment 2 plays as a cut.'] } }));
-  expect(toast).toHaveBeenCalledWith('Segment 1: the dissolve into segment 2 plays as a cut.', { duration: 10000 });
+  act(() => lastEventSource().emit({ type: 'complete', result: { id: 'clip', notes: ['Clip 1: the beat toggle into clip 2 is preview-only, so it plays as a cut.'] } }));
+  expect(toast).toHaveBeenCalledWith('Clip 1: the beat toggle into clip 2 is preview-only, so it plays as a cut.', { duration: 10000 });
 });
 
 it('tracks progress, offers the finished video, and accepts a second render after a terminal frame', async () => {

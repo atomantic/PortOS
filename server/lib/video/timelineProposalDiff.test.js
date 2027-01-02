@@ -11,14 +11,14 @@ const still = (durationSec, over = {}) => ({ type: 'still', assetKind: 'images',
 const project = (segments, over = {}) => ({ segments, overlays: [], audio: { clipVolume: 1, tracks: [] }, ...over });
 const threeShots = () => [clip(0, 0, 4), clip(1, 0, 4), clip(2, 0, 4)];
 
-const describeItems = (base, items, meta) => (
-  describeTimelineProposal(base, items, meta, settleProposedLanes(base, items.map(({ segment }) => segment), meta)));
+const describeItems = (base, items, meta, removed) => (
+  describeTimelineProposal(base, items, meta, settleProposedLanes(base, items.map(({ segment }) => segment), meta), removed));
 
 function describeEdits(base, ...edits) {
   const operations = edits.map(({ index, ...edit }) => ({ index, fingerprint: timelineFingerprint(base.segments[index]), ...edit }));
-  const { items, refusal } = applyTimelineOperations(base.segments, operations, metaFor);
+  const { items, removed, refusal } = applyTimelineOperations(base.segments, operations, metaFor);
   expect(refusal).toBeUndefined();
-  return describeItems(base, items, metaFor);
+  return describeItems(base, items, metaFor, removed);
 }
 const after = (base, index) => ({ index, fingerprint: timelineFingerprint(base.segments[index]) });
 
@@ -26,9 +26,32 @@ describe('describeTimelineProposal', () => {
   it.each(Object.keys(shared.reviews))('makes the %s review that the editor test shows', (name) => {
     const { source, project: base, reviews } = shared;
     const { operations, candidate, ...review } = reviews[name];
-    const { items } = applyTimelineOperations(base.segments, operations, () => source);
+    const { items, removed } = applyTimelineOperations(base.segments, operations, () => source);
     expect(items.map(({ segment }) => segment)).toEqual(candidate);
-    expect(describeItems(base, items, () => source)).toEqual(review);
+    expect(describeItems(base, items, () => source, removed)).toEqual(review);
+  });
+
+  it('names what a removal takes out, where it played, and the effects that go or join another clip with it', () => {
+    const base = project([
+      clip(0, 0, 4, { wipeOut: { style: 'push' } }),
+      clip(1, 0, 4, { wipeIn: { style: 'push' } }),
+      clip(2, 0, 4, { wipeOut: { style: 'push' } }),
+    ]);
+    const { changes, affected, proposedSec } = describeEdits(base,
+      { op: 'remove', index: 1 },
+      { op: 'split', index: 2, atSec: 3 },
+      { op: 'remove', index: 2, part: 'second' });
+
+    expect(proposedSec).toBe(7);
+    expect(changes).toEqual([
+      { kind: 'remove', index: 1, part: null, text: 'Removed. It played from 4 s to 8 s of the original cut', originalAtSec: 4, proposedAtSec: 4 },
+      { kind: 'split', index: 2, part: null, text: 'Splits after 3 s', originalAtSec: 11, proposedAtSec: 7 },
+      { kind: 'remove', index: 2, part: 'second', text: 'Removed. It played from 11 s to 12 s of the original cut', originalAtSec: 11, proposedAtSec: 7 },
+    ]);
+    expect(affected.map(({ index, text, atSec }) => [index, text, atSec])).toEqual([
+      [0, 'Its wipe at its end now joins clip 3', 4],
+      [2, 'Its wipe at its end goes with the removed part', 7],
+    ]);
   });
 
   it('lists each change of a three-shot cut with the same edge in both cuts, and both lengths', () => {

@@ -261,6 +261,7 @@ export function buildDocumentData(project, { media = new Map(), frame, clock, so
   const wipeInto = new Map(sceneWipeCuts(project?.scenes || [], clock.fps, {
     endSec: songDurationSec, planned: plannedTransitions(project?.productionReview?.draft?.storyboard), cameras,
   }).map((cut) => [cut.toSceneId, {
+    ...(cut.slit ? { slit: cut.slit } : {}),
     style: cut.style, frames: cut.frames, lengthSec: round3(cut.frames / clock.fps), cutFrame: cut.cutFrame, fromSceneId: cut.fromSceneId, color: cut.color ? `#${cut.color}` : null,
   }]));
   const scenes = (Array.isArray(project?.scenes) ? project.scenes : [])

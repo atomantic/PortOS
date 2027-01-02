@@ -32,7 +32,7 @@ const shotEffectsKey = (project) => JSON.stringify([project.audioAnalysis?.durat
   (project.cameras || []).map((camera) => [camera.id, camera.filmLook, camera.frame, camera.cuts, camera.osd]),
   (project.treatment?.shotDirections || []).map((d) => [d.sceneId, d.medium]),
   (project.scenes || []).map((s) => [s.sceneId, s.startSec, s.endSec,
-    s.transitionIn, s.transitionOut, s.glitches, s.imageEffect, s.endImageId, s.visualLayer,
+    s.transitionIn, s.transitionOut, s.transitionInPlacement, s.transitionOutPlacement, s.wipeIn, s.wipeOut, s.glitches, s.imageEffect, s.endImageId, s.visualLayer,
     s.videoHistoryId, s.sourceTake, s.referenceImageId, s.photoSequence, s.direction?.medium, s.filmLook, s.templateEffects])]);
 const shotEffectsVersion = (project) => {
   const key = shotEffectsKey(project);
