@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { applyLyricAlignment } from './pipeline.js';
+import { applyLyricAlignment, settleAroundHandStarts } from './pipeline.js';
 import { hasPlayableLyricWordTimings } from '../musicVideo/timedText.js';
 
 const w = (word, startSec, endSec, conf = 'matched') => ({ w: word, startSec, endSec, conf });
@@ -96,6 +96,49 @@ describe('applyLyricAlignment hand-set line starts', () => {
       if (!cue.words) { expect(ms).toBeGreaterThan(1750); continue; }
       for (const word of cue.words) expect(Math.round((word.endSec - word.startSec) * 1000), `start ${ms}`).toBeGreaterThanOrEqual(50);
     }
+  });
+});
+
+describe('settleAroundHandStarts late tail words', () => {
+  const words = [w('one', 8, 8.4), w('two', 9, 9.4), w('three', 10, 10.4)];
+  const line = { id: 'a', text: 'one two three', startSec: 8, endSec: 10.4, words, matched: 1, suspect: false };
+  const settle = (startSec, cue = line) => settleAroundHandStarts([cue, { id: 'b', text: 'next', startSec, endSec: null, startSet: true }])[0];
+  const moved = (word, startSec, endSec) => w(word, startSec, endSec, 'interpolated');
+
+  it('fits one late word before the hand start and keeps the other times', () => {
+    const cue = settle(9.8);
+    expect(cue).toMatchObject({ startSec: 8, endSec: 9.8, suspect: false });
+    expect(cue.words).toEqual([words[0], words[1], moved('three', 9.4, 9.8)]);
+  });
+
+  it('fits two late words', () => {
+    const cue = settle(8.8);
+    expect(cue).toMatchObject({ startSec: 8, endSec: 8.8, suspect: false });
+    expect(cue.words).toEqual([words[0], moved('two', 8.4, 8.6), moved('three', 8.6, 8.8)]);
+  });
+
+  it('ends the word before a little earlier when it sings up to the hand start', () => {
+    const cue = settle(10, { ...line, words: [words[0], { ...words[1], endSec: 10 }, words[2]] });
+    expect(cue.words).toEqual([words[0], { ...words[1], endSec: 9.95 }, moved('three', 9.95, 10)]);
+  });
+
+  it('does not stretch a late word over a long gap', () => {
+    const cue = settle(12, { ...line, endSec: 13, words: [words[0], words[1], w('three', 12.5, 12.9)] });
+    expect(cue).toMatchObject({ endSec: 9.9 });
+    expect(cue.words).toEqual([words[0], words[1], moved('three', 9.4, 9.9)]);
+  });
+
+  it('times the whole line again when the late words do not fit', () => {
+    const cue = settle(8.08);
+    expect(cue.suspect).toBe(true);
+    expect(cue.startSec).toBeLessThan(8);
+    expect(cue.words.every((word) => word.conf === 'interpolated' && word.endSec <= 8.08)).toBe(true);
+  });
+
+  it('never moves a hand-set word in the tail', () => {
+    const hand = [words[0], words[1], { ...words[2], conf: 'manual' }];
+    const cue = settle(9.8, { ...line, words: hand });
+    expect(cue).toMatchObject({ startSec: null, endSec: null, words: hand });
   });
 });
 

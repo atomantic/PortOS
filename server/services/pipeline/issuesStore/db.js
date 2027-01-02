@@ -165,8 +165,6 @@ export async function listSummariesBySeries(seriesId) {
   return rows;
 }
 
-const VALID_STATUS_LITERALS = ISSUE_STATUSES.map((s) => `'${s}'`).join(', ');
-
 // Matches `idx_issues_live_updated` partial index predicate and `sanitizeIssue`
 // scalar validity rules so invalid legacy rows are excluded BEFORE count/limit.
 const VALID_LIVE_ISSUE_SQL = `i.deleted = FALSE
@@ -180,22 +178,28 @@ const VALID_LIVE_ISSUE_SQL = `i.deleted = FALSE
   AND btrim(i.data->>'title', ${JS_WHITESPACE_TRIM_SQL}) <> ''`;
 
 // Matches `sanitizeIssue`'s status normalization: missing/unknown/non-string
-// statuses collapse to `'draft'` before status filtering and counting.
-const NORMALIZED_STATUS_SQL = `CASE
-  WHEN jsonb_typeof(i.data->'status') = 'string'
-   AND i.data->>'status' IN (${VALID_STATUS_LITERALS})
-  THEN i.data->>'status'
+// statuses collapse to `'draft'` before status filtering and counting. Only a
+// JSON string can equal a literal, and the simple CASE reads `value` once.
+const normalizedStatusSql = (value) => `CASE ${value}
+  ${ISSUE_STATUSES.map((s) => `WHEN '${s}' THEN '${s}'`).join(' ')}
   ELSE 'draft'
 END`;
 
 /**
  * Bounded head of the most recently updated live issues, projected in a single
- * CTE SQL statement so `items` and `total` always observe the same MVCC
- * snapshot (including empty heads and `limit = 0`), while never transferring
- * stage bodies or tombstones.
+ * SQL statement so `items` and `total` always observe the same MVCC snapshot
+ * (including `limit = 0`), while never transferring stage bodies or tombstones.
  *
- * Uses `idx_issues_live_updated (updated_at DESC, id DESC) WHERE ...` and
- * applies `sanitizeIssue`-equivalent scalar validity, status normalization,
+ * One filtered set gives both: `COUNT(*) OVER ()` counts it before `LIMIT`, and
+ * the limit is at least 1 so a zero limit still reads the total. Only the head
+ * rows are read again, each through one `jsonb_to_record`, because each `data->`
+ * path opens the whole compressed record again.
+ *
+ * `VALID_LIVE_ISSUE_SQL` is the predicate of
+ * `idx_issues_live_updated (updated_at DESC, id DESC)`, so an index scan does
+ * not evaluate it again.
+ *
+ * Applies `sanitizeIssue`-equivalent scalar validity, status normalization,
  * number normalization, and `updatedAt -> createdAt -> updated_at` fallback
  * BEFORE counting and limiting.
  *
@@ -210,53 +214,39 @@ export async function listRecentSummaries({ limit = 10, statuses = null } = {}) 
   if (Array.isArray(statuses) && statuses.length === 0) return { items: [], total: 0 };
   const safeLimit = Math.max(0, Math.floor(Number.isFinite(limit) ? limit : 10));
   const hasStatuses = Array.isArray(statuses);
-  const statusFilter = hasStatuses ? ` AND (${NORMALIZED_STATUS_SQL}) = ANY($1::text[])` : '';
-  const whereSql = `${VALID_LIVE_ISSUE_SQL}${statusFilter}`;
+  const statusFilter = hasStatuses ? ` AND (${normalizedStatusSql("i.data->>'status'")}) = ANY($1::text[])` : '';
   const limitParam = hasStatuses ? '$2' : '$1';
-  const sql = `WITH head AS (
-      SELECT i.data->>'id' AS id,
-             left(btrim(i.data->>'seriesId', ${JS_WHITESPACE_TRIM_SQL}), ${ISSUE_SERIES_ID_MAX}) AS "seriesId",
-             CASE
-               WHEN jsonb_typeof(i.data->'number') = 'number'
-               THEN GREATEST(0, floor((i.data->>'number')::double precision))
-               ELSE 0
-             END AS number,
-             left(btrim(i.data->>'title', ${JS_WHITESPACE_TRIM_SQL}), ${ISSUE_TITLE_MAX}) AS title,
-             ${NORMALIZED_STATUS_SQL} AS status,
-             COALESCE(
-               CASE WHEN jsonb_typeof(i.data->'updatedAt') = 'string' THEN i.data->>'updatedAt' END,
-               CASE WHEN jsonb_typeof(i.data->'createdAt') = 'string' THEN i.data->>'createdAt' END,
-               to_char(i.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
-             ) AS "updatedAt",
-             i.updated_at AS _sort_updated_at,
-             i.id AS _sort_id
-        FROM pipeline_issues AS i
-       WHERE ${whereSql}
-       ORDER BY i.updated_at DESC, i.id DESC
-       LIMIT ${limitParam}
-    ),
-    counted AS (
-      SELECT COUNT(*)::int AS total
-        FROM pipeline_issues AS i
-       WHERE ${whereSql}
-    )
-    SELECT c.total,
-           h.id,
-           h."seriesId",
+  const sql = `SELECT h.total,
+           r.id,
+           left(btrim(r."seriesId", ${JS_WHITESPACE_TRIM_SQL}), ${ISSUE_SERIES_ID_MAX}) AS "seriesId",
            s.name AS "seriesName",
-           h.number,
-           h.title,
-           h.status,
-           h."updatedAt"
-      FROM counted AS c
-      LEFT JOIN head AS h ON TRUE
-      LEFT JOIN pipeline_series AS s ON s.id = h."seriesId" AND s.deleted = FALSE
-     ORDER BY h._sort_updated_at DESC, h._sort_id DESC`;
+           CASE
+             WHEN jsonb_typeof(r.number) = 'number'
+             THEN GREATEST(0, floor(r.number::double precision))
+             ELSE 0
+           END AS number,
+           left(btrim(r.title, ${JS_WHITESPACE_TRIM_SQL}), ${ISSUE_TITLE_MAX}) AS title,
+           ${normalizedStatusSql('r.status')} AS status,
+           COALESCE(
+             CASE WHEN jsonb_typeof(r."updatedAt") = 'string' THEN r."updatedAt" #>> '{}' END,
+             CASE WHEN jsonb_typeof(r."createdAt") = 'string' THEN r."createdAt" #>> '{}' END,
+             to_char(h.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+           ) AS "updatedAt"
+      FROM (
+        SELECT i.id, i.updated_at, COUNT(*) OVER ()::int AS total
+          FROM pipeline_issues AS i
+         WHERE ${VALID_LIVE_ISSUE_SQL}${statusFilter}
+         ORDER BY i.updated_at DESC, i.id DESC
+         LIMIT GREATEST(${limitParam}::int, 1)
+      ) AS h
+      JOIN pipeline_issues AS full_row ON full_row.id = h.id
+     CROSS JOIN LATERAL jsonb_to_record(full_row.data) AS r(
+       id text, "seriesId" text, number jsonb, title text, status text, "updatedAt" jsonb, "createdAt" jsonb)
+      LEFT JOIN pipeline_series AS s ON s.id = left(btrim(r."seriesId", ${JS_WHITESPACE_TRIM_SQL}), ${ISSUE_SERIES_ID_MAX}) AND s.deleted = FALSE
+     ORDER BY h.updated_at DESC, h.id DESC`;
   const params = hasStatuses ? [statuses, safeLimit] : [safeLimit];
   const { rows } = await query(sql, params);
   const total = Number(rows[0]?.total ?? 0);
-  const items = rows
-    .filter((row) => row.id != null)
-    .map(({ total: _total, ...item }) => item);
+  const items = rows.slice(0, safeLimit).map(({ total: _total, ...item }) => item);
   return { items, total };
 }
