@@ -91,6 +91,35 @@ describe('filmChecklist', () => {
     expect(openAfter({ cameras: [{ id: 'cam', name: 'Wide' }], shots: { a: { mirror: true, camera: { setupId: 'cam' } } } })).toEqual([]);
   });
 
+  describe('files that are not here (#28729)', () => {
+    const named = (filename, name = filename) => ({ ...clip, filename, name });
+    const scenes = ['door', 'hands', 'face', 'sea'].map((id, index) => shot(id, index + 1, [named(`${id}.mp4`, `Take of ${id}`), named('unused.mp4')]));
+    const filesItem = (missingFiles, tracks) => filmChecklist({ scenes }, { missingFiles, tracks }).find(({ id }) => id === 'files');
+
+    it('names each shot whose take is missing, and says so when only another machine has it', () => {
+      expect(filesItem([{ kind: 'video', filename: 'hands.mp4' }])).toMatchObject({
+        done: false, shots: [{ sceneId: 'hands', label: 'Shot 2', text: 'The clip "Take of hands" is missing' }],
+      });
+      expect(filesItem([{ kind: 'video', filename: 'hands.mp4', elsewhere: true }]).shots[0].text).toBe('The clip "Take of hands" is only on another machine');
+      expect(filesItem(scenes.map(({ sceneId }) => ({ kind: 'video', filename: `${sceneId}.mp4` }))).shots.map(({ sceneId }) => sceneId))
+        .toEqual(['door', 'hands', 'face', 'sea']);
+    });
+
+    it('names a missing sound by its track and opens Soundtrack', () => {
+      const tracks = [{ role: 'voiceover', id: 'v1', filename: 'voice.wav' }, { role: 'score', filename: 'score.wav' }];
+      expect(filesItem([{ kind: 'music', filename: 'voice.wav' }], tracks)).toMatchObject({
+        done: false, shots: [], action: { anchor: 'soundtrack' },
+        detail: 'Voiceover: the sound file "voice.wav" is missing. Bring the file back or choose another sound in Soundtrack.',
+      });
+    });
+
+    it('is done when nothing is missing, or only a file the film no longer plays, and absent while no one looked', () => {
+      expect(filesItem([])).toMatchObject({ done: true });
+      expect(filesItem([{ kind: 'video', filename: 'unused.mp4' }, { kind: 'music', filename: 'old.wav' }], [])).toMatchObject({ done: true });
+      expect(filesItem(undefined)).toBeUndefined();
+    });
+  });
+
   it('treats a stale or chapter-only cut list as no current cut', () => {
     const scenes = [shot('a', 1, [still])];
     expect(open(filmChecklist({ scenes }, { cuts: [cut({ contentHash: 'old' })], revision }))).toEqual(['cut']);

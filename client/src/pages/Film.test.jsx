@@ -729,6 +729,42 @@ describe('Film', () => {
     expect(screen.queryByRole('button', { name: /Hold the last frame/ })).not.toBeInTheDocument();
   });
 
+  it('names a take whose file is missing in the Shots list, the checklist, on the Stage and in the render error, and is clean once the file is back (#28729)', async () => {
+    const body = draft.activeDraftBody.replace('[[TAKE pier.png | Frame]]\n', '');
+    const work = { ...savedWork({ contentHash: 'hash-1' }), activeDraftBody: body, missingFiles: [{ kind: 'video', filename: 'test.mp4' }] };
+    await openFilm(work, '/film/example/shot/pier');
+    expect(shotEntry('pier')).toHaveTextContent('Missing');
+    expect(shotEntry('pier')).not.toHaveTextContent('Clip');
+    fireEvent.click(screen.getByRole('button', { name: /to do$/ }));
+    const files = within(screen.getByRole('region', { name: 'Before a full cut' })).getByText('Every file is here').closest('li');
+    expect(files).toHaveTextContent('Shot 1The clip "Motion" is missing');
+
+    // Nothing is said on the Stage until the picture fails to open.
+    expect(screen.queryByText(/The file of take/)).not.toBeInTheDocument();
+    fireEvent.error(screen.getByLabelText('Motion', { selector: 'video' }));
+    expect(errorAlert()).toHaveTextContent('The file of take "Motion" is missing.');
+    openPanel('look');
+    fireEvent.click(within(errorAlert()).getByRole('button', { name: 'Choose another take' }));
+    expect(screen.getByRole('tab', { name: /Takes & Prompt/ })).toHaveAttribute('aria-selected', 'true');
+
+    renderFilm.mockRejectedValueOnce(Object.assign(new Error('Shot 1 (pier): the clip "Motion" is missing. Choose another take or bring the file back.'),
+      { context: { missingShotIds: ['pier', 'left-the-script'] } }));
+    fireEvent.click(screen.getByRole('button', { name: 'Render & export' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Render MP4' }));
+    const named = await screen.findByRole('group', { name: 'Shots with a missing file' });
+    expect(screen.getByText(/^Shot 1 \(pier\): the clip "Motion" is missing/)).toBeInTheDocument();
+    expect(within(named).getAllByRole('button')).toHaveLength(1);
+    fireEvent.click(within(named).getByRole('button', { name: 'Go to shot 1' }));
+    expect(screen.queryByRole('region', { name: 'Render & export' })).not.toBeInTheDocument();
+    expect(shotEntry('pier')).toHaveAttribute('aria-current', 'true');
+
+    cleanup();
+    await openFilm({ ...work, missingFiles: [] }, '/film/example/shot/pier');
+    expect(shotEntry('pier')).toHaveTextContent('Clip');
+    fireEvent.click(screen.getByRole('button', { name: /to do$/ }));
+    expect(within(screen.getByText('Every file is here').closest('li')).getByLabelText('done')).toBeInTheDocument();
+  });
+
   it('updates a stale cut in place with its list timestamp, clears the chip and warns about overlays past the end', async () => {
     const row = { projectId: 'old', name: 'Old cut', chapterId: null, createdAt: '2026-01-02T00:00:00.000Z', updatedAt: '2026-01-02T00:00:00.000Z',
       draftId: 'wr-draft-1', contentHash: 'hash-before', soundtrackRevision: 's1', finishingRevision: 'f1', lastRender: { historyId: 'h1', at: '2026-01-03T00:00:00.000Z' } };

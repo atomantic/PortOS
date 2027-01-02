@@ -88,7 +88,7 @@ it.skipIf(!ffmpeg || !ffprobe)('prepares only the trimmed silent range, submits 
   try {
     const missing = await film.preview();
     expect(missing.status).toBe(404);
-    expect(missing.body.error).toContain('Missing picture media for shot b');
+    expect(missing.body).toMatchObject({ error: 'Shot 3 (b): the clip "b.mp4" is missing. Choose another take or bring the file back.', context: { missingShotIds: ['b'] } });
   } finally { await rename(`${missingPath}.held`, missingPath); }
   const preview = await film.preview();
   expect(preview.status, JSON.stringify(preview.body)).toBe(200);

@@ -220,6 +220,17 @@ describe('useFilmWorkSync saves of this page (#28455)', () => {
     expect(page.work).toEqual(switched);
   });
 
+  it('keeps the list of missing files through its own saves and takes the one of every read (#28729)', async () => {
+    const gone = [{ kind: 'video', filename: 'hands.mp4' }];
+    const page = mount({ ...two(version('one', 'r0'), omitted), missingFiles: gone });
+    act(() => { page.hook.current.adopt({ ...two(version('one', 'r0'), omitted), activeDraftBody: 'Saved text' }); });
+    expect(page.work).toMatchObject({ activeDraftBody: 'Saved text', missingFiles: gone });
+    getWritersRoomWork.mockResolvedValueOnce({ ...two(version('one', 'r1'), omitted), missingFiles: [] });
+    push({ part: 'finishing', draftId: 'one' });
+    await settle();
+    expect(page.work).toMatchObject({ missingFiles: [], drafts: [{ finishing: { revision: 'r1' } }, omitted] });
+  });
+
   it('names no tab for a save sent after the page was left, so the page open by then reads it', async () => {
     const view = renderHook(() => useFilmWorkSync({ work: two(version('one', 'r0'), omitted), onChange: vi.fn(), draft, renaming: false, onTextApplied: vi.fn() }));
     const { ownSave } = view.result.current;

@@ -46,6 +46,7 @@ import FilmDevelopmentPanel, { linkableShots } from './FilmDevelopmentPanel.jsx'
 import useFilmPrevizCatalog from './useFilmPrevizCatalog.js';
 import useFilmShotLength from './useFilmShotLength.js';
 import useFilmPromptCast from './useFilmPromptCast.js';
+import { takeFileState } from '../../lib/filmMissingFiles.js';
 import { composeShotPrompt, scriptShotPrompt } from '../../lib/filmShotPrompt.js';
 import FilmShotEditor from './FilmShotEditor.jsx';
 import { useFilmTakeFacts } from './useFilmTakeShortfalls.js';
@@ -143,7 +144,7 @@ function FilmCastPane({ workId, title, universeId, loaded, onLoad, onChange }) {
 export default function FilmWorkspace({
   workId, posterFile = '', onSetPoster = null, title, moodBoardId = null, universeId = null, body, plan, shotId, reading, scriptEditReset, onChange: onEditScript, onReplaceBody, onDropDeleted, lastEdit = null, nextEdit = null, onSave, saving, autosaving = false, onView, onGenerate, generateBlocked = false, worldStyle = '', imageStyle, onStyleChange,
   disabled, dirty, missing, playingShotRef, changeRequest = null, onChangeRequestTaken, onDraftSaved = null, soundtrack, finishing = EMPTY_FINISHING, previz = EMPTY_PREVIZ,
-  onSaveCredits = null, development = EMPTY_DEVELOPMENT, cuts, drafts = [], directorReviews, activeDraftId = null, stillJobs = NO_STILL_JOBS, clipJobs = NO_CLIP_JOBS,
+  onSaveCredits = null, development = EMPTY_DEVELOPMENT, cuts, missingFiles, drafts = [], directorReviews, activeDraftId = null, stillJobs = NO_STILL_JOBS, clipJobs = NO_CLIP_JOBS,
   dockLayout, panelRequest = null, showIngredients = false, activeDraftTextPending = false, initialInspectorSection = null, inspectorSectionRequest = null, onDockLayoutChange, onFocusPanel = null, castLoaded, onLoadCast, takes, setTakes, recording, setRecording,
 }) {
   const [inspectorSection, setInspectorSection] = useState(() => (
@@ -666,8 +667,8 @@ export default function FilmWorkspace({
     { label: 'Whole film', startSec: 0, endSec: plan.duration },
   ], [shot, plan.duration]);
   const shotsChecklist = useMemo(
-    () => ({ voiceStatus, tracks: soundtrack.tracks, cuts, shortfalls: clipShortfalls, revision: stillsRevision, onOpenPanel: showPanel }),
-    [voiceStatus, soundtrack.tracks, cuts, clipShortfalls, stillsRevision, showPanel],
+    () => ({ voiceStatus, tracks: soundtrack.tracks, cuts, shortfalls: clipShortfalls, revision: stillsRevision, missingFiles, onOpenPanel: showPanel }),
+    [voiceStatus, soundtrack.tracks, cuts, clipShortfalls, stillsRevision, missingFiles, showPanel],
   );
   const startCheckFinishing = useMemo(
     () => ({ shots: finishing.shots, frame: finishing.frame }),
@@ -961,6 +962,8 @@ export default function FilmWorkspace({
           stageMediaRef={stageMediaRef}
           sync={playback.sync}
           error={playback.error}
+          fileState={takeFileState(missingFiles, take)}
+          onChooseTake={() => showPanel('takes', true)}
           setError={playback.setError}
           onTryFiles={onTryFiles}
           previz3d={previz3d}

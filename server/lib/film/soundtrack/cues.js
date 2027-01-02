@@ -55,3 +55,6 @@ export function cueWindow(cue, from, to) {
 
 /** The name a track goes by among the others: a cue's own id, else its role (which a film-wide track binds once). */
 export const soundtrackTrackKey = (track) => track.id ?? track.role;
+
+/** What a cut and its messages call a track: its role, or its label when it has none. */
+export const soundtrackTrackName = (track) => (track.role ? `${track.role[0].toUpperCase()}${track.role.slice(1)}` : track.label || 'Music');

@@ -2,7 +2,8 @@
 //
 // Items feed the shared StageChecklist: `{ id, label, done, detail?, shots?: [{ sceneId, label, text }], action? }`.
 
-import { filmChangedLines, filmShotStatus, hasUsableFilmClip } from './filmScript.js';
+import { takeFileState, tracksWithoutFile } from './filmMissingFiles.js';
+import { filmChangedLines, filmDefaultTake, filmShotStatus, hasUsableFilmClip, soundtrackTrackName } from './filmScript.js';
 import { coversWholeFilm, currentFilmCut } from '../../../server/lib/film/filmCutStatus.js';
 export { filmCutFrameDiffers, filmCutChanges, filmCutIsStale } from '../../../server/lib/film/filmCutStatus.js';
 import { filmShotSourceWindow } from '../../../server/lib/film/retime/shotSourceWindow.js';
@@ -24,6 +25,16 @@ const shortClipText = (shot, shortfalls, entry) => {
   return plays < length - SHORT_CLIP_SLACK_SEC ? `Clip runs ${seconds(plays)} in a ${seconds(length)} shot` : null;
 };
 
+/** Why the file of the take that `shot` plays cannot go into a cut made here, or null. */
+const fileText = (shot, missingFiles) => {
+  const take = filmDefaultTake(shot);
+  const state = takeFileState(missingFiles, take);
+  return state && `The ${take.video ? 'clip' : 'still'} "${take.name}" is ${state === 'elsewhere' ? 'only on another machine' : 'missing'}`;
+};
+
+const soundFilesDetail = (tracks) => (tracks.length ? `${tracks.map((track) => `${soundtrackTrackName(track)}: the sound file "${track.filename}" is missing.`).join(' ')} `
+  + `Bring the ${tracks.length === 1 ? 'file' : 'files'} back or choose another sound in Soundtrack.` : '');
+
 // What the film's MP4 still needs. Film's own render saves the cut before it encodes, so that cut without an MP4 is a render that stopped.
 const cutDetail = (fullCuts, current) => {
   if (!fullCuts.length) return 'Choose Render & export to make a full-film cut.';
@@ -34,11 +45,11 @@ const cutDetail = (fullCuts, current) => {
 
 /**
  * @param {{ scenes: object[] }} plan the parsed script
- * @param {{ voiceStatus?: string, tracks?: object[], cuts?: object[]|null, shortfalls?: Map, failed?: { stills?: Map, clips?: Map }, revision?: object|null }} inputs
- *   `cuts` is null until the list has loaded and `voiceStatus` is `'stale'` only when the voice lines no longer match the script;
+ * @param {{ voiceStatus?: string, tracks?: object[], cuts?: object[]|null, shortfalls?: Map, failed?: { stills?: Map, clips?: Map }, revision?: object|null, missingFiles?: object[] }} inputs
+ *   `cuts` is null until the list has loaded, `missingFiles` is undefined when no one looked, and `voiceStatus` is `'stale'` only when the voice lines no longer match the script;
  *   an unknown answer never counts as a finished or an open item.
  */
-export function filmChecklist(plan, { voiceStatus, tracks, cuts = null, shortfalls, failed, revision = null } = {}) {
+export function filmChecklist(plan, { voiceStatus, tracks, cuts = null, shortfalls, failed, revision = null, missingFiles } = {}) {
   const scenes = plan?.scenes ?? [];
   const items = [];
   const item = (id, label, shots, extra = {}) => items.push({ id, label, done: !shots.length, shots, ...extra });
@@ -52,6 +63,12 @@ export function filmChecklist(plan, { voiceStatus, tracks, cuts = null, shortfal
   if (scenes.some(hasUsableFilmClip)) {
     item('clips', 'Every shot that should move has a clip',
       scenes.filter((shot) => filmShotStatus(shot) !== 'none' && !hasUsableFilmClip(shot)).map((shot) => shotRef(shot, 'Still only')));
+  }
+  if (missingFiles) {
+    const shots = scenes.flatMap((shot) => { const text = fileText(shot, missingFiles); return text ? [shotRef(shot, text)] : []; });
+    const sounds = tracksWithoutFile(missingFiles, tracks);
+    items.push({ id: 'files', label: 'Every file is here', done: !shots.length && !sounds.length, shots, detail: soundFilesDetail(sounds),
+      ...(sounds.length && { action: { label: 'Open Soundtrack', anchor: 'soundtrack' } }) });
   }
   const failures = [];
   for (const [kind, map] of [['still', failed?.stills], ['clip', failed?.clips]]) {

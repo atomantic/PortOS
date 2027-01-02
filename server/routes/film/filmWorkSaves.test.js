@@ -134,9 +134,10 @@ describe('the settings of one version', () => {
     const whole = await read();
     const [first, middle, active] = whole.drafts;
     expect(active).not.toHaveProperty('finishing');
-    expect(await read(`?slotsFor=${second}`)).toEqual({ ...whole, drafts: [without(first), middle, active] });
-    expect(await read('?slotsFor=active')).toEqual({ ...whole, drafts: [without(first), without(middle), active] });
-    // Only the answer is smaller.
+    // The Film page asks this way, so the answer also says which of the film's files are not here.
+    expect(await read(`?slotsFor=${second}`)).toEqual({ ...whole, missingFiles: [], drafts: [without(first), middle, active] });
+    expect(await read('?slotsFor=active')).toEqual({ ...whole, missingFiles: [], drafts: [without(first), without(middle), active] });
+    // Only the answer is different.
     expect(await read()).toEqual(whole);
   });
 
