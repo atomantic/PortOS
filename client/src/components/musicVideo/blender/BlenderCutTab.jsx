@@ -94,7 +94,7 @@ export default function BlenderCutTab({ blender, onGoToFinalRender, standalone =
         </div>
         <p className="text-xs text-port-text-muted">
           {state.importedCodeInert ? 'Review and trust imported film source before assembling a new cut.' : shots.length
-            ? `${formatCount(rendered('preview'))} of ${formatCount(shots.length)} shots have a preview and ${formatCount(rendered('final'))} a final. A shot with no render plays as black for its length; the master song runs under the whole cut.`
+            ? `${formatCount(rendered('preview'))} of ${formatCount(shots.length)} shots have a preview and ${formatCount(rendered('final'))} a final. A shot with no render plays as black for its length${standalone ? '' : '; the master song runs under the whole cut'}.`
             : 'Sync the shots from the scripts before assembling a cut.'}
         </p>
       </div>
@@ -147,7 +147,9 @@ export default function BlenderCutTab({ blender, onGoToFinalRender, standalone =
           </ul>
         </div>
       ) : (
-        <p className="text-xs text-port-text-muted">No cut yet. Film (live) in the preview already plays the shots against the song; assemble a cut for a file to review or publish as the review draft.</p>
+        <p className="text-xs text-port-text-muted">{standalone
+          ? 'No cut yet. The live preview already plays the shots; assemble a cut for a file to review.'
+          : 'No cut yet. Film (live) in the preview already plays the shots against the song; assemble a cut for a file to review or publish as the review draft.'}</p>
       )}
 
       {!standalone && <div className="flex min-w-0 flex-wrap items-center gap-2 border-t border-port-border pt-2 text-xs text-port-text-muted">

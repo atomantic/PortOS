@@ -123,6 +123,22 @@ describe('Use this shot', () => {
   });
 });
 
+it('links the final and each saved video to Media History, and words the cut step for a film with no sound', async () => {
+  filmApi.codeAnimationFilmApi.getMusicVideoBlender.mockResolvedValue({
+    ...blenderFilmState({ timeline: project.film.timeline }), cuts: [],
+    acceptedOutput: { videoId: 'final-video', path: '/data/videos/final-video.mp4' },
+  });
+  filmApi.listProductionFilmHistory.mockResolvedValue([{ id: 'old-video', prompt: 'Earlier final', path: '/data/videos/old-video.mp4' }]);
+  render(<MemoryRouter initialEntries={[`/code-animation/production/films/${id}/cut`]}>
+    <Routes><Route path="/code-animation/production/films/:filmId/:tab?/:shotId?" element={<ProductionFilm />} /></Routes>
+  </MemoryRouter>);
+  expect(await screen.findByRole('link', { name: 'Open the final in Media History' })).toHaveAttribute('href', '/media/history?preview=video%3Afinal-video');
+  expect(screen.getByRole('link', { name: 'Earlier final', hidden: true })).toHaveAttribute('href', '/media/history?preview=video%3Aold-video');
+  expect(screen.getByText('No cut yet. The live preview already plays the shots; assemble a cut for a file to review.')).toBeInTheDocument();
+  expect(screen.getByText(/A shot with no render plays as black for its length\./)).toBeInTheDocument();
+  expect(screen.queryByText(/master song/)).toBeNull();
+});
+
 it('shows the film\'s Brain threads strip', async () => {
   render(<MemoryRouter initialEntries={[`/code-animation/production/films/${id}`]}>
     <Routes><Route path="/code-animation/production/films/:filmId/:tab?/:shotId?" element={<ProductionFilm />} /></Routes>
