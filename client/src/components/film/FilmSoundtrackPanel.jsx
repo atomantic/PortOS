@@ -191,7 +191,7 @@ function TrackRow({ role, label, track, missing, blocked, soundtrack, library, l
           disabled={locked || soundtrack.busy} soundtrack={soundtrack} />
       )}
       {track && (
-        <FilmTakes shot={cue?.shot} target={target} track={track} disabled={locked || soundtrack.busy} auditioning={sources.auditioning} brokenFiles={sources.brokenFiles}
+        <FilmTakes shot={cue?.shot} target={target} track={track} disabled={locked || soundtrack.busy} auditioning={sources.auditioning} brokenFiles={sources.brokenFiles} filing={sources.filing}
           onAudition={sources.onAudition} onStopAudition={sources.onStopAudition}
           onUse={(take) => { sources.onStopAudition?.(); soundtrack.applyTake(target, take); }} onRemove={(take) => soundtrack.dropTake(key, take.filename)} />
       )}
@@ -400,7 +400,8 @@ export default function FilmSoundtrackPanel({ soundtrack, follow, missing, shots
   };
   const bound = new Set(soundtrack.tracks.filter((track) => !track.id).map((track) => track.role));
   const roles = new Set(soundtrack.tracks.map((track) => track.role));
-  const sources = { workId, title, auditioning: auditioningFile, brokenFiles, onAudition: onAuditionTake, onStopAudition, onRunway: (request) => setRunway((current) => ({ ...request, id: (current?.id ?? 0) + 1 })) };
+  const filing = { workId, draftId: draft?.id, finishing, selectedShot: shots.find((shot) => shot.sceneId === shotId) ?? null };
+  const sources = { filing, workId, title, auditioning: auditioningFile, brokenFiles, onAudition: onAuditionTake, onStopAudition, onRunway: (request) => setRunway((current) => ({ ...request, id: (current?.id ?? 0) + 1 })) };
   const following = { workId, follow, scriptDirty };
   return (
     <div className="space-y-2">

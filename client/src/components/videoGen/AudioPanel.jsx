@@ -54,9 +54,10 @@ export default function AudioPanel({
       </div>
       {audioFile ? (
         <div className="space-y-1.5">
-          <div className="flex items-center gap-2 text-[11px] text-gray-300">
+          <div className="flex flex-wrap items-center gap-2 text-[11px] text-gray-300">
             <Music className="w-3.5 h-3.5 text-port-accent shrink-0" />
             <span className="truncate" title={audioFile.name}>{audioFile.name}</span>
+            {audioFile.note && <span className="text-port-text-muted">{audioFile.note}</span>}
             <span className="text-gray-500 shrink-0">{formatBytes(audioFile.size, 2)}</span>
             <span className="text-gray-500 shrink-0">
               {audioDuration == null ? 'Reading duration…' : formatDurationSec(audioDuration)}
