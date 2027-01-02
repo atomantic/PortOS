@@ -27,6 +27,8 @@ Unattended agents start with the permissions their provider settings give them, 
 - **Deny** tells the agent to continue with work it is already allowed to do.
 - **No answer within 10 minutes** declines the request. The run keeps its slot while it waits.
 
+Claude Code can refuse a long or unclear shell command that only edits files. Unless you denied it yourself, the agent may then make the same edits inside its own checkout or scratch folder with the Write or Edit tool. Deletion, credentials and other folders stay refused.
+
 The recommendation is a fixed check of the operation's text. It is advice, and PortOS never approves a request because of it or because of anything the agent writes. Questions about how to proceed, such as choosing between plans, are returned to the agent to decide within its existing authority. They grant nothing.
 
 If the run ends without finishing and a request was denied, missed or interrupted, only that task is held. Other work continues. **Unblock** resumes its kept work and grants no permission. The next run is told which operation did not happen and whether its checkout contains the commit where the earlier run paused. If it still needs an operation that you did not deny, it raises a new request.
