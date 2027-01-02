@@ -409,6 +409,20 @@ describe('a tune whose code fails', () => {
     expect(f.usage).toHaveBeenCalledOnce();
     expect(f.run).not.toHaveBeenCalled();
   });
+
+  it('is never refused to the owner\'s own press by a used up budget, and each call is still recorded', async () => {
+    f.budget = 1;
+    await runSet({ synth: 1 });
+    await vi.waitFor(() => expect(f.sketches[0].status).toBe('failed'));
+    expect(f.code).not.toHaveBeenCalled();
+    vi.clearAllMocks();
+    f.budget = 0;
+    f.wav.mockRejectedValueOnce(new Error('A note has a wrong length.'));
+    await retrySketch('sketch-1');
+    await vi.waitFor(() => expect(f.sketches[0].status).toBe('ready'));
+    expect(f.code).toHaveBeenCalledTimes(2);
+    expect(f.usage.mock.calls).toEqual(Array(2).fill(['cos', { actions: 1 }]));
+  });
 });
 
 describe('pausing or deleting a commission with a sketch set', () => {
