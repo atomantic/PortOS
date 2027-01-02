@@ -11,7 +11,7 @@ import { SHOT_TYPES, normalizeShotType } from '../shotGrammar.js';
 import { cameraMovementFromText, getCameraMovement } from '../cameraMovements.js';
 import { clipAudioOffsetSec, selectedPerformanceInstruction } from '../musicVideo/musicVideoShotTiming.js';
 import { clipOffsetSec, clipReversed, clipSpeedRate } from '../musicVideo/musicVideoLayers.js';
-import { filmSpeakerName } from '../film/filmScript.js';
+import { filmLineRuns, filmSpeakerName, filmSpokenLines } from '../film/filmScript.js';
 import { filmShotCamera } from '../film/camera/filmCameraSetups.js';
 
 const timed = (n) => typeof n === 'number' && Number.isFinite(n);
@@ -114,21 +114,17 @@ export function musicVideoCoverageInput(project, window, { marks = [], holds = [
   };
 }
 
-// Script lines in a shot are not timed: spread them across the shot by length, as suggestions.
-function estimatedFilmLines(shot) {
-  const spoken = (shot.blocks || []).filter((block) => block.name).map((block) => ({
-    speaker: filmSpeakerName(block.name),
-    text: block.text.split('\n').filter((line) => !/^\(.*\)$/.test(line)).join(' ').trim(),
-  })).filter((line) => line.text);
-  const total = spoken.reduce((sum, line) => sum + line.text.length, 0);
-  let at = shot.startSec;
-  return spoken.map((line) => {
-    const endSec = at + ((shot.endSec - shot.startSec) * line.text.length) / total;
+// The script times at most where a line starts: spread the lines from there by length, as suggestions.
+const estimatedFilmLines = (scenes) => filmLineRuns(filmSpokenLines(scenes)).flatMap((run) => {
+  const total = run.lines.reduce((sum, line) => sum + line.text.length, 0);
+  let at = run.startSec;
+  return run.lines.map((line) => {
+    const endSec = at + ((run.endSec - run.startSec) * line.text.length) / total;
     const cue = { kind: 'line', startSec: at, endSec, text: line.text.slice(0, 500), speaker: line.speaker.slice(0, 120), source: 'suggested' };
     at = endSec;
     return cue;
   });
-}
+});
 
 /** A Film shot whose finishing retimes or reverses its clip: its takes have no 1x source mapping to plan against. */
 export const filmShotRetimed = (finish) => clipSpeedRate(finish) !== 1 || finish?.reverse === true;
@@ -179,7 +175,7 @@ export function filmCoverageInput(plan, window, {
       kind: 'line', startSec: line.startSec + (dialogue.offsetSec || 0), endSec: line.startSec + (dialogue.offsetSec || 0) + line.durationSec,
       text: String(line.text || '').slice(0, 500), ...(line.speaker ? { speaker: String(line.speaker).slice(0, 120) } : {}), source: 'observed',
     }))
-    : shots.flatMap(estimatedFilmLines);
+    : estimatedFilmLines(plan?.scenes || []);
   const words = measured ? [] : (transcript || []).filter((word) => timed(word.startSec) && timed(word.endSec) && word.endSec > word.startSec)
     .map((word) => ({ kind: 'word', startSec: word.startSec, endSec: word.endSec, text: String(word.text || '').slice(0, 500), source: 'observed' }));
   return {

@@ -404,6 +404,23 @@ describe('MusicVideo editor page', () => {
       await waitFor(() => expect(updateMusicVideoProject).toHaveBeenCalledWith('mv-1', { audioLayers: [] }, expect.anything()));
     });
 
+    // A phone shows only the name, so the name has to lead to every sound control of the layer.
+    it('lays a row\'s sound controls out from its name, with the level panel among them', async () => {
+      listMusicVideoProjects.mockResolvedValue([{ ...PROJECT, audioLayers: [VOICE] }]);
+      renderAt('/music-video/mv-1/editor?play=animatic');
+      const name = await screen.findByRole('button', { name: 'Sound controls for sky line' });
+      expect(name).toHaveAttribute('aria-expanded', 'false');
+      fireEvent.click(name);
+      expect(name).toHaveAttribute('aria-expanded', 'true');
+      for (const label of ['Mute sky line', 'Solo sky line', 'Remove sky line']) expect(screen.getByRole('button', { name: label })).toBeInTheDocument();
+      fireEvent.pointerDown(document.body);
+      expect(name).toHaveAttribute('aria-expanded', 'false');
+      fireEvent.click(name);
+      fireEvent.click(screen.getByRole('button', { name: 'Level and settings for sky line' }));
+      expect(screen.getByRole('region', { name: 'Audio layer sky line' })).toBeInTheDocument();
+      expect(name).toHaveAttribute('aria-expanded', 'false');
+    });
+
     it('opens voice controls from the track name and saves enhancement only on the layer', async () => {
       listMusicVideoProjects.mockResolvedValue([{ ...PROJECT, audioLayers: [VOICE] }]);
       renderAt('/music-video/mv-1/editor?play=animatic');

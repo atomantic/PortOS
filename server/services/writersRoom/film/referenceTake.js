@@ -15,7 +15,7 @@ import { ServerError } from '../../../lib/errorHandler.js';
 import { probeVideoDuration } from '../../../lib/ffmpeg.js';
 import { sha256File } from '../../../lib/fileUtils.js';
 import { generationFrame } from '../../../lib/film/filmFrame.js';
-import { filmScript, insertFilmTake, stableFilmShotIds } from '../../../lib/film/filmScript.js';
+import { filmScript, insertFilmTake, isRejectedFilmTake, rehearsalsFirst, stableFilmShotIds } from '../../../lib/film/filmScript.js';
 import { matchShotCast } from '../../../lib/film/filmShotPrompt.js';
 import { referenceLegend, referenceOmissions, tagReferences } from '../../../lib/film/reference/referenceTake.js';
 import { resolveGalleryImage, resolveGalleryVideo, resolveImageRef } from '../../../lib/pathSafety.js';
@@ -102,7 +102,7 @@ export async function getFilmReferenceOptions(workId, shotId, { source }) {
     draft: { draftVersionId: active.id, expectedContentHash: active.contentHash },
     seconds: Math.round((context.shot.endSec - context.shot.startSec) * 1000) / 1000,
     frameAspect: generationFrame(active.finishing?.frame).aspect,
-    motionTakes: context.shot.takes.filter((take) => take.video).map((take) => ({
+    motionTakes: rehearsalsFirst(context.shot.takes.filter((take) => take.video)).map((take) => ({
       filename: take.filename, label: take.name, blocked: isMp4(take.filename) ? null : 'Runway takes an MP4 motion reference.',
     })),
     guides: [...context.guides.values()].map(({ path, ...guide }) => ({ ...guide, blocked: path ? null : 'This file is not on this machine.' })),
@@ -245,7 +245,7 @@ async function fileTake(workId, run) {
   const result = await editDescendantDraftBody(workId, run.draftId, (body) => {
     const shot = filmScript(body).scenes.find((scene) => scene.sceneId === run.shotId);
     shotGone = !shot;
-    const count = (shot?.takes ?? []).filter((take) => take.video).length + 1;
+    const count = (shot?.takes ?? []).filter((take) => take.video && !take.rehearsal).length + 1;
     return insertFilmTake(body, run.shotId, run.filename, `Clip ${count} · Motion reference · ${run.model}`);
   });
   if (result.status === 'saved') return patchReferenceRun(workId, run.id, { status: 'filed', message: null });
@@ -293,7 +293,7 @@ export function actOnFilmReferenceRun(workId, shotId, runId, { action }) {
  * settings. A missing or unlisted file reads as null, so losing an input makes the test stale too.
  */
 export async function referenceTestBasis(shot, { source, images, prompt, ...settings }, hashFile = sha256File) {
-  const listed = shot.takes.some((take) => take.video && take.filename === source && take.review !== 'rejected');
+  const listed = shot.takes.some((take) => take.video && take.filename === source && !isRejectedFilmTake(take));
   const path = listed ? resolveGalleryVideo(source) : null;
   return {
     prompt, settings: settingsOf(settings), motion: [source, path ? await hashFile(path) : null],

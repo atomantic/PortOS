@@ -27,3 +27,6 @@ export function cleanShotReferences(list) {
 /** The still take a clip of this shot ends on, or null when none is chosen or the chosen one was removed or rejected. */
 export const shotEndFrame = (shot, saved) => (saved?.endFrame
   ? shot?.takes?.find((take) => !take.video && take.filename === saved.endFrame && take.review !== 'rejected') ?? null : null);
+
+/** Why a clip that starts on a 3D rehearsal still cannot use "End frame from next shot" or "Trade start and end". */
+export const FILM_LAYOUT_JOIN_REFUSAL = 'A 3D layout cannot be traded or joined. Choose a still first.';

@@ -14,6 +14,8 @@ import { browserSuiteCanRun, resolveClientBundler, resolveTestChrome } from '../
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 import { greyboxSceneSchema } from '../lib/greybox/greyboxScene.js';
 import { greyboxCaptureSettings } from '../lib/greybox/greyboxCapture.js';
+import { filmPrevizFrameAt, filmPrevizProject } from '../lib/film/filmPreviz.js';
+import { filmScript } from '../lib/film/filmScript.js';
 import { motionGuideFrames, motionGuidePlan, sampleMotionGuide } from '../lib/musicVideo/musicVideoGreyboxMotion.js';
 
 vi.mock('../lib/fileUtils.js', async (original) => makePathsProxy(await original(), { dataRoot: () => lazyTempDataRoot('portos-greybox-render-') }));
@@ -31,11 +33,11 @@ const isolatedHost = process.platform === 'darwin' && existsSync('/usr/bin/sandb
   || process.platform === 'linux' && existsSync('/usr/bin/bwrap');
 const { getGreyboxCapturePage } = await import('./greyboxCapturePage.js');
 const { renderGreyboxPng } = await import('./greyboxRender.js');
-const { renderGreyboxFrames } = await import('./greyboxRender.js');
+const { renderGreyboxFrames, renderPrevizFrames } = await import('./greyboxRender.js');
 const { findFfmpeg, probeVideoGeometry } = await import('../lib/ffmpeg.js');
 const canEncode = browserSuiteCanRun('Greybox sequence encoding', { ffmpeg: await findFfmpeg({ requiredEncoder: 'libx264' }) });
-// GreyboxCapture.jsx mounts GreyboxViewer.jsx through Vite's staged bundle;
-// these source references keep both client entry points in CI's selection contract.
+// GreyboxCapture.jsx mounts GreyboxViewer.jsx and PrevizCanvas.jsx through Vite's staged bundle;
+// these source references keep the client entry points in CI's selection contract.
 const scene = greyboxSceneSchema.parse({
   parts: [
     { id: 'floor', type: 'box', size: [12, 0.1, 10], position: [0, -0.05, 0] },
@@ -193,6 +195,55 @@ describe.skipIf(!canRun)('greybox captures in real Chrome', () => {
     expect(captures).toHaveLength(3);
     expect(captures[0]).toEqual(captures[2]);
     expect(captures[1]).not.toEqual(captures[0]);
+  });
+
+  // Uniquely catches a film frame that misses its people or set, keeps something of the frame before, or shows the editor's eyeline.
+  it('draws the 3D blocking of a film shot in the shape of the film, each frame on its own (#28668)', async () => {
+    const plan = filmScript('EXT. YARD - DAY\n\n[[SHOT walk 4s | Wide.]]\nMARA walks past JON.\n');
+    const walk = (visibleIds) => filmPrevizProject({
+      cast: [{ id: 'i-mara', name: 'Mara', color: '#d02020' }, { id: 'i-jon', name: 'Jon', color: '#2040d0' }],
+      shots: { walk: { set: { kind: 'builtin', id: 'room' }, viewShotId: null, holderId: null, visibleIds, aimId: null, blocking: [
+        { instanceId: 'i-mara', gaze: true, keys: [{ at: 0, position: [-1, 0, 0], facingDegrees: 90, pose: 'walk' }, { at: 1, position: [1, 0, 0], facingDegrees: 90, pose: 'walk' }] },
+        { instanceId: 'i-jon', keys: [{ at: 0, position: [0.5, 0, -1], facingDegrees: 0, pose: 'sit' }] },
+      ] } },
+    }, plan.scenes, {});
+    const at = (sec, visibleIds = null) => filmPrevizFrameAt(walk(visibleIds), sec, plan.duration, '2.39:1');
+    const start = at(0);
+    const noGaze = { ...start, actors: start.actors.map((actor) => ({ ...actor, gaze: false })) };
+    const samples = [start, at(3), start, noGaze, at(0, [])];
+    const size = { width: 956, height: 400 };
+    const captures = [];
+    if (isolatedHost) {
+      await renderPrevizFrames(samples, async (png) => { captures.push(png); }, size);
+    } else {
+      const tab = await fixture.browser.newPage({ viewport: size });
+      try {
+        await tab.setContent(html.replace('<script src="/viewer.js"></script>', ''));
+        await tab.addScriptTag({ content: script });
+        for (const sample of samples) captures.push((await tab.evaluate((frame) => globalThis.capturePreviz(frame), sample)).split(',')[1]);
+      } finally { await tab.close(); }
+    }
+    expect(captures).toHaveLength(5);
+    expect(captures[1]).not.toBe(captures[0]);
+    expect(captures[2]).toBe(captures[0]);
+    expect(captures[3]).toBe(captures[0]);
+
+    const pixels = (png) => sharp(Buffer.from(png, 'base64')).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+    const count = ({ data }, match) => {
+      let found = 0;
+      for (let i = 0; i < data.length; i += 3) if (match(data[i], data[i + 1], data[i + 2])) found += 1;
+      return found;
+    };
+    const mara = (r, g, b) => r > 1.8 * g && r > 1.8 * b;
+    const jon = (r, g, b) => b > 1.5 * r && b > 1.5 * g;
+    const [people, empty] = await Promise.all([pixels(captures[0]), pixels(captures[4])]);
+    expect(people.info).toMatchObject(size);
+    expect(count(people, mara)).toBeGreaterThan(500);
+    expect(count(people, jon)).toBeGreaterThan(500);
+    expect(count(empty, mara) + count(empty, jon)).toBe(0);
+    // The set alone is no flat picture: the sky, the wall and the floor each fill a part of it.
+    const shades = [...new Set(empty.data.filter((_value, i) => i % 3 === 0))];
+    expect(shades.filter((shade) => count(empty, (r) => r === shade) > 0.05 * size.width * size.height).length).toBeGreaterThanOrEqual(3);
   });
 
   it.skipIf(!isolatedHost || !canEncode)('exports ultrawide clips with portable directories through the real CLI', async () => {

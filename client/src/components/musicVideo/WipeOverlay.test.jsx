@@ -2,11 +2,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import WipeOverlay from './WipeOverlay.jsx';
 
+// The copy with the clip's colors on screen stands out from `drawImage`'s, which draws the clip itself.
+const onScreen = vi.hoisted(() => ({ copy: null }));
+vi.mock('../../lib/videoFrameCopy.js', () => ({ prepareVideoFrameCopies: () => {}, copyVideoFrame: () => onScreen.copy }));
+
 // The wipe's own painting is covered with the render's recipes; here it only has to run.
-const wiped = vi.hoisted(() => ({ incoming: null }));
+const wiped = vi.hoisted(() => ({ incoming: null, outgoing: null }));
 vi.mock('../../../../server/lib/musicVideo/musicVideoWipes.js', async (importOriginal) => ({
   ...(await importOriginal()),
-  createMusicVideoWipePainter: () => (_ctx, { incoming }) => { wiped.incoming = incoming; return true; },
+  createMusicVideoWipePainter: () => (_ctx, { incoming, outgoing }) => { Object.assign(wiped, { incoming, outgoing }); return true; },
 }));
 
 describe('WipeOverlay', () => {
@@ -46,6 +50,30 @@ describe('WipeOverlay', () => {
     vi.stubGlobal('Image', class { complete = true; naturalWidth = 0; });
     rerender(<WipeOverlay {...props} posters={new Map([['a', '/data/video-poster-thumbnails/clip.at-21.webp']])} />);
     expect(screen.getByTestId('animatic-wipe').style.visibility).toBe('hidden');
+  });
+
+  // Music Video's paused picture is Save frame's own copy (#11630), and the clip the held picture is from has left by then.
+  it('shows the held picture of a played clip as Save frame copies it when playback pauses inside the wipe', () => {
+    onScreen.copy = document.createElement('canvas');
+    const drawn = new Map();
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function () {
+      return { fillRect() {}, drawImage: (source) => drawn.set(this, source) };
+    });
+    vi.spyOn(HTMLCanvasElement.prototype, 'getBoundingClientRect').mockReturnValue({ width: 320, height: 180 });
+    const figure = document.createElement('div');
+    figure.innerHTML = '<video data-ready="true" data-preview-video="true"></video>';
+    const clip = figure.firstChild;
+    Object.defineProperties(clip, { readyState: { value: 4 }, videoWidth: { value: 16 }, videoHeight: { value: 9 } });
+    const audio = { paused: false, addEventListener() {}, removeEventListener() {} };
+    const scenes = [{ sceneId: 'a', startSec: 0, endSec: 4, wipeOut: { style: 'iris', lengthSec: 0.5 } }, { sceneId: 'b', startSec: 4, endSec: 8 }];
+    const at = (time) => <WipeOverlay scenes={scenes} figureRef={{ current: figure }} audioRef={{ current: audio }} time={time} endSec={8} fps={24} />;
+    const { rerender } = render(at(4 - 1 / 24));
+    rerender(at(4));
+    expect(drawn.get(wiped.outgoing)).toBe(onScreen.copy);
+    audio.paused = true;
+    rerender(at(4 + 1 / 24));
+    expect(drawn.get(wiped.outgoing)).toBe(clip);
+    onScreen.copy = null;
   });
 
   // A reversed clip seeks on every frame, and has no picture to copy until each seek ends.

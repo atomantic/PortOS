@@ -328,6 +328,14 @@ describe('Film clips batch', () => {
     expect(state.submit).not.toHaveBeenCalled();
   });
 
+  it('starts from a 3D layout only when the director picks it, and never counts it as a rejected still', async () => {
+    const script = SCRIPT.replace('[[TAKE rain.png | Image Gen still | rejected]]', '[[TAKE rain.png | 3D rehearsal 1 #rehearsal | rejected]]');
+    const { workId, snapshot } = await screenplay({ script });
+    const plan = async (extra) => (await request(app).post(url(workId, '/preview')).send({ ...snapshot, shotIds: ['A4'], onlyApproved: false, ...extra })).body;
+    expect(await plan()).toMatchObject({ count: 0, skipped: [{ shotId: 'A4', reason: 'no still yet' }] });
+    expect(await plan({ startStill: 'rain.png' })).toMatchObject({ count: 1, skipped: [] });
+  });
+
   it('skips shots beyond the Gemini composer length or canvas', async () => {
     const { workId, snapshot } = await screenplay({ script: SCRIPT.replace('A1 4s', 'A1 12s'), frame: { aspect: '4:3', height: 720 } });
     const preview = await request(app).post(url(workId, '/preview')).send({ ...snapshot, lane: 'gemini', model: undefined, shotIds: ['A1', 'A2'] });

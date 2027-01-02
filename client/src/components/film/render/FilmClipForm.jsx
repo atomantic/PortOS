@@ -8,7 +8,7 @@ import { round3 } from '../../../../../server/lib/primitives/roundNumber.js';
 import { useAsyncAction } from '../../../hooks/useAsyncAction.js';
 import useMounted from '../../../hooks/useMounted.js';
 import { useModelInputPreview } from '../../../hooks/useModelInputPreview.js';
-import { filmDefaultTake } from '../../../lib/filmScript.js';
+import { filmDefaultTake, isRejectedFilmTake, rehearsalsFirst } from '../../../lib/filmScript.js';
 import { suggestedMotionPrompt } from '../../../lib/filmShotPrompt.js';
 import { formatTimecode, formatUsd } from '../../../lib/formatters.js';
 import { previewFilmClips, queueFilmClips } from '../../../services/apiFilm';
@@ -22,6 +22,8 @@ const frameOption = (frame) => ({ value: frame.filename, label: frame.name || fr
 
 /** The start and end frames to pick from, with the current picture kept as a new still on request. */
 function clipFrames({ id, frames, still, startStill, endFrame, disabled, capturing, capture, onStart, onEnd }) {
+  // A clip that ends on a 3D rehearsal would show its stand-ins.
+  const ends = frames.filter((frame) => !frame.rehearsal);
   return [
     {
       id: `${id}-start`, label: 'Start frame', src: still?.src, value: startStill ?? '', disabled: disabled || capturing, onChange: onStart,
@@ -31,9 +33,9 @@ function clipFrames({ id, frames, still, startStill, endFrame, disabled, capturi
         title: 'Save the full source frame at the playhead as a new still, before cropping or effects.',
       },
     },
-    onEnd && frames.length > 1 && {
+    onEnd && frames.length > 1 && (endFrame || ends.some((frame) => frame.filename !== startStill)) && {
       id: `${id}-end`, label: 'End frame', src: endFrame?.src, value: endFrame?.filename ?? '', disabled, onChange: onEnd,
-      options: [{ value: '', label: 'None' }, ...frames.map((frame) => ({ ...frameOption(frame), disabled: frame.filename === startStill }))],
+      options: [{ value: '', label: 'None' }, ...ends.map((frame) => ({ ...frameOption(frame), disabled: frame.filename === startStill }))],
     },
   ];
 }
@@ -56,17 +58,21 @@ function motionPrompt({ id, motion, setMotion, onSaveMotion }) {
 const noStill = (take, frames) => (take?.file && !take.video ? 'Keep this local frame or choose a saved frame.'
   : frames.length ? 'Choose an available frame to start this clip.' : 'Render or attach a still take for this shot first.');
 
-export default function FilmClipForm({ workId, shot, revision, target, take, videoRef, onKeep, blocked, entry, onPatch, cast, moodBoardId, onSave, savedMotion, onSaveMotion, onSaved, onQueued, onClose, submitting, setSubmitting, retrySeed = null }) {
+export default function FilmClipForm({ workId, shot, revision, target, take, videoRef, onKeep, blocked, entry, onPatch, cast, moodBoardId, onSave, savedMotion, onSaveMotion, onSaved, onQueued, onClose, submitting, setSubmitting, retrySeed = null, startWith = null }) {
   const id = useId();
   const retryChanged = retrySeed && (retrySeed.expectedContentHash !== revision?.contentHash || retrySeed.expectedFinishingRevision !== (revision?.finishing?.revision ?? null));
   const renderBlocked = blocked || (retryChanged ? 'The saved shot changed. Cancel and open the retry again.' : null);
   const { lane, model, label: laneLabel, modelLabel, ready } = target;
-  const [picked, setPicked] = useState(() => retrySeed ? { take: take?.file ?? take?.src, filename: retrySeed.startStill } : null);
+  const [picked, setPicked] = useState(() => {
+    const filename = retrySeed?.startStill ?? startWith;
+    return filename ? { take: take?.file ?? take?.src, filename } : null;
+  });
   const [motion, setMotion] = useState(null);
   const editing = motion !== null;
   const identity = take?.file ?? take?.src;
-  const frames = shot.takes.filter((item) => !item.video && item.review !== 'rejected');
-  const preferred = take && !take.video ? take : filmDefaultTake(shot, { kind: 'still' });
+  // A 3D rehearsal is made to start from, so it is offered first. It is never the start frame that nobody chose.
+  const frames = rehearsalsFirst(shot.takes.filter((item) => !item.video && !isRejectedFilmTake(item)));
+  const preferred = take && !take.video && !take.rehearsal ? take : filmDefaultTake(shot, { kind: 'still' });
   const source = picked && (retrySeed || picked.take === identity) ? picked.filename : preferred?.filename;
   const still = frames.find((frame) => frame.filename === source);
   const [motionOverride, setMotionOverride] = useState(retrySeed?.motion ?? null);

@@ -6,13 +6,14 @@
  */
 
 import { Router } from '../../lib/http/index.js';
+import { assertCancelResult } from '../../lib/cancelResponse.js';
 import { asyncHandler, ServerError } from '../../lib/errorHandler.js';
 import { abortSignalFromResponse } from '../../lib/requestAbort.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import { emptyQuerySchema } from '../../lib/queryValidation.js';
 import { currentWriteOrigin, writeOriginScope } from '../../lib/writeOrigin.js';
 import { filmShotTestSchema, filmShotTestSuggestSchema, shotTestRecordSchema } from '../../lib/shotTest/shotTestValidation.js';
-import { writersRoomFilmStillsSchema, writersRoomFilmStillCheckSchema, writersRoomFilmClipsSchema, writersRoomFilmStartFrameSchema, writersRoomFilmLoopSchema, writersRoomFilmNextFrameSchema, writersRoomFilmTradeFramesSchema, writersRoomFilmTreatmentPreviewSchema, writersRoomFilmTreatmentSchema, filmIngredientRatingSchema, filmVersionChangesQuerySchema, filmShotListQuerySchema, writersRoomFinishingPatchSchema } from '../../lib/writersRoomValidation.js';
+import { writersRoomFilmStillsSchema, writersRoomFilmStillCheckSchema, writersRoomFilmClipsSchema, writersRoomFilmStartFrameSchema, writersRoomFilmLoopSchema, writersRoomFilmBlockingRenderSchema, writersRoomFilmNextFrameSchema, writersRoomFilmTradeFramesSchema, writersRoomFilmTreatmentPreviewSchema, writersRoomFilmTreatmentSchema, filmIngredientRatingSchema, filmVersionChangesQuerySchema, filmShotListQuerySchema, writersRoomFinishingPatchSchema } from '../../lib/writersRoomValidation.js';
 import { writersRoomSoundtrackSchema, writersRoomFinishingSchema, filmVoiceLinesRenderSchema } from '../../lib/pipeline/pipelineValidation.js';
 import { elevenLabsReadSchema } from '../../lib/film/soundtrack/elevenLabsValidation.js';
 import { filmCuePreviewSchema, filmCueActionSchema, filmVoiceReadSchema } from '../../lib/film/soundtrack/cueGenerationValidation.js';
@@ -291,6 +292,35 @@ router.post('/works/:id/film/shots/:shotId/frame-loop', asyncHandler(async (req,
   const signal = abortSignalFromResponse(res);
   const { createFilmFrameLoop } = await import('../../services/writersRoom/film/frameLoop.js');
   res.status(201).json(await createFilmFrameLoop(req.params.id, shotId, input, signal));
+}));
+
+// The shot's 3D blocking as a layout still or a rehearsal clip (#28668), drawn here as a job with progress. No provider is called.
+router.post('/works/:id/film/shots/:shotId/blocking-render', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const shotId = validateRequest(filmShotIdParamSchema, req.params.shotId);
+  const input = validateRequest(writersRoomFilmBlockingRenderSchema, req.body ?? {});
+  const { startBlockingRender } = await import('../../services/writersRoom/film/blockingRender.js');
+  res.status(202).json(await startBlockingRender(req.params.id, shotId, input));
+}));
+
+router.get('/works/:id/film/shots/:shotId/blocking-render', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const { activeBlockingRender } = await import('../../services/writersRoom/film/blockingRender.js');
+  res.json({ jobId: activeBlockingRender(req.params.id, req.params.shotId) });
+}));
+
+router.get('/works/:id/film/shots/:shotId/blocking-render/:jobId/events', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const { attachBlockingRenderEvents } = await import('../../services/writersRoom/film/blockingRender.js');
+  const { id, shotId, jobId } = req.params;
+  if (!attachBlockingRenderEvents(id, shotId, jobId, res)) throw new ServerError('This 3D render was not found or is over', { status: 404, code: 'NOT_FOUND' });
+}));
+
+router.delete('/works/:id/film/shots/:shotId/blocking-render/:jobId', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const { cancelBlockingRender } = await import('../../services/writersRoom/film/blockingRender.js');
+  const { id, shotId, jobId } = req.params;
+  res.json(assertCancelResult(cancelBlockingRender(id, shotId, jobId)));
 }));
 
 // Treat one still of the shot, such as a date stamp (#27768): the preview image, and the treated copy filed as another take. Local, with no model.

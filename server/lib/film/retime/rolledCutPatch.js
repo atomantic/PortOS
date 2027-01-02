@@ -179,12 +179,29 @@ export function cuePlaceFrom(scenes, shotId, offsetSec) {
   return { place: place ?? atShot(0), lost: !place };
 }
 
-/** Soundtrack track `cue` after `cuts` moved in the script that now has the shots `scenes`. It is heard at the same film second unless `lost`. */
+/**
+ * Soundtrack track `cue` after `cuts` (`rolledCuts`) moved in the script that now has the shots `scenes`. It is heard at the same film
+ * second unless `lost`. A cue that a cut moved past, earlier or later, is placed at the shot that plays at its second now.
+ */
 export function rolledCue(cue, cuts, scenes) {
-  const cut = cue.anchorShotId && cuts.find(({ shotId }) => shotId === cue.anchorShotId);
+  const shotId = cue.anchorShotId;
+  const startCut = shotId && cuts.find((cut) => cut.shotId === shotId);
+  const endCut = shotId && cuts.find(({ previous }) => previous.shotId === shotId);
+  const stable = stableFilmShotIds(scenes);
   // Two shots with one ID leave it open which of them the cue counts from.
-  if (!cut || !stableFilmShotIds(scenes).has(cue.anchorShotId)) return { cue, lost: false };
-  const { place, lost } = cuePlaceFrom(scenes, cue.anchorShotId, cue.offsetSec - cut.delta);
+  if ((!startCut && !endCut) || !stable.has(shotId)) return { cue, lost: false };
+  const shotOf = (id) => scenes.find(({ sceneId }) => sceneId === id);
+  const offsetSec = cue.offsetSec - (startCut?.delta ?? 0);
+  if (endCut && stable.has(endCut.shotId)) {
+    const atSec = round3(shotOf(shotId).startSec + offsetSec);
+    const cutSec = shotOf(endCut.shotId).startSec;
+    // A cue that started before the old second of the cut was in its shot, and the cut passed it. One that started then or later was
+    // after the end of its shot before the move, so it was placed there on purpose and keeps that shot.
+    const place = atSec >= cutSec && atSec < round3(cutSec - endCut.delta) ? cuePlaceAt(scenes, atSec) : null;
+    if (place) return { cue: { ...cue, ...place }, lost: false };
+  }
+  if (!startCut) return { cue, lost: false };
+  const { place, lost } = cuePlaceFrom(scenes, shotId, offsetSec);
   return { cue: { ...cue, ...place }, lost };
 }
 

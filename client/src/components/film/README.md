@@ -12,7 +12,7 @@ The [Film page](../../pages/Film.jsx) hosts the script-driven Film suite.
 | `undo/settingChanges.js`, `undo/blockingSplits.js` | The setting fields an edit changed, which its undo entry puts back; the 3D blocking of a moved cut, a new length, a split or a merge, made or taken back. |
 | `undo/blockingChanges.js` | The shots and cast that a change of 3D blocking by hand changed, put back by its Undo. |
 | `undo/cutChanges.js` | The same for an edit that moved a cut: a caption or glitch that changed since gets its times back, or keeps its film time. |
-| `undo/settingLabels.js`, `undo/FilmUndoButtons.jsx` | What a settings change is called on Undo; the Undo and Redo buttons of the shot editor and the Film look panel. |
+| `undo/settingLabels.js`, `undo/FilmUndoButtons.jsx` | What a settings change is called on Undo; the Undo and Redo buttons of the shot editor, the Film look panel, the Timeline toolbar and the tabs of one column. |
 | `undo/useUnsavedSettings.js` | Settings of script edits that are not saved yet: taken back with a discarded script, moved to the new version by Keep both, and blocking held until the script is saved. |
 | `FilmScriptEditor.jsx`, `FilmChapters.jsx` | Screenplay and chapter editing and cut export. |
 | `FilmShotsPanel.jsx`, `FilmShotEditor.jsx`, `FilmShotPrompt.jsx`, `FilmStagePanel.jsx` | Shot list, takes, prompts and stage preview. |
@@ -31,6 +31,7 @@ The [Film page](../../pages/Film.jsx) hosts the script-driven Film suite.
 | `soundtrack/FilmAudioSources.jsx`, `soundtrack/filmAudioSources.js`, `soundtrack/FilmTakes.jsx` | Source chooser for a cue, its role filter, and the takes a track keeps. |
 | `soundtrack/FilmFollowShots.jsx`, `soundtrack/useFollowShots.js` | The Follow shots switch, its shots without sound, and the built file rehearsal plays. |
 | `soundtrack/FilmVoiceRead.jsx`, `soundtrack/FilmCodeSource.jsx`, `soundtrack/FilmAudioCueGeneration.jsx` | Local voice reads, the code studio drawer and Runway Creative audio. |
+| `soundtrack/VoiceLineList.jsx` | The script's spoken lines under Voice lines: when each starts, and Speak again. |
 | `soundtrack/FilmElevenLabsRead.jsx`, `soundtrack/SpokenLine.jsx`, `soundtrack/FilmMusicModel.jsx`, `soundtrack/FilmSunoSource.jsx` | Other hosted and local sources: ElevenLabs reads, the shared line editor, music models and Suno. |
 | `study/FilmSceneStudy.jsx`, `study/StudyFrames.jsx`, `study/studyFrames.js` | Scene Study from Shots or Development. Preview a single Grok or Runway render, inspect a gallery clip, and keep timecoded references without replacing takes. |
 | `FilmDevelopmentPanel.jsx`, `development/FilmArtifactBrowser.jsx`, `useFilmDevelopment.js`, `filmDevelopmentAdapter.js` | Search and manage Film artifacts, removed entries and version history. |
@@ -39,6 +40,7 @@ The [Film page](../../pages/Film.jsx) hosts the script-driven Film suite.
 | `FilmTakeShortfall.jsx`, `filmTakes.js`, `useFilmTakeShortfalls.js` | Take counts short of a shot and take list helpers. |
 | `links/FilmShotSource.jsx` | The Code Animation shot a take was saved from, and its newer render. |
 | `FilmPrevizView.jsx`, `useFilmPreviz.js`, `useFilmPrevizCatalog.js` | 3D blocking view and its state and catalog. |
+| `FilmBlockingSave.jsx` | Saves the open shot's 3D blocking as a layout still or a rehearsal clip, with the next step for each. The server draws it (`server/services/writersRoom/film/blockingRender.js`). |
 | `stage/useStageBlocking.js`, `stage/stageBlocking.js`, `stage/FilmOrbitBar.jsx` | Directing in the orbit view: what a drag of a person and **Use this view as the camera** save, why not now, and the bar under the view. The drag itself is `musicVideo/PrevizActorHandle.jsx`. |
 | `useFilmFinishing.js`, `useFilmSoundtrack.js`, `useFilmPromptCast.js` | Finishing, soundtrack and prompt cast state. |
 | `useDraftSlotSave.js`, `draftSlotMerge.js`, `useFilmWorkSync.js` | Draft slot saves, an unsaved edit on top of what another page saved, and work change events. |

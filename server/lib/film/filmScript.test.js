@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { approveFilmTake, filmSpeakers, filmSpokenLines, moveFilmTakeFirst, rejectFilmTakes, setFilmTakeNote, setFilmTakeReview, filmDefaultTake, filmScript, filmTakeAdditions, insertFilmNote, insertFilmShotAfter, insertFilmTake, moveFilmShotCut, removeFilmChapter, removeFilmNote, removeFilmTake, renameFilmChapter, mergeFilmShot, removeFilmShot, filmShotMoveBlock, planFilmShotMove, reorderFilmShot,setFilmShotLength, splitFilmShot } from './filmScript.js';
+import { approveFilmTake, filmSpeakers, filmSpokenLines, moveFilmTakeFirst, rejectFilmTakes, setFilmTakeNote, setFilmTakeReview, filmDefaultTake, filmScript, filmTakeAdditions, insertFilmNote, insertFilmShotAfter, insertFilmTake, filmTakeLabel, isRejectedFilmTake, rehearsalsFirst, moveFilmShotCut, removeFilmChapter, removeFilmNote, removeFilmTake, renameFilmChapter, mergeFilmShot, removeFilmShot, filmShotMoveBlock, planFilmShotMove, reorderFilmShot, setFilmShotLength, setFilmStartStill, splitFilmShot } from './filmScript.js';
 
 const body = ['EXT. PIER', '[[SHOT pier 4s | Wide.]]', '  [[TAKE pier.png | Frame]]', 'Rain.', '[[SHOT cabin 2s]]', 'A door.'].join('\r\n');
 
@@ -31,6 +31,60 @@ it('names the first take that is not rejected, optionally a still, and null when
   expect(filmDefaultTake({ takes: [take('a.png', { review: 'rejected' })] })).toBeNull();
   expect(filmDefaultTake({ takes: [] })).toBeNull();
   expect(filmDefaultTake(undefined)).toBeNull();
+});
+
+describe('a 3D rehearsal take (#28668)', () => {
+  const filed = insertFilmTake(body, 'pier', 'block.mp4', '3D rehearsal 1', { rehearsal: true });
+  const [pier] = filmScript(filed).scenes;
+
+  it('is written as a rejected take with a tag in its label, so that every version keeps it out of the cut', () => {
+    expect(filed).toContain('  [[TAKE block.mp4 | 3D rehearsal 1 #rehearsal | rejected]]');
+    expect(pier.takes[1]).toMatchObject({ name: '3D rehearsal 1', label: '3D rehearsal 1', rehearsal: true, review: 'rejected', reasons: [] });
+    expect(filmDefaultTake(pier).filename).toBe('pier.png');
+    expect(filmScript(filed).issues).toEqual([]);
+    expect(pier.takes.map(isRejectedFilmTake)).toEqual([false, false]);
+    expect(isRejectedFilmTake({ review: 'rejected' })).toBe(true);
+    expect(rehearsalsFirst(pier.takes).map((take) => take.filename)).toEqual(['block.mp4', 'pier.png']);
+  });
+
+  it('keeps its tag through a review, a note and a split, and has its own count', () => {
+    const used = setFilmTakeReview(filed, pier.takes[1], 'approved');
+    expect(used).toContain('[[TAKE block.mp4 | 3D rehearsal 1 #rehearsal | approved]]');
+    expect(setFilmTakeNote(filed, pier.takes[1], 'Slower')).toContain('[[TAKE block.mp4 | 3D rehearsal 1 {next:Slower} #rehearsal | rejected]]');
+    const [shot] = filmScript(moveFilmTakeFirst(used, 'pier', 'block.mp4')).scenes;
+    expect(shot.takes[0]).toMatchObject({ filename: 'block.mp4', rehearsal: true });
+    // Both halves of a shot that plays its rehearsal keep showing it.
+    expect(filmScript(splitFilmShot('[[SHOT a 4s]]\n[[TAKE b.png | One #rehearsal | approved]]', 'a', 1).body).scenes.map((scene) => filmDefaultTake(scene)))
+      .toEqual([1, 2].map(() => expect.objectContaining({ filename: 'b.png', rehearsal: true, review: 'approved' })));
+    expect(filmTakeLabel(pier, { kind: 'video' })).toBe('Clip 1');
+    expect(filmTakeLabel(pier, { kind: 'video', rehearsal: true })).toBe('3D rehearsal 2');
+  });
+
+  it('is in the cut only while it is approved, whatever clears its review', () => {
+    const used = setFilmTakeReview(filed, pier.takes[1], 'approved');
+    const cleared = setFilmTakeReview(used, filmScript(used).scenes[0].takes[1], null);
+    expect(cleared).toBe(filed);
+    // Typed by hand, or cleared by an older version, which writes no review.
+    const [shot] = filmScript('[[SHOT a 4s]]\n[[TAKE b.png | One #rehearsal]]').scenes;
+    expect(shot.takes[0]).toMatchObject({ rehearsal: true, review: 'rejected' });
+    expect(filmDefaultTake(shot)).toBeNull();
+    const still = insertFilmTake(body, 'pier', 'layout.png', '3D rehearsal 1', { rehearsal: true });
+    expect(setFilmStartStill(still, 'pier', 'layout.png')).toBe(still);
+  });
+
+  it('is never made by a label that somebody typed', () => {
+    const typed = insertFilmTake(body, 'pier', 'mine.png', '#rehearsal Mine #Rehearsal #rehearsal');
+    expect(typed).toContain('[[TAKE mine.png | Mine]]');
+    expect(insertFilmTake(body, 'pier', 'mine.png', '#rehearsal')).toContain('[[TAKE mine.png]]');
+    const [shot] = filmScript(typed).scenes;
+    expect(shot.takes[1]).toMatchObject({ label: 'Mine', review: null });
+    expect(shot.takes[1]).not.toHaveProperty('rehearsal');
+  });
+
+  it('is replayed as a rehearsal onto unsaved text', () => {
+    const additions = filmTakeAdditions(body, filed);
+    expect(additions).toEqual([{ shotId: 'pier', filename: 'block.mp4', label: '3D rehearsal 1', rehearsal: true }]);
+  });
 });
 
 describe('filmTakeAdditions', () => {
@@ -410,7 +464,7 @@ describe('mergeFilmShot', () => {
     expect(a.notes.map(note => note.text)).toEqual(['fix the hands']);
     expect(plan.issues).toEqual([]);
     expect(next).toBe(['EXT. PIER', '', '[[SHOT a 7s | wide]]', '[[TAKE a.mp4 | A clip]]', '[[TAKE b.png | B still]]', '[[TAKE b.mp4 | B clip | approved]]',
-      'Rain falls.', '', '[[NOTE fix the hands]]', 'JO', 'Hello.', '', '[[SHOT c 2s]]', 'A door.'].join('\n'));
+      'Rain falls.', '', '[[NOTE fix the hands]]', 'JO', '(at +4s)', 'Hello.', '', '[[SHOT c 2s]]', 'A door.'].join('\n'));
   });
   it('extends this shot back over the previous one, keeping its own default take first', () => {
     const { body: next, removedId } = mergeFilmShot(script, 'b', 'previous');
@@ -468,10 +522,10 @@ describe('mergeFilmShot paragraph boundary', () => {
     const expected = [[['ALICE', 'Hi.'], ['BOB', 'Hello.']]];
     expect(speakers(mergeFilmShot(compact, 'a', 'next').body)).toEqual(expected);
     expect(speakers(mergeFilmShot(compact, 'b', 'previous').body)).toEqual(expected);
-    expect(mergeFilmShot(compact, 'a', 'next').body).toBe('[[SHOT a 6s]]\nALICE\nHi.\n\nBOB\nHello.');
+    expect(mergeFilmShot(compact, 'a', 'next').body).toBe('[[SHOT a 6s]]\nALICE\nHi.\n\nBOB\n(at +3s)\nHello.');
   });
   it('adds one CRLF blank line, and none on top of an existing one', () => {
-    expect(mergeFilmShot(compact.replaceAll('\n', '\r\n'), 'a', 'next').body).toBe('[[SHOT a 6s]]\r\nALICE\r\nHi.\r\n\r\nBOB\r\nHello.');
+    expect(mergeFilmShot(compact.replaceAll('\n', '\r\n'), 'a', 'next').body).toBe('[[SHOT a 6s]]\r\nALICE\r\nHi.\r\n\r\nBOB\r\n(at +3s)\r\nHello.');
     expect(mergeFilmShot('[[SHOT a 3s]]\nHi.\n\n[[SHOT b 3s]]\n\nBye.\n\n[[SHOT c 1s]]', 'a', 'next').body).toBe('[[SHOT a 6s]]\nHi.\n\nBye.\n\n[[SHOT c 1s]]');
     expect(mergeFilmShot('[[SHOT a 3s]]\nHi.\n[[SHOT b 3s]]\n\n[[SHOT c 1s]]', 'a', 'next').body).toBe('[[SHOT a 6s]]\nHi.\n\n[[SHOT c 1s]]');
   });

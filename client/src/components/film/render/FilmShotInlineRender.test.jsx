@@ -880,6 +880,48 @@ describe('A shot\'s own references, end frame and loop', () => {
     expect(onPatch).toHaveBeenLastCalledWith({ clipReferences: [] });
   });
 
+  const rehearsal = { filename: 'layout.png', src: '/data/images/layout.png', name: '3D rehearsal 1', video: false, review: 'rejected', rehearsal: true };
+
+  it('starts from nothing while a 3D rehearsal is the only picture, until it is picked (#28668)', async () => {
+    mocks.previewFilmClips.mockClear();
+    await show({ shot: { ...ENTRY_SHOT, takes: [rehearsal] }, take: rehearsal });
+    fireEvent.click(screen.getByRole('button', { name: 'Render new clip' }));
+    await chooseRenderer('grok');
+    const start = screen.getByLabelText('Start frame');
+    expect(start).toHaveValue('');
+    expect(screen.getByText('Choose an available frame to start this clip.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Queue clip' })).toBeDisabled();
+    expect(mocks.previewFilmClips).not.toHaveBeenCalled();
+    fireEvent.change(start, { target: { value: 'layout.png' } });
+    await waitFor(() => expect(mocks.previewFilmClips.mock.calls.at(-1)?.[1]).toMatchObject({ startStill: 'layout.png' }));
+  });
+
+  it('starts from the still of the shot, not from the 3D rehearsal on screen, and joins only that still (#28668)', async () => {
+    await show({ shot: { ...ENTRY_SHOT, takes: [...ENTRY_SHOT.takes, rehearsal] }, take: rehearsal, entry: { endFrame: 'close.png' }, onSaved: vi.fn() });
+    fireEvent.click(screen.getByRole('button', { name: 'Render new clip' }));
+    await chooseRenderer('grok');
+    const joins = () => ['End frame from next shot', 'Trade start and end'].map((name) => screen.getByRole('button', { name }));
+    expect(screen.getByLabelText('Start frame')).toHaveValue('open.png');
+    for (const join of joins()) expect(join).toBeEnabled();
+    fireEvent.change(screen.getByLabelText('Start frame'), { target: { value: 'layout.png' } });
+    for (const join of joins()) {
+      expect(join).toBeDisabled();
+      expect(join).toHaveAttribute('title', 'A 3D layout cannot be traded or joined. Choose a still first.');
+    }
+  });
+
+  it('lists a 3D rehearsal first as a start frame, but only starts from it when it is picked, and never ends on it (#28668)', async () => {
+    await show({ shot: { ...ENTRY_SHOT, takes: [...ENTRY_SHOT.takes, rehearsal] } });
+    fireEvent.click(screen.getByRole('button', { name: 'Render new clip' }));
+    await chooseRenderer('grok');
+    const names = (label) => [...screen.getByLabelText(label).options].map((option) => option.textContent);
+    expect(names('Start frame')).toEqual(['3D rehearsal 1', 'Opening', 'Closing']);
+    expect(names('End frame')).toEqual(['None', 'Opening', 'Closing']);
+    expect(screen.getByLabelText('Start frame')).toHaveValue('open.png');
+    fireEvent.change(screen.getByLabelText('Start frame'), { target: { value: 'layout.png' } });
+    await waitFor(() => expect(mocks.previewFilmClips.mock.calls.at(-1)[1]).toMatchObject({ startStill: 'layout.png', onlyApproved: false }));
+  });
+
   it('makes a loop from the usable stills and saved pictures in order and hands back the saved script', async () => {
     const work = { id: 'wr-1' };
     mocks.createFilmFrameLoop.mockResolvedValue({ filename: 'loop.mp4', seconds: 4, work });

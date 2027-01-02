@@ -3,7 +3,7 @@ import { planCoverage } from './coveragePlan.js';
 import { checkCoveragePlan, moveCoverageCut, setCoverageTake } from './coveragePlanCheck.js';
 import { filmCoverageInput, musicVideoCoverageInput } from './coveragePlanInputs.js';
 import { coveragePlanApplyRefusal, coveragePlanCutSteps, filmCoverageApply, musicVideoCoverageSteps } from './coveragePlanApply.js';
-import { filmScript } from '../film/filmScript.js';
+import { filmScript, filmSpokenLines } from '../film/filmScript.js';
 
 const BODY = 'INT. KITCHEN - NIGHT\n\n[[SHOT ask 4s | close-up on Anna]]\n[[TAKE ask.mp4]]\n[[TAKE ask-b.mp4 | wide]]\n\nANNA\nDid you lock the door?\n\n[[SHOT answer 4s | close-up on Ben]]\n[[TAKE answer.mp4]]\n\nBEN\nI thought you did.';
 const clipSeconds = { '/data/videos/ask.mp4': 6, '/data/videos/ask-b.mp4': 6, '/data/videos/answer.mp4': 6 };
@@ -36,6 +36,9 @@ describe('filmCoverageApply', () => {
     expect(shots.map((shot) => [shot.sceneId, shot.startSec, shot.takes[0].filename])).toEqual([
       ['ask', 0, 'ask.mp4'], ['ask-2', 2, 'ask-b.mp4'], ['answer', 4.083, 'answer.mp4'],
     ]);
+    // Ben still speaks when he did before his cut moved (#28660).
+    expect(applied.body).toContain('BEN\n(at -0.083s)\nI thought you did.');
+    expect(filmSpokenLines(shots).map(({ speaker, atSec }) => [speaker, atSec])).toEqual([['ANNA', 0], ['BEN', 4]]);
     // Re-planned over the applied script (pause cuts off), the same cuts come back as authored and nothing is left to apply.
     const after = filmInput(applied.body, { clipStarts: applied.clipStarts, preferences: { minPauseSec: 10 } });
     const again = planCoverage(after);

@@ -27,7 +27,8 @@ afterAll(() => rm(lazyTempDataRoot('portos-film-loop-'), { recursive: true, forc
 const ffmpeg = await findFfmpeg();
 const api = '/api/writers-room/works';
 const SCRIPT = [
-  'INT. ROOM - DAY', '[[SHOT A1 2s]]', '[[TAKE red.png]]', '[[TAKE green.png]]', '[[TAKE blue.png | Still | rejected]]', '[[TAKE gone.png]]', 'Action.',
+  'INT. ROOM - DAY', '[[SHOT A1 2s]]', '[[TAKE red.png]]', '[[TAKE green.png]]', '[[TAKE blue.png | Still | rejected]]',
+  '[[TAKE layout.png | 3D rehearsal 1 #rehearsal | rejected]]', '[[TAKE gone.png]]', 'Action.',
 ].join('\n');
 
 describe.skipIf(!ffmpeg)('Film frame loop', () => {
@@ -97,6 +98,8 @@ describe.skipIf(!ffmpeg)('Film frame loop', () => {
     const before = (await readdir(PATHS.videos)).length;
     const code = async (over, shotId) => { const res = await loop(over, shotId); return [res.status, res.body.code]; };
     expect(await code({ frames: ['red.png', 'blue.png'] })).toEqual([400, 'FILM_LOOP_NOT_A_STILL']);
+    // Nobody rejected a rehearsal, and clearing it would put it in the cut.
+    expect((await loop({ frames: ['red.png', 'layout.png'] })).body.error).toBe('layout.png is a 3D rehearsal, not a still of the film.');
     expect((await loop({ layouts: [null, null, null] })).status).toBe(400);
     expect(await code({ frames: ['red.png', 'gone.png'] })).toEqual([409, 'FILM_LOOP_STILL_MISSING']);
     expect((await loop({ frames: ['red.png'] })).status).toBe(400);

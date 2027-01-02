@@ -39,7 +39,9 @@ function extractDraftMedia(body) {
     const [still, clip] = chosenTakes(shot);
     for (const take of shot.takes) {
       const by = take.video ? clip : still;
-      takes.push({ shotId: shot.sceneId, file: take.filename, ...(take === by ? {} : { spare: { by: by?.filename ?? null } }) });
+      // A 3D rehearsal stays out of the cut and still has its use, so it is no spare take, and it says nothing about a model.
+      takes.push({ shotId: shot.sceneId, file: take.filename, ...(take === by || take.rehearsal ? {} : { spare: { by: by?.filename ?? null } }) });
+      if (take.rehearsal) continue;
       outcomes.push({
         sceneId: shot.sceneId, kind: take.video ? 'video' : 'image',
         assetId: take.video ? take.filename.replace(/\.[^.]+$/, '') : take.filename,

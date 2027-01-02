@@ -336,7 +336,7 @@ export default function FilmChapters({ visible = true, workId, workTitle, body, 
         {cut.pending && <p role="status" className="text-xs">Checking takes and soundtrack…</p>}
         {renderJobId && <div className="space-y-1 text-xs">
           <div role="status">Rendering {active?.name} · {formatPercent(renderProgress * 100, { decimals: 0 })}</div>
-          <progress aria-label="Rendering MP4" className="w-full" max={1} value={renderProgress} />
+          {!canceling && <progress aria-label="Rendering MP4" className="h-1.5 w-full accent-port-accent" max={1} value={renderProgress} />}
           <button type="button" className="port-studio-btn" onClick={handleCancel} disabled={canceling}>{canceling ? 'Canceling…' : 'Cancel render'}</button>
         </div>}
         {startingRender && <p role="status" className="text-xs">Starting MP4 render…</p>}
@@ -353,7 +353,8 @@ export default function FilmChapters({ visible = true, workId, workTitle, body, 
             ))}
           </div>
         )}
-        {!!cuts?.length && plan.scenes.some(({ sceneId }) => {
+        {/* A cut that records its finishing revision was made after wipes rendered. */}
+        {cuts?.some(item => !item.finishingRevision) && plan.scenes.some(({ sceneId }) => {
           const shot = revision?.finishing?.shots?.[sceneId];
           return shot?.wipeIn || shot?.wipeOut;
         }) && (

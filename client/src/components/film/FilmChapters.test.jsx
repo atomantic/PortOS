@@ -97,7 +97,7 @@ describe('Cuts of this film', () => {
   });
 
   it('explains how to keep timeline edits when an older cut can lack wipes despite matching revisions', () => {
-    const cuts = [{ projectId: 'cut-1', name: 'Cut one', contentHash: 'same', finishingRevision: 'f1', createdAt: '2026-01-02T10:00:00.000Z' }];
+    const cuts = [{ projectId: 'cut-1', name: 'Cut one', contentHash: 'same', createdAt: '2026-01-02T10:00:00.000Z' }];
     const finishing = { revision: 'f1', shots: { arrival1: { wipeOut: { style: 'iris' } } } };
     show([chapter('arrival', 12), chapter('storm', 5)].join('\n'), { contentHash: 'same', finishing }, cuts);
     expect(screen.getByText(/when wipes were preview-only/)).toHaveTextContent(/Prepare a new cut.*edits stay in the original cut/);

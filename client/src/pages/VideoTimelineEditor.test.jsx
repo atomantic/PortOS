@@ -234,6 +234,8 @@ describe('timeline block removal undo', () => {
     api.project = project({ segments: [clipSegment, stillSegment] });
     renderEditorRoute();
     await screen.findByRole('button', { name: 'Remove plate.png from timeline' });
+    // The theme's scan lines stay off a page whose pictures are judged.
+    expect(document.querySelector('[data-port-media-review]')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Remove plate.png from timeline' }));
     expect(screen.queryByRole('button', { name: 'Remove plate.png from timeline' })).not.toBeInTheDocument();
     expect(undoToastState.onUndo).toBeTypeOf('function');

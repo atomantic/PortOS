@@ -57,6 +57,15 @@ export const createFilmFrameLoop = (id, shotId, input, options = {}) => request(
   ...options, method: 'POST', body: JSON.stringify(input),
 });
 
+// The shot's saved 3D blocking as a layout still or a rehearsal clip, drawn on this machine. Start resolves `{ jobId }`; the page re-reads the work when it is filed.
+const blockingRenderPath = (id, shotId) => `/writers-room/works/${enc(id)}/film/shots/${enc(shotId)}/blocking-render`;
+export const startFilmBlockingRender = (id, shotId, input, options = {}) => request(blockingRenderPath(id, shotId), {
+  ...options, method: 'POST', body: JSON.stringify(input),
+});
+export const getFilmBlockingRender = (id, shotId, options = {}) => request(blockingRenderPath(id, shotId), options);
+export const filmBlockingRenderEventsUrl = (id, shotId, jobId) => `/api${blockingRenderPath(id, shotId)}/${enc(jobId)}/events`;
+export const cancelFilmBlockingRender = (id, shotId, jobId, options = {}) => request(`${blockingRenderPath(id, shotId)}/${enc(jobId)}`, { ...options, method: 'DELETE' });
+
 // An image treatment such as a date stamp on one of the shot's stills. The copy is filed as another take: resolves `{ filename, work }`.
 export const createFilmStillTreatment = (id, shotId, input, options = {}) => request(`/writers-room/works/${enc(id)}/film/shots/${enc(shotId)}/image-treatment`, {
   ...options, method: 'POST', body: JSON.stringify(input),

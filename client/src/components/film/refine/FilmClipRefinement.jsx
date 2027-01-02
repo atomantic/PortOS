@@ -26,10 +26,13 @@ function EditReferences({ options, selected, limit, onChange, disabled, moodBoar
 
 const USES = [['edit', 'Edit this clip'], ['motion', 'Borrow its motion']];
 
-/** `note` is the take's own note, where the edit starts. `cut` names the adjoining shots for the motion check: `{ shotId, previous, next, settings }`. */
-export default function FilmClipRefinement({ workId, shotId, source, note = '', cut, moodBoardId = null, onClose }) {
+/**
+ * `note` is the take's own note, where the edit starts. `initialUse` is 'edit' or 'motion'. `cut` names the adjoining shots for the motion
+ * check: `{ shotId, previous, next, settings }`.
+ */
+export default function FilmClipRefinement({ workId, shotId, source, note = '', initialUse = 'edit', cut, moodBoardId = null, onClose }) {
   const fieldId = useId();
-  const [use, setUse] = useState('edit');
+  const [use, setUse] = useState(initialUse);
   return (
     <ClipRefinementDrawer loadKey={JSON.stringify([workId, shotId, source])} onClose={onClose}
       load={() => getFilmClipRefinementOptions(workId, shotId, source, { silent: true })}>

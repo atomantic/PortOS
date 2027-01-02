@@ -1,5 +1,6 @@
 // The clip form's one-tap frame actions: end on the next shot's opening picture, and trade start and end.
 
+import { FILM_LAYOUT_JOIN_REFUSAL } from '../../../../../server/lib/film/shotFrames.js';
 import { useAsyncAction } from '../../../hooks/useAsyncAction.js';
 import { setFilmEndFrameFromNextShot, tradeFilmShotFrames } from '../../../services/apiFilm';
 import toast from '../../ui/Toast';
@@ -25,15 +26,19 @@ export function useFilmShotJoins({ workId, shot, revision, startStill, endFrame,
     onTraded(done.filename);
   }, { errorMessage: 'Could not trade the frames' });
   const joining = taking || trading;
-  const busy = disabled || joining;
+  const layout = shot.takes.some((take) => take.rehearsal && take.filename === startStill);
+  const held = disabled || joining || !startStill || layout;
   return {
     joining,
     joins: [
       {
-        id: 'from-next', label: taking ? 'Taking the frame…' : 'End frame from next shot', busy: taking, disabled: busy || !startStill, onClick: fromNext,
-        title: 'Save the first picture the next shot shows as a still and end this clip on it.',
+        id: 'from-next', label: taking ? 'Taking the frame…' : 'End frame from next shot', busy: taking, disabled: held, onClick: fromNext,
+        title: layout ? FILM_LAYOUT_JOIN_REFUSAL : 'Save the first picture the next shot shows as a still and end this clip on it.',
       },
-      endFrame && { id: 'trade', label: trading ? 'Trading…' : 'Trade start and end', busy: trading, disabled: busy || !startStill || endFrame === startStill, onClick: trade },
+      endFrame && {
+        id: 'trade', label: trading ? 'Trading…' : 'Trade start and end', busy: trading, disabled: held || endFrame === startStill, onClick: trade,
+        title: layout ? FILM_LAYOUT_JOIN_REFUSAL : undefined,
+      },
     ],
   };
 }
