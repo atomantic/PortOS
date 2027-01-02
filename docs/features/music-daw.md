@@ -204,6 +204,11 @@ line in the track's lyrics; section headers and the other lines stay. LRC, SRT
 and VTT download from the lane header.
 
 **Re-align lyrics** keeps every line start set by hand and times the rest again.
+A line on the wrong side of a hand-set start is timed again between its
+neighbours. When its words do not fit there, it loses its start, shows **Needs a
+start** and is left out of the exports until you set one. Correcting one time of
+an LRC line that has several (`[00:10.00][00:50.00]stay here`) splits that line,
+so only the edited copy changes.
 A line whose words changed in the track's lyrics is timed from scratch. If the
 lyrics change while an alignment runs, its result is not saved: run it again.
 

@@ -10,7 +10,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { createRecordWriteQueue } from '../../lib/fileWriteQueue.js';
 import { getTrackIntel, saveTrackIntelData } from '../trackAudioIntel/index.js';
 import { cuesFromLyricsText } from '../lyricAlignment/index.js';
-import { keepHandStart } from '../lyricAlignment/pipeline.js';
+import { keepHandStart, settleAroundHandStarts } from '../lyricAlignment/pipeline.js';
 import { normalizeLyricCues } from '../musicVideo/timedText.js';
 import { mutateTrackRenders } from './index.js';
 import { requireTrack } from './requireTrack.js';
@@ -86,10 +86,11 @@ const sungLines = (lyrics) => cuesFromLyricsText(lyrics ?? '').cues.map((cue) =>
 
 /**
  * Save a finished alignment of `lyrics` ('mms-fa' | 'whisper') to the take of `audioFilename`, even
- * when another take became active meanwhile. Starts set by hand while the model ran are kept;
+ * when another take became active meanwhile. Starts set by hand while the model ran are kept, and
+ * the lines that cross one are timed again or left without a start;
  * lyrics edited meanwhile refuse the result rather than bring the old words back.
  */
-export function saveAlignedLyricCues(trackId, audioFilename, { cues, alignmentSource, lyrics }) {
+export function saveAlignedLyricCues(trackId, audioFilename, { cues, alignmentSource, lyrics, songEndSec }) {
   return queue(trackId, async () => {
     const track = await requireTrack(trackId);
     if (sungLines(track.lyrics) !== sungLines(lyrics)) {
@@ -101,6 +102,7 @@ export function saveAlignedLyricCues(trackId, audioFilename, { cues, alignmentSo
       throw new ServerError('The take was removed while its lyrics were aligning. Run Align again.', { status: 409, code: 'TRACK_AUDIO_CHANGED' });
     }
     const stored = new Map(((await getLyricCues(trackId, renderId))?.cues ?? []).map((cue) => [cue.id, cue]));
-    return writeCues(trackId, renderId, { cues: cues.map((cue) => keepHandStart(stored.get(cue.id), cue)), alignmentSource });
+    const kept = cues.map((cue) => keepHandStart(stored.get(cue.id), cue));
+    return writeCues(trackId, renderId, { cues: settleAroundHandStarts(kept, { songEndSec }), alignmentSource });
   });
 }

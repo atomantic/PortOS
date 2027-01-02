@@ -25,7 +25,7 @@ import {
 } from '../musicVideo/lyrics/lyricAlignCore.js';
 import { spreadVocableCues } from '../musicVideo/lyrics/lyricVocables.js';
 import { lyricTokens } from '../musicVideo/timedText.js';
-import { mergeManualWords } from '../../lib/musicVideo/musicVideoManualWords.js';
+import { isManualWord, mergeManualWords } from '../../lib/musicVideo/musicVideoManualWords.js';
 import { round3 } from '../../lib/primitives/roundNumber.js';
 import { requireFfmpeg } from '../../lib/ffmpeg/missing.js';
 
@@ -247,6 +247,92 @@ export function keepHandStart(old, fresh) {
   }
   if (!(next.endSec > startSec)) next.endSec = null;
   return next;
+}
+
+// The length a re-placed word gets when there is room to spare.
+const PLACED_WORD_MS = 500;
+
+// A hand-set first word is a hand-set line start too.
+const hasHandStart = (cue) => typeof cue.startSec === 'number' && (cue.startSet === true || isManualWord(cue.words?.[0]));
+const wordCount = (cue) => lyricTokens(cue.text).length || 1;
+
+/** The line with no times, so the editor asks for a start; word times set by hand stay stored. */
+function withoutStart(cue) {
+  const next = { ...cue, startSec: null, endSec: null };
+  if (next.words?.some(isManualWord)) return next;
+  for (const field of ['words', 'matched', 'suspect', 'unconfirmed', 'silentWords']) delete next[field];
+  return next;
+}
+
+function placed(cue, at, first) {
+  const count = wordCount(cue);
+  const next = { ...cue, startSec: at(first), endSec: at(first + count) };
+  if (!cue.words) return next;
+  delete next.unconfirmed;
+  delete next.silentWords;
+  const words = lyricTokens(cue.text).map(({ w }, index) => (
+    { w, startSec: at(first + index), endSec: at(first + index + 1), conf: 'interpolated' }));
+  return { ...next, words, matched: 0, suspect: true };
+}
+
+/**
+ * A start set by hand wins over the lines around it: a line without one that starts on the wrong
+ * side of it (or sings past a later one) is timed again between its neighbours, or loses its start
+ * when its words do not fit there. Hand-set lines never move.
+ */
+export function settleAroundHandStarts(cues, { songEndSec = null } = {}) {
+  const hand = cues.map(hasHandStart);
+  const timed = cues.flatMap((cue, index) => (typeof cue.startSec === 'number' ? [index] : []));
+  const floor = [];
+  const ceiling = [];
+  let bound = -Infinity;
+  for (const index of timed) {
+    floor[index] = bound;
+    if (hand[index]) bound = Math.max(bound, cues[index].startSec);
+  }
+  bound = Infinity;
+  for (const index of timed.toReversed()) {
+    ceiling[index] = bound;
+    if (hand[index]) bound = Math.min(bound, cues[index].startSec);
+  }
+  const crosses = (index) => !hand[index] && (cues[index].startSec <= floor[index] || cues[index].startSec >= ceiling[index]
+    || Boolean(cues[index].words?.some((word) => word.startSec >= ceiling[index])));
+
+  const out = [...cues];
+  for (let first = 0, end; first < timed.length; first = end) {
+    end = first + 1;
+    if (!crosses(timed[first])) continue;
+    while (end < timed.length && crosses(timed[end])) end++;
+    const run = timed.slice(first, end);
+    for (const index of run) out[index] = withoutStart(cues[index]);
+    // Words set by hand are never re-placed.
+    const movable = run.filter((index) => !cues[index].words?.some(isManualWord));
+    const need = movable.reduce((sum, index) => sum + wordCount(cues[index]), 0);
+    if (!need) continue;
+    const prev = cues[timed[first - 1]];
+    const next = cues[timed[end]];
+    const hi = next?.startSec ?? songEndSec ?? Infinity;
+    let lo = 0;
+    if (prev) {
+      const count = wordCount(prev);
+      // A line with no word times shares the room up to `hi` with the lines placed after it.
+      const sung = prev.words?.length ? Math.max(...prev.words.map((word) => word.endSec))
+        : prev.startSec + Math.min(count * PLACED_WORD_MS / 1000, (hi - prev.startSec) * count / (count + need));
+      lo = Math.max(sung, prev.startSec + count * MIN_FITTED_WORD_MS / 1000);
+    }
+    const room = Math.round((hi - lo) * 1000);
+    if (!(room >= need * MIN_FITTED_WORD_MS)) continue;
+    const span = Math.min(room, need * PLACED_WORD_MS) / 1000;
+    // Lines that only lead up to a hand start sit against it.
+    const from = hand[timed[end]] && !hand[timed[first - 1]] ? hi - span : lo;
+    const at = (word) => round3(from + span * word / need);
+    let word = 0;
+    for (const index of movable) {
+      out[index] = placed(cues[index], at, word);
+      word += wordCount(cues[index]);
+    }
+  }
+  return out;
 }
 
 /**

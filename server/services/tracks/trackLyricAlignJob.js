@@ -94,7 +94,7 @@ export async function startTrackLyricAlign(trackId, { renderId, separateVocals =
       throw new ServerError('Track audio changed while lyrics were aligning. Run Align again.', { status: 409, code: 'TRACK_AUDIO_CHANGED' });
     }
     broadcast({ type: 'progress', stage: 'saving', percent: 100 });
-    const lyricCues = await saveAlignedLyricCues(trackId, filename, { cues: result.cues, alignmentSource: result.alignmentSource, lyrics: track.lyrics });
+    const lyricCues = await saveAlignedLyricCues(trackId, filename, { cues: result.cues, alignmentSource: result.alignmentSource, lyrics: track.lyrics, songEndSec: result.durationSec });
     console.log(`✅ Track lyric alignment ${shortId(jobId)} complete (${result.alignmentSource})`);
     return { lyricCues, usedVocalStem: result.usedVocalStem, sectionLabels: result.sectionLabels };
   });
