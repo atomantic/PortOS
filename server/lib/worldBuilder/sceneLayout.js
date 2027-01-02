@@ -88,6 +88,8 @@ export const worldSceneSchema = z.object({
   })).max(200),
   // `byHand`: a person put it there (`heldByHand`).
   placements: z.array(placementSchema.extend({ byHand: z.boolean().optional() })).max(MAX_SCENE_PLACEMENTS),
+  // Where what a person took out of the scene stood last.
+  takenOut: z.array(placementSchema).max(MAX_SCENE_PLACEMENTS).optional(),
   anchors: anchorsSchema,
   // What the cast and props do over the timeline (#25622).
   beats: beatsSchema.optional(),
@@ -164,26 +166,31 @@ export function heldByHand({ room, assets, placements }) {
 /** A placement without the tip of something that stands upright, however it says so. */
 export const upright = ({ tip, ...placement }) => (tip?.deg ? { ...placement, tip } : placement);
 
-const samePlace = (a, b) => a.rotationDeg === b.rotationDeg && a.position.every((n, i) => n === b.position[i])
-  && (a.tip?.deg || 0) === (b.tip?.deg || 0) && (!a.tip?.deg || a.tip.toward === b.tip.toward);
+/** Whether two placements are the same, or no more than `off` apart in each number. */
+export const samePlace = (a, b, off = 0) => {
+  const near = (m, n) => Math.abs(m - n) <= off;
+  return near(a.rotationDeg, b.rotationDeg) && a.position.every((n, i) => near(n, b.position[i]))
+    && near(a.tip?.deg || 0, b.tip?.deg || 0) && (!a.tip?.deg || a.tip.toward === b.tip?.toward);
+};
 
 /**
  * The `{ placements, anchors }` of world.json once a person gave its assets these places. What they moved is marked
- * `byHand`, and its own anchors keep their place on it, so whoever sits down still meets the chair. An anchor on the
- * ground stays on the ground.
+ * `byHand`, and its own anchors keep their place on it, so whoever sits down still meets the chair, also when it was
+ * out of the scene in between (`takenOut`). An anchor on the ground stays on the ground.
  */
-export function placeByHand({ placements: before, anchors }, given) {
-  const was = new Map(before.map((p) => [p.slug, p]));
+export function placeByHand({ placements: before, takenOut = [], anchors }, given) {
+  const stands = new Map(before.map((p) => [p.slug, p]));
   const placements = given.map((place) => {
-    const old = was.get(place.slug);
+    const old = stands.get(place.slug);
     return old && samePlace(old, place) ? old : { ...upright(place), byHand: true };
   });
+  const was = new Map([...takenOut, ...before].map((p) => [p.slug, p]));
   const now = new Map(placements.map((p) => [p.slug, p]));
   return {
     placements,
     anchors: anchors.map((anchor) => {
       const [old, place] = [was.get(anchor.slug), now.get(anchor.slug)];
-      if (!old || !place || old === place) return anchor;
+      if (!old || !place || samePlace(old, place)) return anchor;
       const turned = place.rotationDeg - old.rotationDeg;
       const [cos, sin] = [Math.cos((turned * Math.PI) / 180), Math.sin((turned * Math.PI) / 180)];
       const [dx, dy] = [anchor.position[0] - old.position[0], anchor.position[1] - old.position[1]];
