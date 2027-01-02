@@ -164,7 +164,7 @@ async function makeTune(sketch, { provider, model, effort }, { enforce = true } 
       if (durationSeconds < 60 || durationSeconds > 90) throw new ServerError(`The tune plays for ${Math.round(durationSeconds)} seconds. It must play for 60 to 90.`, { status: 502, code: 'SKETCH_TUNE_LENGTH' });
       return { code, wav };
     };
-    if (!await chargeTuneCall()) throw new ServerError('The daily AI action budget was used before this tune was written.', { status: 409, code: 'SKETCH_BUDGET' });
+    if (!await chargeTuneCall({ enforce })) throw new ServerError('The daily AI action budget was used before this tune was written.', { status: 409, code: 'SKETCH_BUDGET' });
     const first = await writeCode();
     // One correction: the writer gets its code and what was wrong with it. With the budget used up, the first reason stands.
     const { code, wav } = await render(first).catch(async (err) => {
