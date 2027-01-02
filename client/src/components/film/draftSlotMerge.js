@@ -4,6 +4,7 @@
 // Only what the edit changed goes onto the newer slot. Two changes clash when they give one field different values, or
 // fields that count on each other. Then no merge keeps both, and the answer is null.
 
+import { BLOCKING_FIELDS, isCastComplete } from './undo/blockingChanges.js';
 import { fieldChanges, same } from './undo/settingChanges.js';
 import { effectiveShotCamera } from '../../../../server/lib/film/camera/filmCameraSetups.js';
 import { normalizeFrame } from '../../../../server/lib/film/filmFrame.js';
@@ -16,8 +17,6 @@ const CUT_FIELDS = [['transitionIn', 'transitionInPlacement', 'wipeIn'], ['trans
 // A cue's offset counts from its anchor shot, and a sound that follows shots has no anchor. The take fields describe one audio
 // file, and `fullEndSec` is the length that was set while a short take holds `endSec` below it.
 const TRACK_FIELDS = [['anchorShotId', 'offsetSec', 'followShots'], [...TAKE_FIELDS, 'takes'], ['endSec', 'fullEndSec']];
-// Positions count on the set they are in, and only one of the framing fields draws the picture.
-const BLOCKING_FIELDS = [['set', 'viewShotId', 'holderId', 'camera'], ['set', 'blocking']];
 
 /** A version's stored finishing as its edits take it. */
 export const finishingState = (stored) => ({
@@ -91,9 +90,8 @@ function mergePreviz(before, mine, stored) {
   const shots = mergeEntries(before?.shots ?? {}, mine.shots, stored?.shots ?? {}, { together: BLOCKING_FIELDS, whole: true });
   if (!cast || !shots) return null;
   // One side can remove a person that the other one put in a shot.
-  const named = Object.values(shots).flatMap(({ holderId, aimId, visibleIds, blocking }) => [
-    holderId, aimId, ...(visibleIds ?? []), ...(blocking ?? []).map((track) => track.instanceId)]);
-  return named.every((id) => !id || Object.hasOwn(cast, id)) ? { cast: Object.values(cast), shots } : null;
+  const merged = { cast: Object.values(cast), shots };
+  return isCastComplete(merged) ? merged : null;
 }
 
 const MERGE = { finishing: mergeFinishing, soundtrack: mergeSoundtrack, previz: mergePreviz };

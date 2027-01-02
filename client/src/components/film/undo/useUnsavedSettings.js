@@ -10,6 +10,7 @@ import { getWritersRoomWork } from '../../../services/apiWritersRoom';
 import { filmScript, stableFilmShotIds } from '../../../lib/filmScript.js';
 import { pruneShotFinishing } from '../../../../../server/lib/film/shotFinishing.js';
 import { restoreSound, soundChanges } from '../useFilmSoundtrack.js';
+import { isByHand, isCastComplete } from './blockingChanges.js';
 import { moveBlocking } from './blockingSplits.js';
 import { cutStep, restoreShots } from './cutChanges.js';
 import { fieldChanges, hasEdit } from './settingChanges.js';
@@ -55,6 +56,17 @@ function asAccepted(next, stored, ids) {
   return { ...next, shots: Object.fromEntries(shots) };
 }
 
+/** Adds the blocking moves of `edits` to `moves`. Making a move and taking it back right after leaves neither. */
+function addMoves(moves, edits) {
+  for (const { settings: { blocking }, redo } of edits) {
+    if (!blocking) continue;
+    const last = moves.at(-1);
+    if (last?.blocking === blocking && last.redo !== redo) moves.pop();
+    else moves.push({ blocking, redo });
+  }
+  return moves;
+}
+
 /**
  * `track(settings, redo, text, from)` notes that an edit was made or made again (`redo`), or undone, and took the script
  * from `from` to `text`. `finishing` and `soundtrack` are the page's slots, which edit any version of the work through `versions`.
@@ -65,9 +77,11 @@ export default function useUnsavedSettings({ draft, workId, activeDraftVersionId
   const unsaved = useRef([]);
   const sends = useRef([]);
   const sending = useRef(false);
-  // Blocking moves whose script is saved, and what each split changed once it was carried.
+  // Blocking moves whose script is saved, and what each one changed once it was carried, with the record `saves` that all moves up to
+  // the next refused save share.
   const ready = useRef([]);
   const carried = useRef(new WeakMap());
+  const saves = useRef({ refused: false });
   // The newest script known to be saved. After a reload it can be ahead of `savedBody`.
   const savedScript = useRef(savedBody);
   // Steps that wait for a save continue after a render, so they read the slots here.
@@ -119,19 +133,23 @@ export default function useUnsavedSettings({ draft, workId, activeDraftVersionId
 
   // Takes the first `count` edits off the list: they are saved.
   const land = (count) => {
-    const landed = unsaved.current.splice(0, count).filter(({ settings }) => settings.blocking);
+    const landed = unsaved.current.splice(0, count);
     sends.current = [];
-    for (const { settings: { blocking }, redo } of landed) {
-      const last = ready.current.at(-1);
-      if (last?.blocking === blocking && last.redo !== redo) ready.current.pop();
-      else ready.current.push({ blocking, redo });
-    }
+    addMoves(ready.current, landed);
+  };
+  // Drops the edits that are not saved, for a discarded script, and returns them. An Undo or Redo of blocking made by hand
+  // is no part of the script. It only waited behind them (restoreBlocking), so it is still made.
+  const forget = () => {
+    const dropped = unsaved.current.splice(0);
+    addMoves(ready.current, dropped.filter(({ settings: { blocking } }) => blocking && isByHand(blocking)));
+    return dropped;
   };
   const carry = () => {
     const moves = ready.current;
     if (!moves.length) return;
     ready.current = [];
-    const ids = stableFilmShotIds(filmScript(savedScript.current).scenes);
+    const { scenes } = filmScript(savedScript.current);
+    const ids = stableFilmShotIds(scenes);
     previz.commit((current) => {
       const moved = moves.reduce((state, { blocking, redo }, index) => {
         let move = blocking;
@@ -140,16 +158,20 @@ export default function useUnsavedSettings({ draft, workId, activeDraftVersionId
           // later merge took is still split, so the merge joins both halves and its undo has the second one to bring back.
           const splits = blocking.splits.filter(({ toId }) => ids.has(toId)
             || moves.slice(index + 1).some((later) => later.redo && later.blocking.merge?.removedId === toId));
-          if (!splits.length) return state;
-          move = { splits };
+          move = { ...blocking, splits: splits.length ? splits : undefined };
         }
-        const next = moveBlocking(state, move, redo, carried.current.get(blocking) ?? null);
-        if (next.changes) carried.current.set(blocking, next.changes);
+        const last = carried.current.get(blocking);
+        const next = moveBlocking(state, move, redo, { changes: last?.changes, exact: last?.saves.refused, scenes });
+        if (next.changes) carried.current.set(blocking, { changes: next.changes, saves: saves.current });
         return next.previz;
       }, current);
-      return moved === current ? current : asAccepted(moved, current, ids);
+      if (moved === current) return current;
+      const accepted = asAccepted(moved, current, ids);
+      return isCastComplete(accepted) ? accepted : current;
     });
   };
+  // Blocking moves of script edits that are not saved yet, without those that were undone since.
+  const waitingMoves = () => addMoves([], unsaved.current);
 
   useEffect(() => { savedScript.current = savedBody; }, [savedBody]);
 
@@ -168,6 +190,26 @@ export default function useUnsavedSettings({ draft, workId, activeDraftVersionId
 
   return {
     track: useCallback((settings, redo, text, from) => { unsaved.current.push({ settings, redo, text, from }); }, []),
+    /** Whether the blocking of script edits still has to follow the script, so that the blocking on screen is not the final one. */
+    blockingWaits: () => ready.current.length > 0 || waitingMoves().length > 0,
+    /**
+     * Takes back a change of blocking made by hand (blockingChanges.js), or makes it again (`redo`). It is made after the blocking
+     * of the script edits undone or redone before it, because it fits only the blocking those leave.
+     */
+    restoreBlocking: (changes, redo) => {
+      if (waitingMoves().length) {
+        const { text } = unsaved.current.at(-1);
+        unsaved.current.push({ settings: { blocking: changes }, redo, text, from: text });
+        return;
+      }
+      addMoves(ready.current, [{ settings: { blocking: changes }, redo }]);
+      if (!saving && !switchingDraft && !autosaving) carry();
+    },
+    /** For a save of 3D blocking that was refused: nobody knows whether the stored blocking has the moves made before it. */
+    blockingRefused: () => {
+      saves.current.refused = true;
+      saves.current = { refused: false };
+    },
     whenStored: () => whenStored(SLOTS),
     /**
      * For dropping the unsaved script: takes back every change that the script of `saved` does not have. `saved` is the work
@@ -177,7 +219,7 @@ export default function useUnsavedSettings({ draft, workId, activeDraftVersionId
      */
     revert: (saved = null) => {
       if (!saved) {
-        const all = { edits: unsaved.current.splice(0).reverse(), added: [] };
+        const all = { edits: forget().reverse(), added: [] };
         land(0);
         editOpening(undefined, (entries, slot) => takeBack(entries, all, slot));
         return;
@@ -190,7 +232,7 @@ export default function useUnsavedSettings({ draft, workId, activeDraftVersionId
       const own = older.id ? bySlot((slot) => versionsIn(slot).entriesOf(older)) : {};
       savedScript.current = text;
       land(savedCount(text));
-      unsaved.current = [];
+      forget();
       clean(older, olderExtra);
       editOpening(opening, (entries, slot) => takeBack(entries, extra, slot, own[slot]));
     },

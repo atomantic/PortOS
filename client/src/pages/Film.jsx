@@ -125,8 +125,9 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
     onCueConflict: id => { request('audioCue', id); request('soundtrack', id); } });
   const finishing = useFilmFinishing({ work: data, onChange: trackWrite, ownSave, onConflict: onUnread => { finishingRefused(); syncSlot('finishing', onUnread); },
     onRecord: changes => recordSettings(changes), onPrune: ids => dropSettingEdits(ids) });
-  const previz = useFilmPreviz({ work: data, onChange: trackWrite, ownSave, onConflict: onUnread => { syncSlot('previz', onUnread); request('body'); } });
-  const { editBody, replaceBody, dropDeletedTake, recordSettings, dropSettingEdits, finishingRefused, revertUnsavedSettings, separateSettings, settingsStored, autosaving, lastEdit, nextEdit, announcement } = useFilmBodyEdits({
+  const previz = useFilmPreviz({ work: data, onChange: trackWrite, ownSave, onConflict: onUnread => { blockingRefused(); syncSlot('previz', onUnread); request('body'); },
+    onRecord: changes => recordSettings(changes) });
+  const { editBody, replaceBody, dropDeletedTake, recordSettings, dropSettingEdits, finishingRefused, blockingRefused, revertUnsavedSettings, separateSettings, settingsStored, autosaving, lastEdit, nextEdit, announcement } = useFilmBodyEdits({
     draft, workId, activeDraftVersionId: data.activeDraftVersionId, setScriptEditReset, finishing, soundtrack, previz, scenes: plan.scenes,
   });
   const development = useFilmDevelopment({ workId });

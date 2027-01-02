@@ -46,7 +46,8 @@ A lamp swings.
 Dark.`;
 const SECONDS = { 'boat.mp4': 9, 'mast.mp4': 3.2, 'cabin.mp4': 30, 'lamp.mp4': 6 };
 const camera = (x) => [0, 1].map((at) => ({ at, position: [x + at * 4, 2, 9], target: [0, 1, 0], focalLengthMm: 50 }));
-const blocked = (x) => ({ set: { kind: 'builtin', id: 'floor' }, blocking: [], camera: camera(x) });
+const marks = (x) => [0, 0.3, 0.8].map((at) => ({ at, position: [x + at * 10, 0, 0], facingDegrees: 0, pose: 'walk' }));
+const blocked = (x) => ({ set: { kind: 'builtin', id: 'floor' }, blocking: [{ instanceId: 'ana', keys: marks(x) }], camera: camera(x) });
 const cue = (id, anchorShotId, anchorAtSec, offsetSec) => ({ id, role: 'effects', filename: `${id}.wav`, label: id, offsetSec, gain: 1, muted: false, anchorShotId, anchorAtSec });
 // The frame goes on moving from the pier to the mast, as after a split. The deck and the cabin each have a move of their own.
 const push = { fit: 'crop', x: 50, y: 50, to: { x: 20, y: 40, zoom: 2 } };
@@ -66,7 +67,7 @@ const FILM = {
     ] } },
     cue('gull', 'mast', 4, 0.2), cue('creak', 'cabin', 12, 1),
   ],
-  previz: { cast: [], shots: { pier: blocked(0), mast: blocked(4), cabin: blocked(9) } },
+  previz: { cast: [{ id: 'ana', name: 'Ana' }], shots: { pier: blocked(0), mast: blocked(4), cabin: blocked(9) } },
 };
 
 let stored;

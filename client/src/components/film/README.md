@@ -7,9 +7,10 @@ The [Film page](../../pages/Film.jsx) hosts the script-driven Film suite.
 | `FilmLibrary.jsx`, `FilmWorkspace.jsx`, `FilmShotInspector.jsx`, `filmDockLayout.js` | The film list, the editor workspace and the unified Shot Inspector panel. |
 | `shell/FilmLibraryPage.jsx`, `shell/FilmImportNotices.jsx` | New-screenplay and import shell; import notices. |
 | `shell/FilmDraftActions.jsx`, `shell/FilmProjectMenu.jsx` | Header (Save while unsaved, script/rehearse, Project, layout menu); the Project popover (rename, status, links; Version, Share with bundle export, and Open; delete once archived). |
-| `shell/useFilmWorkSettings.js`, `undo/useFilmBodyEdits.js` | Poster and picture-style saves; labelled script edits, and the page's one undo list for them and for shot settings. |
+| `shell/useFilmWorkSettings.js`, `undo/useFilmBodyEdits.js` | Poster and picture-style saves; labelled script edits, and the page's one undo list for them, shot settings and 3D blocking. |
 | `edits/useFilmTakeActions.js`, `edits/useFilmShotEdits.js`, `edits/useFilmRecovery.js` | The workspace's script edits: takes and notes of the open shot; split, merge, move, add, remove and coverage of shots; and the error toast that names a shot or opens it in Script. Add a new take or shot edit there, not in `FilmWorkspace.jsx`. |
-| `undo/settingChanges.js`, `undo/blockingSplits.js` | The setting fields an edit changed, which its undo entry puts back; a split's 3D blocking, made or taken back. |
+| `undo/settingChanges.js`, `undo/blockingSplits.js` | The setting fields an edit changed, which its undo entry puts back; the 3D blocking of a moved cut, a new length, a split or a merge, made or taken back. |
+| `undo/blockingChanges.js` | The shots and cast that a change of 3D blocking by hand changed, put back by its Undo. |
 | `undo/cutChanges.js` | The same for an edit that moved a cut: a caption or glitch that changed since gets its times back, or keeps its film time. |
 | `undo/settingLabels.js`, `undo/FilmUndoButtons.jsx` | What a settings change is called on Undo; the Undo and Redo buttons of the shot editor and the Film look panel. |
 | `undo/useUnsavedSettings.js` | Settings of script edits that are not saved yet: taken back with a discarded script, moved to the new version by Keep both, and blocking held until the script is saved. |

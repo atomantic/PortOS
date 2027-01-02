@@ -1,4 +1,4 @@
-// The one rule for what keeps its place in film time when the cut between two Film shots moves: their pictures, text and glitches (#28326), one frame move over both (#28325), and the sound cues placed at them (#28563).
+// The one rule for what keeps its place in film time when the cut between two Film shots moves: their pictures, text and glitches (#28326), one frame move over both (#28325), the sound cues placed at them (#28563), and their 3D blocking (#28669).
 
 import { MUSIC_VIDEO_TRANSITION_STYLES } from '../../musicVideo/musicVideoTransitions.js';
 import { clipSpeedRate } from '../../musicVideo/musicVideoLayers.js';
@@ -91,6 +91,34 @@ export const movedCuts = (before, after) => after.flatMap(({ sceneId, startSec }
   const delta = round3(startSec - before[index].startSec);
   return delta ? [{ shotId: sceneId, delta, previousId: after[index - 1].sceneId }] : [];
 });
+
+/**
+ * How each shot has to keep its 3D blocking at its film time between the scripts `before` and `after`, as `retimeFilmPreviz`
+ * (filmPreviz.js) takes it: `{ shotId, startDelta, oldLengthSec, newLengthSec }` for each shot whose start or end moved. Both are a
+ * script's shots, `{ sceneId, startSec, endSec }`, with any edits between them.
+ *
+ * Shots that changed places moved whole, with their blocking, and so did a shot that starts later because the film grew before it.
+ */
+export function blockingRetimes(before, after) {
+  const stable = stableFilmShotIds(after);
+  const was = new Map(before.map((scene) => [scene.sceneId, scene]));
+  const shared = after.filter(({ sceneId }) => stable.has(sceneId) && was.has(sceneId));
+  const ids = new Set(shared.map(({ sceneId }) => sceneId));
+  const inOrder = before.filter(({ sceneId }) => ids.has(sceneId)).every(({ sceneId }, index) => sceneId === shared[index]?.sceneId);
+  const grown = round3((after.at(-1)?.endSec ?? 0) - (before.at(-1)?.endSec ?? 0));
+  let previousShift = 0;
+  return shared.flatMap(({ sceneId, startSec, endSec }) => {
+    const old = was.get(sceneId);
+    const shift = round3(startSec - old.startSec);
+    // How much of it is growth. That moves every later cut and a moved cut only itself, so of three cuts in a row the middle value is it.
+    const growth = !grown || shift === grown ? grown : shift && [previousShift, shift, endSec - old.endSec].sort((a, b) => a - b)[1];
+    previousShift = shift;
+    const startDelta = inOrder ? round3(shift - growth) : 0;
+    const oldLengthSec = round3(old.endSec - old.startSec);
+    const newLengthSec = round3(endSec - startSec);
+    return startDelta || newLengthSec !== oldLengthSec ? [{ shotId: sceneId, startDelta, oldLengthSec, newLengthSec }] : [];
+  });
+}
 
 /**
  * `movedCuts` with what each side plays, as `rollShotFinishing` takes them: `lengthSec` is how long the shot is now, `video` says
