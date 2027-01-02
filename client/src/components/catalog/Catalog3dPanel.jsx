@@ -372,9 +372,10 @@ export default function Catalog3dPanel({ record, media, missingMedia, readOnly, 
                     {candidates.map((m) => (
                       <button key={`${m.mediaKey}:${m.kind}`} type="button" role="listitem" disabled={busy !== null}
                         onClick={async () => { if (await setView(m, { slot })) setPicking(null); }}
-                        className={`rounded overflow-hidden border ${image?.mediaKey === m.mediaKey ? 'border-port-accent' : 'border-port-border'} hover:border-port-accent`}>
-                        <img src={`/data/images/${encodeURIComponent(m.mediaKey)}`} alt="" className="w-full aspect-square object-cover" loading="lazy"
-                          onError={(e) => { const img = e.currentTarget; if (!img.dataset.fallback) { img.dataset.fallback = '1'; img.src = `/data/image-refs/${encodeURIComponent(m.mediaKey)}`; } }} />
+                        aria-label={m.caption || m.mediaKey}
+                        className={`min-h-[44px] min-w-[44px] rounded overflow-hidden border ${image?.mediaKey === m.mediaKey ? 'border-port-accent' : 'border-port-border'} hover:border-port-accent`}>
+                        <MediaImage thumbnail src={`/data/images/${encodeURIComponent(m.mediaKey)}`} fallbackSrc={`/data/image-refs/${encodeURIComponent(m.mediaKey)}`}
+                          alt="" className="w-full aspect-square object-cover" loading="lazy" />
                       </button>
                     ))}
                   </div>

@@ -1,4 +1,5 @@
 import { ImageIcon, Loader2 } from '../icons';
+import MediaImage from '../MediaImage';
 import { SHOT_TYPE_LABELS } from '../../lib/shotGrammar';
 import { formatTimecode } from '../../lib/formatters';
 import { aspectClass, formatPanelSeconds, selectedTake, takeSrc } from './storyboardArt';
@@ -24,7 +25,7 @@ export default function PanelCard({ panel, number, aspectRatio, selected = false
     >
       <div className={`${aspectClass(aspectRatio)} w-full bg-port-bg flex items-center justify-center overflow-hidden relative`}>
         {src ? (
-          <img src={src} alt="" loading="lazy" className="w-full h-full object-cover" />
+          <MediaImage thumbnail src={src} alt="" loading="lazy" className="w-full h-full object-cover" />
         ) : panel.action ? (
           <p className="p-2 text-xs text-gray-400 line-clamp-4">{panel.action}</p>
         ) : (
