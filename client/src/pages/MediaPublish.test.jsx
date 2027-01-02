@@ -16,7 +16,7 @@ vi.mock('../services/socket', () => ({ default: {
 } }));
 
 const api = vi.hoisted(() => ({
-  listTrackSummaries: vi.fn(), carryEarlierMediaRelease: vi.fn(), getMediaRelease: vi.fn(), listMediaReleases: vi.fn(), setMediaReleaseTrack: vi.fn(), setMediaReleaseArchived: vi.fn(), setMediaReleaseName: vi.fn(),
+  listTrackSummaries: vi.fn(), carryEarlierMediaRelease: vi.fn(), getMediaRelease: vi.fn(), listMediaReleases: vi.fn(), setMediaReleaseTrack: vi.fn(), setMediaReleaseArchived: vi.fn(), setMediaReleaseName: vi.fn(), selectFilmRelease: vi.fn(), updateFilmReleaseRender: vi.fn(),
   previewMusicVideoPublishPost: vi.fn(async () => ({ ready: true, parts: [] })),
   getMusicVideoPublishDrafts: vi.fn(async () => ({ drafts: [] })),
   getMusicVideoPublishPlatforms: vi.fn(async () => ({
@@ -61,6 +61,27 @@ describe('Media Publish', () => {
     api.getMediaRelease.mockResolvedValue(project);
     api.listMediaReleases.mockResolvedValue({ items: [{ ...project, started: true }], limit: 25, total: 1 });
     api.updateMusicVideoPublishCopy.mockImplementation(async (id, patch) => ({ project: { ...project, id, publishKit: patch } }));
+  });
+
+  it('keeps the exact stale master visible and blocks new publishing until deliberate source adoption', async () => {
+    const old = { ...project, filmVersion: { state: 'earlier', canPublish: false, canonicalId: project.id, latestReleaseId: 'mp-latest', latestFilename: 'new-film.mp4' } };
+    const current = { ...project, renderHistoryId: 'latest', source: { ...project.source, filename: 'new-film.mp4' },
+      filmVersion: { state: 'current', canPublish: true, canonicalId: project.id }, versionHistory: [{ ...project, publishKit: { posts: { youtube: { url: 'https://example.org/old' } } } }] };
+    api.getMediaRelease.mockResolvedValue(old);
+    api.updateFilmReleaseRender.mockImplementation(async () => { api.getMediaRelease.mockResolvedValue(current); return { id: project.id }; });
+    open('/media/publish/mp-final');
+    expect(await screen.findByText('Current Film render required')).toBeVisible();
+    expect(screen.getByLabelText('Release master')).toHaveAttribute('src', '/data/videos/finished%20edit.mp4');
+    expect(screen.queryByLabelText('Include YouTube')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Use latest Film render' }));
+    expect(api.updateFilmReleaseRender).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm current render' }));
+    await screen.findByText('Current Film version');
+    expect(api.updateFilmReleaseRender).toHaveBeenCalledExactlyOnceWith(project.id, { expectedRenderHistoryId: 'final', latestReleaseId: 'mp-latest' });
+    expect(screen.getByLabelText('Release master')).toHaveAttribute('src', '/data/videos/new-film.mp4');
+    expect(await screen.findByLabelText('Include YouTube')).toBeVisible();
+    fireEvent.click(screen.getByText('Earlier releases and receipts'));
+    expect(screen.getByRole('link', { name: 'Posted link' })).toHaveAttribute('href', 'https://example.org/old');
   });
 
   it('opens the exact master from the index, shows the originating editors and scopes choices to this release', async () => {

@@ -274,7 +274,7 @@ export default function PublishCopyCard({ project, publishKit, enabledTargets, c
             </fieldset>
             <PromptPreview summary="What Draft copy will send" inputKey={JSON.stringify({ ...draftInput, title: draftInput.include.title ? project?.name : null })}
               disabled={!project?.id || platformsUnknown || noPlatforms || isTextOverLimit(notes, COPY_NOTE_LIMIT)}
-              load={(options) => previewMusicVideoPublishCopy(project.id, draftInput, options)} />
+              load={(options) => previewMusicVideoPublishCopy(project.id, draftInput, { ...options, ...(project.filmVersion ? { headers: { 'x-portos-release-render': project.renderHistoryId } } : {}) })} />
             <div className="flex flex-wrap items-end gap-2">
               <DefaultModelRunsOn />
               <button type="button" onClick={onDraft} disabled={publishKit.drafting || publishKit.saving || platformsUnknown || noPlatforms || confirmReplace || isTextOverLimit(notes, COPY_NOTE_LIMIT)}

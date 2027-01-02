@@ -153,7 +153,23 @@ export async function publishHistory(projects = null) {
   const videos = await listProjectFields('publishPosts').catch(() => []);
   if (getProjectsBackendName() !== 'postgres') return summarizePublishHistory(videos);
   const { query } = await import('../../../lib/db.js');
-  const { rows } = await query(`SELECT data->>'name' AS name, data#>'{publishKit,posts}' AS posts
-    FROM media_releases WHERE data#>'{publishKit,posts}' IS NOT NULL`);
-  return summarizePublishHistory([...videos, ...rows.map(({ name, posts }) => ({ name, publishKit: { posts } }))]);
+  const { rows } = await query(`SELECT id, data->>'name' AS name, data#>'{publishKit,posts}' AS posts,
+    data->'versionHistory' AS versions, data->>'inheritedReceiptFrom' AS inherited
+    FROM media_releases WHERE data#>'{publishKit,posts}' IS NOT NULL OR data ? 'versionHistory'`);
+  const seen = new Set();
+  const historical = rows.flatMap(row => [
+    { ...row, posts: row.posts }, ...(row.versions || []).map(version => ({
+      name: version.name, posts: version.publishKit?.posts, inherited: version.inheritedReceiptFrom, id: row.id,
+    })),
+  ]).map(({ name, posts, inherited, id }) => ({
+    name, publishKit: { posts: Object.fromEntries(Object.entries(posts || {}).filter(([target, post]) => {
+      // Identical copied legacy receipts count once, while genuinely separate
+      // posts (including different URLs or timestamps) retain their history.
+      const key = JSON.stringify([inherited || id, target, post.url ?? null, post.postedAt ?? null]);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })) },
+  }));
+  return summarizePublishHistory([...videos, ...historical]);
 }

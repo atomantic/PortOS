@@ -6,7 +6,7 @@
  * lands in the existing video-history.json with a `timelineProjectId` flag.
  */
 
-import { timelineAdoptionSchema, timelineDeleteQuerySchema, keepRenderSchema, createBodySchema, projectListQuerySchema, renderBodySchema, updateBodySchema, releaseSongSchema, releaseArchiveSchema, releaseNameSchema, releaseListQuerySchema, waveformQuerySchema } from '../lib/video/videoTimelineValidation.js';
+import { timelineAdoptionSchema, timelineDeleteQuerySchema, keepRenderSchema, createBodySchema, projectListQuerySchema, renderBodySchema, updateBodySchema, releaseSongSchema, releaseArchiveSchema, releaseNameSchema, releaseCurrentFilmSchema, releaseListQuerySchema, waveformQuerySchema } from '../lib/video/videoTimelineValidation.js';
 import { musicFitApplySchema, musicFitPlanSchema } from '../lib/musicFitValidation.js';
 import { Router } from '../lib/http/index.js';
 import { emptyQuerySchema, paginationQuerySchema, isPaginationRequested, paginateArray } from '../lib/queryValidation.js';
@@ -44,11 +44,13 @@ router.get('/releases/:id', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query);
   const { reconcileInterruptedImageRenders } = await import('../services/musicVideo/interruptedImageRenders.js');
   const { readRelease } = await import('../services/mediaPublish/releases.js');
-  const release = await reconcileInterruptedImageRenders(await readRelease(req.params.id));
+  const project = await readRelease(req.params.id);
+  const release = project.filmVersion && !project.filmVersion.canPublish ? project : await reconcileInterruptedImageRenders(project);
   const { getActivePublishKitBuild } = await import('../services/musicVideo/publishKit.js');
   const { activeDcp } = await import('../services/musicVideo/dcp.js');
   const { findEarlierRelease } = await import('../services/mediaPublish/releaseCarry.js');
-  res.json({ ...release, earlierRelease: await findEarlierRelease(release),
+  const { partialReleaseFills } = await import('../services/musicVideo/publish/index.js');
+  res.json({ ...release, ...(release.filmVersion && { partialReleaseFills: partialReleaseFills(release.id) }), earlierRelease: await findEarlierRelease(release),
     activePublishKitBuild: getActivePublishKitBuild(release.id), activeDcpBuild: activeDcp(release.id) });
 }));
 
@@ -62,6 +64,25 @@ router.patch('/releases/:id/archive', asyncHandler(async (req, res) => {
   const { archived, source } = validateRequest(releaseArchiveSchema, req.body);
   const { setReleaseArchived } = await import('../services/mediaPublish/releases.js');
   res.json(await setReleaseArchived(req.params.id, archived, source));
+}));
+
+router.post('/releases/:id/select-film-release', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.body ?? {});
+  const { selectFilmRelease } = await import('../services/mediaPublish/releases.js');
+  res.json(await selectFilmRelease(req.params.id));
+}));
+
+router.post('/releases/:id/acknowledge-partial-fill', asyncHandler(async (req, res) => {
+  const { releasePartialFillSchema } = await import('../lib/video/videoTimelineValidation.js');
+  const { target, expectedRenderHistoryId } = validateRequest(releasePartialFillSchema, req.body);
+  const { acknowledgePartialFilmFill } = await import('../services/mediaPublish/releases.js');
+  res.json(await acknowledgePartialFilmFill(req.params.id, target, expectedRenderHistoryId));
+}));
+
+router.post('/releases/:id/update-film-render', asyncHandler(async (req, res) => {
+  const { expectedRenderHistoryId, latestReleaseId } = validateRequest(releaseCurrentFilmSchema, req.body);
+  const { adoptCurrentFilmRender } = await import('../services/mediaPublish/releases.js');
+  res.json(await adoptCurrentFilmRender(req.params.id, expectedRenderHistoryId, latestReleaseId));
 }));
 
 router.patch('/releases/:id/name', asyncHandler(async (req, res) => {

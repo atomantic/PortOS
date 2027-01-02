@@ -3,7 +3,7 @@
  */
 
 import { includedPublishTargets } from '../../../../../server/lib/musicVideo/musicVideoPublishExports.js';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import useBrowserDrafts from '../../../hooks/useBrowserDrafts.js';
 import {
   getMusicVideoPublishDrafts,
@@ -44,6 +44,13 @@ const PUBLISH_DRAFTS = {
  */
 export default function useMusicVideoPublishing({ project, replaceProject } = {}) {
   const projectId = project?.id || null;
+  const binding = project?.filmVersion ? { headers: { 'x-portos-release-render': project.renderHistoryId } } : {};
+  const withBinding = (options = {}) => ({ ...options, ...binding });
+  // The draft hook accepts per-run body fields; its adapter receives the
+  // expected version separately so it is not part of posting options.
+  const filmRenderId = project?.filmVersion ? project.renderHistoryId : null;
+  const boundDrafts = useMemo(() => filmRenderId ? { ...PUBLISH_DRAFTS, prepare: (id, target, options, reqOptions) =>
+    prepareMusicVideoPublishDraft(id, target, options, { ...reqOptions, headers: { 'x-portos-release-render': filmRenderId } }) } : PUBLISH_DRAFTS, [filmRenderId]);
   // `null` = not loaded yet or the read failed (`platformsError` says which);
   // `{}` = loaded with nothing turned on. A failed read must not read as "none on".
   const [platforms, setPlatforms] = useState(null);
@@ -60,12 +67,12 @@ export default function useMusicVideoPublishing({ project, replaceProject } = {}
   useEffect(() => { loadPlatforms(); }, [loadPlatforms]);
 
   // A post the director made from a filled tab: the server has already recorded its link.
-  const { drafts, busy, errors, progress, draftsError, retryDrafts, prepare, discard, selection, scope } = useBrowserDrafts(projectId, PUBLISH_DRAFTS, {
+  const { drafts, busy, errors, progress, draftsError, retryDrafts, prepare, discard, selection, scope } = useBrowserDrafts(projectId, boundDrafts, {
     onPosted: (e) => { if (e.project) replaceProjectRef.current?.(e.project); loadPlatforms(); },
   });
 
   // What Fill draft would post with these options; null when the preview itself failed.
-  const preview = (target, options = {}) => previewMusicVideoPublishPost(projectId, target, options, { silent: true }).catch(() => null);
+  const preview = (target, options = {}) => previewMusicVideoPublishPost(projectId, target, options, withBinding({ silent: true })).catch(() => null);
 
   const setPlatform = (target, change) => {
     // Optimistic: the toggle flips at once and settles to the server's answer.
@@ -95,24 +102,24 @@ export default function useMusicVideoPublishing({ project, replaceProject } = {}
     return res.cutId;
   }).catch(() => null);
 
-  const saveDestinations = (forProjectId, postOptions) => updateMusicVideoPublishCopy(forProjectId, { postOptions })
+  const saveDestinations = (forProjectId, postOptions) => updateMusicVideoPublishCopy(forProjectId, { postOptions }, ...project?.filmVersion ? [binding] : [])
     .then((res) => { if (res?.project?.id && res.project.id === selection.current.projectId) replaceProject?.(res.project); return true; })
     .catch(() => false);
 
-  const recordPost = (target, body) => recordMusicVideoPublishPost(projectId, target, body)
+  const recordPost = (target, body) => recordMusicVideoPublishPost(projectId, target, body, ...project?.filmVersion ? [binding] : [])
     .then((res) => { if (res?.project) replaceProject?.(res.project); loadPlatforms(); return res?.post || null; })
     .catch(() => null);
 
-  const removePost = (target) => removeMusicVideoPublishPost(projectId, target)
+  const removePost = (target) => removeMusicVideoPublishPost(projectId, target, ...project?.filmVersion ? [binding] : [])
     .then((res) => { if (res?.project) replaceProject?.(res.project); loadPlatforms(); return true; })
     .catch(() => false);
 
   // Cross-links: whether new drafts list the release's other posts.
-  const setCrossLinks = (enabled) => setMusicVideoPublishCrossLinks(projectId, enabled)
+  const setCrossLinks = (enabled) => setMusicVideoPublishCrossLinks(projectId, enabled, ...project?.filmVersion ? [binding] : [])
     .then((res) => { if (res?.project) replaceProject?.(res.project); return true; })
     .catch(() => false);
   // Fill a posted platform's edit (or a reply under it) with the links it lacks; errors stay with the caller.
-  const prepareCrossLinks = (target) => prepareMusicVideoCrossLinkEdit(projectId, target, { silent: true });
+  const prepareCrossLinks = (target) => prepareMusicVideoCrossLinkEdit(projectId, target, withBinding({ silent: true }));
 
   const skippedTargets = Array.isArray(project?.publishKit?.skippedTargets) ? project.publishKit.skippedTargets : [];
   // Each request replaces the list, so compose rapid row changes from the last
@@ -127,7 +134,7 @@ export default function useMusicVideoPublishing({ project, replaceProject } = {}
     const run = skipWrites.tail.then(() => {
       const current = skipWrites.targets;
       const next = skip ? [...new Set([...current, target])] : current.filter((t) => t !== target);
-      return updateMusicVideoPublishCopy(projectId, { skippedTargets: next }).then((res) => {
+      return updateMusicVideoPublishCopy(projectId, { skippedTargets: next }, ...project?.filmVersion ? [binding] : []).then((res) => {
         skipWrites.targets = Array.isArray(res?.project?.publishKit?.skippedTargets) ? res.project.publishKit.skippedTargets : next;
         if (res?.project?.id === projectId && selection.current === scope) replaceProjectRef.current?.(res.project);
         return true;
