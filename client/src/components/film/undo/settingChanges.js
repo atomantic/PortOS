@@ -5,7 +5,7 @@
 
 import { canonicalStringify } from '../../../../../server/lib/objects.js';
 
-const same = (a, b) => canonicalStringify(a) === canonicalStringify(b);
+export const same = (a, b) => canonicalStringify(a) === canonicalStringify(b);
 const pick = (entry, fields) => Object.fromEntries(fields.map((field) => [field, entry[field]]));
 
 /** The fields that differ between two versions of a settings map. */

@@ -1,32 +1,32 @@
-import { filmDefaultTake, filmScript } from '../../lib/film/filmScript.js';
+import { filmDefaultTake, filmScript } from '../../../lib/film/filmScript.js';
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { makePathsProxy, mockNoPeerSync, mockNoPeers } from '../../lib/mockPathsDataRoot.js';
+import { makePathsProxy, mockNoPeerSync, mockNoPeers } from '../../../lib/mockPathsDataRoot.js';
 
 // Module imports read PATHS, so a root exists before the first test makes its own.
 const importRoot = mkdtempSync(join(tmpdir(), 'film-take-import-'));
 let tempRoot = importRoot;
 
-vi.mock('../../lib/fileUtils.js', async () => {
-  const actual = await vi.importActual('../../lib/fileUtils.js');
+vi.mock('../../../lib/fileUtils.js', async () => {
+  const actual = await vi.importActual('../../../lib/fileUtils.js');
   return makePathsProxy(actual, { dataRoot: () => tempRoot });
 });
-vi.mock('../instances.js', async (importOriginal) => mockNoPeers(await importOriginal()));
-vi.mock('../sharing/index.js', async (importOriginal) => mockNoPeerSync(await importOriginal()));
+vi.mock('../../instances.js', async (importOriginal) => mockNoPeers(await importOriginal()));
+vi.mock('../../sharing/index.js', async (importOriginal) => mockNoPeerSync(await importOriginal()));
 const getHistoryItem = vi.fn(async () => null);
 const mutateVideoHistory = vi.fn(async () => []);
-vi.mock('../videoGen/history.js', () => ({ getHistoryItem, mutateVideoHistory, HISTORY_UNCHANGED: Symbol('unchanged') }));
+vi.mock('../../videoGen/history.js', () => ({ getHistoryItem, mutateVideoHistory, HISTORY_UNCHANGED: Symbol('unchanged') }));
 const clipTravelOf = vi.fn(async () => null);
-vi.mock('../videoGen/clipTravel.js', () => ({ clipTravelOf }));
+vi.mock('../../videoGen/clipTravel.js', () => ({ clipTravelOf }));
 
-const { mediaJobEvents } = await import('../mediaJobQueue/index.js');
-const { applyPulledDraftBody, contentHash, createWork, saveDraftBody, snapshotDraft, getWorkWithBody, setActiveDraft } = await import('../writersRoom/local.js');
-const { mergeWorksFromSync } = await import('../writersRoom/sync.js');
-const { writersRoomEvents } = await import('../writersRoomEvents.js');
-const { filmChapterCutPlan } = await import('../writersRoom/filmChapterCut.js');
-const hook = await import('./filmTakeHook.js');
+const { mediaJobEvents } = await import('../../mediaJobQueue/index.js');
+const { applyPulledDraftBody, contentHash, createWork, saveDraftBody, snapshotDraft, getWorkWithBody, setActiveDraft } = await import('../local.js');
+const { mergeWorksFromSync } = await import('../sync.js');
+const { writersRoomEvents } = await import('../../writersRoomEvents.js');
+const { filmChapterCutPlan } = await import('../filmChapterCut.js');
+const hook = await import('./takeHook.js');
 
 const SCRIPT = [
   'EXT. PIER - DAY', '', '[[SHOT pier 4s | Long lens.]]', '[[TAKE pier.png | Frame]]', 'A boat drifts.', '',
@@ -51,7 +51,7 @@ afterAll(() => rmSync(importRoot, { recursive: true, force: true }));
 
 const savedBody = async (workId) => (await getWorkWithBody(workId)).body;
 
-describe('filmTakeHook', () => {
+describe('film take hook', () => {
   beforeEach(() => {
     tempRoot = mkdtempSync(join(tmpdir(), 'film-take-'));
     hook.__testing.reset();

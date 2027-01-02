@@ -124,6 +124,11 @@ function siftDownWorst(heap, index) {
   heap[i] = item;
 }
 
+// A run marked `outcome: 'waiting'` ended in a wait on an external result: it
+// has no verdict yet, whatever its `success` field says.
+const runStatusOf = ({ outcome, success }) => outcome === 'waiting' ? 'waiting'
+  : success === true ? 'success' : success === false ? 'failed' : 'running';
+
 export function selectRunPage(records, limit = 50, offset = 0, source = 'all', status = 'all') {
   const safeOffset = Number.isNaN(offset) || offset < 0 ? 0 : Math.floor(offset);
   const safeLimit = Number.isNaN(limit) || limit <= 0
@@ -138,10 +143,7 @@ export function selectRunPage(records, limit = 50, offset = 0, source = 'all', s
     for (let i = 0; i < records.length; i++) {
       const metadata = records[i].metadata;
       if (checkSource && (metadata.source || 'devtools') !== source) continue;
-      if (checkStatus) {
-        const runStatus = metadata.success === true ? 'success' : metadata.success === false ? 'failed' : 'running';
-        if (runStatus !== status) continue;
-      }
+      if (checkStatus && runStatusOf(metadata) !== status) continue;
       total++;
     }
     return { total, runs: [] };
@@ -157,10 +159,7 @@ export function selectRunPage(records, limit = 50, offset = 0, source = 'all', s
     const record = records[i];
     const metadata = record.metadata;
     if (checkSource && (metadata.source || 'devtools') !== source) continue;
-    if (checkStatus) {
-      const runStatus = metadata.success === true ? 'success' : metadata.success === false ? 'failed' : 'running';
-      if (runStatus !== status) continue;
-    }
+    if (checkStatus && runStatusOf(metadata) !== status) continue;
     total++;
 
     if (!useBoundedHeap) {
@@ -328,7 +327,7 @@ export function createRunStore({ runsPath, withAssetPublication }) {
     async deleteFailedRuns() {
       let deletedCount = 0;
       for (const { runId, metadata } of await scanRunRecords()) {
-        if (metadata.success !== false) continue;
+        if (runStatusOf(metadata) !== 'failed') continue;
         await withAssetPublication(() => rm(join(runsPath, runId), { recursive: true }));
         runRecordCache.delete(runId);
         deletedCount++;

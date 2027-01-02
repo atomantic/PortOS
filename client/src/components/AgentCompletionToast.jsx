@@ -6,8 +6,9 @@
 
 import { Suspense, useState, useEffect } from 'react';
 import toast from './ui/Toast';
-import { AlertTriangle, X } from './icons';
+import { AlertTriangle, Clock, X } from './icons';
 import { Link } from '../lib/router/index.js';
+import { isAwaitingGithubCi } from '../lib/agentOutcome';
 import { getCosAgent } from '../services/apiAppShell.js';
 import { lazyWithReload } from '../lib/lazyWithReload';
 import { agentIssueLinkifier } from '../lib/issueRefs';
@@ -32,6 +33,8 @@ export default function AgentCompletionToast({ t, agentData }) {
   const taskDesc = agentData?.metadata?.taskDescription || agentData?.taskId || 'Task';
   const shortDesc = taskDesc.length > 50 ? taskDesc.substring(0, 50) + '...' : taskDesc;
   const success = agentData?.result?.success;
+  // A run waiting for GitHub CI reports `success: false` but is not a failure.
+  const waiting = isAwaitingGithubCi(agentData);
   const warnings = agentData?.result?.warnings;
 
   // Auto-dismiss timer: active when collapsed, cleared when expanded
@@ -60,10 +63,14 @@ export default function AgentCompletionToast({ t, agentData }) {
     <div className={`flex flex-col gap-2 transition-all ${expanded ? 'w-full sm:w-[480px] max-w-[calc(100vw-2rem)]' : 'max-w-xs'}`}>
       {/* Header */}
       <div className="flex items-center gap-2">
-        <span aria-hidden="true" className={success ? 'text-port-success' : 'text-port-error'}>
-          {success ? '✓' : '✗'}
+        {waiting ? <Clock size={14} aria-hidden="true" className="text-port-text-muted" /> : (
+          <span aria-hidden="true" className={success ? 'text-port-success' : 'text-port-error'}>
+            {success ? '✓' : '✗'}
+          </span>
+        )}
+        <span className="font-medium text-port-text text-sm flex-1">
+          {waiting ? 'Waiting for GitHub' : `Agent ${success ? 'succeeded' : 'failed'}`}
         </span>
-        <span className="font-medium text-port-text text-sm flex-1">Agent {success ? 'succeeded' : 'failed'}</span>
         <button
           type="button"
           onClick={() => toast.dismiss(t.id)}

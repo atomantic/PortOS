@@ -11,12 +11,12 @@ it('loads shared filters, displays category evidence, and recovers after a faile
   expect(await screen.findByText('40/100')).toBeInTheDocument();
   expect(screen.getByText('partial · medium confidence')).toBeInTheDocument();
   const chart = screen.getByRole('img', { name: 'Daily quality score' });
-  const targetLines = chart.querySelectorAll('line[stroke="#22c55e"]');
-  expect(targetLines).toHaveLength(2);
-  for (const [index, score] of ['85', '95'].entries()) {
-    const tick = within(chart).getByText(score);
-    expect(Number(tick.getAttribute('y'))).toBeCloseTo(Number(targetLines[index].getAttribute('y1')) + 3);
-  }
+  const thresholdLines = chart.querySelectorAll('line[stroke="#22c55e"]');
+  expect(thresholdLines).toHaveLength(1);
+  const tick = within(chart).getByText('85');
+  expect(Number(tick.getAttribute('y'))).toBeCloseTo(Number(thresholdLines[0].getAttribute('y1')) + 3);
+  expect(within(chart).getByText('100')).toBeInTheDocument();
+  expect(within(chart).queryByText('95')).not.toBeInTheDocument();
   expect(getAppQualityHistory).toHaveBeenCalledWith('portos-default', '30');
   getAppQualityHistory.mockRejectedValueOnce(new Error('offline'));
   fireEvent.change(screen.getByLabelText('Period'), { target: { value: '365' } });

@@ -15,7 +15,7 @@ import { timelinePictureFields, validTimelineCanvas } from '../../lib/video/vide
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { probeVideoDuration } from '../../lib/ffmpeg.js';
 import { historySourceDuration } from '../../lib/video/videoTimelineSourceSpans.js';
-import { filmCutName } from '../../lib/video/filmCutNames.js';
+import { filmCutName, filmTeaserName } from '../../lib/video/filmCutNames.js';
 import { lastRenderOf, latestTimelineRenders } from '../../lib/video/timelineRenders.js';
 import { validateSegments, validateAudio, segmentDuration, MAX_HOLD_SEC } from '../videoTimeline/segments.js';
 import { isFilmPlacedTrack, keepFilmCutAttachments, withShotPlacements } from './filmCutAttachments.js';
@@ -86,6 +86,27 @@ export function assertFilmCutCurrent(draft, body, input) {
   }
 }
 
+// Bounds the refusal: a long film lists its first ids and counts the rest.
+const LISTED_SHOT_IDS = 100;
+const listedShotIds = ids => `${ids.slice(0, LISTED_SHOT_IDS).join(', ')}${ids.length > LISTED_SHOT_IDS ? ` and ${ids.length - LISTED_SHOT_IDS} more` : ''}`;
+
+/** The shots of a teaser, in the order asked for. Each keeps its own way in and out, so a joint plays what the shot carries. */
+function chosenShots(scenes, shotIds) {
+  const byId = new Map(scenes.map(shot => [shot.sceneId, shot]));
+  const unknown = [...new Set(shotIds.filter(id => !byId.has(id)))];
+  const repeated = [...new Set(shotIds.filter((id, index) => shotIds.indexOf(id) !== index))];
+  if (unknown.length || repeated.length) {
+    const problems = [
+      unknown.length && `Unknown shot id${unknown.length === 1 ? '' : 's'}: ${unknown.join(', ')}.`,
+      repeated.length && `Repeated shot id${repeated.length === 1 ? '' : 's'}: ${repeated.join(', ')}.`,
+    ].filter(Boolean).join(' ');
+    const validShotIds = [...byId.keys()];
+    throw invalid(`${problems} Name each shot once. Valid ids: ${listedShotIds(validShotIds)}.`, 422,
+      { unknownShotIds: unknown, repeatedShotIds: repeated, validShotIds: validShotIds.slice(0, LISTED_SHOT_IDS) });
+  }
+  return shotIds.map(id => byId.get(id));
+}
+
 /**
  * Translate the saved Film rehearsal clock into a standalone editable Video Timeline. `soundtrack` is the active version's
  * tracks as they play, for a caller that has built the ones that follow the shots.
@@ -102,7 +123,8 @@ export function filmChapterCutPlan(work, body, input, history, soundtrack = null
   const chapter = input.target === 'chapter' ? plan.chapters.find(part => part.id === input.chapterId) : null;
   if (input.target === 'chapter' && !chapter) throw invalid('This chapter is no longer in the saved screenplay.', 404);
   const shots = input.range ? filmShotRange(plan.scenes, input.range.startShotId, input.range.endShotId)
-    : chapter ? plan.scenes.filter(shot => shot.chapterId === chapter.id) : plan.scenes;
+    : input.shotIds ? chosenShots(plan.scenes, input.shotIds)
+      : chapter ? plan.scenes.filter(shot => shot.chapterId === chapter.id) : plan.scenes;
   if (!shots.length) throw invalid('Add timed shots before preparing this cut.');
   const byFilename = new Map(history.filter(entry => entry?.id && entry.filename).map(entry => [entry.filename, entry]));
   // Shots whose take is shorter than the shot and that do not hold their last frame; refused together after the walk.
@@ -149,7 +171,8 @@ export function filmChapterCutPlan(work, body, input, history, soundtrack = null
   const start = shots[0].startSec;
   const end = shots.at(-1).endSec;
   // One audio track per soundtrack track or cue that sounds inside the cut, in lane order, named by its role.
-  const placed = resolveSoundtrackCues(plan, input.range ? [] : soundtrack ?? active.soundtrack?.tracks).flatMap(track => {
+  // Film sound is placed on the film's clock, which chosen shots break, so a teaser leaves it out.
+  const placed = resolveSoundtrackCues(plan, input.range || input.shotIds ? [] : soundtrack ?? active.soundtrack?.tracks).flatMap(track => {
     const window = cueWindow(track, start, end);
     return window ? [{ track, window }] : [];
   });
@@ -173,7 +196,7 @@ export function filmChapterCutPlan(work, body, input, history, soundtrack = null
     // One name per soundtrack track that made the cut, in lane order.
     bakeAudioGain: placed.map(({ track }) => !!track.runwayCue || track.role === 'voiceover' || track.role === 'dialogue'),
     audioNames,
-    name: filmCutName(work.title, active.label, chapter?.title),
+    name: input.shotIds ? filmTeaserName(work.title) : filmCutName(work.title, active.label, chapter?.title),
     // The name a cut got before it named its version.
     unversionedName: filmCutName(work.title, chapter ? chapter.title : 'Full film'),
     segments: validateSegments(segments), audio: validateAudio({ tracks }),
@@ -191,7 +214,7 @@ export async function resolveFilmCut(workId, input, { pictureInputOptions, proje
   // The first pass refuses a stale or unfinished cut before any sound is built for it.
   let planned = filmChapterCutPlan(manifest, body, input, history);
   const active = manifest.drafts.find(draft => draft.id === input.draftId);
-  if (!input.range && active.soundtrack?.tracks.some(track => track.followShots)) {
+  if (!input.range && !input.shotIds && active.soundtrack?.tracks.some(track => track.followShots)) {
     const { playedSoundtrack } = await import('./film/followShotsBuild.js');
     planned = filmChapterCutPlan(manifest, body, input, history, await playedSoundtrack(active, body));
   }
@@ -244,6 +267,8 @@ export async function resolvePlannedCut(planned, { pictureOnly = false, pictureI
 const filmCutSource = (workId, input, filmTracks, finishingRevision) => ({
   kind: 'film', workId, draftId: input.draftId, contentHash: input.contentHash, chapterId: input.target === 'chapter' ? input.chapterId : null,
   soundtrackRevision: input.soundtrackRevision,
+  // A teaser is an edit of its own: a copy, so no Film render or update writes over it.
+  ...(input.shotIds && { shotIds: input.shotIds, copy: true }),
   ...(finishingRevision !== undefined ? { finishingRevision } : {}),
   audioFiles: [...new Set(filmTracks.map(track => track.assetFile))],
   audioPlacements: filmTracks.map(track => track.placementId),
@@ -252,10 +277,14 @@ const filmCutSource = (workId, input, filmTracks, finishingRevision) => ({
 export async function createFilmChapterCut(workId, input, { managed = false, independent = false, nativeReleaseId, canvas } = {}) {
   const [{ lanes, shotIds, finishingRevision, unversionedName }, { createProject }] = await Promise.all([resolveFilmCut(workId, input), import('../videoTimeline/local.js')]);
   const tracks = lanes.audio.tracks.map(track => ({ ...track, placementId: randomUUID() }));
-  return createProject(managed ? unversionedName : lanes.name, {
+  const project = await createProject(managed ? unversionedName : lanes.name, {
     ...lanes, ...(canvas && { canvas }), segments: withShotPlacements(lanes.segments, shotIds), audio: { ...lanes.audio, tracks },
     source: { ...filmCutSource(workId, input, tracks, finishingRevision), ...(managed && { managed }), ...(independent && { independent }), ...(nativeReleaseId && { nativeReleaseId }) },
   });
+  // Said in the answer, not saved: a caller that sees no sound tracks knows why.
+  return input.shotIds
+    ? { ...project, notes: ['The film\'s sound was left out; each clip keeps its own level. Add a track in the timeline.'] }
+    : project;
 }
 
 const STALE_WRITE = 'This timeline was edited in Video Timeline after the cut list loaded. Reload the cuts and try again.';
@@ -344,6 +373,7 @@ export async function listFilmCuts(workId) {
     ...(project.source.managed && { managed: true }),
     ...(project.source.independent && { independent: true }),
     ...(project.source.copy && { copy: true }),
+    ...(project.source.shotIds && { shotIds: project.source.shotIds }),
     ...(activeTimelineJob(project.id) && { activeRenderJobId: activeTimelineJob(project.id) }),
     draftId: project.source.draftId, contentHash: project.source.contentHash,
     ...(project.source.soundtrackRevision !== undefined ? { soundtrackRevision: project.source.soundtrackRevision } : {}),

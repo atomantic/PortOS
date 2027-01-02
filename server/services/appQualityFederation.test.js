@@ -3,6 +3,7 @@ import { mockNoPeers } from '../lib/mockPathsDataRoot.js';
 import { exportPortosQuality, collectAppQuality, buildQualitySnapshot, readReleaseQuality, FEDERATION_LEGACY_CATEGORIES, resetQualityPeerPullState } from './appQualityFederation.js';
 import { instanceEvents } from './instanceEvents.js';
 import { PORTOS_APP_ID } from '../lib/appIdentity.js';
+import { QUALITY_SCORE_BANDS } from '../lib/auditDomains.js';
 
 beforeEach(() => resetQualityPeerPullState());
 import { enrichAppsWithQuality, getAppQualityHistory } from './appQuality.js';
@@ -11,9 +12,11 @@ vi.mock('./instances.js', () => mockNoPeers());
 const now = Date.parse('2026-09-10T12:00:00Z');
 const peer = { id: 'peer-a', instanceId: 'instance-a', enabled: true, address: '192.0.2.1', port: 5555 };
 const getOriginInfo = async () => ({ host: 'github.com', fullName: 'atomantic/PortOS' });
+// A score from the table carries the severity that gives it, so the page shows what the row says.
+const severityFor = score => QUALITY_SCORE_BANDS.find(band => band.score === score)?.upTo ?? 5;
 const row = (category, score, assessed_at = '2026-09-10T10:00:00Z', extra = {}) => ({
   app_id: 'portos-default', category, agent_id: `agent-${category}`, assessed_at,
-  report: { version: 1, category, score, worstSeverity: 5, coverage: 'broad', confidence: 'high',
+  report: { version: 1, category, score, worstSeverity: severityFor(score), coverage: 'broad', confidence: 'high',
     summary: 'Private paths /Users/person/project and audit narrative', scannedFiles: 12, totalFiles: 12 }, ...extra,
 });
 const deps = rows => ({ now, getOriginInfo, readFile: async () => null, getPeers: async () => [peer], query: vi.fn(async () => ({ rows })) });
@@ -46,20 +49,20 @@ it('exports only validated local numeric evidence to approved sync peers', async
 });
 
 it('combines newest categories in app view and UTC history without changing other apps or forwarding evidence', async () => {
-  const remote = await exportPortosQuality(peer.instanceId, 30, deps([row('security', 80), row('performance', 60)]));
-  const local = { ...deps([row('security', 20, '2026-09-09T10:00:00Z')]), peerFetch: vi.fn(async () => response(remote)) };
+  const remote = await exportPortosQuality(peer.instanceId, 30, deps([row('security', 80), row('performance', 66)]));
+  const local = { ...deps([row('security', 40, '2026-09-09T10:00:00Z')]), peerFetch: vi.fn(async () => response(remote)) };
   const apps = await enrichAppsWithQuality([{ id: 'portos-default' }, { id: 'other' }], local);
-  // security uses the newer peer run (80) directly; performance is the peer's alone (60).
-  expect(apps[0].quality).toMatchObject({ score: 70, ratedCategories: 2, federation: { peers: 1, available: 1, unavailable: 0 } });
+  // security uses the newer peer run (80) directly; performance is the peer's alone (66).
+  expect(apps[0].quality).toMatchObject({ score: 73,ratedCategories: 2, federation: { peers: 1, available: 1, unavailable: 0 } });
   expect(apps[0].quality.categories.find(c => c.id === 'security')).toMatchObject({ sourcePeerId: 'peer-a', agentId: null });
   expect(apps[1].quality.score).toBeNull();
   expect(local.peerFetch.mock.calls[0]).toEqual([expect.stringMatching(/^http:\/\/192\.0\.2\.1:5555\/api\/apps\/quality-federation\?days=30&repositories=[a-f0-9]{64}&categories=security%2C/),
     expect.objectContaining({ signal: expect.any(AbortSignal), redirect: 'error', maxBytes: 4194304 }), peer]);
   const history = await getAppQualityHistory({ id: 'portos-default' }, 30, local);
-  expect(history.points.find(p => p.date === '2026-09-09').score).toBe(20);
-  expect(history.points.at(-1)).toMatchObject({ score: 70, ratedCategories: 2 });
-  expect((await enrichAppsWithQuality([{ id: 'portos-default' }], local))[0].quality.score).toBe(70);
-  expect((await exportPortosQuality(peer.instanceId, 30, local)).measurements.map(m => m.report.score)).toEqual([20]);
+  expect(history.points.find(p => p.date === '2026-09-09').score).toBe(40);
+  expect(history.points.at(-1)).toMatchObject({ score: 73, ratedCategories: 2 });
+  expect((await enrichAppsWithQuality([{ id: 'portos-default' }], local))[0].quality.score).toBe(73);
+  expect((await exportPortosQuality(peer.instanceId, 30, local)).measurements.map(m => m.report.score)).toEqual([40]);
 });
 
 // A peer on an older catalog validates the whole payload strictly: one row in a
@@ -94,15 +97,15 @@ it('keeps a newer peer\'s known categories when it also sends one this install c
 it('reads stored lifecycle measurements under the renamed category', async () => {
   const [app] = await enrichAppsWithQuality(
     [{ id: 'portos-default' }],
-    deps([row('react-lifecycle', 73)]),
+    deps([row('react-lifecycle', 74)]),
   );
   expect(app.quality.categories.find(category => category.id === 'ui-runtime-bugs'))
-    .toMatchObject({ score: 73, coverage: 'broad', stale: false });
+    .toMatchObject({ score: 74,coverage: 'broad', stale: false });
 });
 
 it('keeps local scores on old, offline, malformed, oversize or mismatched peers and rejects future evidence', async () => {
-  const payload = await exportPortosQuality(peer.instanceId, 30, deps([row('security', 90)]));
-  const local = deps([row('security', 20)]);
+  const payload = await exportPortosQuality(peer.instanceId, 30, deps([row('security', 100)]));
+  const local = deps([row('security', 40)]);
   // Each failure names the peer and a fixed reason code, never the peer's own error text.
   for (const [fetch, reason] of [
     [async () => new Response('', { status: 404 }), 'incompatible'],
@@ -115,13 +118,13 @@ it('keeps local scores on old, offline, malformed, oversize or mismatched peers 
   ]) {
     resetQualityPeerPullState();
     const [app] = await enrichAppsWithQuality([{ id: 'portos-default' }], { ...local, peerFetch: fetch });
-    expect(app.quality).toMatchObject({ score: 20, federation: { available: 0, unavailable: 1 } });
+    expect(app.quality).toMatchObject({ score: 40, federation: { available: 0, unavailable: 1 } });
     expect(app.quality.federation.unavailablePeers).toEqual([{ id: 'peer-a', name: 'peer-a', reason }]);
   }
   // A malformed ROW costs that row, not the peer: the rest of its evidence counts.
   const oneBad = { ...payload, measurements: [{ ...payload.measurements[0], report: { ...payload.measurements[0].report, score: 101 } }] };
   const [partial] = await enrichAppsWithQuality([{ id: 'portos-default' }], { ...local, peerFetch: async () => response(oneBad) });
-  expect(partial.quality).toMatchObject({ score: 20, federation: { available: 1, unavailable: 0 } });
+  expect(partial.quality).toMatchObject({ score: 40,federation: { available: 1, unavailable: 0 } });
   const future = { ...payload, measurements: [{ ...payload.measurements[0], assessedAt: '2026-09-11T00:00:00Z' }] };
   expect((await collectAppQuality({ id: PORTOS_APP_ID }, 30, { ...local, peerFetch: async () => response(future) })).records).toEqual([]);
 });
@@ -131,14 +134,14 @@ it('keeps a fresh scored run in the window under newer partial evidence and brea
   partial.report.coverage = 'partial';
   partial.report.scannedFiles = 1;
   const payload = await exportPortosQuality(peer.instanceId, 30, deps([partial]));
-  const partialDeps = { ...deps([row('security', 20, '2026-09-09T10:00:00Z')]), peerFetch: async () => response(payload) };
+  const partialDeps = { ...deps([row('security', 40, '2026-09-09T10:00:00Z')]), peerFetch: async () => response(payload) };
   // #12076: the partial run is the evidence row but the rolling figure still rests on the qualifying run.
   const [partialApp] = await enrichAppsWithQuality([{ id: 'portos-default' }], partialDeps);
-  expect(partialApp.quality.score).toBe(20);
-  expect(partialApp.quality.categories.find(c => c.id === 'security')).toMatchObject({ score: 20, runScore: 80, coverage: 'partial', sourcePeerId: 'peer-a', window: { runs: 1 } });
-  expect((await getAppQualityHistory({ id: 'portos-default' }, 30, partialDeps)).points.at(-1).score).toBe(20);
-  const a = row('security', 25, undefined, { agent_id: 'run-a' });
-  const b = row('security', 75, undefined, { agent_id: 'run-b' });
+  expect(partialApp.quality.score).toBe(40);
+  expect(partialApp.quality.categories.find(c => c.id === 'security')).toMatchObject({ score: 40, runScore: 80, coverage: 'partial', sourcePeerId: 'peer-a', window: { runs: 1 } });
+  expect((await getAppQualityHistory({ id: 'portos-default' }, 30, partialDeps)).points.at(-1).score).toBe(40);
+  const a = row('security', 40, undefined, { agent_id: 'run-a' });
+  const b = row('security', 74, undefined, { agent_id: 'run-b' });
   const scores = [];
   for (const [here, there] of [[a, b], [b, a]]) {
     const shared = await exportPortosQuality(peer.instanceId, 30, deps([there]));
@@ -151,14 +154,14 @@ it('keeps a fresh scored run in the window under newer partial evidence and brea
 
 it('matches managed repositories with different local ids and excludes other origins', async () => {
   const getOriginInfo = async path => ({ host: 'github.com', fullName: path === '/unrelated' ? 'owner/other' : 'owner/app' });
-  const source = { ...deps([row('security', 88)]), getOriginInfo };
+  const source = { ...deps([row('security', 84)]), getOriginInfo };
   const payload = await buildQualitySnapshot({ id: 'remote-id', repoPath: '/remote/app' }, 30, source);
   const local = { ...deps([]), getOriginInfo, peerFetch: vi.fn(async () => response(payload)),
     getAppById: async id => ({ id, repoPath: '/local/app' }) };
   const [app] = await enrichAppsWithQuality([{ id: 'local-id', repoPath: '/local/app' }], local);
-  expect(app.quality).toMatchObject({ score: 88, federation: { available: 1 } });
+  expect(app.quality).toMatchObject({ score: 84, federation: { available: 1 } });
   expect(local.peerFetch.mock.calls[0][0]).toContain(`repositories=${payload.repository}`);
-  expect((await getAppQualityHistory({ id: 'local-id', repoPath: '/local/app' }, 30, local)).points.at(-1).score).toBe(88);
+  expect((await getAppQualityHistory({ id: 'local-id', repoPath: '/local/app' }, 30, local)).points.at(-1).score).toBe(84);
   expect((await collectAppQuality({ id: 'other', repoPath: '/unrelated' }, 30, local)).records).toEqual([]);
   source.getAllApps = async () => [{ id: 'remote-id', repoPath: '/remote/app' }];
   expect(await exportPortosQuality(peer.instanceId, 30, source, payload.repository)).toEqual(payload);
@@ -168,7 +171,8 @@ it('matches managed repositories with different local ids and excludes other ori
 
 // #12076: the wire contract stays v1 numeric. A v2 (slice-scored) run exports
 // its run score where an older peer already reads one; the slice text, which
-// names repository paths, never leaves the machine.
+// names repository paths, never leaves the machine. The wire and the file keep the
+// stored 64; the page reads both rows by the table (severity 5 is 80).
 it('exports a slice-scored v2 record in the v1 numeric wire shape and reads it back into the window', async () => {
   const v2 = row('security', null);
   v2.report = { version: 2, category: 'security', slice: 'server/services/auth and /Users/person/private', sliceScore: 64, worstSeverity: 5,
@@ -185,24 +189,24 @@ it('exports a slice-scored v2 record in the v1 numeric wire shape and reads it b
   const apps = [{ id: 'portos-default' }];
   const [peerOnly] = await enrichAppsWithQuality(apps, { ...deps([]), peerFetch });
   expect(peerOnly.quality.categories.find(c => c.id === 'security'))
-    .toMatchObject({ score: 64, sourcePeerId: peer.id, slice: null, window: { runs: 1 } });
+    .toMatchObject({ score: 80, sourcePeerId: peer.id, slice: null, window: { runs: 1 } });
 
   const [app] = await enrichAppsWithQuality(apps, { ...deps([v2]), peerFetch });
   expect(app.quality.categories.find(c => c.id === 'security'))
-    .toMatchObject({ score: 64, runScore: 64, slice: v2.report.slice, scannedFiles: 19, totalFiles: 20, window: { runs: 1 } });
+    .toMatchObject({ score: 80, runScore: 80, slice: v2.report.slice, scannedFiles: 19, totalFiles: 20, window: { runs: 1 } });
 });
 
 // PortOS's own release evidence goes through the same `.quality.json` path as
 // every managed app: same filename, same reader, same guards.
 it('loads release evidence without peers and never re-exports it', async () => {
-  const payload = await buildQualitySnapshot(undefined, 30, deps([row('security', 82)]));
+  const payload = await buildQualitySnapshot(undefined, 30, deps([row('security', 84)]));
   const readPaths = [];
   const local = { ...deps([]), getPeers: async () => [],
     readFile: async path => { readPaths.push(path); return JSON.stringify(payload); } };
-  expect((await enrichAppsWithQuality([{ id: 'portos-default' }], local))[0].quality.score).toBe(82);
+  expect((await enrichAppsWithQuality([{ id: 'portos-default' }], local))[0].quality.score).toBe(84);
   expect(readPaths.length).toBeGreaterThan(0);
   expect(readPaths.every(path => path.endsWith('.quality.json'))).toBe(true);
-  expect((await getAppQualityHistory({ id: 'portos-default' }, 30, local)).points.at(-1).score).toBe(82);
+  expect((await getAppQualityHistory({ id: 'portos-default' }, 30, local)).points.at(-1).score).toBe(84);
   expect((await buildQualitySnapshot(undefined, 30, local)).measurements).toEqual([]);
   expect(await readReleaseQuality({ ...local, getOriginInfo: async () => ({ host: 'github.com', fullName: 'fork/PortOS' }) })).toEqual([]);
   expect(await readReleaseQuality({ ...local, readFile: async () => 'broken' })).toEqual([]);
@@ -213,7 +217,7 @@ const newerInstallSnapshot = (repository, assessedAt) => JSON.stringify({
   schemaVersion: 2, repository, reportVersion: 1,
   categories: ['security', 'example-future-lens'],
   coverage: ['broad', 'partial', 'unavailable', 'not-applicable'], confidence: ['low', 'medium', 'high'],
-  measurements: [[assessedAt, 0, 76, 3, 0, 2, 10, 10], [assessedAt, 1, 50, 3, 0, 2, 10, 10]],
+  measurements: [[assessedAt, 0, 74, 6, 0, 2, 10, 10], [assessedAt, 1, 58, 8, 0, 2, 10, 10]],
 });
 
 it('reads historical rows of categories this install cannot run', async () => {
@@ -225,21 +229,21 @@ it('reads historical rows of categories this install cannot run', async () => {
   expect(records.map(record => record.category)).toEqual(['security', 'example-future-lens']);
   const history = await getAppQualityHistory(managed, 30, { ...deps([]), getOriginInfo, getPeers: async () => [], readFile: async () => body });
   expect(history.additionalCategories).toEqual([{ id: 'example-future-lens', label: 'Example future lens' }]);
-  expect(history.points.at(-1)).toMatchObject({ score: 76, ratedCategories: 1, categories: { 'example-future-lens': { score: 50 } } });
+  expect(history.points.at(-1)).toMatchObject({ score: 74, ratedCategories: 1, categories: { 'example-future-lens': { score: 58 } } });
 });
 
 it('reads a managed app\'s committed .quality.json as release evidence and rejects a foreign or broken one', async () => {
   const getOriginInfo = async () => ({ host: 'github.com', fullName: 'owner/app' });
   const managed = { id: 'local-id', repoPath: '/repo/example-app' };
-  const published = await buildQualitySnapshot(managed, 30, { ...deps([row('security', 76)]), getOriginInfo });
+  const published = await buildQualitySnapshot(managed, 30, { ...deps([row('security', 74)]), getOriginInfo });
   const file = body => ({ ...deps([]), getOriginInfo, getPeers: async () => [], readFile: async () => body });
 
   const local = file(JSON.stringify(published));
   const records = await readReleaseQuality(local, managed);
-  expect(records).toMatchObject([{ category: 'security', sourcePeerName: 'Release snapshot', report: { score: 76 } }]);
+  expect(records).toMatchObject([{ category: 'security', sourcePeerName: 'Release snapshot', report: { score: 74 } }]);
   expect(JSON.stringify(records)).not.toMatch(/Users|agent-security|app_id|github/);
-  expect((await enrichAppsWithQuality([managed], local))[0].quality.score).toBe(76);
-  expect((await getAppQualityHistory(managed, 30, local)).points.at(-1).score).toBe(76);
+  expect((await enrichAppsWithQuality([managed], local))[0].quality.score).toBe(74);
+  expect((await getAppQualityHistory(managed, 30, local)).points.at(-1).score).toBe(74);
 
   // A different fork's snapshot is never mixed in.
   expect(await readReleaseQuality({ ...local, getOriginInfo: async () => ({ host: 'github.com', fullName: 'owner/other' }) }, managed)).toEqual([]);
@@ -294,12 +298,12 @@ it('keeps one broken checkout from failing the whole list or its own history rea
   };
   const healthy = { id: 'healthy-id', repoPath: '/repo/example-app' };
   const broken = { id: 'broken-id', repoPath: '/repo/broken' };
-  const published = await buildQualitySnapshot(healthy, 30, { ...deps([row('security', 64)]), getOriginInfo });
+  const published = await buildQualitySnapshot(healthy, 30, { ...deps([row('security', 66)]), getOriginInfo });
   const local = { ...deps([]), getOriginInfo, getPeers: async () => [], readFile: async () => JSON.stringify(published) };
 
   const apps = await enrichAppsWithQuality([healthy, broken], local);
   expect(apps.map(entry => entry.id)).toEqual(['healthy-id', 'broken-id']);
-  expect(apps[0].quality.score).toBe(64);
+  expect(apps[0].quality.score).toBe(66);
   expect(apps[1].quality.score).toBeNull();
   expect((await getAppQualityHistory(broken, 30, local)).points.at(-1).score).toBeNull();
 });
@@ -329,13 +333,13 @@ it('pulls each peer once for the list and falls back per repository for an older
   const source = { ...deps([]), getOriginInfo };
   const repositoryOf = async path => (await buildQualitySnapshot({ id: path, repoPath: path }, 30, source)).repository;
   const [hashOne, hashTwo] = await Promise.all([repositoryOf('/repo/one'), repositoryOf('/repo/two')]);
-  const sample = (await exportPortosQuality(peer.instanceId, 30, deps([row('security', 70)]))).measurements[0];
+  const sample = (await exportPortosQuality(peer.instanceId, 30, deps([row('security', 74)]))).measurements[0];
   const peerFetch = vi.fn(async url => (url.includes('repositories=')
     ? response({ schemaVersion: 1, repositories: { [hashOne]: [sample], [hashTwo]: null } })
     : new Response('', { status: 500 })));
   const enriched = await enrichAppsWithQuality(apps, { ...deps([]), getOriginInfo, peerFetch });
   expect(peerFetch).toHaveBeenCalledTimes(1);
-  expect(enriched[0].quality).toMatchObject({ score: 70, federation: { peers: 1, available: 1, unavailable: 0 } });
+  expect(enriched[0].quality).toMatchObject({ score: 74,federation: { peers: 1, available: 1, unavailable: 0 } });
   expect(enriched[1].quality.federation.unavailablePeers).toEqual([{ id: 'peer-a', name: 'peer-a', reason: 'refused' }]);
 
   resetQualityPeerPullState();
@@ -346,7 +350,7 @@ it('pulls each peer once for the list and falls back per repository for an older
   });
   const legacyDeps = { ...deps([]), getOriginInfo, peerFetch: legacyFetch };
   const legacy = await enrichAppsWithQuality(apps, legacyDeps);
-  expect(legacy[0].quality.score).toBe(70);
+  expect(legacy[0].quality.score).toBe(74);
   expect(legacy[1].quality.federation).toMatchObject({ available: 1, unavailable: 0 });
   expect(legacyFetch.mock.calls.filter(call => call[0].includes('repositories='))).toHaveLength(1);
   expect(legacyFetch.mock.calls.filter(call => call[0].includes('&repository='))).toHaveLength(2);

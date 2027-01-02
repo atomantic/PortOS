@@ -3,7 +3,7 @@ import useTaskPrompt from '../../../../hooks/useTaskPrompt';
 import useFieldDraft, { refuseFailed } from '../../../../hooks/useFieldDraft';
 import { useSaveQueue } from '../../../../hooks/useSaveQueue';
 import { AGENT_OPTIONS, BRANCHES_PER_AGENT_TASK_TYPES, DEPFREE_MODE_TASK_TYPES, LOG_TRIAGE_CAPS, LOG_TRIAGE_TASK_TYPES, RELEASE_OPTIONS, RELEASE_OPTIONS_TASK_TYPES, ISSUE_AUTHOR_FILTER_TASK_TYPES, SWARM_TASK_TYPES } from '../../constants';
-import { ACTIVE_AUDIT_DOMAIN_IDS, QUALITY_HEALTHY_THRESHOLD } from '../../../../../../server/lib/auditDomains.js';
+import { ACTIVE_AUDIT_DOMAIN_IDS } from '../../../../../../server/lib/auditDomains.js';
 import { AUDIT_DEFINITIONS } from '../../../../../../server/lib/auditCatalog.js';
 import { choosesOwnModel } from '../../../../../../server/lib/taskTargetScope.js';
 import { PORTOS_APP_ID } from '../../../../../../server/lib/appIdentity.js';
@@ -271,7 +271,7 @@ function QualityBatchSettings({ settings, apps, onChange }) {
     {select('Checks', 'selection', [
       ['all', 'All applicable categories'],
       ['missing', 'Missing or outdated evidence'],
-      ['below-composite', `Below composite and target (< ${QUALITY_HEALTHY_THRESHOLD})`],
+      ['below-composite', 'With an open finding, below the overall score'],
       ...ACTIVE_AUDIT_DOMAIN_IDS.map(id => [id, AUDIT_DEFINITIONS[id].label]),
     ])}
     {select('Mode', 'mode', [['file-issues', 'File issues'], ['fix', 'Audit and fix']])}

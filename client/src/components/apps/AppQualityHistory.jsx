@@ -3,7 +3,7 @@ import { useSearchParams } from '../../lib/router/index.js';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine } from '../ui/charts';
 import { RefreshCw, Table2 } from '../icons';
 import { getAppQualityHistory } from '../../services/apiApps';
-import { QUALITY_HEALTHY_THRESHOLD, QUALITY_TARGET_MAX } from '../../../../server/lib/auditDomains.js';
+import { QUALITY_CLEAN_SCORE, QUALITY_HEALTHY_THRESHOLD } from '../../../../server/lib/auditDomains.js';
 import InfoTooltip from '../ui/InfoTooltip';
 import useChartColors from '../../hooks/useChartColors.js';
 import QualityPeerWarning from './QualityPeerWarning';
@@ -67,7 +67,7 @@ export default function AppQualityHistory({ appId, categories = [] }) {
           <option value="30">30d</option><option value="90">90d</option><option value="365">1y</option>
         </select>
         <InfoTooltip label="About quality history" placement="below" align="end" width={288}>
-          Daily snapshots (UTC), higher is healthier. Each category value is its newest qualifying run as of that day. Runs carry forward for up to 30 days, and gaps mean no fresh evidence. The target is {QUALITY_HEALTHY_THRESHOLD}–{QUALITY_TARGET_MAX}. Coverage changes can move the overall mean. Category views include provisional assessments.
+          Daily snapshots (UTC), higher is healthier. Each category value is what its newest qualifying run as of that day found. The chart moves with the next scan, while the score above already rises when the findings are closed. Runs carry forward for up to 30 days, and gaps mean no fresh evidence. Coverage changes can move the overall mean. Category views include provisional assessments.
           {state.data?.federation && ` Includes ${state.data.federation.available ?? 0} available sync peers; peer availability can change historical coverage.`}
         </InfoTooltip>
         <button type="button" aria-label="Show chart values" title="Chart values and coverage" aria-pressed={showValues} onClick={() => setShowValues(value => !value)}
@@ -94,12 +94,11 @@ export default function AppQualityHistory({ appId, categories = [] }) {
       {state.loading && !state.data ? <p role="status" className="text-xs text-gray-400">Loading quality history…</p> : state.data && (!measured.length ? <p className="text-sm text-gray-400">No scored assessments in this period. Run an audit to start the history.</p> : <>
         <div className="h-36 sm:h-40 lg:h-48 w-full">
           <ResponsiveContainer width="100%" height="100%">
-            <LineChart title="Daily quality score" desc={`Daily quality scores from 0 to 100. Target range ${QUALITY_HEALTHY_THRESHOLD}–${QUALITY_TARGET_MAX}. Values and evidence are in the history table below.`} data={points} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
+            <LineChart title="Daily quality score" desc={`Daily quality scores from 0 to 100. A score under ${QUALITY_HEALTHY_THRESHOLD} has a finding open. Values and evidence are in the history table below.`} data={points} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
               <CartesianGrid strokeDasharray="3 3" stroke={chartColors.grid} />
               <XAxis dataKey="date" tick={{ fill: chartColors.axis, fontSize: 10 }} tickFormatter={date => date.slice(5)} minTickGap={32} />
-              <YAxis domain={[0, 100]} ticks={[0, 50, QUALITY_HEALTHY_THRESHOLD, QUALITY_TARGET_MAX]} tick={{ fill: chartColors.axis, fontSize: 10 }} width={28} />
+              <YAxis domain={[0, 100]} ticks={[0, 50, QUALITY_HEALTHY_THRESHOLD, QUALITY_CLEAN_SCORE]} tick={{ fill: chartColors.axis, fontSize: 10 }} width={28} />
               <ReferenceLine y={QUALITY_HEALTHY_THRESHOLD} stroke={chartColors.success} strokeDasharray="4 4" strokeOpacity={0.5} />
-              <ReferenceLine y={QUALITY_TARGET_MAX} stroke={chartColors.success} strokeDasharray="4 4" strokeOpacity={0.3} />
               <Tooltip contentStyle={{ backgroundColor: chartColors.tooltipBg, borderColor: chartColors.tooltipBorder }} formatter={(value, _name, item) => [`${value}/100 · ${item.payload.evidence}`, 'Quality']} />
               <Line type="stepAfter" dataKey="value" name="Quality" stroke={chartColors.accent} strokeWidth={2} connectNulls={false} dot={measured.length === 1} />
             </LineChart>

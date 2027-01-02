@@ -101,16 +101,19 @@ import { cleanupOrphanedAgents } from './agentOrphanRecovery.js';
 import { completeAgentRun } from './agentRunTracking.js';
 import { activeAgents, runnerAgents } from './agentState.js';
 import { syncRunnerAgents } from './agentRunnerSync.js';
+import { scoreForWorstSeverity } from '../../lib/auditDomains.js';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
 import { handleAgentCompletion } from './agentLifecycle.js';
 
 const report = { version: 1, findings: [{ key: 'example-candidate', title: 'Reviewed example candidate',
   path: 'server/example.js', severity: 2, confidence: 'high', evidence: 'Synthetic caller already handles this case.',
   classification: 'dismissed', disposition: { kind: 'not-actionable', reason: 'Existing caller preserves the contract.' } }] };
-const quality = score => ({ version: 1, category: 'observability', score, worstSeverity: 0,
+// The severity sets the recorded score, so the decoy has its own.
+const quality = worstSeverity => ({ version: 1, category: 'observability', score: scoreForWorstSeverity(worstSeverity), worstSeverity,
   coverage: 'partial', confidence: 'high', summary: 'Synthetic category review.', scannedFiles: 1, totalFiles: 2 });
-const sentinel = (findings = report, score = 82) => JSON.stringify({ summary:
-  `Reviewed synthetic source.\nAUDIT_FINDINGS_JSON: ${JSON.stringify(findings)}\nQUALITY_AUDIT_JSON: ${JSON.stringify(quality(score))}` });
+const sentinel = (findings = report, worstSeverity = 5) => JSON.stringify({ summary:
+  `Reviewed synthetic source.\nAUDIT_FINDINGS_JSON: ${JSON.stringify(findings)}\nQUALITY_AUDIT_JSON: ${JSON.stringify(quality(worstSeverity))}` });
+const decoy = sentinel({ version: 1, findings: [] }, 10);
 
 beforeEach(async () => {
   vi.clearAllMocks();
@@ -204,7 +207,7 @@ async function recoveredRun({ primary = false, missingPath = false, unreadable =
   getActiveAgentsFromRunner.mockResolvedValue([{ id: agentId, taskId: task.id, kind: 'tui',
     processActive: true, liveness: 'pty', startedAt: Date.parse(record.startedAt),
     ...(!missingPath ? { workspacePath } : {}) }]);
-  await writeFile(join(primaryPath, `.agent-done-${agentId}`), sentinel({ version: 1, findings: [] }, 12));
+  await writeFile(join(primaryPath, `.agent-done-${agentId}`), decoy);
   await writeFile(join(workspacePath, `.agent-done-${agentId}`), sentinel());
   await writeFile(join(workspacePath, `.agent-audit-findings-${agentId}.json`), JSON.stringify(report));
   await syncRunnerAgents();
@@ -221,21 +224,21 @@ describe('recovered runner audit completion (#11526)', () => {
     await complete(run.agentId);
     expect((await getAgentRecord(run.agentId)).metadata.auditFindings).toMatchObject({ status: 'complete', report });
     expect((await getAgentRecord(run.agentId)).result).toMatchObject({ success: true, executionSuccess: true, taskOutcome: null, auditAssessment: { status: 'recorded' } });
-    expect(fixture.quality).toEqual([{ category: 'observability', agentId: run.agentId, report: quality(82) }]);
+    expect(fixture.quality).toEqual([{ category: 'observability', agentId: run.agentId, report: quality(5) }]);
     expect(fixture.trace.indexOf('findings')).toBeLessThan(fixture.trace.indexOf('quality'));
     expect(fixture.trace.indexOf('quality')).toBeLessThan(fixture.trace.indexOf('complete'));
     expect(fixture.trace.indexOf('complete')).toBeLessThan(fixture.trace.indexOf('cleanup'));
     expect(runnerAgents.has(run.agentId)).toBe(false);
     expect(maintenance.finishResource).toHaveBeenCalledExactlyOnceWith('agent', run.agentId);
     await expect(readFile(join(run.workspacePath, `.agent-done-${run.agentId}`))).rejects.toMatchObject({ code: 'ENOENT' });
-    expect(await readFile(join(run.primaryPath, `.agent-done-${run.agentId}`), 'utf8')).toBe(sentinel({ version: 1, findings: [] }, 12));
+    expect(await readFile(join(run.primaryPath, `.agent-done-${run.agentId}`), 'utf8')).toBe(decoy);
   });
 
   it('also records an explicitly registered primary-checkout audit', async () => {
     const run = await recoveredRun({ primary: true });
     await complete(run.agentId);
     expect((await getAgentRecord(run.agentId)).metadata.auditFindings).toMatchObject({ status: 'complete', report });
-    expect(fixture.quality[0].report.score).toBe(82);
+    expect(fixture.quality[0].report).toEqual(quality(5));
   });
 
   it('retains the runner cwd when the registration read is temporarily unavailable', async () => {
@@ -255,7 +258,7 @@ describe('recovered runner audit completion (#11526)', () => {
     expect(fixture.quality).toEqual([]);
     expect(cleanupAgentWorktree).not.toHaveBeenCalled();
     expect(await readFile(join(run.workspacePath, `.agent-done-${run.agentId}`), 'utf8')).toBe(sentinel());
-    expect(await readFile(join(run.primaryPath, `.agent-done-${run.agentId}`), 'utf8')).toBe(sentinel({ version: 1, findings: [] }, 12));
+    expect(await readFile(join(run.primaryPath, `.agent-done-${run.agentId}`), 'utf8')).toBe(decoy);
   });
 
   it.each(['malformed', 'missing'])('keeps the checkout and checkpoint after a %s final report', async kind => {

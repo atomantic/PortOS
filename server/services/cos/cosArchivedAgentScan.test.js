@@ -75,6 +75,15 @@ beforeEach(() => {
 });
 
 describe('archived record reads (#16593)', () => {
+  it('counts no user run for one waiting for GitHub CI', async () => {
+    archive('agent-waiting', { ...userRun('agent-waiting', false), result: { success: false, awaitingGithubCi: true } });
+    archive('agent-failed', userRun('agent-failed', false));
+
+    const { byId } = await scanArchivedAgents();
+    expect(byId.get('agent-waiting').userRun).toBeUndefined();
+    expect(byId.get('agent-failed').userRun.succeeded).toBe(false);
+  });
+
   it('reads each archived record once per change, shared by run and verdict stats', async () => {
     archive('agent-user', userRun('agent-user', true));
     archive('agent-reviewed', { id: 'agent-reviewed', metadata: { reviewVerdicts: [verdict] } });

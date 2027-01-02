@@ -582,6 +582,14 @@ describe('Film shot settings after the script changed elsewhere (#28448)', () =>
           await expectShots('two', SHOTS);
         });
 
+        it('keeps what another page then saved in mine (#28580)', async () => {
+          await openFailed([split]);
+          storeShots('one', (shots) => { shots.pier.mirror = true; });
+          await choice();
+          await expectShots('one', { ...mirrored, pier: { ...SHOTS.pier, mirror: true } });
+          await expectShots('two', SHOTS);
+        });
+
         it('keeps its Retry when mine could not be cleaned', async () => {
           const mine = await openFailed([split]);
           nextFinishing('one', offline, offline);

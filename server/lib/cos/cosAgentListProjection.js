@@ -84,7 +84,7 @@ const AGENT_READ_ACCESS = Object.freeze({
     effort: 'open',
     executionMode: 'open',
   })),
-  result: openThrough(Object.freeze({ success: 'open', duration: 'open', validationPassed: 'open' })),
+  result: openThrough(Object.freeze({ success: 'open', duration: 'open', validationPassed: 'open', awaitingGithubCi: 'open' })),
 });
 
 export const openAgent = (agent) => openFields(agent, AGENT_READ_ACCESS);

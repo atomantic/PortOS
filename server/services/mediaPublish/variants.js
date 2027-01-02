@@ -1,6 +1,7 @@
 // Native alternatives link exact server-owned timeline renders to one release.
 import { ServerError } from '../../lib/errorHandler.js';
 import { nativeOrientation, releaseNativeRenders } from '../../lib/musicVideo/releaseVariants.js';
+import { coversWholeFilm } from '../../lib/film/filmCutStatus.js';
 import { filmTimelineRevisionKey } from '../../lib/film/filmNativeRenderProof.js';
 import { resolveRenderVideoFile } from '../musicVideo/render/finalRenderFile.js';
 import { getProject, listProjects } from '../videoTimeline/local.js';
@@ -32,8 +33,8 @@ export async function resolveNativeBinding(project, id, expected = null) {
   const resolved = await resolveRenderVideoFile(id);
   if (!resolved?.entry?.timelineProjectId || resolved.entry.id !== id || resolved.entry.pendingDelete) throw invalid('That render is unavailable.');
   const timeline = await getProject(resolved.entry.timelineProjectId);
-  if (!timeline || timeline.source?.workId !== project.source.workId || timeline.source.chapterId != null
-    || !resolved.entry.timelineCutHash || resolved.entry.timelineCutHash !== timelineCutHash(timeline)
+  if (!timeline || timeline.source?.workId !== project.source.workId || !coversWholeFilm(timeline.source)
+    ||!resolved.entry.timelineCutHash || resolved.entry.timelineCutHash !== timelineCutHash(timeline)
     || filmTimelineRevisionKey(timeline.source) !== project.filmVersion.revisionKey) throw invalid('The current Film edit changed. Render again.');
   const binding = nativeBinding(timeline, resolved.entry);
   const exact = { timelineId: binding.source.timelineId, filename: binding.source.filename, renderedAt: binding.source.renderedAt, timelineCutHash: binding.source.timelineCutHash, width: binding.width, height: binding.height };

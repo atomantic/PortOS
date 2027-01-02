@@ -1,7 +1,7 @@
 import { appListQuerySchema, appQualityQuerySchema, appQualityHistoryQuerySchema, appQualityFederationQuerySchema } from '../../lib/auditQuality.js';
 import { exportPortosQuality } from '../../services/appQualityFederation.js';
 import { enrichAppsWithQuality, getAppQualityHistory } from '../../services/appQuality.js';
-import { getAppLaneHealth } from '../../services/appLaneHealth.js';
+import { getAppLaneHealth, readLaneIssues } from '../../services/appLaneHealth.js';
 import { publishAppQualitySnapshot } from '../../services/appQualitySnapshotFile.js';
 /**
  * App CRUD + status enrichment + archive lifecycle.
@@ -63,6 +63,9 @@ async function withGitRepoFlag(app) {
   return { ...app, isGitRepo };
 }
 
+// A list scores every app, so it reads each saved tracker snapshot and starts no forge call.
+const LIST_QUALITY = { readLaneIssues: (app, options) => readLaneIssues(app, { ...options, saved: true }) };
+
 // Numeric local evidence only. This endpoint never invokes aggregate reads or forwards peer data.
 router.get('/quality-federation', asyncHandler(async (req, res) => {
   const { days, repository, repositories, categories } = validateRequest(appQualityFederationQuerySchema, req.query);
@@ -81,7 +84,7 @@ router.get('/quality-federation', asyncHandler(async (req, res) => {
 
 // Keep the dashboard's optional scores independent of PM2 and Git status reads.
 router.get('/quality/summaries', asyncHandler(async (_req, res) => {
-  const apps = await enrichAppsWithQuality(await appsService.getAllApps());
+  const apps = await enrichAppsWithQuality(await appsService.getAllApps(), LIST_QUALITY);
   res.json(apps.map(({ id, quality }) => ({
     id,
     quality: {
@@ -152,7 +155,7 @@ router.get('/', asyncHandler(async (req, res) => {
       ...await withGitRepoFlag(app),
       ...(app.privateLaunchPolicy ? await (await import('../../services/appOnboarding.js')).privateLaunchPresentation(app) : {}),
     }));
-    res.json(includeQuality === 'true' ? await enrichAppsWithQuality(apps) : apps);
+    res.json(includeQuality === 'true' ? await enrichAppsWithQuality(apps, LIST_QUALITY) : apps);
     return;
   }
 
@@ -179,7 +182,7 @@ router.get('/', asyncHandler(async (req, res) => {
     ...await withGitRepoFlag(app),
     ...(app.privateLaunchPolicy ? await (await import('../../services/appOnboarding.js')).privateLaunchPresentation(app) : {}),
   }));
-  res.json(includeQuality === 'true' ? await enrichAppsWithQuality(apps) : apps);
+  res.json(includeQuality === 'true' ? await enrichAppsWithQuality(apps, LIST_QUALITY) : apps);
 }));
 
 router.get('/:id/quality-history', loadApp, asyncHandler(async (req, res) => {
@@ -247,6 +250,7 @@ router.get('/:id', loadApp, asyncHandler(async (req, res) => {
       // A detail read is the explicit retry: drop the list's sleeping-peer backoff.
       freshPeerPull: true,
       resolveApplicability: async (target) => (await import('../../services/appQualitySchedule.js')).inapplicableAuditReasons(target),
+      readLaneIssues,
     })
     : [app];
   const { readManagedDependencyState } = await import('../../services/worktree/managedDependencyState.js');

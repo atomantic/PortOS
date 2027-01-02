@@ -5,7 +5,8 @@ import BrailleSpinner from '../../BrailleSpinner';
 import ListLoadError from '../../ui/ListLoadError';
 import AppQuality from '../AppQuality';
 
-const APP_EVENTS = ['apps:changed'];
+// The scores arrive before the tracker read they started; its end, good or bad, changes what the page says.
+const QUALITY_EVENTS = ['apps:changed', 'app:lane-health'];
 
 /**
  * Reads the scores itself: they include paired machines, so the read waits for
@@ -18,7 +19,7 @@ export default function QualityTab({ app }) {
     [app.id],
   );
   const { data, error, refetch } = useSocketResource(readQuality, {
-    events: APP_EVENTS,
+    events: QUALITY_EVENTS,
     resourceKey: app.id,
     matchesEvent: change => change?.action !== 'delete' && (change?.appId == null || change.appId === app.id),
   });

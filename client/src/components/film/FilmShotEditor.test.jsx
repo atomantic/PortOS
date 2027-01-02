@@ -291,6 +291,16 @@ it('describes a centred Film dissolve and offers score-beat analysis for a timed
   expect(screen.getByRole('button', { name: 'Find score beats' })).toBeVisible();
 });
 
+it('says the beat toggle is Stage only, and offers a saved footage rewind only so it can be removed', () => {
+  const rewind = { atSec: 0.5, style: 'vhs-rewind' };
+  renderEditor([clip], { shot: { ...middle, glitches: [rewind, { ...rewind, atSec: 1, rewindFootage: true }] },
+    scenes: [middle, following], effectsOpen: true, onPatchFinishing: vi.fn() });
+  expect(screen.getByRole('option', { name: 'Beat toggle (Stage only)' })).toBeInTheDocument();
+  const box = screen.getByRole('checkbox', { name: /Rewind footage/ });
+  expect(box).toBeChecked();
+  expect(box).toBeEnabled();
+});
+
 it.each([
   ['first', prior, [{ ...middle, takes: [] }], 'Previous cut: sequence boundary', 'Next cut: door · no default clip'],
   ['last', following, [{ ...middle, takes: [] }], 'Previous cut: door · no default clip', 'Next cut: sequence boundary'],

@@ -444,7 +444,7 @@ export const generateBodySchema = z.object({
       tier: z.enum(['draft', 'final']).optional(),
     }).optional(),
   ),
-  // Film shot this clip is for: filmTakeHook appends it as a TAKE note (#24562).
+  // Film shot this clip is for: writersRoom/film/takeHook.js appends it as a TAKE note (#24562).
   filmShot: filmShotTagFieldSchema,
   // File the clip into this music video's media collection even when no shot
   // keeps it (musicVideoCollectionHook). Collection only; the render is unchanged.

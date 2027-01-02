@@ -18,12 +18,12 @@
  * shot is left alone and the still stays in the gallery only.
  */
 
-import { createMediaJobImageHook } from '../mediaJobImageHook.js';
-import { editDescendantDraftBody, announceFilmTakeSkipped, onceDraftTextArrives, updateDraftShotFinishing } from '../writersRoom/local.js';
-import { getHistoryItem, mutateVideoHistory, HISTORY_UNCHANGED } from '../videoGen/history.js';
-import { clipTravelOf } from '../videoGen/clipTravel.js';
-import { filmScript, filmTakeLabel, hasUsableFilmPicture, insertFilmTake } from '../../lib/film/filmScript.js';
-import { shotEndFrame } from '../../lib/film/shotFrames.js';
+import { createMediaJobImageHook } from '../../mediaJobImageHook.js';
+import { editDescendantDraftBody, announceFilmTakeSkipped, onceDraftTextArrives, updateDraftShotFinishing } from '../local.js';
+import { getHistoryItem, mutateVideoHistory, HISTORY_UNCHANGED } from '../../videoGen/history.js';
+import { clipTravelOf } from '../../videoGen/clipTravel.js';
+import { filmScript, filmTakeLabel, hasUsableFilmPicture, insertFilmTake } from '../../../lib/film/filmScript.js';
+import { shotEndFrame } from '../../../lib/film/shotFrames.js';
 
 // A refinement (#25120) or an extension names what it did, so the alternate reads apart from the take it was made from.
 function takeLabel(job, shot) {

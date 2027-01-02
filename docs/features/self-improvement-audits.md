@@ -161,6 +161,32 @@ The Quality tab plans and scores the same 16 audit domains that CoS Schedule con
 | `design-usability` | Design and usability | `ux`, `design-usability` | file |  |
 | `documentation-content` | Documentation and product copy | `documentation`, `documentation-content` | file |  |
 
+## How the quality score works
+
+A score of 100 means that no counted finding of the qualifying scans is still open. A qualifying scan is at most 30 days old, with broad coverage and medium or high confidence. The agent reports severities; PortOS sets the score of each scan from one table (`QUALITY_SCORE_BANDS` in `server/lib/auditDomains.js`), by the worst finding.
+
+| Worst severity | 0–3 | 4 | 5 | 6 | 7 | 8 | 9–10 |
+|---|---|---|---|---|---|---|---|
+| Score | 100 | 84 | 80 | 74 | 66 | 58 | 40 |
+
+- **Polish costs nothing.** Severity 1 to 3 goes into one checklist issue per audit; a bug, security or data-safety finding gets its own issue. Each such issue is marked `<!-- portos-audit:<category>:polish -->` and can stay open at 100.
+- **The score follows the tracker.** The newest scan follows the issues of its lane that were created up to 24 hours after it started and were not closed before it started. When all of them are closed, the category returns to 100 and shows "Findings closed", with no new scan. An issue closed as not planned or duplicate counts as closed.
+- **A clean scan does not lift an earlier one.** While an issue that an earlier scan filed is open, that scan keeps its score. If several do, the worst sets the score of the category. The issues of an earlier scan are those created in the 24 hours after it started, and before the next scan that had findings.
+- **An unknown is not a fix.** When the tracker cannot be read, or no issue belongs to the newest scan, the score of that scan stays and the page says so. The page does not say "No scan finding open" then, or while an applicable category has no rating.
+- **Audit and fix runs** count the worst severity still open after their merged fixes. A run that does not report it keeps the result from before the fixes.
+- **The overall score** is the average of the rated categories.
+
+The Quality tab shows the scores at once. It renews the saved tracker read when that is older than 30 minutes or than the newest scan, and updates when the read ends. It shows the date of the read, and the time of the last failed renewal until one succeeds or PortOS restarts. The Apps page uses the saved read as it is. A scheduled batch of low-scoring categories waits for a new read, and leaves out a repository whose tracker it cannot read.
+
+The table applies each time a score is shown, so scores from older releases and other machines use it too. New records store the score from the table; older ones keep their original numbers. The chart shows what the scans found, so it can stay below the score until the next scan.
+
+Known limits:
+
+- PortOS cannot tell which issue a scan counted. While any issue that the scan follows is open, the score of its worst finding stays, even when that finding is fixed and a lighter one is open.
+- An older issue that an earlier scan saw again without filing it stops counting after one clean scan.
+- Any issue with the label of the lane counts, also one that a person filed. One that is created more than 24 hours after the newest scan does not count until the next scan.
+- PortOS reads the issues created in the last 90 days. It does not see an older one, and one that was moved or deleted counts as open until then.
+
 ## Deep audits
 
 Select **Deep** to spend more time investigating the selected checks, including callers, dependencies, and failure paths. A batch runs one agent per check in sequence. **File issues** and **Audit and fix** still determine delivery. The run summary records scope, findings, validation, delivery, and any untested areas.

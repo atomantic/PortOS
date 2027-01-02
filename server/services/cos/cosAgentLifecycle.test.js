@@ -560,6 +560,18 @@ describe('completeAgent budget-ledger ordering (#1683)', () => {
     expect(mockCosState.state.stats.errors).toBe(1);
   });
 
+  it('does not charge stats.errors for an accepted GitHub CI wait, and does for a refused one', async () => {
+    for (const id of ['agent-waiting', 'agent-refused']) {
+      mockCosState.state.agents[id] = { id, status: 'running', metadata: { taskType: 'user' } };
+    }
+
+    await completeAgent('agent-waiting', { success: false, awaitingGithubCi: true });
+    expect(mockCosState.state.stats.errors).toBe(0);
+
+    await completeAgent('agent-refused', { success: false, taskOutcome: { status: 'blocked', reason: 'Refused.' } });
+    expect(mockCosState.state.stats.errors).toBe(1);
+  });
+
   it('invalidates leftover branches before announcing a user task completion without usage accounting', async () => {
     const agentId = 'agent-user';
     mockCosState.state.agents[agentId] = {

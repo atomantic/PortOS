@@ -2,12 +2,13 @@
 // the first explicit selection establishes a stable owner without deleting history.
 import { query } from '../../lib/db.js';
 import { ServerError } from '../../lib/errorHandler.js';
+import { coversWholeFilm } from '../../lib/film/filmCutStatus.js';
 
 export const isFilmRelease = source => source?.kind === 'film' && Boolean(source.workId);
 export const filmReleaseError = message => new ServerError(message, { status: 409, code: 'FILM_RELEASE_NOT_CURRENT' });
 
 export function filmCanonicalOwner(rows, latestId = null) {
-  const full = rows.filter(row => row.source?.chapterId == null);
+  const full = rows.filter(row => coversWholeFilm(row.source));
   const marked = full.filter(row => row.filmCanonical === true);
   if (marked.length === 1) return { id: marked[0].id, conflict: false };
   if (marked.length > 1 || full.length > 1) {
@@ -37,7 +38,7 @@ export async function resolveFilmOwner(project, version, client) {
     ...version,
     canonicalId: owner.id, conflict: owner.conflict,
     historical: rows.filter(row => row.id !== owner.id).map(({ id, name, source, posts }) => ({ id, name, source, posts })),
-    canPublish: !owner.conflict && owner.id === project.id && version?.state === 'current' && project.source.chapterId == null,
+    canPublish: !owner.conflict && owner.id === project.id && version?.state === 'current' && coversWholeFilm(project.source),
   };
 }
 

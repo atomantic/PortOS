@@ -14,7 +14,7 @@ import { completeAgentRun } from './agentRunTracking.js';
 import { isProgrammaticIoTaskType, resolveTaskHookType, declaresNoCommitCriterion } from '../taskTypeHooks.js';
 import { dispatchRecoveredTaskOutputHook, resolveProgrammaticIoVerdict } from './agentOutputHookDispatch.js';
 import { reconcileForgeReportedOutcome } from './agentForgeSettlement.js';
-import { resolveDeliveryRecoveryUpdate, runtimeRecoveryFence } from './agentDeliveryRecovery.js';
+import { isAcceptedGithubCiWait, resolveDeliveryRecoveryUpdate, runtimeRecoveryFence } from './agentDeliveryRecovery.js';
 import { matchesLatestTaskDispatch } from './agentCompletionTaskHandoff.js';
 import { stampBlockedClaimIssue } from '../blockedClaimIssue.js';
 
@@ -182,7 +182,8 @@ async function recordRetiredAgent(state, { exitCode, duration, errorMessage, age
       await recoveredRunOutput(agent, isPrivateSecurity),
       exitCode, duration, errorAnalysis,
       effectiveSuccess ? null : false,
-      { executionSuccess, taskOutcome },
+      { executionSuccess, taskOutcome,
+        ...(isAcceptedGithubCiWait(state.recoveryUpdate || task, agent.id) ? { outcome: 'waiting' } : {}) },
     );
   }
   const recoveryUpdate = await persistRecoveredTaskUpdate({ task, agent, recoveryUpdate: state.recoveryUpdate });
@@ -200,6 +201,8 @@ async function recordRetiredAgent(state, { exitCode, duration, errorMessage, age
     executionSuccess,
     taskOutcome,
     validationPassed,
+    // With no new write, the task may already hold the wait this run filed before it was interrupted.
+    ...(!refused && isAcceptedGithubCiWait(recoveryUpdate || task, agent.id) ? { awaitingGithubCi: true } : {}),
     ...(claimDisposition ? { claimDisposition } : {}),
     ...(retirementCompletion ? { retirementCompletion } : {}),
     exitCode,

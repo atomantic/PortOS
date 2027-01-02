@@ -38,7 +38,10 @@ async function filmIntents(project) {
   const { manifest, body } = await getWorkWithBody(project.source.workId);
   const active = manifest.drafts.find((draft) => draft.id === manifest.activeDraftVersionId);
   const plan = filmScript(body);
-  const shots = project.source.chapterId ? plan.scenes.filter((shot) => shot.chapterId === project.source.chapterId) : plan.scenes;
+  // A teaser is reviewed against its own shots, in its own order.
+  const { shotIds, chapterId } = project.source;
+  const shots = shotIds ? shotIds.flatMap((id) => plan.scenes.find((shot) => shot.sceneId === id) ?? [])
+    : chapterId ? plan.scenes.filter((shot) => shot.chapterId === chapterId) : plan.scenes;
   const { byFile } = await historyIndex();
   const intents = [];
   for (const shot of shots) {
