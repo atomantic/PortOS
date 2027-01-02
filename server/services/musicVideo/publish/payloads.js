@@ -7,7 +7,7 @@
 import { nativeOrientation, nativeTargetUsesVideo, releaseNativeRenders, nativeRenderLabel, nativeRenderForTarget } from '../../../lib/musicVideo/releaseVariants.js';
 import { round3 } from '../../../lib/primitives/roundNumber.js';
 import { publishExportLabel, releaseFrameMedia, shortsMasterChoice, shortsMasterLabel, destinationPublishTitle } from '../../../lib/musicVideo/musicVideoPublishExports.js';
-import { PUBLISH_TITLE_LIMITS } from '../../../lib/musicVideo/publishCopyLimits.js';
+import { PUBLISH_TITLE_LIMITS, PUBLISH_X_POST_MAX, isLongXPost, X_LONG_POST_SCHEDULE_MESSAGE } from '../../../lib/musicVideo/publishCopyLimits.js';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { chaptersText } from '../../../lib/primitives/chapterTimes.js';
 import { musicVideoDependencyChanges } from '../../../lib/musicVideo/musicVideoDependencies.js';
@@ -300,11 +300,13 @@ const BUILDERS = {
     if (xScheduleAt && (!single || !(Date.parse(xScheduleAt) > Date.now()) || Date.parse(xScheduleAt) % 60000)) {
       throw missing('Choose a future time to the minute for a single X post.');
     }
+    if (xScheduleAt && isLongXPost(hook)) throw missing(X_LONG_POST_SCHEDULE_MESSAGE);
     const posts = single ? [first] : [
       first,
       text(kit.copy?.x?.story) ? { text: text(kit.copy.x.story), media: storyImageMedia(options) } : null,
       text(options.prompt) ? { text: text(options.prompt), media: null } : null,
     ].filter(Boolean);
+    if (posts.some(post => post.text.length > PUBLISH_X_POST_MAX)) throw missing(`An X post exceeds the ${PUBLISH_X_POST_MAX.toLocaleString('en-US')}-character limit. Shorten it explicitly before filling the draft.`);
     // X sends only the configured hook and replies, even when other platforms
     // automatically cross-link. Record links actually present in that copy.
     const links = releaseLinks(kit, { exclude: ['x'], songUrl: text(options.songUrl) });
