@@ -243,6 +243,8 @@ In **Shots**, filter by **With active effects** to find treated shots. Choose
 the lightning bolt beside a shot or expand **Shot effects** in the editor.
 The editor keeps that section open when you step between shots. Its settings
 save automatically for all takes. If a save fails, choose **Retry** in the footer.
+A different setting that another page saved meanwhile is kept with yours. If it
+changed the same one, Film says so and shows the saved value.
 
 - **Transitions** controls the cuts. Choose **Effect in** and **Effect out**,
   then set **Into next shot** or **At the end** for the last shot. Watch the
