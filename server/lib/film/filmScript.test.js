@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { approveFilmTake, moveFilmTakeFirst, rejectFilmTakes, setFilmTakeNote, setFilmTakeReview, filmDefaultTake, filmScript, filmTakeAdditions, insertFilmNote, insertFilmShotAfter, insertFilmTake, moveFilmShotCut, removeFilmChapter, removeFilmNote, removeFilmTake, renameFilmChapter, mergeFilmShot, removeFilmShot, filmShotMoveBlock, planFilmShotMove, reorderFilmShot,setFilmShotLength, splitFilmShot } from './filmScript.js';
+import { approveFilmTake, filmSpeakers, filmSpokenLines, moveFilmTakeFirst, rejectFilmTakes, setFilmTakeNote, setFilmTakeReview, filmDefaultTake, filmScript, filmTakeAdditions, insertFilmNote, insertFilmShotAfter, insertFilmTake, moveFilmShotCut, removeFilmChapter, removeFilmNote, removeFilmTake, renameFilmChapter, mergeFilmShot, removeFilmShot, filmShotMoveBlock, planFilmShotMove, reorderFilmShot,setFilmShotLength, splitFilmShot } from './filmScript.js';
 
 const body = ['EXT. PIER', '[[SHOT pier 4s | Wide.]]', '  [[TAKE pier.png | Frame]]', 'Rain.', '[[SHOT cabin 2s]]', 'A door.'].join('\r\n');
 
@@ -526,5 +526,18 @@ describe('a take note for the next attempt', () => {
     const next = rejectFilmTakes(noted, takes(noted));
     expect(takes(next).map((take) => [take.review, take.note ?? null])).toEqual([['rejected', null], ['rejected', 'Warmer light']]);
     expect(setFilmTakeNote(next, takes(noted)[0], 'stale')).toBeNull();
+  });
+});
+
+describe('filmSpeakers', () => {
+  const speakers = (...names) => filmSpeakers(filmScript(names.map(name => `${name}\nHi.`).join('\n\n')).scenes);
+  it("keeps one speaker across CONT'D forms", () => {
+    expect(speakers('ANNA', "ANNA (CONT'D)", "ANNA CONT'D", "ANNA - CONT'D", 'ANNA CONT’D', 'ANNA CONTD', 'ANNA CONT.')).toEqual(['ANNA']);
+    expect(speakers('CONTESSA')).toEqual(['CONTESSA']);
+  });
+  it('reads no speaker from an end card or transition', () => {
+    for (const card of ['THE END', 'FADE IN', 'FADE OUT.', 'CUT TO BLACK', 'TITLE CARD']) {
+      expect(filmSpokenLines(filmScript(`${card}\nFADE OUT.`).scenes)).toEqual([]);
+    }
   });
 });
