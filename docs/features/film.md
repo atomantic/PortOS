@@ -51,13 +51,26 @@ I used to count the carriages.
    the file against the saved Film. An MP4 from before January 2027 can play a
    dissolve as a hard cut, so a film with a dissolve then renders once more.
    **Timeline options → Prepare full-film cut** makes an independent editing
-   copy. Choose **Render chapter** for a named chapter.
+   copy. Choose **Render chapter** for a named chapter. An agent can also cut a
+   teaser from chosen shots in any order, where each shot keeps its own way in
+   and out (a dissolve or wipe out of it now leads into whichever shot follows,
+   and the last shot has none to dissolve into) and the film's sound is left out
+   while each clip keeps its own level. In Publish a teaser is a release of its
+   own, as a plain timeline's is, and never replaces the film's release.
 8. **Check the export.** See [Review an exported cut](#review-an-exported-cut).
 
 In the 3D Stage, a character linked from Cast uses its attached Mixamo or CC3
 humanoid avatar at each instance's blocking marks. Use **Attach to Cast** in the
 Humanoid Avatar editor to make the model available to the Stage. Cast without a
 supported avatar still appear as capsule figures.
+
+To move a shot, drag it on the Timeline or use the **Move** buttons. It can
+move anywhere in its chapter. A shot that moves into another scene takes a copy of
+its own scene heading, so its place and prompts do not change. When shots of the
+scene it cut into follow, that heading is written again after it. Moving the shot
+back removes the extra headings. A heading with no text left under it is removed.
+A shot cannot move into another chapter, and both shots need a scene heading to
+move between scenes. **Undo** reverses the move in one step.
 
 To split a shot, move the playhead to the new cut and press the scissors on the
 Timeline toolbar. The second half takes the fade out, the effect on the cut, the
@@ -253,6 +266,8 @@ In **Shots**, filter by **With active effects** to find treated shots. Choose
 the lightning bolt beside a shot or expand **Shot effects** in the editor.
 The editor keeps that section open when you step between shots. Its settings
 save automatically for all takes. If a save fails, choose **Retry** in the footer.
+A different setting that another page saved meanwhile is kept with yours. If it
+changed the same one, Film says so and shows the saved value.
 
 - **Transitions** controls the cuts. Choose **Effect in** and **Effect out**,
   then set **Into next shot** or **At the end** for the last shot. Watch the
@@ -450,6 +465,23 @@ picture yourself. The take brings its own sound unless you choose
 
 The marks belong to one take, and opening another take clears them. They are not
 saved and never change the take in Media History.
+
+### Cut with the keyboard
+
+These keys work in Video Timeline while no field or menu has the focus. A
+focused ruler, playhead slider or trim handle keeps the arrows for itself; S, Q,
+W and Space still work there.
+
+| Key | In the cut |
+| --- | --- |
+| Left and Right, or , and . | One frame back or forward (Shift with an arrow: one second) |
+| Up and Down | Previous or next cut |
+| S | Split at the playhead |
+| Q, W | Start here, End here |
+| Space | Play or pause |
+
+In the **In** and **Out** fields, Up and Down move the value by one frame of the
+source file.
 
 ### Slip and roll a cut
 

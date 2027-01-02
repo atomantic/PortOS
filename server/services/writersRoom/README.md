@@ -12,6 +12,7 @@ takes and per-draft slots of the script-driven Film suite. The separate
 | `filmDevelopment.js`, `filmDevelopmentStore.js` | Film development artifact library. |
 | `filmStills.js`, `filmClips.js`, `filmShotJobs.js` | Shot render batches and job controls. |
 | `filmVoiceLines.js` | Dialogue stem rendering. |
+| `film/takeHook.js` | File Image Gen and Video Gen takes into a draft. |
 | `filmTitle/` | Agent-designed shot titles: the request, the check in an isolated browser, and runs. |
 | `filmChapterCut.js`, `filmOtioExport.js` | Editable timeline handoff and export. |
 | `filmBundle*.js`, `filmTakeUsage.js` | Film bundle portability and take references. |

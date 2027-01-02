@@ -235,7 +235,7 @@ video. A dissolve requires outgoing and incoming handles; a beat toggle can
 require the incoming handle. Missing required handles block final render.
 
 See the [Blender request schemas](../../server/lib/musicVideo/musicVideoBlenderValidation.js),
-[shared film router](../../server/routes/filmRoutes.js),
+[shared film router](../../server/routes/filmRenderEngine.js),
 [manifest handling](../../server/services/film/manifest.js),
 [driver](../../server/services/film/py/portos_blender_driver.py) and
 [final assembly](../../server/services/musicVideo/blender/finalRender.js).

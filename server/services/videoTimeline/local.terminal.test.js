@@ -169,11 +169,12 @@ describe('what a render does not draw (#28337)', () => {
   it('keeps the notes on the history entry and in lastRender, naming Film shots by id', async () => {
     const entry = await render({
       id: 'timeline-film-notes', name: 'P', source: { kind: 'film', workId: 'w1' },
-      segments: [{ ...clip, placementId: 'shot-s1', cutEffect }, { ...clip, placementId: 'shot-s2', glitches }],
+      segments: [{ ...clip, placementId: 'shot-s1', cutEffect }, { ...clip, placementId: 'shot-s2', glitches, textEffect: { text: 'Harbor', startSec: 7 } }],
     });
     expect(entry.notes).toEqual([
       'Shot s1: the beat toggle into shot s2 is preview-only, so it plays as a cut.',
       'Shot s2: the vhs-rewind effect at 500 s starts after the shot ends (2 s), so it is not drawn.',
+      'Shot s2: the text at 7 s starts after the shot ends (2 s), so it is not drawn.',
     ]);
     const [, args] = h.spawn.mock.lastCall;
     expect(args[args.indexOf('-filter_complex') + 1]).toContain("enable='between(n,54,54)'");

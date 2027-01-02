@@ -16,7 +16,7 @@ vi.mock('../../services/pm2.js', () => ({ listProcessesStrict: vi.fn(), getAppSt
 vi.mock('../../services/appQualityFederation.js', () => ({ exportPortosQuality: vi.fn() }));
 vi.mock('../../services/appQuality.js', () => ({ getAppQualityHistory: vi.fn(), enrichAppsWithQuality: vi.fn() }));
 vi.mock('../../services/appQualitySnapshotFile.js', () => ({ publishAppQualitySnapshot: vi.fn() }));
-vi.mock('../../services/appLaneHealth.js', () => ({ getAppLaneHealth: vi.fn() }));
+vi.mock('../../services/appLaneHealth.js', () => ({ getAppLaneHealth: vi.fn(), readLaneIssues: vi.fn() }));
 vi.mock('../../services/appIconDetect.js', () => ({ detectAppIcon: vi.fn(), getIconContentType: vi.fn(), isUsableSvg: vi.fn() }));
 vi.mock('../../services/xcodeScripts.js', () => ({ checkScripts: vi.fn(async () => ({ missing: [], present: [] })) }));
 

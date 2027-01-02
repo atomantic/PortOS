@@ -1,8 +1,8 @@
 import { Fragment } from 'react';
 import { Link } from '../../lib/router/index.js';
-import { CheckCircle, AlertCircle, RotateCcw } from '../icons';
+import { CheckCircle, AlertCircle, Clock, RotateCcw } from '../icons';
 import { formatCount, formatUsd } from '../../lib/formatters';
-import { isAgentHandoff, agentHandoffReason, normalizeTaskOutcome, isTaskDeliveryComplete } from '../../lib/agentOutcome';
+import { isAgentHandoff, isAwaitingGithubCi, agentHandoffReason, normalizeTaskOutcome, isTaskDeliveryComplete } from '../../lib/agentOutcome';
 
 /** Shared delivery and execution verdict for cards and the Resume dialog. */
 export default function AgentResultLine({ agent, className = '' }) {
@@ -28,6 +28,7 @@ export function deriveAgentResultState(agent) {
   if (!result) return { hasResult: false };
 
   const handoff = isAgentHandoff(agent);
+  const waiting = isAwaitingGithubCi(agent);
   const outcome = normalizeTaskOutcome(result.taskOutcome);
   const executionSuccess = result.executionSuccess ?? result.success;
   const assessment = selectAssessment(metadata.auditAssessment, result.auditAssessment);
@@ -47,12 +48,12 @@ export function deriveAgentResultState(agent) {
   const reviewWithheld = typeof result.reviewWithheld === 'string' ? result.reviewWithheld : null;
   const incomplete = Boolean(reviewWithheld) || hasIncompleteEvidence({ cleanupPending, interruption, scanner, assessment, validationFailed, publicationIncomplete });
   return {
-    hasResult: true, handoff, outcome, executionSuccess, assessment, reviewWithheld,
+    hasResult: true, handoff, waiting, outcome, executionSuccess, assessment, reviewWithheld,
     cleanup, cleanupTracked, cleanupComplete, worktreeHeld,
     merged: cleanup?.committedIntegrationVerified === true, mergedPullRequests: mergedPullRequestUrls(metadata),
     deliveryHeld, deliveryComplete, interruption, scanner, validationFailed,
     publicationValidation, publicationIncomplete, incomplete,
-    tone: resultTone({ handoff, executionSuccess, incomplete, deliveryHeld, deliveryComplete }),
+    tone: resultTone({ handoff, waiting, executionSuccess, incomplete, deliveryHeld, deliveryComplete }),
   };
 }
 
@@ -75,8 +76,9 @@ function hasIncompleteEvidence({ cleanupPending, interruption, scanner, assessme
     || (assessment && assessment.status !== 'recorded') || validationFailed || publicationIncomplete);
 }
 
-function resultTone({ handoff, executionSuccess, incomplete, deliveryHeld, deliveryComplete }) {
+function resultTone({ handoff, waiting, executionSuccess, incomplete, deliveryHeld, deliveryComplete }) {
   if (handoff) return 'text-port-accent';
+  if (waiting) return 'text-port-text-muted';
   if (!executionSuccess) return 'text-port-error';
   if (incomplete || deliveryHeld) return 'text-port-warning';
   if (deliveryComplete) return 'text-port-success';
@@ -88,6 +90,7 @@ function ResultVerdict({ state, agent }) {
   return (
     <span className="flex items-center gap-2">
       {handoff ? <><RotateCcw size={14} aria-hidden="true" /> {agentHandoffReason(agent)}</>
+        : state.waiting ? <><Clock size={14} aria-hidden="true" /> Waiting for GitHub</>
         : state.reviewWithheld && executionSuccess ? <><AlertCircle size={14} aria-hidden="true" /> No review posted</>
         : deliveryHeld && executionSuccess ? <><AlertCircle size={14} aria-hidden="true" /> {outcome.status === 'blocked' ? 'Task blocked' : 'Task incomplete'}</>
           : executionSuccess ? <><CheckCircle size={14} aria-hidden="true" /> {incomplete || !deliveryComplete ? 'Execution completed' : outcome?.status === 'no-action-needed' ? 'No action needed' : 'Completed successfully'}</>
@@ -130,7 +133,7 @@ function AssessmentEvidence({ assessment, handoff }) {
 function ValidationEvidence({ state }) {
   const { handoff, validationFailed, publicationIncomplete, publicationValidation } = state;
   return <>
-    {!handoff && validationFailed && <div>Delivery validation failed</div>}
+    {!handoff && !state.waiting && validationFailed && <div>Delivery validation failed</div>}
     {!handoff && publicationIncomplete && <div>{publicationValidation.status === 'running' ? 'Publication checks running' : 'Publication blocked; worktree preserved'}</div>}
   </>;
 }

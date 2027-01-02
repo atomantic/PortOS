@@ -2,7 +2,7 @@ import { subscribeSocketEvent, subscribeSocketReconcile } from '../../hooks/useS
 import { useEffect, useState } from 'react';
 import { useSocket } from '../../hooks/useSocket';
 import { coalesce } from '../../lib/coalesce';
-import { isAgentHandoff } from '../../lib/agentOutcome';
+import { isAgentHandoff, isAwaitingGithubCi } from '../../lib/agentOutcome';
 import { mergeAgentRecords } from '../../lib/mergeCosAgentRecords';
 import { summarizeHealthIssues } from './constants';
 
@@ -138,13 +138,13 @@ export default function useCosSocketSync({
       setCompletedRevision(value => value + 1);
       refreshLearning();
       setAgentState('reviewing');
-      // Three outcomes, not two: a run retired by Resume/Relaunch never reached a
-      // verdict, so announcing "Task failed" for it tells the user their own
-      // provider swap broke something.
+      // A run retired by Resume/Relaunch, or one waiting for GitHub CI, never reached a
+      // verdict, so announcing "Task failed" for it tells the user something broke.
       setStatusMessage(
         isAgentHandoff(data) ? "Handed the task to a new run"
-          : data?.result?.success ? "Task completed successfully"
-            : "Task failed - checking errors..."
+          : isAwaitingGithubCi(data) ? "Waiting for GitHub"
+            : data?.result?.success ? "Task completed successfully"
+              : "Task failed - checking errors..."
       );
       setSpeakingFor();
       // Clear active agent metadata so avatar reverts to default

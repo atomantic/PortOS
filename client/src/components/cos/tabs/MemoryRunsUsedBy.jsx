@@ -28,7 +28,8 @@ export default function MemoryRunsUsedBy({ memoryId }) {
               ? <Link to={`/cos/agents/${encodeURIComponent(run.agentId)}`} className="font-mono text-port-accent hover:text-port-accent/80">{run.agentId.slice(0, 8)}</Link>
               : <span className="font-mono">{run.runId.slice(0, 8)}</span>}
             {run.startTime && <span>{formatDateTime(run.startTime)}</span>}
-            {run.success === false && <span className="text-port-error">failed</span>}
+            {run.outcome === 'waiting' ? <span>waiting for GitHub</span>
+              : run.success === false && <span className="text-port-error">failed</span>}
           </li>
         ))}
       </ul>

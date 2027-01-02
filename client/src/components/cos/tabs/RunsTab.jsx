@@ -50,6 +50,14 @@ export function runLogProcessName(source) {
   return source === 'cos-agent' ? 'portos-cos' : 'portos-server';
 }
 
+// A run marked waiting ended in a wait on GitHub: `success: false` on it is not a failure.
+const isWaiting = run => run.outcome === 'waiting';
+const isFailed = run => run.success === false && !isWaiting(run);
+const runStatus = run => isWaiting(run) ? { label: 'Waiting for GitHub', text: 'text-gray-400', dot: 'bg-gray-500' }
+  : run.success ? { label: 'Succeeded', detail: 'Success', text: 'text-port-success', dot: 'bg-port-success' }
+    : run.success === false ? { label: 'Failed', text: 'text-port-error', dot: 'bg-port-error' }
+      : { label: 'Running', text: 'text-port-warning', dot: 'bg-port-warning' };
+
 export default function RunsTab() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -250,7 +258,7 @@ export default function RunsTab() {
           providerName: run.providerName,
           model: run.model,
           workspacePath: run.workspacePath,
-          success: run.success
+          success: isWaiting(run) ? null : run.success
         }
       }
     });
@@ -270,15 +278,15 @@ export default function RunsTab() {
     return codeInfo[exitCode] || { label: 'Unknown', description: `Exit code ${exitCode}` };
   };
 
-  const hasFailedRuns = runs.some(run => run.success === false);
+  const hasFailedRuns = runs.some(isFailed);
   const logProc = logModalRun ? runLogProcessName(logModalRun.source) : '';
 
   const handleClearFailed = async () => {
     const result = await deleteFailedRuns().catch(() => null);
     if (result !== null) {
       const count = sourceFilter === 'all' && Number.isFinite(result?.deletedCount) ? result.deletedCount : null;
-      removeRuns(r => r.success !== false, statusFilter === 'running' || statusFilter === 'success' ? 0 : count);
-      if (pinned?.run?.success === false) dropPin();
+      removeRuns(r => !isFailed(r), statusFilter === 'running' || statusFilter === 'success' ? 0 : count);
+      if (pinned?.run && isFailed(pinned.run)) dropPin();
       else if (pinned?.status === 'loading') refreshPinned();
     }
   };
@@ -290,6 +298,7 @@ export default function RunsTab() {
     const runLabel = [run.providerName, run.model, `(${run.id})`].filter(Boolean).join(' ');
     const stopLabel = stoppingIds.has(run.id) ? 'Stopping run' : 'Stop run';
     const topic = taskTopicLabel(run.prompt);
+    const status = runStatus(run);
 
     return <div key={run.id}>
       <div
@@ -332,8 +341,8 @@ export default function RunsTab() {
         </button>
         <div className="flex flex-wrap items-center gap-3 min-w-0">
           <span className="inline-flex items-center gap-1.5 text-sm text-gray-400 shrink-0">
-            <span aria-hidden="true" className={`w-2 h-2 rounded-full shrink-0 ${run.success ? 'bg-port-success' : run.success === false ? 'bg-port-error' : 'bg-port-warning'}`} />
-            {run.success ? 'Succeeded' : run.success === false ? 'Failed' : 'Running'}
+            <span aria-hidden="true" className={`w-2 h-2 rounded-full shrink-0 ${status.dot}`} />
+            {status.label}
           </span>
           <span className="text-sm text-gray-500 shrink-0">{formatTime(run.startTime)}</span>
           {isConfirming(run.id) ? (
@@ -346,7 +355,7 @@ export default function RunsTab() {
             />
           ) : (
             <>
-              {run.success === false && (
+              {isFailed(run) && (
                 <button
                   type="button"
                   onClick={() => setLogModalRun(run)}
@@ -405,7 +414,7 @@ export default function RunsTab() {
       )}
 
       {/* Failure guidance stays visible; only execution diagnostics collapse. */}
-      {(run.error || run.success === false) && (() => {
+      {!isWaiting(run) && (run.error || run.success === false) && (() => {
         const exitInfo = getExitCodeInfo(run.exitCode);
         const hasExitCode = run.exitCode !== undefined && run.exitCode !== null && run.exitCode !== 0;
         return (
@@ -471,8 +480,8 @@ export default function RunsTab() {
               </div>
               <div>
                 <div className="text-xs text-gray-500 uppercase tracking-wide mb-1">Status</div>
-                <div className={run.success ? 'text-port-success' : run.success === false ? 'text-port-error' : 'text-port-warning'}>
-                  {run.success ? 'Success' : run.success === false ? 'Failed' : 'Running'}
+                <div className={status.text}>
+                  {status.detail ?? status.label}
                 </div>
               </div>
               {run.duration && (

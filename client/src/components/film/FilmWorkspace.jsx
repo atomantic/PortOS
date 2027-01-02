@@ -63,7 +63,7 @@ import { isFilmInspectorSection } from './filmDockLayout.js';
 import { filmShotActions } from './filmShotActions.js';
 import { FilmGuidePanel, FilmStagePanel } from './FilmStagePanel.jsx';
 import { shotChoices, shotPosters } from './filmTakes.js';
-import { approveFilmTake, filmDefaultTake, followShotsTrack, hasUsableFilmClip, stableFilmShotIds, filmScript, filmSpeakers, filmSrt, filmVoiceLinesStatus, filmVoiceSource, insertFilmNote, insertFilmShotAfter, insertFilmTake, promoteFilmShot, rejectFilmTakes, setFilmTakeNote, lengthenFilmShot, mergeFilmShot, removeFilmShot, moveFilmShotCut, moveFilmTakeFirst, removeFilmNote, removeFilmTake, reorderFilmShot, resolveSoundtrackCues, selectTrackTake, setFilmStartStill, setFilmTakeReview, soundtrackTrackKey, splitFilmShot } from '../../lib/filmScript.js';
+import { approveFilmTake, filmDefaultTake, followShotsTrack, hasUsableFilmClip, stableFilmShotIds, filmScript, filmSpeakers, filmSrt, filmVoiceLinesStatus, filmVoiceSource, insertFilmNote, insertFilmShotAfter, insertFilmTake, promoteFilmShot, rejectFilmTakes, setFilmTakeNote, lengthenFilmShot, mergeFilmShot, removeFilmShot, moveFilmShotCut, moveFilmTakeFirst, removeFilmNote, removeFilmTake, filmShotMoveBlock, planFilmShotMove, resolveSoundtrackCues, selectTrackTake, setFilmStartStill, setFilmTakeReview, soundtrackTrackKey, splitFilmShot } from '../../lib/filmScript.js';
 import { filmOpenScriptRecoveryAction, toastFilmRecoveryError } from './filmRecoveryToast.jsx';
 import { movedCuts } from '../../../../server/lib/film/retime/rolledCutPatch.js';
 import { staleShotFinishingIds } from '../../../../server/lib/film/shotFinishing.js';
@@ -849,23 +849,23 @@ export default function FilmWorkspace({
       },
     };
   };
-  // Reordering moves a whole explicit shot block inside one scene; the open shot keeps its ID, so it stays selected.
+  // Reordering moves a whole explicit shot block, across scenes with its own heading; the open shot keeps its ID, so it stays selected.
   const reorderShot = (fromIndex, toIndex) => {
-    const next = reorderFilmShot(bodyRef.current, fromIndex, toIndex);
-    if (next === null) {
-      const scenes = filmScript(bodyRef.current).scenes;
-      const first = Math.max(0, Math.min(fromIndex, toIndex));
-      const last = Math.min(scenes.length - 1, Math.max(fromIndex, toIndex));
-      const provisional = scenes.slice(first, last + 1).find((item) => item?.estimated);
+    const moved = planFilmShotMove(bodyRef.current, fromIndex, toIndex);
+    const { scenes } = filmScript(bodyRef.current);
+    const sceneId = scenes[fromIndex]?.sceneId;
+    if (moved === null) {
+      const provisional = scenes.slice(Math.max(0, Math.min(fromIndex, toIndex)), Math.max(fromIndex, toIndex) + 1).find((item) => item.estimated);
       showRecoveryError(
-        provisional
-          ? 'Name shots before reordering them on the timeline.'
-          : 'Shots can only be reordered within the same scene. Move shots across scenes in Script.',
-        recoveryActionFor(provisional?.sceneId ?? scenes[fromIndex]?.sceneId),
+        filmShotMoveBlock(scenes, fromIndex, toIndex) ?? `Could not move shot ${sceneId}. Check it in Script.`,
+        recoveryActionFor(provisional?.sceneId ?? sceneId),
       );
       return;
     }
-    onReplaceBody(next, 'Reorder shot');
+    onReplaceBody(moved.body, 'Reorder shot');
+    if (moved.repeated) {
+      toast.success(`Shot ${sceneId} moved. ${moved.repeated === 'above' ? 'Its scene heading was repeated above it.' : 'The scene heading was repeated below it.'}`);
+    }
   };
   // A new explicit 5s shot follows the open one, then opens in Script for editing.
   const addShot = useCallback((afterSceneId) => {

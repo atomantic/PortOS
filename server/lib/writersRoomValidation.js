@@ -32,7 +32,7 @@ import { FOLLOW_PIECES_MAX, canFollowShots } from './film/soundtrack/followShots
 import { FILM_AUDIO_ORIGINS, FILM_TAKES_MAX, trackFilenames } from './film/soundtrack/takes.js';
 import { soundtrackGainLimit } from './film/soundtrack/cues.js';
 import { filmLookSchema } from './film/filmLookValidation.js';
-import { FILM_START_SIGNATURE_MAX, FILM_SHOT_PROMPT_MAX, shotFinishingSchema, shotTextPatchSchema } from './film/shotEffectsValidation.js';
+import { FILM_START_SIGNATURE_MAX, FILM_SHOT_PROMPT_MAX, SHOT_TEXT_EFFECT_DESCRIPTION, shotFinishingSchema, shotTextPatchSchema } from './film/shotEffectsValidation.js';
 import { filmCamerasSchema } from './film/camera/filmCameraValidation.js';
 import { FILM_PICTURE_FILE } from './film/shotFrames.js';
 import { PHOTO_SEQUENCE_OVERLAP_MAX_FRAMES } from './musicVideo/musicVideoImageEffects.js';
@@ -349,7 +349,8 @@ export const writersRoomFinishingSchema = z.object({
 export const writersRoomFinishingPatchSchema = writersRoomFinishingSchema.extend({
   baseRevision: z.string().max(128).nullable().optional(),
   shots: z.record(z.string().trim().min(1).max(128), shotFinishingSchema.extend({
-    textEffect: shotTextPatchSchema.nullable().optional(),
+    textEffect: shotTextPatchSchema.nullable().optional()
+      .describe(SHOT_TEXT_EFFECT_DESCRIPTION),
   }).nullable())
     .refine((shots) => Object.keys(shots).length <= 500, 'At most 500 shots')
     .optional(),

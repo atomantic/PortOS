@@ -35,6 +35,7 @@ vi.mock('./useFilmPrevizCatalog.js', () => ({ default: previzCatalogSpy }));
 vi.mock('../../hooks/useFilmPlayheadFrame.js', () => ({ default: playheadFrameSpy }));
 
 const { default: FilmWorkspace } = await import('./FilmWorkspace.jsx');
+const { default: toast } = await import('../ui/Toast');
 
 const body = '[[SHOT a 4s]]\nOne.\n\n[[SHOT b 6s]]\nTwo.';
 const provisional = 'INT. LAB\n\nHe waits.';
@@ -157,14 +158,14 @@ describe('Film timeline editing (#24805)', () => {
     const { onReplaceBody } = mount(body);
     timeline.props.onReorder(0, 1);
     expect(onReplaceBody).toHaveBeenCalledWith('[[SHOT b 6s]]\nTwo.\n\n[[SHOT a 4s]]\nOne.', 'Reorder shot');
-    const scenes = 'INT. LAB\n\n[[SHOT a 4s]]\nOne.\n\nINT. HALL\n\n[[SHOT b 6s]]\nTwo.';
+    const chapters = '[[CHAPTER one | One]]\n\n[[SHOT a 4s]]\nOne.\n\n[[CHAPTER two | Two]]\n\n[[SHOT b 6s]]\nTwo.';
     const onView = vi.fn();
-    const crossing = mount(scenes, { onView });
+    const crossing = mount(chapters, { onView });
     timeline.props.onReorder(0, 1);
     expect(crossing.onReplaceBody).not.toHaveBeenCalled();
     expect(toastError).toHaveBeenCalledTimes(1);
     const [renderCross, crossOpts] = toastError.mock.calls[0];
-    expect(crossOpts.copyText).toBe('Shots can only be reordered within the same scene. Move shots across scenes in Script.');
+    expect(crossOpts.copyText).toBe('Shot a cannot move into another chapter. Each chapter is exported on its own.');
     expect(crossOpts.copyText).not.toMatch(/\[\[SHOT|SHOT note|TAKE note/);
     const crossToast = render(renderCross({ id: 'cross-toast' }));
     fireEvent.click(within(crossToast.container).getByRole('button', { name: 'Open in Script' }));
@@ -179,6 +180,28 @@ describe('Film timeline editing (#24805)', () => {
     const provToast = render(renderProv({ id: 'prov-toast' }));
     fireEvent.click(within(provToast.container).getByRole('button', { name: 'Name this shot' }));
     expect(provisionalMount.onReplaceBody).toHaveBeenCalledWith('INT. LAB\n\n[[SHOT shot-1 8s]]\nHe waits.', 'Name shot', { save: true });
+  });
+
+  it('moves a shot into another scene as one script edit that rewrites nothing kept under its name (#28327)', () => {
+    const scenes = 'INT. LAB\n\n[[SHOT a 4s]]\nOne.\n\n[[SHOT b 6s]]\nTwo.\n\nEXT. YARD\n\n[[SHOT c 2s]]\nThree.\n\n[[SHOT d 3s]]\nFour.';
+    const finishing = { available: true, shots: { b: { captions: [{ text: 'Hi' }], glitches: [{ atSec: 1 }] } }, splitShot: vi.fn(), mergeShot: vi.fn(), patchShotWithScript: vi.fn(), rollCut: vi.fn() };
+    const follows = { id: 'v', role: 'voiceover', filename: 'v.wav', label: 'One', anchorShotId: 'b', offsetSec: 0.5, gain: 1, muted: false };
+    const soundtrack = { available: true, tracks: [follows], voices: {}, patch: vi.fn(), remove: vi.fn(), splitShot: vi.fn() };
+    const previz = { previz: { cast: [], shots: { b: { set: { kind: 'builtin', id: 'floor' }, blocking: [] } } }, available: true, busy: false, commit: vi.fn() };
+    const { onReplaceBody, update } = mount(scenes, { finishing, soundtrack, previz });
+    expect(timeline.props.project.audioLayers[0].startSec).toBe(4.5);
+    act(() => timeline.props.onReorder(1, 2));
+    const [next, label, ...options] = onReplaceBody.mock.calls[0];
+    // One edit with no settings, so one Undo or Redo covers the whole move.
+    expect([onReplaceBody.mock.calls.length, label, options]).toEqual([1, 'Reorder shot', []]);
+    expect(filmScript(next).scenes.map((shot) => [shot.sceneId, shot.heading])).toEqual([['a', 'INT. LAB'], ['c', 'EXT. YARD'], ['b', 'INT. LAB'], ['d', 'EXT. YARD']]);
+    expect(toast.success).toHaveBeenCalledWith('Shot b moved. Its scene heading was repeated above it.');
+    // The sound cue follows its shot to the new time.
+    update(next);
+    expect(timeline.props.project.audioLayers[0].startSec).toBe(6.5);
+    for (const write of [finishing.splitShot, finishing.mergeShot, finishing.patchShotWithScript, finishing.rollCut, soundtrack.patch, soundtrack.remove, soundtrack.splitShot, previz.commit]) {
+      expect(write).not.toHaveBeenCalled();
+    }
   });
 
   it('marks the planned camera cuts of A, B, back to A in one Camera row whose markers select their shot (#25113)', () => {
@@ -317,8 +340,8 @@ describe('Film timeline editing (#24805)', () => {
     expect(onReplaceBody).not.toHaveBeenCalled();
     expect(onView).not.toHaveBeenCalled();
 
-    // Cross-scene Open in Script toast must also ignore clicks after unmount.
-    const crossScenes = 'INT. LAB\n\n[[SHOT a 4s]]\nOne.\n\nINT. HALL\n\n[[SHOT b 6s]]\nTwo.';
+    // Cross-chapter Open in Script toast must also ignore clicks after unmount.
+    const crossScenes = '[[CHAPTER one | One]]\n\n[[SHOT a 4s]]\nOne.\n\n[[CHAPTER two | Two]]\n\n[[SHOT b 6s]]\nTwo.';
     toastError.mockClear();
     toastError.mockReturnValue('tracked-toast-2');
     update(crossScenes, { activeDraftId: 'd1', disabled: false, saving: false, autosaving: false });
@@ -359,7 +382,7 @@ describe('Film timeline editing (#24805)', () => {
     expect(onView).toHaveBeenCalledWith('auto-2', true);
 
     // Named target: safe iff the named shot still exists in the live script.
-    const crossScenes = 'INT. LAB\n\n[[SHOT a 4s]]\nOne.\n\nINT. HALL\n\n[[SHOT b 6s]]\nTwo.';
+    const crossScenes = '[[CHAPTER one | One]]\n\n[[SHOT a 4s]]\nOne.\n\n[[CHAPTER two | Two]]\n\n[[SHOT b 6s]]\nTwo.';
     onView.mockClear();
     toastError.mockClear();
     update(crossScenes, { saving: false });

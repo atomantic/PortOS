@@ -23,7 +23,7 @@
  * empty map rather than an error, and the readers fall back to reading the day.
  */
 
-import { isAgentHandoff } from '../agent/agentOutcome.js';
+import { isAgentHandoff, isAwaitingGithubCi } from '../agent/agentOutcome.js';
 
 /** Bumped when the encoded tuple changes shape; an unknown version decodes as absent. */
 export const COMPLETION_ORDER_VERSION = 2;
@@ -54,7 +54,8 @@ export function projectArchivedAgent(agent) {
     app: stringOrNull(record.metadata?.app),
     taskApp: stringOrNull(record.metadata?.taskApp),
     success: record.result?.success === true,
-    handoff: isAgentHandoff(record),
+    // "No verdict yet": a handoff, or a run waiting for GitHub CI. Readers leave both out of outcome counts.
+    handoff: isAgentHandoff(record) || isAwaitingGithubCi(record),
     resultDuration: Number.isFinite(record.result?.duration) ? record.result.duration : null,
   };
 }

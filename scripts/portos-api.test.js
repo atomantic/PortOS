@@ -233,6 +233,33 @@ describe('API request lifecycle', () => {
     expect(seen[1].body).toContain('audio-bytes');
   });
 
+  it('describes one call on one line, and fails with the server\'s message for a wrong path', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const seen = [];
+    server = createServer((request, response) => {
+      const url = new URL(request.url, 'http://127.0.0.1');
+      seen.push([request.method, url.pathname, Object.fromEntries(url.searchParams)]);
+      const found = url.searchParams.get('method') === 'put';
+      response.writeHead(found ? 200 : 404, { 'Content-Type': 'application/json' });
+      response.end(JSON.stringify(found
+        ? { openapi: '3.0.3', paths: { '/api/items/{id}': { put: { summary: 'Save one item' } } } }
+        : { error: 'Closest paths: /api/items/{id}' }));
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const env = {
+      PORTOS_URL: `http://127.0.0.1:${server.address().port}`,
+      PORTOS_AGENT_KEY_FILE: join(tmpdir(), 'portos-missing-key.json'),
+    };
+
+    await expect(main(['describe', 'put', '/items/:id'], env)).resolves.toBe(0);
+    expect(seen).toEqual([['GET', '/api/api-docs/internal/openapi.json', { path: '/api/items/:id', method: 'put' }]]);
+    expect(log.mock.calls).toEqual([['{"method":"PUT","path":"/api/items/{id}","summary":"Save one item"}']]);
+    await expect(main(['describe', 'get', '/items/:id'], env)).resolves.toBe(1);
+    expect(error).toHaveBeenCalledWith(expect.stringContaining('Closest paths'));
+    expect(() => parseArgs(['describe', '/items'])).toThrow('describe needs');
+  });
+
   it('identifies a rejected injected token without falling back to a working Agent API key or printing either', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});

@@ -10,7 +10,7 @@ vi.mock('../../services/instances.js', async (importOriginal) => ({
 }));
 vi.mock('../../services/appQuality.js', () => ({ getAppQualityHistory: vi.fn(async () => ({ points: [], days: 90 })), enrichAppsWithQuality: vi.fn(async apps => apps.map(app => ({ ...app, quality: { score: 75 } }))) }));
 vi.mock('../../services/appQualitySnapshotFile.js', () => ({ publishAppQualitySnapshot: vi.fn(async () => ({ published: true, hash: 'abc1234', path: '.quality.json' })) }));
-vi.mock('../../services/appLaneHealth.js', () => ({ getAppLaneHealth: vi.fn(async () => ({ available: true, windowDays: 60, lanes: [] })) }));
+vi.mock('../../services/appLaneHealth.js', () => ({ getAppLaneHealth: vi.fn(async () => ({ available: true, windowDays: 60, lanes: [] })), readLaneIssues: vi.fn() }));
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 const { gitProbes, gitProbeDirs } = vi.hoisted(() => ({ gitProbes: [], gitProbeDirs: [] }));
 vi.mock('../../lib/execGit.js', async (importOriginal) => {
@@ -45,7 +45,7 @@ import crudRoutes from './crud.js';
 import { enrichAppsWithQuality, getAppQualityHistory } from '../../services/appQuality.js';
 import { INTERACTIVE_PM2_READ_TIMEOUT_MS } from '../../services/appListEnrichment.js';
 import { publishAppQualitySnapshot } from '../../services/appQualitySnapshotFile.js';
-import { getAppLaneHealth } from '../../services/appLaneHealth.js';
+import { getAppLaneHealth, readLaneIssues } from '../../services/appLaneHealth.js';
 
 // Mock the services this router (and its port-config service) touch.
 vi.mock('../../services/apps.js', () => ({
@@ -764,6 +764,9 @@ describe('Apps CRUD Routes', () => {
       expect(enrichAppsWithQuality).not.toHaveBeenCalled();
       const local = await request(app).get('/api/apps?includeQuality=true');
       expect(local.body[0].quality).toEqual({ score: 75 });
+      // A list must not start one forge read per app; the detail read below may.
+      await enrichAppsWithQuality.mock.lastCall[1].readLaneIssues({ id: 'portos-default' }, { after: 1 });
+      expect(readLaneIssues).toHaveBeenLastCalledWith({ id: 'portos-default' }, { after: 1, saved: true });
       const invalid = await request(app).get('/api/apps?includeQuality=anything');
       expect(invalid.status).toBe(400);
       const invalidView = await request(app).get('/api/apps?view=anything');
@@ -773,7 +776,7 @@ describe('Apps CRUD Routes', () => {
       expect(detail.body.quality).toEqual({ score: 75 });
       expect(enrichAppsWithQuality).toHaveBeenLastCalledWith(
         [expect.objectContaining({ id: 'portos-default' })],
-        expect.objectContaining({ freshPeerPull: true }),
+        expect.objectContaining({ freshPeerPull: true, readLaneIssues }),
       );
       const history = await request(app).get('/api/apps/portos-default/quality-history?days=90');
       expect(history.status).toBe(200);

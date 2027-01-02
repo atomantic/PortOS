@@ -7,13 +7,11 @@
 import { earlierGlitch, earlierText, reversedCuts } from '../../../../../server/lib/film/retime/rolledCutPatch.js';
 import { applyShotPatch } from '../../../../../server/lib/film/shotFinishing.js';
 import { isWholeShotSignal, MUSIC_VIDEO_SHOT_GLITCH_LIMIT } from '../../../../../server/lib/musicVideo/signalTuning.js';
-import { canonicalStringify } from '../../../../../server/lib/objects.js';
-import { fieldChanges, restoreChanges } from './settingChanges.js';
+import { fieldChanges, restoreChanges, same } from './settingChanges.js';
 
 const TEXT_TIMES = ['startSec', 'endSec', 'hidden'];
 const GLITCH_TIMES = ['atSec', 'lengthSec', 'count', 'everySec'];
 
-const same = (a, b) => canonicalStringify(a) === canonicalStringify(b);
 const withFields = (entry, fields, read) => {
   const next = { ...entry, ...Object.fromEntries(fields.map((field) => [field, read(field)])) };
   return Object.fromEntries(Object.entries(next).filter(([, value]) => value !== undefined));

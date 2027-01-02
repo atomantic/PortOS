@@ -11,7 +11,7 @@ function filmShotId(project, segment) {
   return placementId?.startsWith('shot-') ? placementId.slice('shot-'.length) : null;
 }
 
-/** `notes` from the finish plan, plus one for each in-shot effect that starts after its segment ends. */
+/** `notes` from the finish plan, plus one for each in-shot effect or text that starts after its segment ends. */
 export function timelineRenderNotes(notes, { project, segments, bounds, fps }) {
   const ids = segments.map((segment) => filmShotId(project, segment));
   const named = notes.map((note) => note.replace(/\b([Cc])lip (\d+)\b/g, (match, first, number) => {
@@ -21,10 +21,16 @@ export function timelineRenderNotes(notes, { project, segments, bounds, fps }) {
   const late = segments.flatMap((segment, i) => {
     const span = (bounds[i + 1] - bounds[i]) / fps;
     const [name, kind] = ids[i] ? [`Shot ${ids[i]}`, 'shot'] : [`Clip ${i + 1}`, 'clip'];
-    return (segment.glitches ?? [])
-      // A whole-shot effect ignores its start, and one at zero strength draws nothing anyway.
-      .filter((glitch) => !isWholeShotSignal(glitch) && glitch.strength !== 0 && glitch.atSec >= span)
-      .map((glitch) => `${name}: the ${glitch.style} effect at ${glitch.atSec} s starts after the ${kind} ends (${Math.round(span * 100) / 100} s), so it is not drawn.`);
+    const notDrawn = (what, atSec) => `${name}: ${what} at ${atSec} s starts after the ${kind} ends (${Math.round(span * 100) / 100} s), so it is not drawn.`;
+    // The resolved segment carries no text; it stays on the stored one.
+    const text = project.segments?.[segment.index]?.textEffect;
+    return [
+      ...(segment.glitches ?? [])
+        // A whole-shot effect ignores its start, and one at zero strength draws nothing anyway.
+        .filter((glitch) => !isWholeShotSignal(glitch) && glitch.strength !== 0 && glitch.atSec >= span)
+        .map((glitch) => notDrawn(`the ${glitch.style} effect`, glitch.atSec)),
+      ...(text && !text.hidden && text.startSec >= span ? [notDrawn('the text', text.startSec)] : []),
+    ];
   });
   return [...named, ...late];
 }

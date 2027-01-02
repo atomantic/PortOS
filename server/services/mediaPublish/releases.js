@@ -14,7 +14,7 @@ import { toPgJson } from '../../lib/pgJson.js';
 import { isFileBackend } from '../../lib/pgFileFacade.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { latestTimelineRenders, lastRenderOf, timelineCutHash } from '../../lib/video/timelineRenders.js';
-import { currentFilmCut } from '../../lib/film/filmCutStatus.js';
+import { coversWholeFilm, currentFilmCut, isWholeFilmSource } from '../../lib/film/filmCutStatus.js';
 import { filmSourceAspect } from '../../lib/film/filmFrame.js';
 import { getHistoryItem, readHistoryById, readHistorySnapshot } from '../videoGen/history.js';
 import { resolveRenderVideoFile, resolveRenderVideoFiles } from '../musicVideo/render/finalRenderFile.js';
@@ -34,19 +34,23 @@ const renderMediaOf = entry => ({
 const releaseId = item => `mp-${item.id}`;
 const isPrepared = row => !!row && row.unprepared !== true;
 const defaults = platforms => ({ publishKit: { skippedTargets: defaultMediaReleaseSkippedTargets(platforms) } });
-const sourceOf = (timeline, item) => ({
-  kind: timeline.source?.kind === 'film' ? 'film' : 'timeline',
-  timelineId: timeline.id,
-  ...(timeline.source?.workId ? { workId: timeline.source.workId } : {}),
-  // Always present for a film (null = the whole work), so an older row without the key reads as unknown.
-  ...(timeline.source?.kind === 'film' ? { chapterId: timeline.source.chapterId ?? null,
-    ...(item.timelineCutHash && item.timelineCutHash === timelineCutHash(timeline) ? {
-      draftId: timeline.source.draftId, contentHash: timeline.source.contentHash,
-      soundtrackRevision: timeline.source.soundtrackRevision, finishingRevision: timeline.source.finishingRevision,
-      timelineCutHash: item.timelineCutHash,
-    } : {}), } : {}),
-  filename: item.filename, renderedAt: item.createdAt,
-});
+// A teaser releases like a plain timeline: no work and no chapter, so it never competes for the Film's release.
+const sourceOf = (timeline, item) => {
+  const film = timeline.source?.kind === 'film' && !timeline.source.shotIds ? timeline.source : null;
+  return {
+    kind: film ? 'film' : 'timeline',
+    timelineId: timeline.id,
+    ...(film?.workId ? { workId: film.workId } : {}),
+    // Always present for a film (null = the whole work), so an older row without the key reads as unknown.
+    ...(film ? { chapterId: film.chapterId ?? null,
+      ...(item.timelineCutHash && item.timelineCutHash === timelineCutHash(timeline) ? {
+        draftId: film.draftId, contentHash: film.contentHash,
+        soundtrackRevision: film.soundtrackRevision, finishingRevision: film.finishingRevision,
+        timelineCutHash: item.timelineCutHash,
+      } : {}), } : {}),
+    filename: item.filename, renderedAt: item.createdAt,
+  };
+};
 // A saved row speaks only for the exact cut and file it was written for.
 const savedFor = (source, entry) => source?.timelineId === entry.timelineProjectId && source?.filename === entry.filename
   && (!source.renderedAt || source.renderedAt === entry.createdAt) && (!source.timelineCutHash || source.timelineCutHash === entry.timelineCutHash);
@@ -150,7 +154,7 @@ async function saveRelease(id, change, { historicalReceipt = false } = {}) {
 
 export async function selectFilmRelease(id) {
   const project = await readRelease(id);
-  if (!isFilmRelease(project.source) || project.source.chapterId != null) throw filmReleaseError('Choose a full Film release.');
+  if (!isFilmRelease(project.source) || !coversWholeFilm(project.source)) throw filmReleaseError('Choose a full Film release.');
   return withReleaseWrite(id, () => withTransaction(async client => {
     await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`film-release:${project.source.workId}`]);
     const rows = await filmReleaseRows(project.source.workId, client);
@@ -196,7 +200,7 @@ export async function adoptCurrentFilmRender(id, expectedRenderHistoryId, latest
     const evidence = { timelineId: source.timelineId, filename: source.filename, renderedAt: source.renderedAt, timelineCutHash: source.timelineCutHash, width: render.entry.width, height: render.entry.height };
     if (Object.keys(evidence).some(key => evidence[key] !== candidate?.[key] || evidence[key] !== expected?.[key])) throw filmReleaseError('The latest render changed since preview. Reload and review its exact file.');
 
-    if (source.workId !== old.source.workId || source.chapterId != null) throw filmReleaseError('The render does not match the full Film.');
+    if (source.workId !== old.source.workId || !isWholeFilmSource(source)) throw filmReleaseError('The render does not match the full Film.');
     if (retained && (!savedFor(retained.source, render.entry) || retained.renderHistoryId !== render.entry.id)) throw filmReleaseError('The existing latest release points to another file.');
     if (retained && (hasOpenReleaseDrafts(latestReleaseId) || hasActiveFilmReleaseRequest(latestReleaseId) || getActivePublishKitBuild(latestReleaseId) || activeDcp(latestReleaseId))) throw filmReleaseError('Resolve pending work on the historical latest release before adopting it.');
     const { versionHistory = [], ...previous } = old;
@@ -571,7 +575,7 @@ export async function listReleases({ archived = false, view, search = '' } = {})
   }
   const filmContext = { timelines, history, latest, activeDraftsByWorkId, resolveRenderVideoFile: resolveRenderFile };
   for (const [workId, group] of groups) {
-    const full = group.filter(release => release.source.chapterId == null);
+    const full = group.filter(release => coversWholeFilm(release.source));
     const representative = full[0] ?? group[0];
     const records = rowsByWorkId.get(workId) ?? [];
     const marked = records.find(row => row.filmCanonical);

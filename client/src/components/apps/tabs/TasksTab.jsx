@@ -9,7 +9,7 @@ import TaskAddForm from '../../cos/TaskAddForm';
 import { getProviders } from '../../../services/apiProviders.js';
 import { getApps, getAppAgents } from '../../../services/apiApps.js';
 import { agentPath, queuedTaskPath } from '../../cos/crossLinks.js';
-import { isAgentHandoff } from '../../../lib/agentOutcome.js';
+import { isAgentHandoff, isAwaitingGithubCi } from '../../../lib/agentOutcome.js';
 import { formatDurationMs, formatTime } from '../../../lib/formatters';
 import { taskResultLine, taskTopicLabel } from '../../../lib/agentTaskLabel';
 
@@ -27,6 +27,7 @@ const STATUS_CONFIG = {
 function statusFor(agent) {
   if (agent.status === 'completed') {
     if (isAgentHandoff(agent)) return { color: 'bg-gray-500', text: 'Handed off' };
+    if (isAwaitingGithubCi(agent)) return { color: 'bg-gray-500', text: 'Waiting for GitHub' };
     if (agent.result?.success === false) return STATUS_CONFIG.failed;
   }
   return STATUS_CONFIG[agent.status] || { color: 'bg-gray-600', text: agent.status };
