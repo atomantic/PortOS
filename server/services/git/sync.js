@@ -18,7 +18,8 @@ import { recordFetchSuccess, fetchFailed, isFetchFresh, clearFetchCache, fetchOr
 export { recordFetchSuccess, fetchFailed, isFetchFresh, clearFetchCache, fetchOrigin, getRemoteBranches };
 
 /**
- * Update all local branches that have remote tracking branches.
+ * Update local branches tracking the corresponding same-name origin branch.
+ * Report other tracking layouts without mutating the wrong ref.
  * Uses fetch refspecs for non-current branches to avoid checkout (which
  * would swap files on disk and trigger HMR/server restarts).
  */

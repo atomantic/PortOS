@@ -44,7 +44,10 @@ export default function GitActionsBar({
       const parts = [];
       for (const [key, val] of Object.entries(result)) {
         if (key !== 'currentBranch' && val) {
-          parts.push(`${key}: ${val === 'skipped-diverged' ? 'diverged (local and remote both have commits; resolve before updating)' : val}`);
+          const detail = val === 'skipped-diverged'
+            ? 'diverged (local and remote both have commits; resolve before updating)'
+            : val === 'skipped-other-tracking' ? 'skipped (tracks a different branch than this origin refresh)' : val;
+          parts.push(`${key}: ${detail}`);
         }
       }
       const outcomes = Object.entries(result).filter(([key]) => key !== 'currentBranch').map(([, value]) => value);
