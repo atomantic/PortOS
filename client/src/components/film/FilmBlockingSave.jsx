@@ -7,8 +7,6 @@ import { MOTION_GUIDE_MAX_DURATION } from '../../../../server/lib/musicVideo/mus
 import JobProgress from '../ui/JobProgress.jsx';
 
 const note = 'text-[11px] text-port-text-muted';
-// The server's last stage. The result is being saved then, so it can no longer be canceled.
-const FILING = 'Adding it to the shot';
 const SAVED = {
   still: 'Layout still saved. It stays out of the cut.',
   clip: 'Rehearsal clip saved, with its first frame as a still. Both stay out of the cut.',
@@ -63,7 +61,8 @@ export default function FilmBlockingSave({ workId, shot, revision, at, blocked =
       {!blocked && tooLong && <p className={note}>{`A rehearsal clip can be up to ${MOTION_GUIDE_MAX_DURATION} s. Split the shot, or save single frames.`}</p>}
       {job.active && (
         <JobProgress className="text-xs" icon={null} label={job.stage || 'Preparing the 3D scene'} percent={job.percent} barLabel="3D render progress"
-          onCancel={job.cancel} cancelClassName="port-studio-btn" cancelAriaLabel="Cancel the 3D render" cancelDisabled={job.pending || job.stage === FILING} />
+          // A committing job is saving its result, so it can no longer be canceled.
+          onCancel={job.cancel} cancelClassName="port-studio-btn" cancelAriaLabel="Cancel the 3D render" cancelDisabled={job.pending || job.latest?.committing === true} />
       )}
       {refusal && <p role="alert" className="text-[11px] text-port-error">{refusal}</p>}
       {saved && (

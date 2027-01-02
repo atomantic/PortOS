@@ -63,7 +63,7 @@ it('draws the whole shot with progress and Cancel until it is filed, then offers
   await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Cancel the 3D render' })));
   expect(api.cancelFilmBlockingRender).toHaveBeenCalledExactlyOnceWith('w', 'door', 'job-1', { silent: true });
 
-  act(() => stream().emit({ type: 'progress', stage: 'Adding it to the shot', percent: 97 }));
+  act(() => stream().emit({ type: 'progress', stage: 'Adding it to the shot', percent: 97, committing: true }));
   expect(screen.getByRole('button', { name: 'Cancel the 3D render' })).toBeDisabled();
   await act(async () => stream().emit({ type: 'complete', what: 'clip', filename: 'walk.mp4' }));
   fireEvent.click(screen.getByRole('button', { name: 'Borrow its motion' }));

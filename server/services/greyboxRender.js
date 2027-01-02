@@ -22,9 +22,14 @@ async function capture(scene, shot) {
 /** Stream fixed-time frames through one owned browser, awaiting each write. */
 export const renderGreyboxFrames = (frames, onFrame, { signal } = {}) => renderQueue('browser', () => captureFrames(frames, onFrame, signal));
 
-/** The same for frames of a film shot's 3D blocking (`filmPrevizFrameAt`), each drawn at `width` by `height`. */
-export const renderPrevizFrames = (frames, onFrame, { width, height, signal }) => renderQueue('browser', () => captureFrames(frames, onFrame, signal,
-  (frame) => ({ width, height, call: `capturePreviz(${JSON.stringify(frame)})` })));
+/**
+ * The same for frames of a film shot's 3D blocking (`filmPrevizFrameAt`), each drawn at `width` by `height`.
+ * `onStart()` runs when the browser is free and the drawing begins.
+ */
+export const renderPrevizFrames = (frames, onFrame, { width, height, signal, onStart }) => renderQueue('browser', () => {
+  onStart?.();
+  return captureFrames(frames, onFrame, signal, (frame) => ({ width, height, call: `capturePreviz(${JSON.stringify(frame)})` }));
+});
 
 const greyboxCall = ({ scene, shot }) => {
   const { width, height } = greyboxCaptureSettings(shot);

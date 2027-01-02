@@ -203,6 +203,25 @@ describe('Film blocking render', () => {
     expect((await yard.read()).activeDraftBody).toBe(body);
   });
 
+  it('limits the time of the drawing, not the wait for the shared browser', async () => {
+    const timers = vi.spyOn(globalThis, 'setTimeout');
+    const limits = () => timers.mock.calls.filter(([, ms]) => ms === 300_000);
+    const waiting = [];
+    stub.renderPrevizFrames.mockImplementationOnce(async (_frames, _onFrame, { signal, onStart }) => {
+      waiting.push(limits().length);
+      onStart();
+      const [[expire]] = limits();
+      expire();
+      signal.throwIfAborted();
+    });
+    const yard = await film();
+    const before = await files();
+    expect(await yard.render('walk', { what: 'still' })).toContain('The 3D render took too long and was stopped. Nothing was saved.');
+    expect(waiting).toEqual([0]);
+    expect(await files()).toEqual(before);
+    timers.mockRestore();
+  });
+
   it.skipIf(!ffmpeg)('leaves nothing behind when the shot is gone before the clip can be filed', async () => {
     const yard = await film();
     const [before, history] = [await files(), await readHistorySnapshot()];

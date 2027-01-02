@@ -32,7 +32,8 @@ import { mutateVideoHistory } from '../../videoGen/history.js';
 import { editDescendantDraftBody } from '../local.js';
 import { savedFilmShot } from './shotTakes.js';
 
-const TIMEOUT_MS = 300_000;
+// From the start of the drawing. Before it, the render can wait for other work in the shared browser.
+const DRAW_LIMIT_MS = 300_000;
 const refuse = (message, code, status) => new ServerError(message, { status, code });
 
 // One at a time on the whole install, because every one needs the shared browser.
@@ -136,8 +137,8 @@ async function fileResults({ id, workId, shotId }, { draftId, title, size, sourc
   return video?.filename ?? image;
 }
 
-async function renderResults(job, broadcast, plan, signal) {
-  const progress = (stage, percent) => broadcast({ type: 'progress', stage, percent });
+async function renderResults(job, broadcast, plan, { signal, onDrawing }) {
+  const progress = (stage, percent, more) => broadcast({ type: 'progress', stage, percent, ...more });
   const clip = plan.what === 'clip';
   progress('Preparing the 3D scene', 0);
   const bin = clip ? requireFfmpeg(await findFfmpeg({ requiredEncoder: 'libx264' })) : null;
@@ -152,7 +153,7 @@ async function renderResults(job, broadcast, plan, signal) {
     await renderPrevizFrames(frames, async (png, index) => {
       await writeFile(greyboxFramePath(scratch, index), Buffer.from(png, 'base64'), { flag: 'wx' });
       if (index % 4 === 0 || index === frames.length - 1) progress('Drawing frames', 90 * (index + 1) / frames.length);
-    }, { ...plan.size, signal });
+    }, { ...plan.size, signal, onStart: onDrawing });
     const results = { still: greyboxFramePath(scratch, 0) };
     if (clip) {
       progress('Encoding the clip', 92);
@@ -162,9 +163,9 @@ async function renderResults(job, broadcast, plan, signal) {
       await sharp(results.still).flatten().jpeg().toFile(results.poster);
     }
     signal.throwIfAborted();
-    // From here a cancel is refused: the result is being filed.
+    // From here a cancel is refused: the result is being filed. The event says so, so that the page can hold its button.
     job.committing = true;
-    progress('Adding it to the shot', 97);
+    progress('Adding it to the shot', 97, { committing: true });
     return await fileResults(job, plan, results);
   } finally {
     await rm(scratch, { recursive: true, force: true }).catch((error) => console.error(`❌ 3D rehearsal scratch cleanup failed: ${error.message}`));
@@ -172,10 +173,12 @@ async function renderResults(job, broadcast, plan, signal) {
 }
 
 async function runRender({ job, broadcast, signal: cancelSignal }, plan) {
-  const timeout = AbortSignal.timeout(TIMEOUT_MS);
-  const signal = AbortSignal.any([cancelSignal, timeout]);
+  const limit = new AbortController();
+  const signal = AbortSignal.any([cancelSignal, limit.signal]);
+  let timer = null;
+  const onDrawing = () => { timer = setTimeout(() => limit.abort(new Error(`not done after ${DRAW_LIMIT_MS / 1000} s`)), DRAW_LIMIT_MS); };
   try {
-    const filename = await maintenance.run('composition', '3D rehearsal', () => renderResults(job, broadcast, plan, signal));
+    const filename = await maintenance.run('composition', '3D rehearsal', () => renderResults(job, broadcast, plan, { signal, onDrawing }));
     console.log(`🎬 3D ${plan.what === 'clip' ? `rehearsal of ${plan.frames.length} frames` : 'layout still'} for shot ${job.shotId} → ${filename}`);
     return { what: plan.what, filename };
   } catch (err) {
@@ -184,9 +187,11 @@ async function runRender({ job, broadcast, signal: cancelSignal }, plan) {
     const expected = err.code === 'FFMPEG_MISSING' || err.code === 'FILM_BLOCKING_NOT_FILED' || isMaintenanceHold(err);
     if (!expected) console.error(`❌ 3D rehearsal failed: ${err.message}`);
     throw new Error(expected ? err.message
-      : timeout.aborted ? 'The 3D render took too long and was stopped. Nothing was saved.'
-        : job.committing ? 'The 3D render could not be added to the shot, so nothing was saved.'
+      : job.committing ? 'The 3D render could not be added to the shot, so nothing was saved.'
+        : limit.signal.aborted ? 'The 3D render took too long and was stopped. Nothing was saved.'
           : 'Could not render the 3D blocking. Check the browser and FFmpeg on this machine.');
+  } finally {
+    clearTimeout(timer);
   }
 }
 
