@@ -810,7 +810,7 @@ export default function AppGitCheckoutCard({
         onClose={() => setDiffOpen(false)}
         size="xl"
         ariaLabelledBy={`git-diff-modal-title-${app.id}`}
-        panelClassName="bg-port-card border border-port-border rounded-xl overflow-hidden max-h-[85vh] flex flex-col"
+        panelClassName="bg-port-card border border-port-border rounded-xl overflow-hidden max-h-[85dvh] flex flex-col"
         backdropClassName="bg-black/50"
       >
         <div className="flex items-center justify-between border-b border-port-border p-4">
