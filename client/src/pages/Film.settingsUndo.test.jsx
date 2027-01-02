@@ -351,7 +351,7 @@ describe('Film undo of shot settings (#28323)', () => {
       await step();
       expect(stored.finishing.shots).toEqual(theirs);
       expect(messages()).toEqual(['Finishing changed elsewhere. The latest version is loaded; make your change again.']);
-      expect(shotEditor().getByTestId('clip-speed-readout')).toHaveTextContent('44 fps');
+      expect(timeline.props.project.scenes.find(({ sceneId }) => sceneId === 'pier')).toMatchObject(theirs.pier);
       expect(shotEditor().queryByRole('alert')).toBeNull();
     });
   });
