@@ -39,6 +39,21 @@ describe('timelineEffectsPlan', () => {
     expect([plan.firstPictures.get('0'), plan.lastPictures.get('0')]).toEqual([poster(first), poster(last)]);
   });
 
+  // The server has no picture past the start of a file's last frame. The cut's rate is its first clip's, so a file can have another one.
+  it.each([16, 24, 25, 30, 60])('never asks a file of %i frames a second for a time past its last frame', (rate) => {
+    const wrong = [];
+    for (const fps of new Set([rate, 24, 60])) {
+      for (let frames = 1; frames <= 300; frames++) {
+        const plan = timelineEffectsPlan([clip('a', { inSec: 0, outSec: frames / rate, transitionIn: 'vhs-tear' })], { metaFor: () => ({ filename: 'a.mp4', fps: rate, numFrames: frames }), fps });
+        const asked = Number(/\.at-(\d+)\.webp$/.exec(plan.lastPictures.get('0'))[1]) / 10;
+        const early = (frames - 1) / rate - asked;
+        // On a coarser grid the render itself can end up to a frame and a half before the file does.
+        if (early < -1e-6 || early > 0.1 + (fps === rate ? 0 : 1.5 / fps)) wrong.push({ fps, frames, asked });
+      }
+    }
+    expect(wrong).toEqual([]);
+  });
+
   it('takes a still’s own picture, black where a clip fades, and the stored picture of a file no frame can be cut from', () => {
     const segments = [
       { type: 'still', assetKind: 'images', assetFile: 'plate.png', durationSec: 1, transitionIn: 'vhs-tear' },

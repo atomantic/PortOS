@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { imageCoverSrc, imageThumbnailSrc } from './imageThumbnailSrc.js';
+import { imageCoverSrc, imageThumbnailSrc, videoFramePosterSrc } from './imageThumbnailSrc.js';
 
 describe('imageThumbnailSrc', () => {
   it('maps gallery PNGs to image thumbnails', () => {
@@ -26,6 +26,25 @@ describe('imageThumbnailSrc', () => {
     for (const src of ['/data/video-thumbnails/a.gif', '/data/video-thumbnails/a.jpg?x=1', '/data/video-thumbnails/n/a.jpg', '/data/videos/a.mp4', null, undefined]) {
       expect(imageThumbnailSrc(src)).toBeNull();
     }
+  });
+});
+
+describe('videoFramePosterSrc', () => {
+  it('names an MP4’s frame by the tenth of a second at or before it, and no frame of another file', () => {
+    expect(videoFramePosterSrc('take #1.mp4', 1.26)).toBe('/data/video-poster-thumbnails/take%20%231.at-12.webp');
+    expect(videoFramePosterSrc('a.b.MP4', 0)).toBe('/data/video-poster-thumbnails/a.b.at-0.webp');
+    for (const filename of ['a.webm', 'a.mov', '.mp4', null, undefined]) expect(videoFramePosterSrc(filename, 1)).toBeNull();
+  });
+
+  // ffmpeg finds no frame past the start of a file's last one.
+  it.each([16, 24, 25, 30, 60])('is never late and never more than a tenth early for the last frame at %i fps', (fps) => {
+    const wrong = [];
+    for (let frames = 1; frames <= 300; frames++) {
+      const startSec = (frames - 1) / fps;
+      const asked = Number(/\.at-(\d+)\.webp$/.exec(videoFramePosterSrc('a.mp4', startSec))[1]) / 10;
+      if (asked > startSec + 1e-6 || asked <= startSec - 0.1) wrong.push({ frames, asked });
+    }
+    expect(wrong).toEqual([]);
   });
 });
 

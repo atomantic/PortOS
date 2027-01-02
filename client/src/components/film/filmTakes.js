@@ -1,4 +1,5 @@
 import { filmDefaultTake, hasUsableFilmClip, hasUsableFilmPicture } from '../../lib/filmScript.js';
+import { videoFramePosterSrc } from '../../lib/imageThumbnailSrc.js';
 import { CLIP_TIMING_FPS, clipSpeedRate } from '../../lib/musicVideoLayers.js';
 
 // A shot's takes on screen: this visit's auditions first, then the saved TAKE notes in script order.
@@ -59,8 +60,7 @@ export function shotEdgePosters(scenes, shot, take, src, takeSeconds = null) {
     const startSec = scene.clipStartSec ?? 0;
     const playedEnd = startSec + (scene.endSec - scene.startSec) * clipSpeedRate(scene);
     const endSec = Math.min(playedEnd, takeSeconds?.get(posterClip(scene, shot, take)?.filename) ?? playedEnd);
-    // A poster's address counts tenths of a second, and a time past the last frame has no picture: round down from that frame.
-    const lastFrameSec = Math.max(startSec, Math.floor((endSec - 1 / CLIP_TIMING_FPS) * 10 + 1e-6) / 10);
+    const lastFrameSec = Math.max(startSec, endSec - 1 / CLIP_TIMING_FPS);
     first[scene.sceneId] = scene.reverse ? lastFrameSec : startSec;
     last[scene.sceneId] = scene.reverse ? startSec : lastFrameSec;
   }
@@ -99,12 +99,8 @@ export function shotPicture(shot, { failed = [], clipStartSec = 0, shownClip = n
   const timed = Number.isFinite(clipStartSec) && clipStartSec > 0;
   const clipPicture = (clip) => {
     if (!clip?.video || clip.file || clip.review === 'rejected' || failed.includes(clip.src)) return null;
-    // The server cuts a frame at a requested time out of an MP4 only (`ensureVideoPosterThumbnail`).
-    if (timed && /\.mp4$/i.test(clip.filename)) {
-      const id = encodeURIComponent(filmTakeAssetId(clip));
-      const frame = `/data/video-poster-thumbnails/${id}.at-${Math.round(clipStartSec * 10)}.webp`;
-      if (!failed.includes(frame)) return frame;
-    }
+    const frame = timed ? videoFramePosterSrc(clip.filename, clipStartSec) : null;
+    if (frame && !failed.includes(frame)) return frame;
     const poster = filmClipPosterSrc(clip);
     return failed.includes(poster) ? null : poster;
   };

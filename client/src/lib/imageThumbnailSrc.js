@@ -18,6 +18,14 @@ export function imageThumbnailSrc(src) {
   return poster ? `/data/video-poster-thumbnails/${poster[1]}.webp` : null;
 }
 
+// The address of the frame that starts `sec` into a clip, or null when the file is not an MP4: the server cuts
+// frames out of an MP4 only (`ensureVideoPosterThumbnail`). It counts tenths of a second and gives the first frame
+// at or after them, and nothing past the start of the last frame, so the tenths round down.
+export function videoFramePosterSrc(filename, sec) {
+  const [, stem] = /^(.+)\.mp4$/i.exec(filename ?? '') ?? [];
+  return stem ? `/data/video-poster-thumbnails/${encodeURIComponent(stem)}.at-${Math.max(0, Math.floor(sec * 10 + 1e-6))}.webp` : null;
+}
+
 // A shot tile can fall back to the clip's ordinary poster when a timed frame is unavailable.
 export function videoFramePosterFallbackSrc(src) {
   const frame = /^\/data\/video-poster-thumbnails\/([^/?#]+)\.at-\d+\.webp$/.exec(src ?? '');

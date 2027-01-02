@@ -7,8 +7,9 @@
 import { shotFilmLook } from '../../../server/lib/musicVideo/musicVideoFilmLook.js';
 import { edgeSourceSec } from '../../../server/lib/video/videoTimelineCutFrames.js';
 import { planTimelineScenes, timelineFinishing } from '../../../server/lib/video/videoTimelineScenes.js';
-import { timelineFrameBoundaries } from '../../../server/lib/video/videoTimelineSourceSpans.js';
+import { historySourceDuration, minTrimSec, timelineFrameBoundaries } from '../../../server/lib/video/videoTimelineSourceSpans.js';
 import { clamp } from './formatters';
+import { videoFramePosterSrc } from './imageThumbnailSrc.js';
 import { assetUrl, findSegmentAt, segmentDuration } from './videoTimelineModel.js';
 
 // One black pixel. A clip that fades is black at that edge in the render, and an effect blends or wipes that picture.
@@ -19,10 +20,9 @@ function edgePicture(segment, edge, frames, { metaFor, fps }) {
   if ((edge === 'first' ? segment.fadeInSec : segment.fadeOutSec) > 0) return BLACK_PICTURE;
   if (segment.type === 'still') return assetUrl(segment.assetKind, segment.assetFile);
   const meta = metaFor(segment.clipId);
-  // The server cuts a frame at a requested time out of an MP4 only.
-  const [, stem] = /^(.+)\.mp4$/i.exec(meta?.filename ?? '') ?? [];
-  if (!stem) return meta?.thumbnail ? assetUrl('video-thumbnails', meta.thumbnail) : null;
-  return `/data/video-poster-thumbnails/${encodeURIComponent(stem)}.at-${Math.floor(edgeSourceSec(segment, edge, fps, frames) * 10)}.webp`;
+  // The start of that frame, and no later than the start of the file's last one: a file can have fewer frames a second than the cut.
+  const frameSec = Math.min(edgeSourceSec(segment, edge, fps, frames) - 0.5 / fps, (historySourceDuration(meta) ?? Infinity) - minTrimSec(meta?.fps));
+  return videoFramePosterSrc(meta?.filename, frameSec) ?? (meta?.thumbnail ? assetUrl('video-thumbnails', meta.thumbnail) : null);
 }
 
 /**
