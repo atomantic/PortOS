@@ -856,6 +856,7 @@ describe('AppDetailView upstream repository scope toggles', () => {
     const transport = globalThis.fetch;
     vi.stubGlobal('fetch', async (url, options) => {
       const { pathname } = new URL(url, 'https://example.com');
+      if (pathname === '/api/apps/app-1/upstream-screen') return Response.json({ result: null });
       if (pathname === '/api/apps/app-1/upstream-issues') {
         counts.upstream += 1;
         return Response.json({ forge: 'github', fullName: 'upstream/widget', issues: [sampleIssue(10, 'Upstream issue alpha')] });

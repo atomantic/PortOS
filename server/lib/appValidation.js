@@ -319,6 +319,10 @@ export const forgeAuthRefreshBodySchema = z.object({
 
 export const forgeAuthJobParamsSchema = z.object({ id: z.string().min(1), jobId: z.string().uuid() });
 
+export const upstreamScreenAllowBodySchema = z.object({
+  keys: z.array(z.string().regex(/^[a-f0-9]{32}$/)).min(1).max(5000),
+}).strict();
+
 export const pullRequestParamsSchema = z.object({
   number: z.coerce.number().int().positive(),
 });
