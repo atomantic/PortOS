@@ -36,8 +36,8 @@ it('shows zero as a real score up front and keeps the scoring explanation in a t
   expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'How the quality score works' }));
   const tooltip = screen.getByRole('tooltip');
-  expect(tooltip).toHaveTextContent('Each category starts at 100 and drops to the score of the worst finding its newest scan left open.');
-  expect(tooltip).toHaveTextContent('It returns to 100 when those findings are closed in the tracker, without a new scan.');
+  expect(tooltip).toHaveTextContent('A category shows the score of its worst recent scan that still has a finding open, or 100 when none has.');
+  expect(tooltip).toHaveTextContent('Closing those findings in the tracker raises the score without a new scan.');
   expect(tooltip).toHaveTextContent('0–3 is 100 · 4 is 84 · 5 is 80 · 6 is 74 · 7 is 66 · 8 is 58 · 9–10 is 40');
   // Metrics-only visitors never see the run or schedule forms until they ask.
   expect(screen.queryByText('Runner')).not.toBeInTheDocument();
@@ -331,15 +331,33 @@ it('says what became of the findings behind each score, and flags only a categor
   expect(tile('Security').className).toContain('bg-port-warning/10');
   fireEvent.click(tile('Performance'));
   const details = screen.getByRole('region', { name: 'Performance details' });
-  expect(details).toHaveTextContent(/100\/100\s*Findings fixed Sep 10/);
+  // Closed covers an issue closed as not planned, which nobody fixed.
+  expect(details).toHaveTextContent(/100\/100\s*Findings closed Sep 10/);
   fireEvent.click(within(details).getByRole('button', { name: 'Performance assessment details' }));
   expect(screen.getByRole('tooltip')).toHaveTextContent('Qualifying score: 74/100 from newest qualifying run · worst severity: 6/10');
 
-  const only = (score, ...categories) => rerender(<MemoryRouter><AppQuality app={{ id: 'example', quality: { score, categories } }} detail /></MemoryRouter>);
-  only(74, rated('security', 'Security', 74, { status: 'unknown' }));
-  expect(screen.getByText('Could not check the tracker')).toBeInTheDocument();
-  only(100, rated('ux', 'UX', 100));
+  const only = (categories, tracker) => rerender(<MemoryRouter><AppQuality app={{ id: 'example', quality: { score: 100, categories, tracker } }} detail /></MemoryRouter>);
+  const unrated = { id: 'copy', label: 'Copy', score: null, coverage: 'unavailable' };
+  only([rated('ux', 'UX', 100), { ...unrated, applicable: false, inapplicableReason: 'no text' }]);
   expect(screen.getByText('Nothing open')).toBeInTheDocument();
+  // One clean category says nothing about the ones that no scan rated, or about findings nobody could check.
+  only([rated('ux', 'UX', 100), unrated]);
+  expect(screen.queryByText('Nothing open')).not.toBeInTheDocument();
+  only([rated('ux', 'UX', 100, { status: 'unknown' })], { readAt: null, failedAt: null, refreshing: true });
+  expect(screen.queryByText('Nothing open')).not.toBeInTheDocument();
+  expect(tile('UX')).toHaveAttribute('title', 'Checking the tracker');
+});
+
+it('names the scan that holds a score down, how old the tracker read is, and when the last check failed', async () => {
+  const held = { id: 'security', label: 'Security', score: 58, runScore: 100, coverage: 'broad', confidence: 'high',
+    window: { runs: 1, score: 100, worstSeverity: 0, assessedAt: '2026-09-10T12:00:00Z' }, findings: { status: 'open', open: 3, scannedAt: '2026-09-04T12:00:00Z' } };
+  const app = tracker => ({ id: 'example', quality: { score: 58, categories: [held], tracker } });
+  const { rerender } = render(<MemoryRouter><AppQuality app={app({ readAt: '2026-09-11T12:00:00Z', failedAt: '2026-10-02T12:00:00Z', refreshing: false })} detail /></MemoryRouter>);
+  await screen.findByText(/No scored assessments/);
+  expect(tile('Security')).toHaveAttribute('title', '3 findings open from the Sep 4, 2026 scan');
+  expect(screen.getByText(/^Tracker read Sep 11, 2026.*, last check failed Oct 2, 2026/)).toBeInTheDocument();
+  rerender(<MemoryRouter><AppQuality app={app({ readAt: '2026-09-11T12:00:00Z', failedAt: null, refreshing: false })} detail /></MemoryRouter>);
+  expect(screen.getByText(/^Tracker read Sep 11, 2026/)).not.toHaveTextContent('failed');
 });
 
 describe('AppQuality audit scope summary', () => {

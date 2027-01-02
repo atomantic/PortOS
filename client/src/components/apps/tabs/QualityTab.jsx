@@ -5,7 +5,7 @@ import BrailleSpinner from '../../BrailleSpinner';
 import ListLoadError from '../../ui/ListLoadError';
 import AppQuality from '../AppQuality';
 
-// A renewed tracker read can raise a score; a failed one cannot, and reading again would only repeat it.
+// The scores arrive before the tracker read they started; its end, good or bad, changes what the page says.
 const QUALITY_EVENTS = ['apps:changed', 'app:lane-health'];
 
 /**
@@ -21,8 +21,7 @@ export default function QualityTab({ app }) {
   const { data, error, refetch } = useSocketResource(readQuality, {
     events: QUALITY_EVENTS,
     resourceKey: app.id,
-    matchesEvent: change => change?.action !== 'delete' && change?.data?.available !== false
-      && (change?.appId == null || change.appId === app.id),
+    matchesEvent: change => change?.action !== 'delete' && (change?.appId == null || change.appId === app.id),
   });
   const retry = async () => {
     setRetrying(true);

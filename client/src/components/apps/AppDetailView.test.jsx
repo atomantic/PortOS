@@ -806,20 +806,25 @@ describe('AppDetailView touch targets and QualityTab refresh wiring', () => {
     expect(screen.getByRole('link', { name: 'Studio' }).closest('li')).toHaveTextContent('offline or unreachable');
   });
 
-  it('raises the score when a renewed tracker read arrives, and does not read again after a failed one', async () => {
-    let score = 74;
-    getApp.mockImplementation((_id, { includeQuality } = {}) => Promise.resolve(includeQuality ? { ...APP, quality: { score, categories: [] } } : APP));
+  it('shows the score before the first tracker read ends, then what that read says, good or bad', async () => {
+    const security = { id: 'security', label: 'Security', coverage: 'broad', confidence: 'high', window: { runs: 1 } };
+    let quality = { score: 74, categories: [{ ...security, score: 74, findings: { status: 'unknown' } }], tracker: { readAt: null, failedAt: null, refreshing: true } };
+    getApp.mockImplementation((_id, { includeQuality } = {}) => Promise.resolve(includeQuality ? { ...APP, quality } : APP));
     const qualityReads = () => getApp.mock.calls.filter(([, options]) => options?.includeQuality).length;
     renderDetail('/apps/app-1/quality');
     expect(await screen.findByRole('heading', { name: 'Quality: 74/100' })).toBeInTheDocument();
-
-    await act(async () => emitSocket('app:lane-health', { appId: APP.id, data: { available: false, reason: 'issues' } }));
+    expect(screen.getByText('Checking the tracker')).toBeInTheDocument();
     await act(async () => emitSocket('app:lane-health', { appId: 'app-2', data: { available: true, lanes: [] } }));
     expect(qualityReads()).toBe(1);
 
-    score = 100;
+    quality = { ...quality, tracker: { readAt: null, failedAt: '2026-09-10T12:00:00Z', refreshing: false } };
+    await act(async () => emitSocket('app:lane-health', { appId: APP.id, data: { available: false, reason: 'issues' } }));
+    expect(await screen.findByText(/^Could not check the tracker Sep 10/)).toBeInTheDocument();
+
+    quality = { score: 100, categories: [{ ...security, score: 100, findings: { status: 'fixed', fixedAt: '2026-09-10T12:00:00Z' } }], tracker: { readAt: '2026-09-11T12:00:00Z', failedAt: null, refreshing: false } };
     await act(async () => emitSocket('app:lane-health', { appId: APP.id, data: { available: true, lanes: [] } }));
     expect(await screen.findByRole('heading', { name: 'Quality: 100/100' })).toBeInTheDocument();
+    expect(screen.getByText(/^Tracker read Sep 11/)).toBeInTheDocument();
   });
 
   it('keeps the page usable when the quality read fails, and retries that read alone (#26047)', async () => {

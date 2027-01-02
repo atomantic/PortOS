@@ -7,7 +7,7 @@ import QualityPeerWarning, { instancePeerLink } from './QualityPeerWarning';
 import { useState } from 'react';
 import { CalendarClock, Play } from '../icons';
 import { Link, useSearchParams } from '../../lib/router/index.js';
-import { formatDateShort, plural } from '../../lib/formatters';
+import { formatDateShort, formatDateTime, plural } from '../../lib/formatters';
 import { publishAppQualitySnapshot } from '../../services/apiApps';
 import toast from '../ui/Toast';
 import InfoTooltip from '../ui/InfoTooltip';
@@ -126,6 +126,8 @@ export default function AppQuality({ app, detail = false, onRefresh }) {
   ];
   const federation = quality?.federation;
   const openStatus = overallOpenStatus(quality?.categories);
+  const trackerRead = trackerStatus(quality?.tracker);
+  const nothingOpen = sortedCategories.length > 0 && sortedCategories.every(category => category.applicable === false || isClean(category));
   const selectedId = params.get('qualityCategory');
   const selected = sortedCategories.find(category => category.id === selectedId) || null;
   // Tapping a tile charts that category; tapping it again returns to the overall line.
@@ -150,7 +152,7 @@ export default function AppQuality({ app, detail = false, onRefresh }) {
                 <span aria-hidden="true">{score ?? '—'}<span className="text-sm font-normal text-gray-500">/100</span></span>
               </h2>
               <div className="min-w-0 text-xs text-gray-400">
-                {score === QUALITY_CLEAN_SCORE && <p className="flex flex-wrap items-center gap-1.5">
+                {nothingOpen && <p className="flex flex-wrap items-center gap-1.5">
                   <span className="rounded-full border border-port-success/40 bg-port-success/10 px-2 py-0.5 font-medium text-port-success">{NOTHING_OPEN}</span>
                 </p>}
                 <div className="flex flex-wrap items-center gap-x-1.5">
@@ -158,8 +160,9 @@ export default function AppQuality({ app, detail = false, onRefresh }) {
                     {quality?.ratedCategories ?? 0}/{categoryCount} rated{federation && ` · ${plural(federation.available ?? 0, 'peer')}`}
                   </span>
                   {openStatus && <span>{openStatus}</span>}
+                  {trackerRead && <span className={quality.tracker.failedAt ? 'text-port-warning' : undefined}>{trackerRead}</span>}
                   <InfoTooltip label="How the quality score works" placement="below" align="start" width={320}>
-                    <p>Each category starts at 100 and drops to the score of the worst finding its newest scan left open. It returns to 100 when those findings are closed in the tracker, without a new scan. The overall score is the average of the categories.</p>
+                    <p>A category shows the score of its worst recent scan that still has a finding open, or 100 when none has. Closing those findings in the tracker raises the score without a new scan. The overall score is the average of the rated categories.</p>
                     <p className="mt-1.5">Worst severity and score: {QUALITY_SCORE_BANDS.map(({ severity, score: bandScore }) => `${severity} is ${bandScore}`).join(' · ')}.</p>
                     {federation && <p className="mt-1.5">Unified scores include eligible peer and release snapshot runs. A strictly newer peer or snapshot run can lead over an older local slice, and a newer local slice replaces older imported scores. Offline peers do not contribute.</p>}
                     {score == null && !hasAssessments && <p className="mt-1.5">Maintenance tasks only supply a score when they return a valid quality report. Earlier runs are not scored retroactively.</p>}
@@ -200,7 +203,7 @@ export default function AppQuality({ app, detail = false, onRefresh }) {
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 items-start">
           <div className="min-w-0 space-y-2">
             <AppQualityHistory appId={app.id} categories={quality?.categories} />
-            {selected && <CategoryDetail category={selected} runLink={panelLink('run', selected.id)} />}
+            {selected && <CategoryDetail category={selected} tracker={quality.tracker} runLink={panelLink('run', selected.id)} />}
           </div>
           {!!sortedCategories.length && (
             <ul aria-label="Categories" className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-1 min-w-0">
@@ -208,6 +211,7 @@ export default function AppQuality({ app, detail = false, onRefresh }) {
                 <CategoryTile
                   key={category.id}
                   category={category}
+                  tracker={quality.tracker}
                   selected={category.id === selected?.id}
                   below={score != null && category.score != null && category.coverage !== 'not-applicable' && category.score < QUALITY_HEALTHY_THRESHOLD && category.score < score}
                   onSelect={() => selectCategory(category.id)}
@@ -238,33 +242,44 @@ const isQualified = category => (category.window
 
 const NOTHING_OPEN = 'Nothing open';
 const TRACKER_UNKNOWN = 'Could not check the tracker';
-const isClean = category => category.applicable !== false && isQualified(category) && category.score === QUALITY_CLEAN_SCORE;
+const TRACKER_CHECKING = 'Checking the tracker';
+const isClean = category => category.applicable !== false && isQualified(category) && category.score === QUALITY_CLEAN_SCORE
+  && category.findings?.status !== 'unknown';
 
 /** What became of the findings behind a category's score, or null when there is nothing to say. */
-function findingsStatus(category) {
-  const { status, open, fixedAt } = category.findings || {};
-  if (status === 'open') return `${plural(open, 'finding')} open`;
-  if (status === 'fixed') return `Findings fixed ${formatDateShort(fixedAt)}`;
+function findingsStatus(category, tracker) {
+  const { status, open, fixedAt, scannedAt } = category.findings || {};
+  if (status === 'open') {
+    return `${plural(open, 'finding')} open${scannedAt === category.window?.assessedAt ? '' : ` from the ${formatDateShort(scannedAt)} scan`}`;
+  }
+  if (status === 'fixed') return `Findings closed ${formatDateShort(fixedAt)}`;
   if (status === 'untracked') return 'No issue filed for this result';
-  if (status === 'unknown') return TRACKER_UNKNOWN;
+  if (status === 'unknown') return tracker?.refreshing ? TRACKER_CHECKING : TRACKER_UNKNOWN;
   return isClean(category) ? NOTHING_OPEN : null;
 }
 
 function overallOpenStatus(categories = []) {
   const open = categories.reduce((sum, category) => sum + (category.findings?.open ?? 0), 0);
-  if (open) return `${plural(open, 'finding')} open`;
-  return categories.some(category => category.findings?.status === 'unknown') ? TRACKER_UNKNOWN : null;
+  return open ? `${plural(open, 'finding')} open` : null;
+}
+
+/** How old the tracker read behind the scores is, and when the last try to renew it failed. */
+function trackerStatus(tracker) {
+  if (!tracker) return null;
+  const failed = tracker.failedAt && formatDateTime(tracker.failedAt);
+  if (tracker.readAt) return `Tracker read ${formatDateTime(tracker.readAt)}${failed ? `, last check failed ${failed}` : ''}`;
+  return tracker.refreshing ? TRACKER_CHECKING : `${TRACKER_UNKNOWN}${failed ? ` ${failed}` : ''}`;
 }
 
 /** One compact, tappable score tile; details live in CategoryDetail once selected. */
-function CategoryTile({ category, selected, below, onSelect }) {
+function CategoryTile({ category, tracker, selected, below, onSelect }) {
   const inapplicable = category.applicable === false;
   const scoreTone = inapplicable || category.score == null ? 'text-gray-500'
     : isClean(category) ? 'text-port-success' : below ? 'text-port-warning' : isQualified(category) ? 'text-white' : 'text-gray-400';
   return (
     <li className="min-w-0">
       <button type="button" aria-pressed={selected} onClick={onSelect}
-        title={inapplicable ? `Not applicable · ${category.inapplicableReason}` : findingsStatus(category) ?? undefined}
+        title={inapplicable ? `Not applicable · ${category.inapplicableReason}` : findingsStatus(category, tracker) ?? undefined}
         className={`flex w-full min-h-[36px] sm:min-h-[40px] pointer-coarse:min-h-11 items-center justify-between gap-2 rounded border px-2 py-1 text-left hover:border-port-accent ${selected ? 'border-port-accent bg-port-accent/10' : below ? 'border-port-warning/30 bg-port-warning/10' : 'border-port-border bg-port-bg/40'}${inapplicable ? ' text-gray-500' : ''}`}>
         <span className="min-w-0 text-[11px] leading-tight line-clamp-2 break-words">{category.label}</span>
         <span className={`shrink-0 text-sm font-semibold tabular-nums ${scoreTone}`}>{category.score ?? '—'}</span>
@@ -274,7 +289,7 @@ function CategoryTile({ category, selected, below, onSelect }) {
 }
 
 /** Evidence, provenance and actions for the selected category, shown under the chart. */
-function CategoryDetail({ category, runLink }) {
+function CategoryDetail({ category, tracker, runLink }) {
   const showQualifyingScore = category.window?.runs === 1 && category.score != null
     && (category.coverage !== 'broad' || category.confidence === 'low' || category.score !== category.runScore);
   const details = showQualifyingScore || category.summary || category.slice || category.totalFiles > 0 || category.id === 'better-dependency-freedom';
@@ -284,7 +299,7 @@ function CategoryDetail({ category, runLink }) {
     ...(category.sourcePeerId ? [{ id: 'instances', label: 'View instances', to: instancePeerLink(category.sourcePeerId) }] : []),
   ];
   const inapplicable = category.applicable === false;
-  const status = inapplicable ? null : findingsStatus(category);
+  const status = inapplicable ? null : findingsStatus(category, tracker);
   // A consolidated domain names each folded-in series that has a run, so a legacy
   // profile (e.g. one now inside a broader domain) stays visible by name.
   const measuredMembers = (category.members || []).filter(member => member.assessedAt);
