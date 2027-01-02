@@ -232,6 +232,12 @@ function HistoricalReleaseKit({ record }) {
         {Object.entries(copy || {}).map(([key, value]) => <p key={key} className="whitespace-pre-wrap break-words"><span className="text-port-text-muted">{key}: </span>{Array.isArray(value) ? value.join(', ') : String(value ?? '')}</p>)}
       </div>)}
       {record.publishKit?.exports?.map(file => <p key={file.filename} className="text-xs break-all">{file.label || file.kind}: {file.filename}</p>)}
+      {[['Cover art', record.publishKit?.coverArt?.filename], ['YouTube thumbnail', record.publishKit?.youtubeThumbnail?.filename]]
+        .filter(([, filename]) => typeof filename === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_. -]*\.(?:png|jpe?g|webp|avif)$/i.test(filename))
+        .map(([label, filename]) => <div key={label} className="text-xs space-y-1">
+          <img className="max-w-40 max-h-28 object-contain rounded" loading="lazy" alt={label} src={`/data/video-thumbnails/${encodeURIComponent(filename)}`} />
+          <a href={`/data/video-thumbnails/${encodeURIComponent(filename)}`} download className="text-port-accent">Download {label}</a>
+        </div>)}
     </details>
   </div>;
 }

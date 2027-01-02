@@ -14,7 +14,7 @@ describe.skipIf(!executablePath)('Film release version browser flow', () => {
   const project = { id: 'mp-synthetic', name: 'Example Film', renderHistoryId: 'original',
     source: { kind: 'film', workId: 'film', timelineId: 'wide', filename: 'old.mp4' },
     audioAnalysis: { durationSec: 100 }, renderMedia: { width: 1920, height: 1080, durationSec: 100 },
-    publishKit: { skippedTargets: [], posts: { youtube: { url: 'https://example.org/old', postedAt: '2026-01-01' } }, copy: { x: { hook: 'Earlier draft' } } }, treatment: { brief: { aspectRatio: '16:9' } },
+    publishKit: { skippedTargets: [], posts: { youtube: { url: 'https://example.org/old', postedAt: '2026-01-01' } }, copy: { x: { hook: 'Earlier draft' } }, coverArt: { filename: 'cover.png' } }, treatment: { brief: { aspectRatio: '16:9' } },
     filmVersion: { state: 'earlier', canPublish: false, canonicalId: 'mp-synthetic', latestReleaseId: 'mp-current', latestFilename: 'new.mp4' },
   };
   const updated = { ...project, publishKit: { skippedTargets: [] }, renderHistoryId: 'current', source: { ...project.source, filename: 'new.mp4' },
@@ -82,6 +82,7 @@ describe.skipIf(!executablePath)('Film release version browser flow', () => {
       expect(await page.getByRole('link', { name: 'Posted link' }).getAttribute('href')).toBe('https://example.org/old');
       await page.getByText('Saved draft copy and files').click();
       expect(await page.getByText('Earlier draft', { exact: false }).count()).toBe(1);
+      expect(await page.getByRole('link', { name: 'Download Cover art' }).getAttribute('href')).toBe('/data/video-thumbnails/cover.png');
       await page.getByRole('button', { name: 'Use latest Film render' }).click();
       expect(updates).toBe(0);
       await page.getByRole('button', { name: 'Confirm current render' }).click();
