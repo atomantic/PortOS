@@ -145,12 +145,18 @@ the last MP4’s size when known. After changing the frame, save and choose
 
 ### Keeping exports
 
-Film verifies the new file before moving superseded, unused exports to
+Film verifies the replacement before moving superseded, unused exports to
 Trash. If a render fails or you cancel it, the previous file stays available.
-**Keep master** protects a specific export. **Stop keeping** makes it
-eligible for cleanup on a later render. Files needed by a release, export
-review or another project stay available. A saved release keeps its exact
-file, even after its timeline is gone.
+The latest verified full-film export of each exact native aspect ratio stays
+available; an exact current release binding, a saved take, shared file, active
+publishing or unfinished review can keep an additional MP4. An explicit slot
+replacement may retire its old format if that exact file is no longer bound.
+Earlier posted receipts and completed review notes remain as history, not permanent file pins.
+An existing kept render remains protected until its pin is removed in Advanced.
+Use **Advanced · Review earlier Film renders** in **Render & export** to see the precise
+eligible files, byte counts and reasons before moving old MP4s to Trash without
+deleting the Film or its saved cuts. Source footage and all Film versions stay
+in the library.
 
 You can keep working while a film renders. If the film changes before the
 render ends, the finished MP4 is still saved, is marked as an earlier edit,

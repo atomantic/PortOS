@@ -579,7 +579,7 @@ export function summarizeProject(project) {
     name: project.name,
     ...(project.createdAt !== undefined ? { createdAt: project.createdAt } : {}),
     ...(project.updatedAt !== undefined ? { updatedAt: project.updatedAt } : {}),
-    ...(project.source?.kind === 'film' && { filmWorkId: project.source.workId, managed: !!project.source.managed, independent: !!project.source.independent }),
+    ...(project.source?.kind === 'film' && { filmWorkId: project.source.workId, filmChapterId: project.source.chapterId, managed: !!project.source.managed, independent: !!project.source.independent }),
     blockCount,
     totalSec,
     firstClipId,

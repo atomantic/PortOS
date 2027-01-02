@@ -29,6 +29,7 @@ vi.mock('../services/videoTimeline/local.js', () => ({
   createProject: vi.fn(),
   updateProject: vi.fn(),
   deleteProject: vi.fn(),
+  retireEarlierFilmRenders: vi.fn(),
   renderProject: vi.fn(),
   projectRenderState: vi.fn(async () => ({ activeRenderJobId: 'job-1' })),
   attachSseClient: vi.fn(() => false),
@@ -50,6 +51,17 @@ describe('videoTimeline routes', () => {
     app.use('/api/video-timeline', videoTimelineRoutes);
     app.use(errorMiddleware);
     vi.clearAllMocks();
+  });
+
+  it('requires an exact validated preview token before retiring earlier Film renders', async () => {
+    svc.retireEarlierFilmRenders.mockResolvedValue({ ok: true });
+    const path = '/api/video-timeline/projects/film/storage/earlier';
+    expect((await request(app).post(path).send({})).status).toBe(400);
+    expect((await request(app).post(path).send({ preview: 'stale' })).status).toBe(400);
+    expect((await request(app).post(path).send({ preview: 'a'.repeat(64), arbitrary: true })).status).toBe(400);
+    expect(svc.retireEarlierFilmRenders).not.toHaveBeenCalled();
+    expect((await request(app).post(path).send({ preview: 'a'.repeat(64) })).body).toEqual({ ok: true });
+    expect(svc.retireEarlierFilmRenders).toHaveBeenCalledWith('film', 'a'.repeat(64));
   });
 
   describe('GET /projects', () => {

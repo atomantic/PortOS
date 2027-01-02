@@ -56,6 +56,18 @@ export function assertCurrentFilmRelease(project) {
 const activeRequests = new Map();
 export const hasActiveFilmReleaseRequest = id => activeRequests.has(id);
 
+// Call under the release writer after validating the operation's own authority.
+// The reservation survives awaits without holding the writer over a different
+// subsystem's queue. It blocks adoption/retirement until the operation settles.
+export function holdFilmReleaseRequest(id) {
+  activeRequests.set(id, (activeRequests.get(id) ?? 0) + 1);
+  return () => {
+    const remaining = activeRequests.get(id) - 1;
+    if (remaining > 0) activeRequests.set(id, remaining);
+    else activeRequests.delete(id);
+  };
+}
+
 export async function reserveFilmReleaseRequest(id, expectedRenderHistoryId) {
   if (!id?.startsWith('mp-')) return () => {};
   const [{ withReleaseWrite }, { readRelease }] = await Promise.all([import('./releaseWrite.js'), import('./releases.js')]);
@@ -64,11 +76,6 @@ export async function reserveFilmReleaseRequest(id, expectedRenderHistoryId) {
     if (!isFilmRelease(project.source)) return () => {};
     assertCurrentFilmRelease(project);
     if (project.renderHistoryId !== expectedRenderHistoryId) throw filmReleaseError('The Film release version changed. Reload and review the current render.');
-    activeRequests.set(id, (activeRequests.get(id) ?? 0) + 1);
-    return () => {
-      const remaining = activeRequests.get(id) - 1;
-      if (remaining > 0) activeRequests.set(id, remaining);
-      else activeRequests.delete(id);
-    };
+    return holdFilmReleaseRequest(id);
   });
 }

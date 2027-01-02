@@ -20,6 +20,7 @@ import { frameSize } from '../../../../server/lib/film/filmFrame.js';
 import { formatDateTime, formatDurationSec, formatPercent, plural } from '../../lib/formatters.js';
 import ExportReviewButton from '../exportReview/ExportReviewButton.jsx';
 import FfmpegSettingsLink from '../ui/FfmpegSettingsLink.jsx';
+import FilmRenderCleanup from './FilmRenderCleanup.jsx';
 
 // The server lists a cut's saved identity; the create response is the whole project, so reduce it to the same row.
 const cutRow = project => ({
@@ -363,6 +364,9 @@ export default function FilmChapters({ visible = true, workId, workTitle, body, 
         <p className="text-port-text-muted">Use the Film editor for your main cut. The separate timeline editor is a legacy, independent editing surface; edits there do not update the Film. Existing other cuts and their edits remain available. Update cut refreshes an existing timeline from this film.</p>
         <p className="text-port-text-muted">The MP4 uses saved takes, soundtrack, Film Look, shot looks, fades, transitions, wipes and glitches. Beat toggles stay preview-only. Export timeline (.otio) downloads a ZIP with an OpenTimelineIO file and its media for another editor. Looks, fades and effects are not included.</p>
       </details>
+      {visible && current?.managed && current.lastRender?.historyId && !current.lastRender.olderCut && !cutDisabled && !busy && (
+        <FilmRenderCleanup key={current.projectId} projectId={current.projectId} title="Advanced · Review earlier Film renders" />
+      )}
       {retainedRenders.length > 0 && (
         <details className="space-y-2 text-xs">
           <summary className="cursor-pointer font-semibold">Advanced · Existing kept renders ({retainedRenders.length})</summary>
