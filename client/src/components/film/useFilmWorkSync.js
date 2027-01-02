@@ -4,11 +4,17 @@
 // just that slot of that draft, so it never touches unsaved screenplay text. Saved text applies when the editor is clean; with
 // unsaved text it raises `elsewhere` and leaves the buffer alone until the director chooses. Reads wait while this page has a
 // write in flight, so an older read cannot move a slot revision backwards under a save.
+//
+// The page shows the replies of its own saves (`ownSave`), so it reads nothing for an event that names this tab as its `origin`.
+// A read asks for the slots of the version on screen only. The server marks the other versions `slotsOmitted`: their slots are
+// not known here, and whoever needs them reads the work first.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import useMounted from '../../hooks/useMounted';
 import { useSocketEvent } from '../../hooks/useSocketEvent';
 import { getWritersRoomWork } from '../../services/apiWritersRoom';
+import socket from '../../services/socket';
+import { ownWrite } from '../../services/socketWriteOrigin.js';
 import { rebaseFilmTakeAdditions } from '../writers-room/rebaseFilmTakeAdditions';
 import { plural } from '../../lib/formatters';
 import toast from '../ui/Toast';
@@ -27,12 +33,16 @@ const META_FIELDS = ['title', 'status', 'kind', 'folderId', 'imageStyle', 'relea
 // Absent on a fresh copy means cleared (the server deletes them); the rest always arrive.
 const CLEARABLE_FIELDS = new Set(['folderId', 'imageStyle', 'releaseUrl', 'posterFile', 'moodBoardId', 'universeId']);
 
+const slotsOf = (version, slots = SLOTS) => Object.fromEntries(slots.map((slot) => [slot, version[slot]]));
+
 /** Replace the named slots of the matching draft(s) with the fresh copy; a null draftId means every draft. */
 const mergeSlots = (current, fresh, slots, draftId) => ({
   ...current,
   drafts: current.drafts?.map((item) => {
     const latest = (draftId === null || item.id === draftId) && fresh.drafts?.find((candidate) => candidate.id === item.id);
-    return latest ? { ...item, ...Object.fromEntries(slots.map((slot) => [slot, latest[slot]])) } : item;
+    if (!latest || latest.slotsOmitted) return item;
+    const { slotsOmitted, ...version } = item;
+    return { ...version, ...slotsOf(latest, slotsOmitted ? SLOTS : slots) };
   }),
 });
 
@@ -52,9 +62,13 @@ export default function useFilmWorkSync({ work, onChange, draft, renaming, onTex
     return replaced.current?.draftId === draftId && replaced.current.text === text;
   };
   const queue = useRef(new Map());
+  // What to call when the next read fails, for the refused saves that asked for it.
+  const refused = useRef([]);
   const inFlight = useRef(false);
-  // Counts this page's own slot saves landing, which outrank any read that began before them.
-  const slotWrites = useRef(0);
+  // Counts this page's own saves landing, which outrank any read that began before them.
+  const ownWrites = useRef(0);
+  // The saves this page sent, by `${part}:${draftId}`, each with whether an event of it was skipped since.
+  const ownSaves = useRef(new Map());
   const busyRef = useRef(false);
   const latest = useRef({});
   latest.current = { work, onChange, draft, renaming, onTextApplied, onDiscardText };
@@ -100,14 +114,33 @@ export default function useFilmWorkSync({ work, onChange, draft, renaming, onTex
     if (inFlight.current || writing() || !queue.current.size) return;
     const requests = [...queue.current.values()];
     queue.current.clear();
+    const refusals = refused.current.splice(0);
+    const putBack = () => requests.forEach((item) => {
+      const key = `${item.part}:${item.draftId}`;
+      if (!queue.current.has(key)) queue.current.set(key, item);
+    });
     inFlight.current = true;
-    const startWrites = slotWrites.current;
-    const fresh = await getWritersRoomWork(latest.current.work.id, { silent: true }).catch(() => null);
+    const startWrites = ownWrites.current;
+    const { id, activeDraftVersionId: slotsFor } = latest.current.work;
+    const fresh = await getWritersRoomWork(id, { silent: true, slotsFor }).catch(() => null);
     inFlight.current = false;
-    // A failed read is covered by the next event, reconnect or tab show.
-    if (!mounted.current || !fresh) return;
-    if (slotWrites.current !== startWrites || writing()) {
-      requests.forEach((item) => queue.current.set(`${item.part}:${item.draftId}`, item));
+    if (!mounted.current) return;
+    if (!fresh) {
+      // Only what was asked for during this read is tried now. The rest waits for the flush after this page's next save, whose
+      // own event is skipped, or for the next event, reconnect or tab show.
+      const asked = queue.current.size > 0;
+      putBack();
+      if (asked) {
+        refused.current.push(...refusals);
+        flush();
+      } else {
+        refusals.forEach((onUnread) => onUnread());
+      }
+      return;
+    }
+    if (ownWrites.current !== startWrites || writing()) {
+      putBack();
+      refused.current.push(...refusals);
       // While a write runs, the caller's busy effect flushes once it settles.
       if (!writing()) flush();
       return;
@@ -146,16 +179,51 @@ export default function useFilmWorkSync({ work, onChange, draft, renaming, onTex
       noteSkipped(payload);
       return;
     }
-    if (payload?.workId === latest.current.work.id && PARTS.has(payload.part)) request(payload.part, payload.draftId ?? null);
+    if (payload?.workId !== latest.current.work.id || !PARTS.has(payload.part)) return;
+    const key = `${payload.part}:${payload.draftId}`;
+    // A page that this tab opened while a save of its last page was on the way did not send that save, so it reads.
+    if (payload.origin && payload.origin === socket.id && ownSaves.current.has(key)) {
+      ownSaves.current.set(key, true);
+      return;
+    }
+    request(payload.part, payload.draftId ?? null);
   }, { reconcile: () => request('all') });
 
+  /**
+   * Sends a save of this page: `send(options)` gets the request options that name this tab. The caller shows the reply.
+   * A Retry message outlives its page. Its save names no tab, so that the page open by then reads it.
+   */
+  const ownSave = useCallback((part, draftId, send) => {
+    const key = `${part}:${draftId}`;
+    ownSaves.current.set(key, false);
+    return send(mounted.current ? ownWrite() : { silent: true }).catch((err) => {
+      // The server can have stored it although the answer was lost. The page then needs the event, skipped or still to come.
+      const missed = ownSaves.current.get(key);
+      ownSaves.current.delete(key);
+      if (missed) request(part, draftId);
+      throw err;
+    });
+  }, [mounted, request]);
+
   const trackWrite = useCallback((updater) => {
-    slotWrites.current += 1;
+    ownWrites.current += 1;
     latest.current.onChange(updater);
   }, []);
 
-  // The active draft's slot after a refused save: adopt the revision that won, so the next edit saves.
-  const syncSlot = useCallback((slot) => request(slot, latest.current.work.activeDraftVersionId), [request]);
+  /** Shows the work that a save of the script, or a switch of the version, returned. */
+  const adopt = useCallback((updated) => trackWrite((previous) => {
+    const shown = previous.drafts?.find((item) => item.id === updated.activeDraftVersionId);
+    if (!shown || shown.id !== previous.activeDraftVersionId) return updated;
+    // The slots of the version on screen save beside the script, so this reply can hold older ones than the page shows.
+    return { ...updated, drafts: updated.drafts.map((item) => (item.id === shown.id ? { ...item, ...slotsOf(shown) } : item)) };
+  }), [trackWrite]);
+
+  // The active draft's slot after a refused save: adopt the revision that won, so the next edit saves. `onUnread` runs when
+  // that revision could not be read.
+  const syncSlot = useCallback((slot, onUnread) => {
+    if (onUnread) refused.current.push(onUnread);
+    request(slot, latest.current.work.activeDraftVersionId);
+  }, [request]);
 
   const reload = async () => {
     const fresh = await getWritersRoomWork(latest.current.work.id, { silent: true }).catch((err) => {
@@ -187,5 +255,5 @@ export default function useFilmWorkSync({ work, onChange, draft, renaming, onTex
     latest.current.draft.discardAndExit();
   };
 
-  return { elsewhere, busyRef, flush, request, trackWrite, syncSlot, reload, discard, discarding, keepEditing: () => showElsewhere(false), markElsewhere: () => setElsewhere(true) };
+  return { elsewhere, busyRef, flush, request, ownSave, trackWrite, adopt, syncSlot, reload, discard, discarding, keepEditing: () => showElsewhere(false), markElsewhere: () => setElsewhere(true) };
 }

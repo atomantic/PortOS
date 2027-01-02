@@ -3,7 +3,7 @@
 // be lost on the way. These follow each choice against a stand-in for the server's versions, which refuses a stale base.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
-import { allDraftsLink, draft, editFullText, editShot, fullScreenplay, keepEditing, openFilm, pushWorkChanged, saveScript, saveScriptButton, settleFilm, slotsSaved } from '../test/filmPageMocks.jsx';
+import { allDraftsLink, answerSlotsFor, draft, editFullText, editShot, fullScreenplay, keepEditing, openFilm, pushWorkChanged, saveScript, saveScriptButton, settleFilm, slotsSaved } from '../test/filmPageMocks.jsx';
 import { getWritersRoomWork, saveWritersRoomDraft, snapshotWritersRoomDraft } from '../services/apiWritersRoom.js';
 import { buildFilmFollowShots, saveWritersRoomFinishing, saveWritersRoomPreviz, saveWritersRoomSoundtrack } from '../services/apiFilm.js';
 import { filmScript, splitFilmShot, stableFilmShotIds } from '../lib/filmScript.js';
@@ -61,7 +61,7 @@ function serve({ shots = SHOTS, previz, tracks } = {}) {
     id: 'one', label: 'Draft 1', body: SCRIPT, contentHash: 'h0', finishing: { revision: 'f0', filmLook: null, shots: structuredClone(shots) },
     ...(previz ? { previz } : {}), ...(tracks ? { soundtrack: { revision: 's0', tracks } } : {}),
   }] };
-  getWritersRoomWork.mockImplementation(async () => work());
+  getWritersRoomWork.mockImplementation(async (_id, { slotsFor } = {}) => answerSlotsFor(work(), slotsFor));
   saveWritersRoomDraft.mockImplementation(async (_id, body, options) => {
     requests.push('script');
     checkBase(options);

@@ -6,9 +6,9 @@ import { EventEmitter } from 'node:events';
 //   'scene-image'      → { workId, analysisId, sceneId, image }
 //   'film-development' → { workId, artifactId }  (a Film Development library changed)
 //   'film-title'       → { workId, runs }  (the designed titles in progress, services/writersRoom/filmTitle/designs.js)
-//   'work-changed'     → { workId, draftId, part }  (a work's saved state changed; part is
-//                        body | soundtrack | finishing | previz | meta | spend | analysis | ingredients,
-//                        or all for the text and its settings together)
+//   'work-changed'     → { workId, draftId, part, origin? }  (a work's saved state changed; part is
+//                        body | soundtrack | finishing | previz | meta | spend | analysis | ingredients, or all for the
+//                        text and its settings together; origin is the socket id of the tab whose own save this was)
 //
 // emitted by `writersRoomSceneImageHook` once an async (local/Codex) storyboard
 // render has been durably filed onto the analysis snapshot. socket.js bridges

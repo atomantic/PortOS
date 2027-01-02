@@ -34,10 +34,13 @@ export async function loadManifest(workId) {
 // `announce: false` opts the hot-path live-mode usage-counter writes out of a
 // push (they fire once per suggest call) — the bumped counter rides the next
 // structural push, exactly as Creative Director's recordRun does NOT emit.
-export async function saveManifest(workId, manifest, { announce = true } = {}) {
+//
+// `ownEvent: true` says that the caller names what it changed with `announceWorkChanged` right after this. Peers
+// still get the push, but open pages get only that event, not a second one that says everything changed.
+export async function saveManifest(workId, manifest, { announce = true, ownEvent = false } = {}) {
   await ensureDir(`${wrWorkDir(workId)}/drafts`);
   await store().writeWork(manifest);
-  if (announce && !isTimelineImportWorkId(workId)) emitRecordUpdated(WRITERS_ROOM_WORK_KIND, workId);
+  if (announce && !isTimelineImportWorkId(workId)) emitRecordUpdated(WRITERS_ROOM_WORK_KIND, workId, ownEvent ? { meta: { ownEvent } } : undefined);
 }
 
 export async function getWork(id) {
@@ -86,15 +89,34 @@ export async function getWorkWithBody(id) {
 }
 
 /**
+ * `work` with the Film settings (soundtrack, finishing, previz and audioCue) of version `slotsFor` and of the active one
+ * only. Every other version gets `slotsOmitted: true` in their place, so that settings which were not sent never read as
+ * settings which do not exist. Without `slotsFor` the work stays complete.
+ */
+function sendSlotsFor(work, slotsFor) {
+  if (!slotsFor || !work.drafts) return work;
+  return {
+    ...work,
+    drafts: work.drafts.map((draft) => {
+      // The reply can open the active version, which another tab may just have changed.
+      if (draft.id === slotsFor || draft.id === work.activeDraftVersionId) return draft;
+      const { soundtrack: _soundtrack, finishing: _finishing, previz: _previz, audioCue: _audioCue, ...version } = draft;
+      return { ...version, slotsOmitted: true };
+    }),
+  };
+}
+
+/**
  * A work as an editor opens it. The active draft's `contentHash` always describes the text sent with
  * it. While that text is pending it is not the row's hash, so a save based on the old text is still
- * refused after the new text arrives.
+ * refused after the new text arrives. `slotsFor` leaves out the Film settings of other versions (`sendSlotsFor`).
  */
-export async function getWorkForEditor(id) {
+export async function getWorkForEditor(id, { slotsFor } = {}) {
   const { manifest, body, textPending } = await getWorkWithBody(id);
-  if (!textPending) return { ...manifest, activeDraftBody: body };
-  const drafts = manifest.drafts.map((d) => (d.id === manifest.activeDraftVersionId ? { ...d, contentHash: contentHash(body) } : d));
-  return { ...manifest, drafts, activeDraftBody: body, activeDraftTextPending: true };
+  const work = sendSlotsFor({ ...manifest, activeDraftBody: body }, slotsFor);
+  if (!textPending) return work;
+  const drafts = work.drafts.map((d) => (d.id === manifest.activeDraftVersionId ? { ...d, contentHash: contentHash(body) } : d));
+  return { ...work, drafts, activeDraftTextPending: true };
 }
 
 export const ERR_DRAFT_TEXT_PENDING = 'DRAFT_TEXT_PENDING';
@@ -106,6 +128,10 @@ export const draftTextPending = (next = 'Try again when it is here, or save the 
 // Tell open pages a work changed after its manifest is durable. `part` says which
 // view of the work moved: body | soundtrack | finishing | previz | meta | ingredients,
 // or all for a draft's text together with its settings.
-export function announceWorkChanged(workId, draftId, part) {
-  writersRoomEvents.emit('work-changed', { workId, draftId: draftId ?? null, part });
+//
+// `origin` names the tab whose own save this was: its page shows the reply, so it skips the event. Only the route of
+// that save passes it. Never read it from the async context (`currentWriteOrigin`) here: work that a request started,
+// such as a render filed later, still runs in that context, and the tab has not seen its result.
+export function announceWorkChanged(workId, draftId, part, origin) {
+  writersRoomEvents.emit('work-changed', { workId, draftId: draftId ?? null, part, ...(origin ? { origin } : {}) });
 }

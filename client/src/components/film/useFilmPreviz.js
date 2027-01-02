@@ -5,7 +5,7 @@ import useDraftSlotSave from './useDraftSlotSave.js';
 import { saveWritersRoomPreviz } from '../../services/apiFilm';
 import { EMPTY_FILM_PREVIZ as EMPTY } from '../../../../server/lib/film/filmPreviz.js';
 
-export default function useFilmPreviz({ work, onChange, onConflict }) {
+export default function useFilmPreviz({ work, onChange, ownSave, onConflict }) {
   const draftId = work.activeDraftVersionId;
   const draft = work.drafts?.find((item) => item.id === draftId);
   const stored = draft?.previz;
@@ -13,9 +13,9 @@ export default function useFilmPreviz({ work, onChange, onConflict }) {
   const contentHash = useRef(null);
   contentHash.current = draft?.contentHash ?? null;
   const { pending, inFlight, commit: commitSlot, whenStored, retry, error } = useDraftSlotSave({
-    work, draftId, slot: 'previz', baseRevision: stored?.revision, label: 'Blocking', onChange, onConflict,
-    save: ({ draftId: id, body, meta, baseRevision }) => saveWritersRoomPreviz(
-      work.id, id, { previz: body, baseRevision, baseContentHash: meta.baseContentHash }, { silent: true },
+    work, draftId, slot: 'previz', baseRevision: stored?.revision, label: 'Blocking', onChange, ownSave, onConflict,
+    save: ({ draftId: id, body, meta, baseRevision, options }) => saveWritersRoomPreviz(
+      work.id, id, { previz: body, baseRevision, baseContentHash: meta.baseContentHash }, options,
     ),
   });
 

@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import useDraftSlotSave from './useDraftSlotSave.js';
+import { getWritersRoomWork } from '../../services/apiWritersRoom';
 
+vi.mock('../../services/apiWritersRoom', () => ({ getWritersRoomWork: vi.fn(async () => null) }));
 vi.mock('../ui/Toast', () => ({ default: Object.assign(vi.fn(), { error: vi.fn(() => 'toast-id'), dismiss: vi.fn() }) }));
 
 const work = { id: 'example', drafts: [{ id: 'one', finishing: { revision: 1 } }] };
@@ -93,6 +95,28 @@ describe('useDraftSlotSave', () => {
     await act(async () => { finish({ revision: 2 }); });
     expect(save.mock.calls.slice(2).map(([{ draftId, body }]) => [draftId, body])).toEqual([['two', { b: 2 }], ['one', { a: 1 }]]);
     expect(await result.current.whenStored()).toBe('saved');
+  });
+
+  it.each([
+    ['is not on the page', { id: 'one', slotsOmitted: true }],
+    ['is an old one on the page', { id: 'one', finishing: { revision: 1, shots: {} } }],
+  ])('retries an edit of another draft on its newest stored slot, which %s (#28455)', async (_what, known) => {
+    const shots = (entries) => ({ filmLook: null, shots: entries });
+    const save = vi.fn().mockRejectedValueOnce(new Error('boom')).mockResolvedValue({ revision: 3 });
+    const opened = { id: 'example', drafts: [{ id: 'one', finishing: { revision: 1, ...shots({}) } }, { id: 'two' }] };
+    const { result, rerender } = renderHook((props) => useDraftSlotSave({
+      ...props, slot: 'finishing', baseRevision: 1, save, onChange: vi.fn(), label: 'Finishing',
+    }), { initialProps: { work: opened, draftId: 'one' } });
+    await act(async () => result.current.commit((body) => ({ ...body, shots: { pier: { mirror: true } } }), { base: shots({}) }));
+    rerender({ work: { id: 'example', drafts: [known, { id: 'two' }] }, draftId: 'two' });
+    const elsewhere = { revision: 2, ...shots({ cabin: { mirror: true } }) };
+    getWritersRoomWork.mockResolvedValueOnce({ id: 'example', drafts: [{ id: 'one', finishing: elsewhere }, { id: 'two', slotsOmitted: true }] });
+    await act(async () => result.current.retry());
+    expect(getWritersRoomWork).toHaveBeenLastCalledWith('example', { silent: true, slotsFor: 'one' });
+    expect(save).toHaveBeenLastCalledWith(expect.objectContaining({
+      draftId: 'one', baseRevision: 2, body: expect.objectContaining({ shots: { pier: { mirror: true }, cabin: { mirror: true } } }),
+    }));
+    expect(result.current).toMatchObject({ pending: null, error: null });
   });
 
   it('makes a waiting edit of another draft on what was changed there meanwhile', async () => {

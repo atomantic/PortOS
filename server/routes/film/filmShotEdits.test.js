@@ -23,15 +23,21 @@ vi.mock('../../services/mediaJobQueue/index.js', () => ({ listJobs: () => jobs.l
 // A track that follows the shots would build its sound file with ffmpeg after each save.
 vi.mock('../../services/writersRoom/film/followShotsBuild.js', () => ({ rebuildFollowShots: async () => {}, readFollowPieces: async (_id, _draft, tracks) => tracks }));
 vi.mock('../../services/pipeline/musicLibrary.js', async (importOriginal) => ({ ...await importOriginal(), statMusicTrack: async () => ({ size: 1 }) }));
+const emitToOperators = vi.hoisted(() => vi.fn());
+vi.mock('../../services/socketIo.js', async (importOriginal) => ({ ...(await importOriginal()), emitToOperators }));
 
 const { default: router } = await import('../writersRoom.js');
-const { writersRoomEvents } = await import('../../services/writersRoomEvents.js');
+const { setupDomainBridges } = await import('../../services/socket/domainBridges.js');
+const { setupSimpleBridges } = await import('../../services/socket/simpleBridges.js');
 const { writersRoomStore } = await import('../../services/writersRoom/store.js');
 const { getWork, saveManifest } = await import('../../services/writersRoom/workManifest.js');
 const app = express();
 app.use(express.json());
 app.use('/api/writers-room', router);
 app.use(errorMiddleware);
+// What open pages receive, which also shows an event that a record save sends by itself.
+setupDomainBridges({ broadcast: vi.fn() }, { invalidateMindVisibility: vi.fn() });
+setupSimpleBridges();
 afterAll(cleanupTempDataRoots);
 
 const SCRIPT = `Title: Example
@@ -133,14 +139,11 @@ describe('Film shot edits', () => {
     const cue = { id: 'gull', role: 'effects', filename: 'gull.wav', label: 'Gull', offsetSec: 1, gain: 1, muted: false, anchorShotId: 'cabin', anchorAtSec: 4 };
     const { read, edit } = await film({ shots: { pier: { glitches: [{ atSec: 3, style: 'film-burn' }] } }, tracks: [followed([piece]), cue], previz: { cast: [], shots: { pier: blocked } } });
     const write = vi.spyOn(writersRoomStore(), 'writeWork');
-    const events = [];
-    const listen = (event) => events.push(event);
-    writersRoomEvents.on('work-changed', listen);
+    emitToOperators.mockClear();
     const res = await edit([
       { op: 'split', shotId: 'pier', atSec: 1 },
       { op: 'move-cut', shotId: 'cabin', edge: 'start', atSec: 3 },
     ]);
-    writersRoomEvents.off('work-changed', listen);
     expect(res.status, JSON.stringify(res.body)).toBe(200);
     const saved = await read();
     expect(filmScript(saved.body).scenes.map(({ sceneId, startSec }) => [sceneId, startSec])).toEqual([['pier', 0], ['pier-2', 1], ['cabin', 3], ['sea', 10]]);
@@ -154,6 +157,7 @@ describe('Film shot edits', () => {
     expect(saved.previz.shots.pier.camera.at(-1).position).toEqual([1, 2, 9]);
     expect(saved.previz.shots['pier-2'].camera.at(0).position).toEqual([1, 2, 9]);
     expect(write).toHaveBeenCalledTimes(1);
+    const events = emitToOperators.mock.calls.filter(([channel]) => channel === 'writers-room:work-changed').map(([, event]) => event);
     expect(events).toEqual([{ workId: expect.any(String), draftId: saved.id, part: 'all' }]);
   });
 
