@@ -374,6 +374,14 @@ describe('sanitizeJob origin for Film and Cast & Sets (#24706)', () => {
     expect(projected.origin).toEqual({ app: 'music-video', projectId: 'p1', castKey: 'lead' });
   });
 
+  it('projects storyboard panel and mood board note tags as id-only origins', () => {
+    const origin = (params) => sanitizeJob({ kind: 'image', params: { prompt: 'secret words', ...params } }).origin;
+    expect(origin({ storyboardPanelRender: { storyboardId: 'sb-1', panelId: 'panel-1', nodeId: 'n', runId: 'r' } }))
+      .toEqual({ app: 'storyboard', storyboardId: 'sb-1', panelId: 'panel-1' });
+    expect(origin({ moodBoardRender: { boardId: 'mb-1', itemId: 'note-1' } }))
+      .toEqual({ app: 'mood-board', boardId: 'mb-1', itemId: 'note-1' });
+  });
+
   it('omits a film origin without a work or shot id', () => {
     expect(sanitizeJob({ kind: 'image', params: { filmShot: { workId: 'w1' } } })).not.toHaveProperty('origin');
   });

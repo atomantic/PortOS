@@ -32,6 +32,24 @@ const ORIGIN_APPS = [
       return workId && shotId ? { workId, shotId } : null;
     },
   },
+  {
+    app: 'storyboard',
+    tagKey: 'storyboardPanelRender',
+    build: (tag) => {
+      const storyboardId = bounded(tag.storyboardId);
+      const panelId = bounded(tag.panelId);
+      return storyboardId && panelId ? { storyboardId, panelId } : null;
+    },
+  },
+  {
+    app: 'mood-board',
+    tagKey: 'moodBoardRender',
+    build: (tag) => {
+      const boardId = bounded(tag.boardId);
+      const itemId = bounded(tag.itemId);
+      return boardId && itemId ? { boardId, itemId } : null;
+    },
+  },
 ];
 
 export function jobOrigin(job) {
