@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { changeFrameAspect, DEFAULT_FRAME, FRAME_ASPECTS, filmSourceAspect, framingAt, frameSize, generationFrame, isDefaultFrame, isMovingCrop, joinFraming, normalizeFrame, shotCrop, splitFraming } from './filmFrame.js';
+import { changeFrameAspect, DEFAULT_FRAME, FRAME_ASPECTS, filmSourceAspect, framingAt, frameSize, generationFrame, isDefaultFrame, isMovingCrop, joinFraming, normalizeFrame, rolledFramings, shotCrop, splitFraming } from './filmFrame.js';
 import { writersRoomFinishingSchema } from '../writersRoomValidation.js';
 
 describe('film frame', () => {
@@ -113,6 +113,31 @@ describe('a moving crop', () => {
     expectSame(at(first, 1), at(second, 0));
     const fixed = { fit: 'crop', x: 10, y: 10, zoom: 2 };
     expect(splitFraming(fixed, 0.5)).toEqual([fixed, fixed]);
+  });
+
+  it('keeps the halves of a split move one move when the cut between them moves, and leaves all others', () => {
+    const halves = (share) => { const [a, b] = splitFraming(push, share); return { a: { framing: a, mirror: true }, b: { framing: b } }; };
+    const cut = (firstSec, secondSec) => [{ shotId: 'b', lengthSec: secondSec, previous: { shotId: 'a', lengthSec: firstSec } }];
+    const rolled = rolledFramings(halves(0.5), cut(2, 6));
+    for (const share of [0, 0.4, 1]) {
+      expectSame(at(rolled.a.framing, share), at(push, 0.25 * share));
+      expectSame(at(rolled.b.framing, share), at(push, 0.25 + 0.75 * share));
+    }
+    expect(rolled.a.mirror).toBe(true);
+    // Of three parts, the cut moves between its own two.
+    const [first, rest] = splitFraming(push, 0.5);
+    const [second, third] = splitFraming(rest, 0.5);
+    const three = rolledFramings({ a: { framing: first }, b: { framing: second }, c: { framing: third } }, cut(3, 3));
+    expectSame(at(three.a.framing, 1), at(push, 0.375));
+    expectSame(at(three.b.framing, 1), at(push, 0.75));
+    expect(three.c.framing).toBe(third);
+
+    const on = { fit: 'crop', ...push.to, to: { x: 0, y: 80, zoom: 2 } };
+    const { a, b } = halves(0.5);
+    for (const shots of [
+      { a: { framing: push }, b: { framing: on } }, { a, b: { framing: { ...b.framing, x: 0 } } }, { a, b: { framing: { ...on, ...b.framing, part: undefined } } },
+      { a, b: { framing: { ...b.framing, part: { from: 0.7, to: 1 } } } }, { a }, { b }, {},
+    ]) expect(rolledFramings(shots, cut(2, 6))).toBe(shots);
   });
 
   it('joins what a split made, and two moves that go on in one direction, and no others', () => {

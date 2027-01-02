@@ -150,6 +150,18 @@ export function joinFraming(first, second) {
   return turnsBack ? null : whole;
 }
 
+/**
+ * `shots` after `cuts` moved: the two halves of one split move stay that move, split at the new cut. Every other move runs over
+ * its own shot, whatever its length. A cut is `{ shotId, lengthSec, previous: { shotId, lengthSec } }`, with the new lengths.
+ */
+export const rolledFramings = (shots, cuts) => cuts.reduce((next, { shotId, lengthSec, previous }) => {
+  const [first, second] = [next[previous.shotId], next[shotId]];
+  const whole = first?.framing?.part && second?.framing?.part ? joinFraming(first.framing, second.framing) : null;
+  if (!whole?.part) return next;
+  const [before, after] = splitFraming(whole, previous.lengthSec / (previous.lengthSec + lengthSec));
+  return { ...next, [previous.shotId]: { ...first, framing: before }, [shotId]: { ...second, framing: after } };
+}, shots);
+
 /** Percentages position the visible window after mirroring. Fitting a shot overrides a project crop. */
 export function shotCrop(frame, shot) {
   const framing = shot?.framing;

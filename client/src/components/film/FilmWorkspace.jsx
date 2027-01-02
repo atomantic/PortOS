@@ -758,8 +758,9 @@ export default function FilmWorkspace({
     if (!finishing.available) return undefined;
     const { scenes } = filmScript(to);
     const side = (shotId) => {
-      const take = filmDefaultTake(scenes.find((item) => item.sceneId === shotId));
-      return { shotId, video: Boolean(take?.video), takeSec: takeSeconds?.get(take?.filename) };
+      const scene = scenes.find((item) => item.sceneId === shotId);
+      const take = filmDefaultTake(scene);
+      return { shotId, lengthSec: scene.endSec - scene.startSec, video: Boolean(take?.video), takeSec: takeSeconds?.get(take?.filename) };
     };
     const cuts = movedCuts(filmScript(from).scenes, scenes).map(({ shotId, delta, previousId }) => ({ ...side(shotId), delta, previous: side(previousId) }));
     // The end of the film has no shot after it.

@@ -215,7 +215,8 @@ column sets where the window is at the end of the shot, and the picture above
 shows that end while you change it. The move starts and stops softly and takes
 the whole shot, at any clip speed. **Swap start and end** turns it round.
 **Play** shows the move of a still. If you change the length of the shot, the
-move takes the new length. A split keeps each half moving as it did.
+move takes the new length. A split keeps each half moving as it did, and so
+does moving the cut between the two halves.
 
 For a phone cut, make a new version and choose **9:16**. A 1080p wide
 project switches to 1080×1920. Older portrait cuts keep their saved height.

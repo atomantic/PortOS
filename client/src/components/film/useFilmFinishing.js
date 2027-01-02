@@ -9,7 +9,7 @@ import { isFilmLookNeutral, normalizeFilmLook } from '../../lib/filmLook.js';
 import { mergeShotEffects, splitShotEffects } from '../../../../server/lib/film/shotText.js';
 import { applyShotPatch, pruneShotFinishing } from '../../../../server/lib/film/shotFinishing.js';
 import { rolledEndPatch, rolledStartPatch } from '../../../../server/lib/film/retime/rolledCutPatch.js';
-import { isDefaultFrame, joinFraming, normalizeFrame, splitFraming } from '../../../../server/lib/film/filmFrame.js';
+import { isDefaultFrame, joinFraming, normalizeFrame, rolledFramings, splitFraming } from '../../../../server/lib/film/filmFrame.js';
 import { clipSpeedRate } from '../../../../server/lib/musicVideo/musicVideoLayers.js';
 import { saveWritersRoomFinishing } from '../../services/apiFilm';
 
@@ -204,9 +204,9 @@ export default function useFilmFinishing({ work, onChange, onConflict, onRecord,
     })
   ), [commit]);
 
-  // Each of `cuts` moves and both pictures stay where they are in film time. A cut is `{ shotId, delta, video, takeSec, previous }`:
-  // shot `shotId` starts `delta` seconds later and plays a clip of `takeSec` seconds if `video`, and `previous` is the same for
-  // the shot before it. Returns the changed fields, for the undo entry of the script edit, and what could not be kept.
+  // Each of `cuts` moves and both pictures stay where they are in film time. A cut is `{ shotId, delta, lengthSec, video, takeSec, previous }`:
+  // shot `shotId` starts `delta` seconds later, now lasts `lengthSec` and plays a clip of `takeSec` seconds if `video`, and
+  // `previous` is the same for the shot before it. Returns the changed fields, for the undo entry of the script edit, and what could not be kept.
   const rollCuts = useCallback((cuts) => {
     let lost = [];
     let changes = {};
@@ -216,7 +216,7 @@ export default function useFilmFinishing({ work, onChange, onConflict, onRecord,
         { shotId: previous.shotId, ...rolledEndPatch(current[previous.shotId], later.delta, previous) },
       ]);
       lost = sides.flatMap((side) => side.lost.map((kind) => ({ shotId: side.shotId, kind })));
-      const shots = sides.reduce((next, side) => applyShotPatch(next, side.shotId, side.patch), current);
+      const shots = rolledFramings(sides.reduce((next, side) => applyShotPatch(next, side.shotId, side.patch), current), cuts);
       changes = shotChanges(current, shots, cuts);
       return shots;
     });
