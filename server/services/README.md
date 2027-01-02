@@ -31,10 +31,13 @@ A domain with five or more cohesive modules lives in its own named subdirectory 
 | `musicVideo/`, `videoGen/`, `imageGen/`, `audioGen/` | Media generation and music-video render pipelines. |
 | `videoTimeline/` | Film's cut editor: projects, placements, suggested edits, music fit and export. |
 | `exportReview/` | Director-invoked review of one rendered Film cut or Music Video final against its required actions, cues, holds and joins. |
-| [`film/`](film/README.md) | Blender and code film rendering engine, including the generator take-filing hook. |
+| [`film/`](film/README.md) | Blender and code film rendering engine. |
 | [`writersRoom/`](writersRoom/README.md) | Writers Room work and draft services, including the script-driven Film suite in `film*.js`. |
 | `pipeline/`, `storyboards/`, `creativeDirector/`, `fableLoom/` | Story and creative production workflows. |
-| `catalog/`, `catalogDB/`, `catalogIdentity/`, `universeBuilder/` | Creative catalog, ingredients and universe records. |
+| `catalog/` | Creative catalog workflows: ingest, sheets, looks and media. |
+| `catalogDB/` | Catalog PostgreSQL reads and writes behind the `catalog/catalogDB.js` re-export. |
+| `catalogIdentity/` | Links and merges catalog identities between machines. |
+| `universeBuilder/` | Universe records. |
 | `voice/` | Voice pipeline (STT/TTS, tools, config). |
 | `provider/`, `backup/`, `sharing/`, `identity/`, `worktree/`, `branchReconcile/` | Provider execution, backups, sharing, identity, worktree and branch maintenance. |
 | `browser/` | PortOS Browser CDP client base layer, pinned (SSRF-checked) navigation and downloads directory operations, re-exported from `browserService.js`, and the live tab view. |

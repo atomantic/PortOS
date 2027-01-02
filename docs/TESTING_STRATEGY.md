@@ -35,7 +35,7 @@ Accordingly, PortOS optimizes for:
 4. **Separate correctness/security guards from stylistic ratchets.**
    - Keep security, host-control, API-route, import-purity, and data-safety guards on PRs (`server/test/guards/runtime`, security/boundary checks in `modules` and `repo`).
    - A guard that `main` enforces runs on the PRs that can break it, so the author fixes it before it turns `main` red. The client a11y and UI guards take 15 s. In their first eight hours off the PR gate they turned `main` red three times, and one of those failed four other pull requests.
-   - Do **not** block PRs on organizational ratchets (such as `flatDirectorySprawl`) or on ephemeral CI `test temp leak guard` exits in throwaway containers; enforce those on `schedule` or via `npm run audit:health`.
+   - Do **not** block PRs on organizational ratchets or on ephemeral CI `test temp leak guard` exits in throwaway containers; enforce those on `schedule` or via `npm run audit:health`.
 5. **No re-escalation of ordinary feature PRs or client-only edits to full-repo CI.**
    - No application source runs every test, however many files import it. That includes `client/src/App.jsx`, `server/index.js` and `server/lib/schemaVersions.js`.
    - An unknown, deleted or widely imported file, a wide change and a CI script do not widen it either: they run the tests nearest to them. A file without imports (Python, a shell script, a hook, a template) runs the tests that name it.

@@ -205,7 +205,7 @@ export const generateSchema = z.object({
       songAudio: z.boolean().optional(),
     }).optional(),
   }).optional(),
-  // Film shot this render is for: filmTakeHook appends it as a TAKE note (#24562).
+  // Film shot this render is for: writersRoom/film/takeHook.js appends it as a TAKE note (#24562).
   filmShot: filmShotTagFieldSchema,
   // File the render into this music video's media collection even when no shot
   // keeps it (sheets, tests, alternates) via musicVideoCollectionHook.
