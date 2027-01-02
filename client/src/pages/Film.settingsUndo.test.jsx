@@ -310,6 +310,52 @@ describe('Film undo of shot settings (#28323)', () => {
     expect(pier()).toEqual({ mirror: true, transitionIn: 'fade' });
   });
 
+  describe('when another page changed a setting after a failed save (#28580)', () => {
+    const retry = async () => {
+      fireEvent.click(within(errorAlert(shotEditor())).getByRole('button', { name: /Retry/ }));
+      await settled();
+    };
+    const nextChange = () => edit({ transitionOut: 'fade' });
+    const messages = () => toast.error.mock.calls.map(([message]) => message).filter((message) => typeof message === 'string');
+    const fail = async (patch) => {
+      await openShot({ cabin: { clipVolume: 0.5 } });
+      openShotEditor();
+      saveWritersRoomFinishing.mockRejectedValueOnce(new Error('Disk full'));
+      await act(async () => { timeline.props.onEditShot('pier', patch); });
+      await waitFor(() => expect(errorAlert(shotEditor())).toHaveTextContent('Disk full'));
+    };
+    const arrive = async (shots) => {
+      changeElsewhere({ shots });
+      await pushWorkChanged({ draftId: 'one', part: 'finishing' });
+      await settleFilm();
+    };
+
+    it.each([
+      ['Retry', retry, { speedFps: 12 }],
+      ['another change', nextChange, { speedFps: 12, transitionOut: 'fade' }],
+      ['Undo', undo, undefined],
+    ])('keeps the look of another shot through %s, and shows it before that', async (_name, step, mine) => {
+      await fail({ speedFps: 12 });
+      const cabin = { clipVolume: 0.5, filmLook: look({ grain: 0.4 }) };
+      await arrive({ cabin });
+      expect(timeline.props.project.scenes.find(({ sceneId }) => sceneId === 'cabin')).toMatchObject(cabin);
+      await step();
+      expect(stored.finishing.shots).toEqual({ cabin, ...(mine && { pier: mine }) });
+      expect(messages()).toEqual([]);
+    });
+
+    it.each([['Retry', retry], ['another change', nextChange]])('says so on %s when the other page changed the same setting, and loads its value', async (_name, step) => {
+      await fail({ speedFps: 12 });
+      const theirs = { cabin: { clipVolume: 0.5 }, pier: { speedFps: 20 } };
+      await arrive(theirs);
+      await step();
+      expect(stored.finishing.shots).toEqual(theirs);
+      expect(messages()).toEqual(['Finishing changed elsewhere. The latest version is loaded; make your change again.']);
+      expect(shotEditor().getByTestId('clip-speed-readout')).toHaveTextContent('44 fps');
+      expect(shotEditor().queryByRole('alert')).toBeNull();
+    });
+  });
+
   it('forgets the settings changes when a save is refused because another page changed them', async () => {
     await openShot();
     await edit({ mirror: true });
