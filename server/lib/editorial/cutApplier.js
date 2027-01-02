@@ -31,7 +31,7 @@ export const MIN_ANCHOR_CHARS = 25;
  * when quoting (collapsed indentation, added line breaks), so exact match fails
  * even when the quote clearly targets a real span.
  */
-export function buildWhitespaceTolerantRegex(quote) {
+function buildWhitespaceTolerantRegex(quote) {
   const escaped = escapeRegExp(quote);
   return new RegExp(escaped.replace(/\s+/g, '\\s+'), 'g');
 }
