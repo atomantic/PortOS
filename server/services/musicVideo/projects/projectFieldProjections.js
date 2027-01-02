@@ -16,9 +16,11 @@ import { TAKE_SLOT } from '../../../lib/musicVideo/musicVideoLayers.js';
 const jsonArray = (value) => `CASE WHEN jsonb_typeof(${value}) = 'array' THEN ${value} ELSE '[]'::jsonb END`;
 const slotCases = Object.entries(TAKE_SLOT).map(([kind, field]) => `WHEN '${kind}' THEN s."${field}"`).join(' ');
 
+// PostgreSQL stores a large record compressed and opens all of it again for each `data->` path, so a
+// projection that reads more than one field takes them through one `jsonb_to_record(data)` (alias `p`).
+// Columns stay `jsonb` so an absent field and a JSON null both answer JSON null.
 export const PROJECTIONS = {
   // What the director marked, picked, noted and heard back about, for the taste evidence list and the take counts behind house rules.
-  // `jsonb_to_record` opens the record once; one `data->` path per field opens it once each (8x slower here).
   tasteChoices: {
     sql: `(SELECT jsonb_build_object('id', id, 'name', name, 'status', p.status, 'completion', p.completion,
       'renderHistoryId', p."renderHistoryId", 'concept', jsonb_build_object('prompt', p.concept->'prompt', 'style', p.concept->'style'),
@@ -41,11 +43,12 @@ export const PROJECTIONS = {
   },
   // The names and files of each project's audio layers, for the shared music library's names.
   audioLayerNames: {
-    sql: `jsonb_build_object('id', id, 'layers', COALESCE((
+    sql: `(SELECT jsonb_build_object('id', id, 'layers', COALESCE((
       SELECT jsonb_agg(jsonb_build_object('filename', layer->'filename', 'label', layer->'label', 'durationSec', layer->'durationSec',
         'originalFilename', layer->'originalFilename', 'originalDurationSec', layer->'originalDurationSec') ORDER BY n)
-      FROM jsonb_array_elements(${jsonArray("data#>'{audioLayers}'")}) WITH ORDINALITY AS l(layer, n)
-    ), '[]'::jsonb))`,
+      FROM jsonb_array_elements(${jsonArray('p."audioLayers"')}) WITH ORDINALITY AS l(layer, n)
+    ), '[]'::jsonb))
+      FROM jsonb_to_record(data) AS p("audioLayers" jsonb))`,
     pick: ({ id, audioLayers }) => ({
       id,
       layers: (Array.isArray(audioLayers) ? audioLayers : []).map(({ filename, label, durationSec, originalFilename, originalDurationSec }) => ({
@@ -71,9 +74,10 @@ export const PROJECTIONS = {
   },
   // What a sketch set needs to know about a video nobody finished: its concept, and whether it is done.
   unfinished: {
-    sql: `jsonb_build_object('id', id, 'name', name, 'status', status, 'updatedAt', data->'updatedAt', 'libraryArchived', data->'libraryArchived',
-      'completion', data->'completion', 'renderHistoryId', data->'renderHistoryId',
-      'concept', jsonb_build_object('prompt', data#>'{concept,prompt}', 'style', data#>'{concept,style}'))`,
+    sql: `(SELECT jsonb_build_object('id', id, 'name', name, 'status', status, 'updatedAt', p."updatedAt", 'libraryArchived', p."libraryArchived",
+      'completion', p.completion, 'renderHistoryId', p."renderHistoryId",
+      'concept', jsonb_build_object('prompt', p.concept->'prompt', 'style', p.concept->'style'))
+      FROM jsonb_to_record(data) AS p("updatedAt" jsonb, "libraryArchived" jsonb, completion jsonb, "renderHistoryId" jsonb, concept jsonb))`,
     pick: ({ id, name, status, updatedAt, libraryArchived, completion, renderHistoryId, concept }) => ({
       id, name: name ?? null, status: status ?? null, updatedAt: updatedAt ?? null, libraryArchived: libraryArchived ?? null,
       completion: completion ?? null, renderHistoryId: renderHistoryId ?? null,
@@ -82,11 +86,13 @@ export const PROJECTIONS = {
   },
   // The words a Brain idea can be recognised by (its name, concept, description and lyrics), and how far the video got.
   ideaText: {
-    sql: `jsonb_build_object('id', id, 'name', name, 'rootProjectId', data#>'{rootProjectId}', 'trackId', data#>'{trackId}', 'createdAt', data#>'{createdAt}',
-      'status', data#>'{status}', 'completion', data#>'{completion}', 'renderHistoryId', data#>'{renderHistoryId}',
-      'runStatus', data#>'{autonomousRun,status}', 'prompt', data#>'{concept,prompt}', 'description', data#>'{description}',
+    sql: `(SELECT jsonb_build_object('id', id, 'name', name, 'rootProjectId', p."rootProjectId", 'trackId', p."trackId", 'createdAt', p."createdAt",
+      'status', p.status, 'completion', p.completion, 'renderHistoryId', p."renderHistoryId",
+      'runStatus', p."autonomousRun"->'status', 'prompt', p.concept->'prompt', 'description', p.description,
       'lyrics', COALESCE((SELECT string_agg(cue->>'text', E'\\n') FROM jsonb_array_elements(
-        CASE WHEN jsonb_typeof(data#>'{lyricCues}') = 'array' THEN data#>'{lyricCues}' ELSE '[]'::jsonb END) AS cue WHERE cue->>'text' IS NOT NULL), ''))`,
+        ${jsonArray('p."lyricCues"')}) AS cue WHERE cue->>'text' IS NOT NULL), ''))
+      FROM jsonb_to_record(data) AS p("rootProjectId" jsonb, "trackId" jsonb, "createdAt" jsonb, status jsonb, completion jsonb,
+        "renderHistoryId" jsonb, "autonomousRun" jsonb, concept jsonb, description jsonb, "lyricCues" jsonb))`,
     pick: ({ id, name, rootProjectId, trackId, createdAt, status, completion, renderHistoryId, autonomousRun, concept, description, lyricCues }) => ({
       id, name: name ?? null, rootProjectId: rootProjectId ?? null, trackId: trackId ?? null, createdAt: createdAt ?? null,
       status: status ?? null, completion: completion ?? null, renderHistoryId: renderHistoryId ?? null,
@@ -97,11 +103,12 @@ export const PROJECTIONS = {
   // What the catalog cast importer reads: subjects, the Cast & Sets image keys
   // and status, the universe pointer and the pulled look references.
   castCandidates: {
-    sql: `jsonb_build_object('id', id, 'name', name,
-      'concept', jsonb_build_object('universeId', data#>'{concept,universeId}', 'subjects', data#>'{concept,subjects}'),
-      'castAndSets', jsonb_build_object('status', data#>'{castAndSets,status}', 'images', data#>'{castAndSets,images}',
-        'direction', jsonb_build_object('cast', data#>'{castAndSets,direction,cast}', 'sets', data#>'{castAndSets,direction,sets}')),
-      'visualSpec', jsonb_build_object('references', data#>'{visualSpec,references}'))`,
+    sql: `(SELECT jsonb_build_object('id', id, 'name', name,
+      'concept', jsonb_build_object('universeId', p.concept->'universeId', 'subjects', p.concept->'subjects'),
+      'castAndSets', jsonb_build_object('status', p."castAndSets"->'status', 'images', p."castAndSets"->'images',
+        'direction', jsonb_build_object('cast', p."castAndSets"#>'{direction,cast}', 'sets', p."castAndSets"#>'{direction,sets}')),
+      'visualSpec', jsonb_build_object('references', p."visualSpec"->'references'))
+      FROM jsonb_to_record(data) AS p(concept jsonb, "castAndSets" jsonb, "visualSpec" jsonb))`,
     pick: ({ id, name, concept, castAndSets, visualSpec }) => ({
       id, name: name ?? null,
       concept: { universeId: concept?.universeId ?? null, subjects: concept?.subjects ?? null },
