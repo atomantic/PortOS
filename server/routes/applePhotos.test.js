@@ -55,7 +55,15 @@ function photosWith(name, items, { sandboxExhausted = false } = {}) {
   ]));
   photos.run = async (cmd, args) => {
     if (cmd === '/usr/bin/log') {
-      return ok(sandboxExhausted ? 'sandbox_extension_consume failed: 12 (Cannot allocate memory)' : '');
+      const lines = [
+        'Filtering the log data using "process == "Photos" AND composedMessage CONTAINS "sandbox_extension_consume failed: 12""',
+        'Skipping info and debug messages, pass --info and/or --debug to include.',
+        'Timestamp               Ty Process[PID:TID]',
+      ];
+      if (sandboxExhausted) {
+        lines.push('2026-01-01 12:00:00.000 E  Photos[123:456] [com.apple.libsystem.sandbox:] sandbox_extension_consume failed: 12 (Cannot allocate memory)');
+      }
+      return ok(lines.join('\n'));
     }
     const rest = args.slice(args.indexOf('--') + 1);
     if (rest.length === 1) {
