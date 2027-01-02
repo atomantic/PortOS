@@ -40,6 +40,7 @@ import FilmStoryboardPicks from './FilmStoryboardPicks.jsx';
 import FilmGalleryPick from './links/FilmGalleryPick.jsx';
 import { ShotNotes, ShotRenderTools, TakeTravel } from './FilmShotPrompt.jsx';
 import { canReturnToCut } from './filmTakes.js';
+import { FILM_EFFECT_OPTIONS } from './filmEffectOptions.js';
 import FilmTakeActionBar from './FilmTakeActionBar.jsx';
 import { CaptionedVideo } from '../media/CaptionedMedia.jsx';
 import ScreenTravelSelect from '../media/ScreenTravelSelect.jsx';
@@ -222,7 +223,7 @@ function ShotEffects({ shot, isLast, onChange, onPreviewGlitches, open, onToggle
       {open && (
         <div className="space-y-2 @max-3xl:max-h-[42dvh] @max-3xl:overflow-y-auto">
           <p className="text-xs text-port-text-muted">Effects save automatically for all takes. Preview in-shot effects in the cut window.</p>
-          <ShotEffectFields scene={shot} isLast={isLast} onChange={onChange} onPreviewGlitches={onPreviewGlitches}
+          <ShotEffectFields scene={shot} isLast={isLast} onChange={onChange} options={FILM_EFFECT_OPTIONS} onPreviewGlitches={onPreviewGlitches}
             cutHint={shot.cutEffect?.enabled && shot.cutEffect.style === 'beat-toggle' ? 'Beat toggles play on Stage only.' : 'Preview on Stage'} />
         </div>
       )}

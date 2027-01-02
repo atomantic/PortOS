@@ -282,6 +282,11 @@ it('previews a timed effect on the reversed cut and clears only the preview with
   expect(onPatchFinishing).not.toHaveBeenCalled();
 });
 
+it('describes a dissolve as the MP4 plays it, centred on the cut', () => {
+  renderEditor([clip], { shot: { ...middle, cutEffect: { style: 'dissolve', enabled: true, overlapSec: 1 } }, scenes: [middle, following], effectsOpen: true, onPatchFinishing: vi.fn() });
+  expect(screen.getByLabelText('Into next shot')).toHaveAttribute('title', 'The two shots blend, half the length on each side of the cut');
+});
+
 it.each([
   ['first', prior, [{ ...middle, takes: [] }], 'Previous cut: sequence boundary', 'Next cut: door · no default clip'],
   ['last', following, [{ ...middle, takes: [] }], 'Previous cut: door · no default clip', 'Next cut: sequence boundary'],

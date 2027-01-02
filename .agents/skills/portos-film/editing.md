@@ -68,7 +68,7 @@ The other finishing fields (prompts, references, end frame, camera) shape the ne
 
 ## 4. Limits that change the result
 
-- A dissolve is centred on the cut. The outgoing take needs footage past its end, and the incoming shot needs `clipStartSec` of at least half the overlap. Without both, it plays as a cut. It also plays as a cut if either shot has `speedFps` or `reverse`, or the outgoing shot is holding its last frame.
+- A dissolve is centred on the cut, half of `overlapSec` on each side, and always renders. To keep moving through it, the incoming shot needs `clipStartSec` of at least half the overlap, and the outgoing take needs as much footage past its end. A side without that holds its picture at the cut. So does a still, a shot with `speedFps` or `reverse`, and an outgoing shot that is holding its last frame. A shot shorter than its half shortens the dissolve.
 - A beat toggle (`"style":"beat-toggle"`) plays only in the preview, not in the MP4.
 - A wipe replaces the transition on the same side of that shot.
 - A slower clip needs less footage and a faster one needs more: shot length times `(24 + speedFps) / 24`. A take that is too short blocks the cut unless `holdLastFrame` is on.

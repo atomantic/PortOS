@@ -67,6 +67,7 @@ import { approveFilmTake, filmDefaultTake, followShotsTrack, hasUsableFilmClip, 
 import { filmOpenScriptRecoveryAction, toastFilmRecoveryError } from './filmRecoveryToast.jsx';
 import { staleShotFinishingIds } from '../../../../server/lib/film/shotFinishing.js';
 import { takeRepairNeighbors } from '../../../../server/lib/film/takeRepair/takeRepairPin.js';
+import { FILM_EFFECT_OPTIONS } from './filmEffectOptions.js';
 
 const CatalogCastPanel = lazyWithReload(() => import('../CatalogCastPanel'));
 const FilmIngredientsPanel = lazyWithReload(() => import('./ingredients/FilmIngredientsPanel.jsx'));
@@ -75,7 +76,6 @@ const FilmClipRefinement = lazyWithReload(() => import('./refine/FilmClipRefinem
 const shotName = (shot) => `shot ${filmShotLabel(shot)}`;
 const time = formatDurationSec;
 const _FILM_FPS = 24;
-const FILM_EFFECT_OPTIONS = Object.freeze({ layered: false });
 const EMPTY_FINISHING = Object.freeze({
   filmLook: null,
   frame: { aspect: '16:9', height: 1080 },
@@ -456,7 +456,7 @@ export default function FilmWorkspace({
   const localUrl = useFileObjectUrl(take?.file);
   const src = take?.file ? localUrl : take?.src;
 
-  // Map each shot to its still image for Timeline strips, EffectThumb previews, WipeOverlay, CutEffectOverlay and FilmLookPreview.
+  // Map each shot to its still image for Timeline strips, EffectThumb previews and FilmLookPreview.
   const posters = useMemo(() => shotPosters(plan.scenes, shot, take, src, clipStarts), [plan.scenes, shot, take, src, clipStarts]);
 
   const activeStageLook = useMemo(
@@ -1365,7 +1365,7 @@ export default function FilmWorkspace({
           src={src}
           scenes={filmProject.scenes}
           duration={plan.duration}
-          posters={posters}
+          takeSeconds={takeSeconds}
           position={playback.position}
           read={playback.read}
           preview={playback.preview}
