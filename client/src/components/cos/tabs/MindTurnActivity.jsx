@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { memo, useId, useState } from 'react';
 import { ChevronDown, Clock } from '../../icons';
 import {
   formatMindTurnRuntime,
@@ -6,7 +6,7 @@ import {
   mindTurnActivityRuntimeMs,
 } from '../../../lib/mindTurnProgress.js';
 import { formatDateTime } from '../../../lib/formatters.js';
-import { eventLabel, eventText } from './MindPanelParts.jsx';
+import { eventLabel, eventText, useLiveTurnProgress } from './MindPanelParts.jsx';
 
 const ACTIVITY_LABELS = {
   'mind.wake': 'Preparing context',
@@ -21,10 +21,11 @@ function activityText(event) {
   return ACTIVITY_LABELS[event.kind] || eventText(event) || eventLabel(event.kind);
 }
 
-export default function MindTurnActivity({
+function MindTurnActivity({
   activity,
   settledEvent = null,
   progress,
+  sampleReceivedAt = null,
   selectedEventId,
   onSelect,
   resendPayload = null,
@@ -32,19 +33,20 @@ export default function MindTurnActivity({
 }) {
   const panelId = useId();
   const [expanded, setExpanded] = useState(null);
-  const active = progress?.busy === true;
+  const liveProgress = useLiveTurnProgress(progress, sampleReceivedAt);
+  const active = liveProgress?.busy === true;
   const open = expanded ?? active;
   const first = activity[0];
   const latest = activity.at(-1);
-  const terminalEvent = settledEvent || [...activity].reverse().find((entry) => entry.kind === 'mind.failed' || entry.kind === 'mind.paused') || null;
+  const terminalEvent = settledEvent || activity.findLast((entry) => entry.kind === 'mind.failed' || entry.kind === 'mind.paused') || null;
   const requiresResubmission = terminalEvent?.data?.requiresResubmission === true;
   const noteCount = activity.filter(({ kind }) => kind === 'mind.thought' || kind === 'mind.working-note').length;
-  const runtimeMs = mindTurnActivityRuntimeMs(activity, { progress, settledEvent });
+  const runtimeMs = mindTurnActivityRuntimeMs(activity, { progress: liveProgress, settledEvent });
   const runtimeLabel = formatMindTurnRuntime(runtimeMs, { active });
   // A turn orphaned by a restart has no measurable runtime: show a dash, not a span that includes downtime.
   const runtimeUnknown = !active && runtimeLabel === null && terminalEvent?.data?.elapsedUnknown === true;
   const summary = active
-    ? progress.phase === 'stalled' ? 'Stalled, checking…' : progress.stage || 'Preparing context'
+    ? liveProgress.phase === 'stalled' ? 'Stalled, checking…' : liveProgress.stage || 'Preparing context'
     : latest.kind === 'mind.turn.completed' && latest.data?.summaryText
       ? latest.data.summaryText : ACTIVITY_LABELS[latest.kind] || eventLabel(latest.kind);
   return (
@@ -88,23 +90,29 @@ export default function MindTurnActivity({
         </div>
       )}
       <div id={panelId} hidden={!open} className="border-t border-port-border px-3 py-2">
-        {active && progress.detail && <p className="mb-1">{progress.detail}</p>}
-        <ol className="space-y-0.5">
-          {activity.map((entry) => (
-            <li key={entry.eventId}>
-              {entry.kind === 'mind.model.progress' ? (
-                <span className="block px-2 py-1.5">{activityText(entry)}</span>
-              ) : <button type="button" aria-current={entry.eventId === selectedEventId ? 'true' : undefined}
-                title={formatDateTime(entry.at)}
-                onClick={() => onSelect(entry.eventId)}
-                className="block w-full whitespace-pre-wrap break-words rounded-md px-2 py-1.5 text-left hover:bg-port-border/30 aria-[current=true]:ring-1 aria-[current=true]:ring-port-accent">
-                {['mind.thought', 'mind.working-note'].includes(entry.kind) && <span className="mr-2 font-medium text-port-text">Working note</span>}
-                {activityText(entry)}
-              </button>}
-            </li>
-          ))}
-        </ol>
+        {open && (
+          <>
+            {active && liveProgress.detail && <p className="mb-1">{liveProgress.detail}</p>}
+            <ol className="space-y-0.5">
+              {activity.map((entry) => (
+                <li key={entry.eventId}>
+                  {entry.kind === 'mind.model.progress' ? (
+                    <span className="block px-2 py-1.5">{activityText(entry)}</span>
+                  ) : <button type="button" aria-current={entry.eventId === selectedEventId ? 'true' : undefined}
+                    title={formatDateTime(entry.at)}
+                    onClick={() => onSelect(entry.eventId)}
+                    className="block w-full whitespace-pre-wrap break-words rounded-md px-2 py-1.5 text-left hover:bg-port-border/30 aria-[current=true]:ring-1 aria-[current=true]:ring-port-accent">
+                    {['mind.thought', 'mind.working-note'].includes(entry.kind) && <span className="mr-2 font-medium text-port-text">Working note</span>}
+                    {activityText(entry)}
+                  </button>}
+                </li>
+              ))}
+            </ol>
+          </>
+        )}
       </div>
     </li>
   );
 }
+
+export default memo(MindTurnActivity);
