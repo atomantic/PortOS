@@ -26,6 +26,7 @@ import {
 import { spreadVocableCues } from '../musicVideo/lyrics/lyricVocables.js';
 import { lyricTokens } from '../musicVideo/timedText.js';
 import { mergeManualWords } from '../../lib/musicVideo/musicVideoManualWords.js';
+import { round3 } from '../../lib/primitives/roundNumber.js';
 import { requireFfmpeg } from '../../lib/ffmpeg/missing.js';
 
 export async function decodeSourceToWav(sourcePath) {
@@ -202,6 +203,52 @@ function keepManualWords(old, fresh) {
     suspect: compressedWords(words) || words.some((word) => !trusted(word)) };
 }
 
+// Shorter than this a word cannot be read, and a zero-length one makes the whole line unplayable.
+const MIN_FITTED_WORD_MS = 50;
+
+/**
+ * Word times moved to begin at `startSec`. Words heard before it share the room up to the next
+ * later word, and take later words into the group while that room is too short. Null when every
+ * word ends before it (they were measured somewhere the line is not) or the words cannot fit.
+ */
+function fitWordsToStart(words, startSec) {
+  if (words.at(-1).endSec <= startSec) return null;
+  const endOf = (size) => (words[size - 1].endSec > startSec ? words[size - 1].endSec : words[size].startSec);
+  const tight = (size) => Math.round((endOf(size) - startSec) * 1000) / size < MIN_FITTED_WORD_MS;
+  let count = words.filter((word) => word.startSec <= startSec).length;
+  while (count < words.length && tight(count)) count++;
+  if (tight(count)) return null;
+  const end = endOf(count);
+  if (count === 1 && words[0].endSec > startSec) return [{ ...words[0], startSec }, ...words.slice(1)];
+  const at = (index) => round3(startSec + (end - startSec) * index / count);
+  return words.map((word, index) => (index < count
+    ? { ...word, startSec: at(index), endSec: at(index + 1), conf: 'interpolated' } : word));
+}
+
+/**
+ * Keep a line start a person set (`startSet`) whatever the model heard, and fit the line's words to it.
+ */
+export function keepHandStart(old, fresh) {
+  if (old?.startSet !== true || typeof old.startSec !== 'number') return fresh;
+  const { startSec } = old;
+  const next = { ...fresh, startSet: true, startSec };
+  if (fresh.words?.[0]?.startSec < startSec && !fresh.words.some((word) => word.conf === 'manual')) {
+    const words = fitWordsToStart(fresh.words, startSec);
+    if (words) {
+      next.words = words;
+      if (words.some((word) => !trusted(word))) Object.assign(next, { matched: words.filter(trusted).length / words.length, suspect: true });
+    } else {
+      delete next.words;
+      delete next.matched;
+      delete next.suspect;
+      delete next.unconfirmed;
+      delete next.silentWords;
+    }
+  }
+  if (!(next.endSec > startSec)) next.endSec = null;
+  return next;
+}
+
 /**
  * Apply a `runLyricAlignment` result to `cues` (the list current when the run
  * ended). `cueId` re-aligns that line only. Returns `{ cues, silentWords }`.
@@ -234,7 +281,10 @@ export function applyLyricAlignment(raw, cues, { cueId = null } = {}) {
   // A whole-song pass keeps hand-set words; a line asked for by id is replaced outright.
   if (!cueId) {
     const oldById = new Map(cues.map((entry) => [entry.id, entry]));
-    nextCues = nextCues.map((entry) => keepManualWords(oldById.get(entry.id), entry));
+    nextCues = nextCues.map((entry) => {
+      const old = oldById.get(entry.id);
+      return keepHandStart(old, keepManualWords(old, entry));
+    });
   }
   // Words placed where the vocal stem is silent are flagged on their line, not
   // refused: the caller needs the timings saved to hear and fix them.

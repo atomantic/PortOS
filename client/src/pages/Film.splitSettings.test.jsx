@@ -6,6 +6,7 @@ import { mockApi } from '../test/mockApi.js';
 import { allDraftsLink, draft, editShot, openFilm, pushWorkChanged, slotsSaved, saveScript, saveScriptButton, settleFilm } from '../test/filmPageMocks.jsx';
 import { getWritersRoomWork, saveWritersRoomDraft, snapshotWritersRoomDraft } from '../services/apiWritersRoom.js';
 import { buildFilmFollowShots, saveWritersRoomFinishing, saveWritersRoomPreviz, saveWritersRoomSoundtrack } from '../services/apiFilm.js';
+import { getVideoHistoryByIds } from '../services/apiImageVideo.js';
 import { checkCoveragePlan, previewCoveragePlan } from '../services/apiPlanCoverage.js';
 import { filmScript, stableFilmShotIds } from '../lib/filmScript.js';
 import { planCoverage } from '../../../server/lib/video/coveragePlan.js';
@@ -408,5 +409,207 @@ describe('Film split and its settings (#28318)', () => {
     await settled();
     expect(stored.finishing.shots).toEqual(halves);
     expect(stored.body).toContain('A boat drifts.');
+  });
+});
+
+// A merge joins what a split divided, so the two halves merged again give the shot it was.
+describe('Film merge and its settings (#28322)', () => {
+  beforeEach(() => { vi.spyOn(toast, 'error'); });
+  afterEach(() => {
+    const errors = [...toast.error.mock.calls];
+    cleanup();
+    vi.restoreAllMocks();
+    for (const mock of [getWritersRoomWork, saveWritersRoomDraft, saveWritersRoomFinishing]) mock.mockReset();
+    expect(errors).toEqual([]);
+  });
+
+  const ORIGINAL = { ...EFFECTS, clipStartSec: 1 };
+  const merge = (side) => act(async () => { timeline.props.shotActions.find((action) => action.id === `merge-${side}`).onSelect(); });
+  const openSecondShot = (id) => act(async () => {
+    timeline.props.onNavigateShot(filmScript(stored.body).scenes.find((scene) => scene.sceneId === id));
+  });
+  const merged = (id) => waitFor(() => expect(stored.body).toContain(`[[SHOT ${id} 4s`));
+
+  it.each([
+    ['first', 'pier', 'next', {}], ['second', 'pier-2', 'previous', {}],
+    ['first of a reversed clip', 'pier', 'next', { reverse: true, speedFps: 24 }], ['second of a reversed clip', 'pier-2', 'previous', { reverse: true }],
+    ['second of a fast clip', 'pier-2', 'previous', { speedFps: 24, keptStart: 'seen' }],
+  ])('gives the old shot back when a split is merged keeping the %s half', async (_name, kept, side, extra) => {
+    const original = { ...ORIGINAL, ...extra };
+    await openShot({ shots: { pier: original } });
+    await split();
+    await splitSaved();
+    await settled();
+    if (kept === 'pier-2') await openSecondShot(kept);
+    const halves = structuredClone(stored.finishing.shots);
+    await merge(side);
+    await merged(kept);
+    await settled();
+    expect(saveScriptButton()).not.toBeInTheDocument();
+    expect(stored.finishing.shots[kept]).toEqual(original);
+
+    await undo();
+    await waitFor(() => expect(stored.body).toContain('[[SHOT pier-2 2s'));
+    await settled();
+    expect(stored.finishing.shots).toEqual(halves);
+
+    await redo();
+    await merged(kept);
+    await settled();
+    expect(stored.finishing.shots[kept]).toEqual(original);
+  });
+
+  it('moves the kept text and glitches past the other shot, and takes the way out of the later one', async () => {
+    const pier = { transitionIn: 'glitch', transitionOut: 'flash' };
+    const cabin = { transitionOut: 'fade', clipStartSec: 5, glitches: [{ atSec: 1, style: 'glitch' }], textEffect: { ...text, startSec: 1.5 } };
+    // Only shots of one scene merge.
+    const oneScene = SCRIPT.replace('INT. CABIN - DAY\n\n', '');
+    serve({ shots: { pier, cabin } });
+    stored.body = oneScene;
+    await openFilm(undefined, '/film/example/shot/pier');
+    await openSecondShot('cabin');
+    await merge('previous');
+    await waitFor(() => expect(stored.body).toContain('[[SHOT cabin 10s'));
+    await settled();
+    expect(stored.finishing.shots.cabin).toEqual({
+      transitionIn: 'glitch', transitionOut: 'fade', clipStartSec: 1, glitches: [{ atSec: 5, style: 'glitch' }], textEffect: { ...text, startSec: 5.5 },
+    });
+    await undo();
+    await waitFor(() => expect(stored.body).toBe(oneScene));
+    await settled();
+    expect(stored.finishing.shots).toEqual({ pier, cabin });
+  });
+
+  it('says how far an untrimmed clip moves and how many glitches went', async () => {
+    vi.spyOn(toast, 'success');
+    const oneScene = SCRIPT.replace('INT. CABIN - DAY\n\n', '');
+    const glitches = (count) => Array.from({ length: count }, (_item, atSec) => ({ atSec: atSec / 4, style: 'glitch' }));
+    serve({ shots: { pier: { glitches: glitches(3) }, cabin: { glitches: glitches(8) } } });
+    stored.body = oneScene;
+    await openFilm(undefined, '/film/example/shot/pier');
+    await openSecondShot('cabin');
+    await merge('previous');
+    await waitFor(() => expect(stored.body).toContain('[[SHOT cabin 10s'));
+    await settled();
+    expect(toast.success).toHaveBeenCalledWith('Shot pier merged into cabin. Its clip has no more footage, so it now plays 4 s earlier. Glitches left out: 3, because a shot holds 8.');
+  });
+
+  it('gives the old shot back when the merge is made while the split still saves', async () => {
+    const shot = { set: { kind: 'builtin', id: 'floor' }, blocking: [] };
+    await openShot({ shots: { pier: ORIGINAL }, previz: { revision: 'p0', cast: [], shots: { pier: shot } } });
+    const finish = holdSave();
+    await split();
+    await merge('next');
+    await finish();
+    await merged('pier');
+    await settled();
+    expect(stored.body).not.toContain('pier-2');
+    expect(stored.finishing.shots.pier).toEqual(ORIGINAL);
+    expect(stored.previz.shots).toEqual({ pier: shot });
+  });
+});
+
+describe('Film cut move and its settings (#28326)', () => {
+  // Shot `cabin` runs from 4 s with a clip start of 2 s, a caption 1.5 s in and a glitch 2 s in.
+  const LATER = { clipStartSec: 2, textEffect: { ...text, startSec: 1.5 }, glitches: [{ atSec: 2, style: 'glitch' }] };
+  const moved = (clipStartSec, textAt, glitchAt) => ({ clipStartSec, textEffect: { ...LATER.textEffect, startSec: textAt }, glitches: [{ atSec: glitchAt, style: 'glitch' }] });
+  const moveCut = (t) => act(async () => { timeline.props.onMoveCut('pier', 'end', t); });
+
+  beforeEach(() => { vi.spyOn(toast, 'error'); vi.spyOn(toast, 'warning'); });
+  afterEach(() => {
+    const errors = [...toast.error.mock.calls];
+    cleanup();
+    vi.restoreAllMocks();
+    getVideoHistoryByIds.mockImplementation(async () => []);
+    for (const mock of [getWritersRoomWork, saveWritersRoomDraft, saveWritersRoomFinishing, saveWritersRoomSoundtrack]) mock.mockReset();
+    expect(errors).toEqual([]);
+  });
+
+  it('saves a moved cut by itself and keeps the later picture, caption and glitch in film time through Undo and Redo', async () => {
+    await openShot({ shots: { cabin: LATER } });
+    await moveCut(3);
+    await waitFor(() => expect(stored.body).toContain('[[SHOT pier 3s'));
+    await settled();
+    expect(saveScriptButton()).not.toBeInTheDocument();
+    expect(stored.body).toContain('[[SHOT cabin 7s');
+    expect(stored.finishing.shots).toEqual({ cabin: moved(1, 2.5, 3) });
+
+    await undo();
+    await waitFor(() => expect(stored.body).toBe(SCRIPT));
+    await settled();
+    expect(stored.finishing.shots).toEqual({ cabin: LATER });
+
+    await redo();
+    await waitFor(() => expect(stored.body).toContain('[[SHOT pier 3s'));
+    await settled();
+    expect(stored.finishing.shots).toEqual({ cabin: moved(1, 2.5, 3) });
+  });
+
+  it('undoes one move at a time when the cut moves again during the first save', async () => {
+    await openShot({ shots: { cabin: LATER } });
+    const finish = holdSave();
+    await moveCut(5);
+    await moveCut(5.5);
+    await finish();
+    await waitFor(() => expect(stored.body).toContain('[[SHOT pier 5.5s'));
+    await settled();
+    // The caption was due when the shot now starts, so it keeps no start time of its own.
+    const { startSec: _startSec, ...untimed } = LATER.textEffect;
+    expect(stored.finishing.shots).toEqual({ cabin: { clipStartSec: 3.5, textEffect: untimed, glitches: [{ atSec: 0.5, style: 'glitch' }] } });
+
+    await undo();
+    await waitFor(() => expect(stored.body).toContain('[[SHOT pier 5s'));
+    await settled();
+    expect(stored.finishing.shots).toEqual({ cabin: moved(3, 0.5, 1) });
+    await undo();
+    await waitFor(() => expect(stored.body).toBe(SCRIPT));
+    await settled();
+    expect(stored.finishing.shots).toEqual({ cabin: LATER });
+  });
+
+  it('takes the clip start back when a move waiting with typed changes is discarded', async () => {
+    serve({ shots: { cabin: LATER } });
+    await openFilm(undefined, '/film/example/script/pier');
+    fireEvent.change(editShot(), { target: { value: 'A boat sails.' } });
+    await moveCut(3);
+    await waitFor(() => expect(stored.finishing.shots).toEqual({ cabin: moved(1, 2.5, 3) }));
+    expect(stored.body).toBe(SCRIPT);
+    await act(async () => { fireEvent.click(allDraftsLink()); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Discard' })); });
+    await waitFor(() => expect(stored.finishing.shots).toEqual({ cabin: LATER }));
+  });
+
+  it('moves a reversed clip before the cut with its end, and Undo takes it back', async () => {
+    const reversed = { reverse: true, clipStartSec: 2 };
+    await openShot({ shots: { pier: reversed, cabin: LATER } });
+    await moveCut(3);
+    await settled();
+    expect(stored.finishing.shots).toEqual({ pier: { ...reversed, clipStartSec: 3 }, cabin: moved(1, 2.5, 3) });
+    await undo();
+    await waitFor(() => expect(stored.body).toBe(SCRIPT));
+    await settled();
+    expect(stored.finishing.shots).toEqual({ pier: reversed, cabin: LATER });
+    expect(toast.warning).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a clip with nothing earlier to show', {}, 3, "Shot cabin's clip could not keep its place, so its picture moved with the cut."],
+    ['text that ends before the cut', { clipStartSec: 2, textEffect: { ...text, startSec: 0.5, endSec: 0.8 } }, 5, "Shot cabin's text ended before the cut and is now hidden."],
+    ['a glitch that falls before the cut', { clipStartSec: 2, glitches: [{ atSec: 0.2, style: 'glitch' }] }, 5, 'Shot cabin lost a glitch that fell before the cut.'],
+  ])('says what a moved cut could not keep: %s', async (_name, cabin, t, message) => {
+    await openShot({ shots: { cabin } });
+    await moveCut(t);
+    await settled();
+    expect(toast.warning).toHaveBeenCalledExactlyOnceWith(`${message} Undo brings it back.`);
+  });
+
+  it('starts a held clip early enough to leave a frame to hold', async () => {
+    getVideoHistoryByIds.mockImplementation(async (ids) => ids.map((id) => ({ id, filename: `${id}.mp4`, durationSec: 3 })));
+    await openShot({ shots: { cabin: { holdLastFrame: true } } });
+    await waitFor(() => expect(getVideoHistoryByIds).toHaveBeenCalled());
+    await settleFilm();
+    await moveCut(7);
+    await settled();
+    expect(stored.finishing.shots.cabin).toEqual({ holdLastFrame: true, clipStartSec: 2.949 });
   });
 });

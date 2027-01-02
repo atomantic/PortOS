@@ -7,8 +7,7 @@
  *   - The repository: static rules over the exact commit the agent starts from
  *     (`lib/upstreamRepoChecks.js`), plus the local abuse guard over its agent instruction files.
  *     Nothing in the repository is executed or installed.
- *   - The issue: title, body and every comment, through the same abuse guard and security-model
- *     assessment that external issue intake uses.
+ *   - The issue: title, body and every comment (`issueScreening.js`).
  *
  * A held finding stops the run and is shown to the operator, who can allow it. The decision is stored
  * on the local app record by finding key, which covers the rule, the file and its exact content, so
@@ -18,7 +17,6 @@
 import { ServerError } from '../lib/errorHandler.js';
 import { execGit } from '../lib/execGit.js';
 import { withoutServerSecretsEnv } from '../lib/serverSecretEnv.js';
-import { sha256Text } from '../lib/fileUtils.js';
 import { ABUSE_GUARD_PAGE_BREADCRUMB } from '../lib/navManifest.js';
 import { createBoundedStateMap } from '../lib/boundedStateMap.js';
 import { mapWithConcurrency } from '../lib/mapWithConcurrency.js';
@@ -27,9 +25,7 @@ import {
   checkSymlink, checkTreeShape, heldFindings, parseTree, resolveLinkedFiles, screeningFinding, selectScreenedFiles,
 } from '../lib/upstreamRepoChecks.js';
 import { getAppById } from './apps.js';
-import { isPortosClaimMarker } from './upstreamIssueClaim.js';
-
-export const UPSTREAM_SCREEN_HELD = 'UPSTREAM_SCREEN_HELD';
+import { assertIssueClear, checkedDiscussion, holdError, unavailableError } from './issueScreening.js';
 
 const SHA = /^[a-f0-9]{40}$/i;
 const MAX_TEXT_FILES = 600;
@@ -37,11 +33,7 @@ const MAX_TEXT_CHARS = 1_000_000;
 const READ_CONCURRENCY = 8;
 const GREP_CONCURRENCY = 3;
 const GREP_TIMEOUT_MS = 120_000;
-// Conditions of this one issue. Any other failure would meet every issue, so a scheduled scan stops there.
-const ISSUE_SPECIFIC_CODES = new Set(['security-model-uncertain', 'untrusted-content-too-large', 'untrusted-content-context-too-small']);
-
 const repoResults = createBoundedStateMap({ maxSize: 50 });
-const issueResults = createBoundedStateMap({ maxSize: 500 });
 const latestByApp = createBoundedStateMap({ maxSize: 200 });
 
 const gitOptions = () => ({ env: { ...withoutServerSecretsEnv(), GIT_TERMINAL_PROMPT: '0' } });
@@ -158,12 +150,9 @@ export async function latestUpstreamRepoScreen(app) {
   return scan ? describeRepoScan(app, scan) : null;
 }
 
-const unavailable = error => new ServerError(`PortOS could not check the upstream repository: ${error.message}`, { status: 503, code: 'UPSTREAM_SCREEN_UNAVAILABLE' });
-const holdError = (message, context) => new ServerError(message, { status: 409, code: UPSTREAM_SCREEN_HELD, context });
-
 /** Refuse when the repository has findings the operator has not allowed, or could not be checked. */
 export async function assertUpstreamRepoClear(options) {
-  const result = await screenUpstreamRepo(options).catch(error => { throw unavailable(error); });
+  const result = await screenUpstreamRepo(options).catch(error => { throw unavailableError('upstream repository', error); });
   const held = result.findings.filter(({ allowed }) => allowed === false);
   if (!held.length) return result;
   const more = held.length > 1 ? ` and ${held.length - 1} more` : '';
@@ -171,40 +160,11 @@ export async function assertUpstreamRepoClear(options) {
     { scope: 'repo', findings: held });
 }
 
-/** Comments by author and text, without PortOS's own claim markers. */
-const readableComments = comments => comments.filter(({ body }) => !isPortosClaimMarker(body)).map(({ user, body }) => ({ author: user?.login ?? null, body }));
-
-/** Everything in the issue a claim agent can read. */
-const issueEvidence = ({ issue, comments }) => JSON.stringify({
-  title: issue.title ?? '', author: issue.user?.login ?? null, body: issue.body ?? '',
-  comments: readableComments(comments),
-});
-
-/** Refuse when the issue text did not pass the external-content checks and the operator has not allowed it. */
-export async function assertUpstreamIssueClear({ app, issue, comments }) {
-  const content = issueEvidence({ issue, comments });
-  const cacheKey = sha256Text(content);
-  let result = issueResults.get(cacheKey);
-  if (!result) {
-    const { screenUntrustedContent } = await import('./untrustedContent.js');
-    const screened = await screenUntrustedContent({ content, source: 'github-issue' });
-    const passed = screened.ok === true && screened.safe === true;
-    const settled = passed || screened.screening?.ok === true || ISSUE_SPECIFIC_CODES.has(screened.code);
-    result = { passed, settled, code: screened.code || 'untrusted-content-screening-failed', message: screened.message };
-    if (settled) issueResults.set(cacheKey, result);
-  }
-  if (result.passed) return;
-  const finding = screeningFinding('hold', result.code, `Issue #${issue.number}`, result.message, content);
-  if (!heldFindings([finding], (await getAppById(app.id))?.upstreamAllowedFindings).length) return;
-  throw holdError(`Issue #${issue.number} needs your review before an agent works on it: ${result.message}`,
-    { scope: result.settled ? 'issue' : 'guard', findings: [finding] });
-}
-
 /** Both checks for a claim. The repository comes first because it applies to every issue. */
 export async function assertUpstreamClaimClear({ app, target, issue, comments, git = execGit }) {
-  const sha = await fetchUpstreamHead(target, app.repoPath, git).catch(error => { throw unavailable(error); });
+  const sha = await fetchUpstreamHead(target, app.repoPath, git).catch(error => { throw unavailableError('upstream repository', error); });
   await assertUpstreamRepoClear({ app, repoPath: app.repoPath, sha, git });
-  await assertUpstreamIssueClear({ app, issue, comments });
+  await assertIssueClear({ app, issue, comments });
 }
 
 /** Check an issue an agent will read without claiming it. Resolves the exact discussion that was checked. */
@@ -215,11 +175,7 @@ export async function checkUpstreamIssueForRead({ app, target, issueNumber }) {
   const { cwd, env } = await resolveForgeExecOptions(app.repoPath, { forgeAccount: app.forgeAccount });
   const evidence = await readUpstreamIssueDiscussion(target, issueNumber, args => execGh(args, undefined, { cwd, env }));
   await assertUpstreamClaimClear({ app, target, ...evidence });
-  const { title, body, state, labels } = evidence.issue;
-  return {
-    title: title ?? '', body: body ?? '', state: state ?? null, labels: (labels || []).map(label => label?.name ?? label),
-    comments: readableComments(evidence.comments),
-  };
+  return checkedDiscussion(evidence);
 }
 
 /** Run the repository check now, against the current upstream default branch. */
@@ -231,7 +187,7 @@ export async function checkUpstreamRepo(app) {
     const sha = await fetchUpstreamHead(target.upstream, app.repoPath);
     return await screenUpstreamRepo({ app, repoPath: app.repoPath, sha });
   } catch (error) {
-    throw unavailable(error);
+    throw unavailableError('upstream repository', error);
   }
 }
 
@@ -249,5 +205,5 @@ export async function assertUpstreamLaunchClear({ app, repoPath, contribution = 
 }
 
 export function __resetUpstreamScreening() {
-  for (const map of [repoResults, issueResults, latestByApp]) map.clear();
+  for (const map of [repoResults, latestByApp]) map.clear();
 }

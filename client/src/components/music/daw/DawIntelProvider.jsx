@@ -8,17 +8,19 @@
  * Nothing here is measured again when the service already holds the result.
  */
 
-import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import toast from '../../ui/Toast';
 import useAsyncAction from '../../../hooks/useAsyncAction.js';
+import useCoalescedRead from '../../../hooks/useCoalescedRead.js';
 import useMidiTranscription from '../../../hooks/useMidiTranscription.js';
+import { useSocketEvent } from '../../../hooks/useSocketEvent';
 import useSseJobSlot from '../../../hooks/useSseJobSlot.js';
 import { downloadBlob } from '../../../lib/downloadBlob';
 import { DEFAULT_MUSCRIPTOR_MODEL } from '../../../lib/muscriptorModels.js';
 import { cancelTrackMidiTranscription, fetchTrackMidiBytes, getTrackMidi, trackMidiEventsUrl, transcribeTrackMidi } from '../../../services/apiTrackMidi.js';
 import {
   analyzeTrack, cancelTrackLyricAlign, checkTrackMix, cancelTrackStems, getTrack, getTrackIntel, getTrackLyricCues, listTrackStems,
-  saveTrackLyricCues, separateTrackStems, startTrackLyricAlign, trackLyricAlignEventsUrl, trackStemEventsUrl,
+  saveTrackLyricLine, separateTrackStems, startTrackLyricAlign, trackLyricAlignEventsUrl, trackStemEventsUrl,
 } from '../../../services/apiTracks.js';
 import { alignStemLanes, clipTimeMapper, intelTargetKey, midiSynthLanes, samplerLane, sessionSyncPatch } from './dawIntel.js';
 
@@ -201,6 +203,15 @@ export default function DawIntelProvider({ target, session, edit, importTake, so
     return () => { live = false; };
   }, [trackId, renderId, attempt]);
 
+  // The Track panel edits the same lines. A failed re-read keeps the lines on screen.
+  const rereadCues = useCallback(() => getTrackLyricCues(trackId, renderQuery, quiet)
+    .then(({ lyricCues }) => setData((current) => ({ ...current, lyricCues })))
+    .catch(() => {}), [trackId, renderQuery]);
+  const refreshCues = useCoalescedRead(rereadCues);
+  useSocketEvent('track:changed', ({ id }) => { if (id === trackId) refreshCues(); }, {
+    enabled: remote.status === 'ready', reconcile: refreshCues,
+  });
+
   const mapper = useMemo(() => clipTimeMapper(target?.clip), [target?.clip]);
   const analysis = data.intel?.audioAnalysis ?? null;
 
@@ -250,10 +261,15 @@ export default function DawIntelProvider({ target, session, edit, importTake, so
         toast.error(err?.message || 'Could not download the MIDI file');
       }
     },
-    saveCues: async (cues) => {
-      const saved = await saveTrackLyricCues(trackId, renderQuery, cues, quiet);
-      patchData({ lyricCues: saved.lyricCues });
-      return saved.lyricCues;
+    saveLine: async (line) => {
+      try {
+        const saved = await saveTrackLyricLine(trackId, renderQuery, line, quiet);
+        patchData({ lyricCues: saved.lyricCues });
+      } catch (err) {
+        // The line can be gone after a newer alignment: show the current ones.
+        refreshCues();
+        throw err;
+      }
     },
   };
   return <DawIntelContext value={value}>{children}</DawIntelContext>;

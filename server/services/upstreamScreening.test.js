@@ -4,11 +4,11 @@ import { dirname, join } from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { execGit } from '../lib/execGit.js';
 
-const { guard, screen, apps } = vi.hoisted(() => ({ guard: vi.fn(), screen: vi.fn(), apps: new Map() }));
-vi.mock('./untrustedContent.js', () => ({ screenRepositoryInstructions: guard, screenUntrustedContent: screen }));
+const { guard, apps } = vi.hoisted(() => ({ guard: vi.fn(), apps: new Map() }));
+vi.mock('./untrustedContent.js', () => ({ screenRepositoryInstructions: guard }));
 vi.mock('./apps.js', () => ({ getAppById: async id => apps.get(id) }));
 
-const { __resetUpstreamScreening, assertUpstreamIssueClear, assertUpstreamLaunchClear, latestUpstreamRepoScreen, screenUpstreamRepo } = await import('./upstreamScreening.js');
+const { __resetUpstreamScreening, assertUpstreamLaunchClear, latestUpstreamRepoScreen, screenUpstreamRepo } = await import('./upstreamScreening.js');
 
 const app = { id: 'app-1', contributionMode: 'upstream' };
 let repo;
@@ -36,7 +36,6 @@ beforeEach(() => {
   __resetUpstreamScreening();
   apps.set('app-1', { ...app });
   guard.mockReset().mockResolvedValue({ ok: true });
-  screen.mockReset();
 });
 
 describe('repository check', () => {
@@ -101,36 +100,5 @@ describe('repository check', () => {
   it('refuses instead of passing when the repository cannot be read', async () => {
     await expect(assertUpstreamLaunchClear({ app, repoPath: repo, contribution: { baseSha: 'f'.repeat(40) } }))
       .rejects.toMatchObject({ code: 'UPSTREAM_SCREEN_UNAVAILABLE', status: 503 });
-  });
-});
-
-describe('issue check', () => {
-  const issue = { number: 7, title: 'Add a page', body: 'Please.', user: { login: 'author' } };
-  const marker = { user: { login: 'me' }, body: `I am working on a pull request for this issue now.\n\n<!-- portos-claim:v1:${'a'.repeat(36)}:active -->` };
-  const check = (comments = [], over = {}) => assertUpstreamIssueClear({ app, issue: { ...issue, ...over }, comments });
-
-  it('screens the title, body and every comment, without the PortOS claim marker', async () => {
-    screen.mockResolvedValue({ ok: true, safe: true });
-    await check([{ user: { login: 'other' }, body: 'Agreed.' }, marker]);
-    const [{ source, content }] = screen.mock.calls[0];
-    expect(source).toBe('github-issue');
-    expect(JSON.parse(content)).toEqual({ title: 'Add a page', author: 'author', body: 'Please.', comments: [{ author: 'other', body: 'Agreed.' }] });
-  });
-
-  it('holds flagged text once without screening it again, and asks again when the discussion changes', async () => {
-    screen.mockResolvedValue({ ok: false, safe: false, code: 'untrusted-content-blocked', message: 'Flagged.', screening: { ok: true, safe: false } });
-    const error = await check().catch(err => err);
-    expect(error).toMatchObject({ code: 'UPSTREAM_SCREEN_HELD', context: { scope: 'issue' } });
-    apps.set('app-1', { ...app, upstreamAllowedFindings: [error.context.findings[0].key] });
-    await expect(check()).resolves.toBeUndefined();
-    expect(screen).toHaveBeenCalledTimes(1);
-    await expect(check([{ user: { login: 'x' }, body: 'New text' }])).rejects.toMatchObject({ code: 'UPSTREAM_SCREEN_HELD' });
-  });
-
-  it('reports a guard that could not run as a condition of every issue, and retries it', async () => {
-    screen.mockResolvedValue({ ok: false, safe: false, code: 'security-guard-not-ready', message: 'Could not run.', screening: { ok: false } });
-    await expect(check()).rejects.toMatchObject({ context: { scope: 'guard' } });
-    await expect(check()).rejects.toMatchObject({ context: { scope: 'guard' } });
-    expect(screen).toHaveBeenCalledTimes(2);
   });
 });

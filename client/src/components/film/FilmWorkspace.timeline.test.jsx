@@ -29,7 +29,7 @@ vi.mock('./useFilmPlayback', () => ({
 }));
 vi.mock('./FilmLookStudioPanel.jsx', () => ({ default: () => null }));
 vi.mock('./FilmPrevizPanel.jsx', () => ({ default: () => null }));
-vi.mock('./useFilmTakeShortfalls.js', () => ({ default: () => new Map(), useFilmTakeFacts: () => ({ shortfalls: new Map(), models: new Map() }) }));
+vi.mock('./useFilmTakeShortfalls.js', () => ({ useFilmTakeFacts: () => ({ shortfalls: new Map(), models: new Map() }) }));
 vi.mock('./useFilmPromptCast.js', () => ({ default: () => ({}) }));
 vi.mock('./useFilmPrevizCatalog.js', () => ({ default: previzCatalogSpy }));
 vi.mock('../../hooks/useFilmPlayheadFrame.js', () => ({ default: playheadFrameSpy }));
@@ -89,10 +89,10 @@ describe('Film timeline editing (#24805)', () => {
     expect(soundtrack.patch).toHaveBeenCalledExactlyOnceWith('music', { offsetSec: 0.5 });
   });
 
-  it('rolls a dragged cut into the script as an unsaved edit', () => {
+  it('rolls a dragged cut into the script as an edit that saves itself', () => {
     const { onReplaceBody } = mount(body);
     timeline.props.onMoveCut('a', 'end', 5);
-    expect(onReplaceBody).toHaveBeenCalledWith(body.replace('a 4s', 'a 5s').replace('b 6s', 'b 5s'), 'Move cut');
+    expect(onReplaceBody).toHaveBeenCalledWith(body.replace('a 4s', 'a 5s').replace('b 6s', 'b 5s'), 'Move cut', { save: true });
   });
 
   it('splits the shot under the playhead', () => {
@@ -111,7 +111,7 @@ describe('Film timeline editing (#24805)', () => {
     expect(actions['Merge with next'].tone).toBe('danger');
     expect(actions['Merge with next'].title).toMatch(/^Shot a: Remove the next shot/);
     actions['Merge with next'].onSelect();
-    expect(onReplaceBody).toHaveBeenCalledWith('[[SHOT a 10s]]\nOne.\n\nTwo.', 'Merge with next shot');
+    expect(onReplaceBody).toHaveBeenCalledWith('[[SHOT a 10s]]\nOne.\n\nTwo.', 'Merge with next shot', { save: true, settings: undefined });
     actions['Remove shot'].onSelect();
     expect(onReplaceBody).toHaveBeenLastCalledWith('[[SHOT b 6s]]\nTwo.', 'Remove shot');
   });

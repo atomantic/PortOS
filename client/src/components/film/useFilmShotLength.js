@@ -8,7 +8,7 @@ import { filmOpenScriptRecoveryAction, toastFilmRecoveryError } from './filmReco
 
 /** The `shotLength` prop of the shot studio controls, or null when the script cannot be edited. */
 export default function useFilmShotLength({
-  bodyRef, plan, shot, stableIds, disabled, saving = false, draftKey = null, preview, onReplaceBody, onPromoteShot = null, onOpenScript = null,
+  bodyRef, plan, shot, stableIds, disabled, saving = false, draftKey = null, preview, onReplaceBody, onRollCut = null, onPromoteShot = null, onOpenScript = null,
 }) {
   // Kept for the visit, so stepping through shots keeps the choice. A film changes length unless told otherwise.
   const [wanted, setWanted] = useState('film');
@@ -80,7 +80,9 @@ export default function useFilmShotLength({
       }
       // A playhead past the new end would open the next shot.
       preview(startSec);
-      onReplaceBody(body, 'Change shot length', { save: true });
+      // Keeping the film length moves the start of the next shot, whose picture stays where it is in film time.
+      const settings = scope === 'next' ? onRollCut?.(snapshotBody, body, next.sceneId) : undefined;
+      onReplaceBody(body, 'Change shot length', { save: true, settings });
     },
   };
 }

@@ -59,7 +59,7 @@ export const NON_SPEECH_TAGS = Object.freeze([
 // (#1587) can collapse inflections ("said"/"says") onto one verb when measuring
 // per-scene monotony; the surface forms include irregulars (said, told, spoke)
 // that inflectVerb() can't generate, so the groups are the source of truth.
-export const PLAIN_SPEECH_TAG_GROUPS = Object.freeze([
+const PLAIN_SPEECH_TAG_GROUPS = Object.freeze([
   { base: 'say', forms: ['said', 'says', 'say'] },
   { base: 'ask', forms: ['asked', 'asks', 'ask'] },
   { base: 'reply', forms: ['replied', 'replies'] },

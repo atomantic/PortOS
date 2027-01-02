@@ -1,16 +1,9 @@
-import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useState } from 'react';
-import { ImagePlus, Loader2, Sparkles, Trash2, X } from '../icons';
+import { ImagePlus, Trash2 } from '../icons';
 import { analyzeUniverseStyleReference, WORLD_STYLE_REFERENCES_MAX } from '../../services/apiUniverseBuilder.js';
-import GalleryImagePicker from '../imageGen/GalleryImagePicker';
 import MediaImage from '../MediaImage';
-import Modal from '../ui/Modal';
 import toast from '../ui/Toast';
-import VisionProviderPicker from '../universe/VisionProviderPicker';
-import StyleDiffPreview from './StyleDiffPreview';
-
-const TITLE_MAX = 120;
-const PROMPT_MAX = 4000;
+import StyleAnalysisModal from './StyleAnalysisModal';
 
 export default function UniverseStyleReferences({
   universe,
@@ -20,65 +13,26 @@ export default function UniverseStyleReferences({
 }) {
   const references = Array.isArray(universe?.styleReferences) ? universe.styleReferences : [];
   const [open, setOpen] = useState(false);
-  const [galleryOpen, setGalleryOpen] = useState(false);
-  const [image, setImage] = useState(null);
-  const [title, setTitle] = useState('');
-  const [prompt, setPrompt] = useState('');
-  const [vision, setVision] = useState({ providerId: '', model: '' });
-  const [analysis, setAnalysis] = useState(null);
-  const [analyzing, setAnalyzing] = useState(false);
-  const [persisting, setPersisting] = useState(false);
 
-  const reset = () => {
-    setImage(null);
-    setTitle('');
-    setPrompt('');
-    setAnalysis(null);
-    setVision({ providerId: '', model: '' });
-  };
-  const close = () => {
-    if (analyzing || persisting) return;
-    setOpen(false);
-    reset();
-  };
+  const handleAnalyze = ({ image, title, prompt, vision }) => analyzeUniverseStyleReference({
+    image,
+    title,
+    prompt,
+    styleNotes: universe.styleNotes || '',
+    influences: universe.influences || {},
+    locked: universe.locked || {},
+    providerId: vision.providerId || undefined,
+    model: vision.model,
+  }, { silent: true }).catch((error) => {
+    toast.error(`Style analysis failed: ${error.message}`);
+    return null;
+  });
 
-  const analyze = async () => {
-    if (!image?.filename || !vision.model) return;
-    setAnalyzing(true);
-    const result = await analyzeUniverseStyleReference({
-      image: image.filename,
-      title: title.trim() || undefined,
-      prompt: prompt.trim() || undefined,
-      styleNotes: universe.styleNotes || '',
-      influences: universe.influences || {},
-      locked: universe.locked || {},
-      providerId: vision.providerId || undefined,
-      model: vision.model,
-    }, { silent: true }).catch((error) => {
-      toast.error(`Style analysis failed: ${error.message}`);
-      return null;
-    });
-    setAnalyzing(false);
-    if (!result) return;
-    setAnalysis(result);
-    setTitle(result.reference?.title || '');
-    setPrompt(result.reference?.prompt || '');
-  };
-
-  const persist = async (adopt) => {
-    if (!analysis || !title.trim() || !prompt.trim()) return;
-    setPersisting(true);
-    const ok = await onPersist?.({
-      ...analysis,
-      reference: { ...analysis.reference, title: title.trim(), prompt: prompt.trim() },
-      adopt,
-    });
-    setPersisting(false);
-    if (ok) {
-      setOpen(false);
-      reset();
-    }
-  };
+  const handlePersist = ({ analysis, title, prompt, adopt }) => onPersist?.({
+    ...analysis,
+    reference: { ...analysis.reference, title, prompt },
+    adopt,
+  });
 
   return (
     <section className="mt-4 pt-4 border-t border-port-border space-y-3">
@@ -141,84 +95,22 @@ export default function UniverseStyleReferences({
         <p className="text-xs text-gray-600">No art style references yet.</p>
       )}
 
-      <Modal
+      <StyleAnalysisModal
         open={open}
-        onClose={close}
-        size="2xl"
-        closeOnBackdrop={!analyzing && !persisting}
-        usePortal
-        panelClassName="bg-port-card border border-port-border rounded-xl"
+        onClose={() => setOpen(false)}
         ariaLabel="Add universe art style reference"
-      >
-        <div className="p-4 space-y-4">
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <h2 className="text-base font-semibold text-white">Add art style reference</h2>
-              <p className="text-xs text-gray-500">Choose an image, analyze it, then preview whether to adopt its style.</p>
-            </div>
-            <button type="button" onClick={close} disabled={analyzing || persisting} className="p-1 text-gray-400 hover:text-white min-h-[44px] min-w-[44px] flex items-center justify-center" aria-label="Close">
-              <X size={18} />
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-[180px_1fr] gap-4">
-            <div>
-              {image ? (
-                <button type="button" onClick={() => { setImage(null); setAnalysis(null); }} className="block w-full" title="Choose another image">
-                  <img src={image.preview || `/data/images/${encodeURIComponent(image.filename)}`} alt="Selected art reference" className="aspect-square w-full rounded-lg border border-port-border object-cover" />
-                </button>
-              ) : (
-                <button type="button" onClick={() => setGalleryOpen(true)} className="flex aspect-square w-full flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-port-border text-xs text-gray-400 hover:border-port-accent hover:text-white">
-                  <ImagePlus size={24} />
-                  Upload or choose image
-                </button>
-              )}
-            </div>
-            <div className="space-y-3">
-              <div>
-                <label htmlFor="style-reference-title" className="mb-1 block text-xs text-gray-400">Title (optional before analysis)</label>
-                <input id="style-reference-title" value={title} onChange={(event) => setTitle(event.target.value)} maxLength={TITLE_MAX} placeholder="Generated from the image when blank" className="w-full rounded border border-port-border bg-port-bg px-3 py-2 text-sm text-white focus:border-port-accent focus:outline-hidden" />
-              </div>
-              <div>
-                <label htmlFor="style-reference-prompt" className="mb-1 block text-xs text-gray-400">Recreation prompt (optional before analysis)</label>
-                <LimitedTextarea id="style-reference-prompt" value={prompt} onChange={(event) => setPrompt(event.target.value)} limit={PROMPT_MAX} rows={5} placeholder="Generated from the image when blank" className="w-full rounded border border-port-border bg-port-bg px-3 py-2 text-sm text-white focus:border-port-accent focus:outline-hidden" />
-              </div>
-              <VisionProviderPicker label="Vision model for style analysis" onChange={setVision} />
-            </div>
-          </div>
-
-          <StyleDiffPreview analysis={analysis} />
-
-          <div className="flex items-center justify-end gap-2 flex-wrap">
-            <button type="button" onClick={close} disabled={analyzing || persisting} className="min-h-[38px] px-3 text-sm text-gray-400 hover:text-white disabled:opacity-50">Cancel</button>
-            {!analysis ? (
-              <button type="button" onClick={analyze} disabled={analyzing || !image?.filename || !vision.model} className="port-btn port-btn-primary min-h-[38px] gap-2">
-                {analyzing ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
-                {analyzing ? 'Analyzing…' : 'Analyze image'}
-              </button>
-            ) : (
-              <>
-                <button type="button" onClick={() => persist(false)} disabled={persisting || !title.trim() || !prompt.trim() || isTextOverLimit(prompt, PROMPT_MAX)} className="min-h-[38px] rounded border border-port-border px-3 py-2 text-sm text-gray-200 hover:bg-white/5 disabled:opacity-50">
-                  Add reference only
-                </button>
-                <button type="button" onClick={() => persist(true)} disabled={persisting || !title.trim() || !prompt.trim() || isTextOverLimit(prompt, PROMPT_MAX)} className="port-btn port-btn-primary min-h-[38px] gap-2">
-                  {persisting ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
-                  Adopt style + add
-                </button>
-              </>
-            )}
-          </div>
-        </div>
-      </Modal>
-      <GalleryImagePicker
-        open={galleryOpen}
-        onClose={() => setGalleryOpen(false)}
-        allowUpload
-        onSelect={(item) => {
-          if (!item?.filename) return;
-          setImage({ filename: item.filename, preview: item.previewUrl });
-          setAnalysis(null);
-        }}
+        heading="Add art style reference"
+        subtitle="Choose an image, analyze it, then preview whether to adopt its style."
+        imageAspectClass="aspect-square"
+        imageAlt="Selected art reference"
+        titleId="style-reference-title"
+        promptId="style-reference-prompt"
+        editablePrompt
+        visionLabel="Vision model for style analysis"
+        analyzeLabel="Analyze image"
+        addOnlyLabel="Add reference only"
+        onAnalyze={handleAnalyze}
+        onPersist={handlePersist}
       />
     </section>
   );

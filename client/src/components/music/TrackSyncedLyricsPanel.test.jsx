@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 vi.mock('../../services/apiTracks.js', () => ({
   getTrackLyricCues: vi.fn(),
-  saveTrackLyricCues: vi.fn(),
+  saveTrackLyricLine: vi.fn(),
   startTrackLyricAlign: vi.fn(),
   cancelTrackLyricAlign: vi.fn(),
   trackLyricAlignEventsUrl: (id) => `/api/tracks/lyrics/align/${id}/events`,
@@ -11,9 +11,11 @@ vi.mock('../../services/apiTracks.js', () => ({
   trackAudioUrl: (name) => `/data/music/${name}`,
 }));
 vi.mock('../../hooks/useSseJobSlot.js', () => ({ default: vi.fn() }));
+vi.mock('../../hooks/useSocketEvent', () => ({ useSocketEvent: vi.fn() }));
 
-import { getTrackLyricCues, saveTrackLyricCues } from '../../services/apiTracks.js';
+import { getTrackLyricCues, saveTrackLyricLine } from '../../services/apiTracks.js';
 import useSseJobSlot from '../../hooks/useSseJobSlot.js';
+import { useSocketEvent } from '../../hooks/useSocketEvent';
 import TrackSyncedLyricsPanel, { activeCueIndex } from './TrackSyncedLyricsPanel.jsx';
 
 const stored = {
@@ -61,16 +63,37 @@ describe('TrackSyncedLyricsPanel', () => {
     expect(screen.getByRole('button', { name: 'Re-align lyrics' })).toBeEnabled();
   });
 
-  it('saves a line start at the playhead and drops its stale word timings', async () => {
-    const withWords = { ...stored, cues: [{ ...stored.cues[0], words: [{ w: 'First', startSec: 1, endSec: 2, conf: 'matched' }] }, stored.cues[1]] };
-    getTrackLyricCues.mockResolvedValue({ lyricCues: withWords });
-    saveTrackLyricCues.mockResolvedValue({ lyricCues: { ...withWords, cues: [{ id: 'a', text: 'First line', startSec: 1.5, endSec: 3 }, stored.cues[1]] } });
+  it('saves only the line start at the playhead', async () => {
+    getTrackLyricCues.mockResolvedValue({ lyricCues: stored });
+    saveTrackLyricLine.mockResolvedValue({ lyricCues: { ...stored, cues: [{ id: 'a', text: 'First line', startSec: 1.5, endSec: 3 }, stored.cues[1]] } });
     const { container } = render(<TrackSyncedLyricsPanel trackId="track-1" audioFilename="take.wav" hasLyrics />);
     await screen.findByRole('button', { name: /First line/ });
     container.querySelector('audio').currentTime = 1.5;
     fireEvent.click(screen.getByRole('button', { name: 'Set start of line 1 to playhead' }));
-    await waitFor(() => expect(saveTrackLyricCues).toHaveBeenCalledWith('track-1', undefined,
-      [{ id: 'a', text: 'First line', startSec: 1.5, endSec: 3 }, stored.cues[1]], { silent: true }));
+    await waitFor(() => expect(saveTrackLyricLine).toHaveBeenCalledWith('track-1', undefined, { id: 'a', startSec: 1.5 }, { silent: true }));
+    expect(await screen.findByText('0:01.5', { exact: false })).toBeInTheDocument();
+  });
+
+  it('shows lines edited elsewhere when this track changes', async () => {
+    getTrackLyricCues.mockResolvedValue({ lyricCues: stored });
+    render(<TrackSyncedLyricsPanel trackId="track-1" audioFilename="take.wav" hasLyrics />);
+    await screen.findByRole('button', { name: /First line/ });
+    getTrackLyricCues.mockResolvedValue({ lyricCues: { ...stored, cues: [{ ...stored.cues[0], text: 'Corrected line' }, stored.cues[1]] } });
+    const changed = (id) => act(async () => { useSocketEvent.mock.calls.findLast(([event]) => event === 'track:changed')[1]({ id }); });
+    await changed('other');
+    expect(getTrackLyricCues).toHaveBeenCalledTimes(1);
+    await changed('track-1');
+    expect(await screen.findByRole('button', { name: /Corrected line/ })).toBeInTheDocument();
+  });
+
+  it('shows the current lines after a refused edit', async () => {
+    getTrackLyricCues.mockResolvedValue({ lyricCues: stored });
+    saveTrackLyricLine.mockRejectedValue(new Error('replaced'));
+    render(<TrackSyncedLyricsPanel trackId="track-1" audioFilename="take.wav" hasLyrics />);
+    const button = await screen.findByRole('button', { name: 'Set start of line 1 to playhead' });
+    getTrackLyricCues.mockResolvedValue({ lyricCues: { ...stored, cues: [{ ...stored.cues[0], id: 'new', text: 'Newer line' }] } });
+    fireEvent.click(button);
+    expect(await screen.findByRole('button', { name: /Newer line/ })).toBeInTheDocument();
   });
 
   it('offers Align on an unaligned track, disabled without lyrics, and shows live progress', async () => {
