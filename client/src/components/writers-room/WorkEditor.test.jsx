@@ -66,6 +66,7 @@ vi.mock('./LibraryPane', () => ({ default: () => <div>Library controls</div> }))
 
 import socket from '../../services/socket';
 import WorkEditor from './WorkEditor';
+import { Toaster } from '../ui/Toast';
 import WritersRoom from '../../pages/WritersRoom';
 import { listWritersRoomWorks, getWritersRoomWork, runWritersRoomAnalysis, saveWritersRoomDraft, updateWritersRoomWork, setWritersRoomActiveDraft, snapshotWritersRoomDraft, listWritersRoomExercises, promoteWritersRoomExercise, promoteWritersRoomWorkToPipeline } from '../../services/apiWritersRoom';
 
@@ -503,6 +504,16 @@ describe('WorkEditor async buffer ownership (#9738)', () => {
     return view;
   };
   const formatResult = { status: 'complete', result: { formattedBody: 'Old formatted text.' } };
+
+  it('says so when promotion left an outdated storyboard behind', async () => {
+    render(<Toaster />);
+    await renderEditor();
+    promoteWritersRoomWorkToPipeline.mockResolvedValueOnce({ series: { id: 'series-a' }, issue: { id: 'issue-a' }, reused: false, storyboardSkipped: true });
+    await openMenuItem('Promote to pipeline');
+
+    expect(await screen.findByText(/without the storyboard, because it was made from an older text/)).toBeInTheDocument();
+    expect(screen.queryByText('Pipeline series + issue created')).not.toBeInTheDocument();
+  });
 
   it('does not navigate when a Pipeline promotion resolves after leaving the editor', async () => {
     const { router } = await renderEditor();
