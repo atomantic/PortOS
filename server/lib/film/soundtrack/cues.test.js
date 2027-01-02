@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cueWindow, resolveSoundtrackCues, soundtrackTrackKey } from './cues.js';
+import { CUE_FADE_OUT_SEC, cueFadeLevel, cueWindow, resolveSoundtrackCues, soundtrackTrackKey } from './cues.js';
 import { writersRoomSoundtrackSchema } from '../../writersRoomValidation.js';
 
 const plan = { scenes: [{ sceneId: 'a', startSec: 0, endSec: 3 }, { sceneId: 'b', startSec: 3, endSec: 8 }] };
@@ -40,6 +40,30 @@ describe('cueWindow', () => {
   it('skips muted and silent tracks', () => {
     expect(cueWindow({ ...resolveSoundtrackCues(plan, [track({ muted: true })])[0] }, 0, 8)).toBeNull();
     expect(cueWindow({ ...resolveSoundtrackCues(plan, [track({ gain: 0 })])[0] }, 0, 8)).toBeNull();
+  });
+});
+
+describe('cueFadeLevel', () => {
+  const cue = (extra) => resolveSoundtrackCues(plan, [track(extra)])[0];
+
+  it('falls from full level to silence over the last half second before the stop', () => {
+    const stopped = cue({ offsetSec: 1, endSec: 4 });
+    expect([1, 4.5, 4.75, 5].map((t) => cueFadeLevel(stopped, t, 8))).toEqual([1, 1, 0.5, 0]);
+  });
+
+  it('fades over the length the export window uses, including a cue shorter than the fade', () => {
+    for (const endSec of [4, 0.2]) {
+      const stopped = cue({ offsetSec: 1, endSec });
+      const { fadeOutSec } = cueWindow(stopped, 0, 8);
+      expect(fadeOutSec).toBeCloseTo(Math.min(CUE_FADE_OUT_SEC, endSec));
+      expect(cueFadeLevel(stopped, stopped.stopSec - fadeOutSec / 2, 8)).toBeCloseTo(0.5);
+      expect(cueFadeLevel(stopped, stopped.startSec, 8)).toBeCloseTo(1);
+    }
+  });
+
+  it('never fades a cue without a stop or one the film end stops', () => {
+    expect(cueFadeLevel(cue({}), 7.9, 8)).toBe(1);
+    expect(cueFadeLevel(cue({ offsetSec: 4, endSec: 4 }), 7.9, 8)).toBe(1);
   });
 });
 
