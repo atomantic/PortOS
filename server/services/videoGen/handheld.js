@@ -4,13 +4,11 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { PATHS } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
-import { filterVideoFrames, findFfmpeg, generateThumbnail, probeFrameCount, probeVideoStreamInfo } from '../../lib/ffmpeg.js';
+import { filterVideoFrames, findFfmpeg, probeVideoStreamInfo } from '../../lib/ffmpeg.js';
 import { ffmpegMissingError, ffmpegTransformError } from '../../lib/ffmpeg/missing.js';
 import { handheldFfmpegFilter, isHandheldStill, normalizeHandheld } from '../../lib/handheldCamera.js';
-import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
-import { omitDerivedRenderFields, renderTimingFields } from '../../lib/renderTiming.js';
 import { discardUnpublishedVideo } from './generateVideoHelpers.js';
-import { mutateVideoHistory } from './history.js';
+import { publishFinishedCopy } from './upscaleJobHelpers.js';
 import { resolveHistoryItem, resolveSourcePath } from './upscaleVideo.js';
 
 // A handheld take of a handheld take shakes the original again rather than
@@ -57,30 +55,16 @@ export async function handheldHistoryItem(historyId, settings) {
     await discardUnpublishedVideo({ jobId: newId, outputPath: newPath });
     throw ffmpegTransformError('Handheld failed', result);
   }
-  return withBackupAssetPublication(async () => {
-    let committed = false;
-    try {
-      const thumbnail = await generateThumbnail(newPath, newId);
-      const frames = await probeFrameCount(newPath);
-      const newEntry = {
-        ...omitDerivedRenderFields(item),
-        id: newId,
-        filename: newFilename,
-        thumbnail,
-        createdAt: new Date().toISOString(),
-        ...(Number.isFinite(frames) ? { numFrames: frames } : {}),
-        handheldFrom: item.id,
-        handheld,
-        hidden: false,
-        ...renderTimingFields(renderStartedAtMs),
-      };
-      await mutateVideoHistory((history) => { history.unshift(newEntry); return history; });
-      committed = true;
-      console.log(`✅ Handheld [${newId.slice(0, 8)}]: ${newFilename}`);
-      return newEntry;
-    } catch (error) {
-      if (!committed) await discardUnpublishedVideo({ jobId: newId, outputPath: newPath });
-      throw error;
-    }
+  const newEntry = await publishFinishedCopy({
+    jobId: newId,
+    item,
+    relationField: 'handheldFrom',
+    outputPath: newPath,
+    filename: newFilename,
+    renderStartedAtMs,
+    label: 'Handheld',
+    buildFields: () => ({ handheld }),
   });
+  console.log(`✅ Handheld [${newId.slice(0, 8)}]: ${newFilename}`);
+  return newEntry;
 }

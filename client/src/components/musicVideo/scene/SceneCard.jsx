@@ -421,7 +421,7 @@ export default function SceneCard({
         {swapKind && (
           <Suspense fallback={null}><SceneTakePicker open onClose={() => setSwapKind(null)} projectId={composition.projectId} scene={scene} kind={swapKind}
             shotNumbers={composition.shotNumbers} busy={takes.busy} onPlace={(pick) => actions.onPlacePoolItem?.(scene, pick)}
-            onMarked={(result) => actions.onPoolMarked?.(composition.projectId, result)} /></Suspense>
+            takes={actions.poolTakes} /></Suspense>
         )}
       </section>
       <SceneFailureBanner

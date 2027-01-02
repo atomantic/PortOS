@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import toast from '../ui/Toast';
 import useMounted from '../../hooks/useMounted';
-import { moodBoardAnalysisFromResult, isMoodBoardItemAnalyzed } from '../../lib/moodBoardAnalysis';
+import { isMoodBoardItemAnalyzed } from '../../lib/moodBoardAnalysis';
+import { moodBoardAnalysisFromResult } from '../../../../server/lib/moodBoardAnalysisResult.js';
 import {
   getMoodBoard,
   updateMoodBoard,

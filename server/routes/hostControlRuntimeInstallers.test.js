@@ -26,11 +26,13 @@ const effects = vi.hoisted(() => ({
   installYtDlp: vi.fn(async () => ({ success: true, version: '1.0.1' })),
   updateYtDlp: vi.fn(async () => ({ success: true, version: '1.0.1' })),
   startFfmpegInstall: vi.fn(() => ({ started: true })),
+  startDockerInstall: vi.fn(() => ({ started: true })),
   startGhCliInstall: vi.fn(() => ({ started: true })),
   startSuperColliderRebuild: vi.fn(() => ({ started: true })),
 }));
 vi.mock('../services/ffmpegInstall.js', () => ({ startFfmpegInstall: effects.startFfmpegInstall }));
 vi.mock('../services/superColliderRebuild.js', () => ({ startSuperColliderRebuild: effects.startSuperColliderRebuild }));
+vi.mock('../services/dockerInstall.js', () => ({ startDockerInstall: effects.startDockerInstall }));
 vi.mock('../services/ghCliInstall.js', () => ({ startGhCliInstall: effects.startGhCliInstall }));
 vi.mock('../lib/setupScript/setupScriptRunner.js', async (importOriginal) => ({
   ...await importOriginal(), stopSetupScript: vi.fn(), spawnSetupScript: vi.fn(),
@@ -78,6 +80,7 @@ describe('runtime installers behind the default-deny gate (#16114)', () => {
   it('refuses remote installation on a password-free host', async () => {
     await expectRemoteRefusal(mounts, ['post', '/api/devtools/video-download/yt-dlp/install', undefined, effects.installYtDlp]);
     await expectRemoteRefusal(mounts, ['post', '/api/update/software/ffmpeg', undefined, effects.startFfmpegInstall]);
+    await expectRemoteRefusal(mounts, ['post', '/api/update/software/docker', undefined, effects.startDockerInstall]);
     await expectRemoteRefusal(mounts, ['post', '/api/update/software/gh', undefined, effects.startGhCliInstall]);
     await expectRemoteRefusal(mounts, ['post', '/api/update/software/supercollider', undefined, effects.startSuperColliderRebuild]);
   });
@@ -86,6 +89,7 @@ describe('runtime installers behind the default-deny gate (#16114)', () => {
     await expectAuthorizedWorkflows({ auth, mounts, workflows: [
       ['post', '/api/image-to-3d/targets/trellis2/install', {}, effects.isInstalled, 200],
       ['post', '/api/update/software/ffmpeg', undefined, effects.startFfmpegInstall, 202],
+      ['post', '/api/update/software/docker', undefined, effects.startDockerInstall, 202],
       ['post', '/api/update/software/gh', undefined, effects.startGhCliInstall, 202],
       ['post', '/api/update/software/supercollider', undefined, effects.startSuperColliderRebuild, 202],
       ['post', '/api/midi-runtime/install', {}, effects.isMuscriptorRuntimeReady, 200],

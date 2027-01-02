@@ -24,9 +24,23 @@ and an explicit choice there wins. Enabling verifies the engine. Disabling
 cancels runs and removes PortOS-owned containers, networks and volumes.
 
 A contained run starts Docker when it is installed but stopped, and pulls
-the image it needs. On macOS PortOS opens Docker Desktop or OrbStack, or
-starts Colima. On Linux it starts the system service as root or with
-passwordless sudo. Installing Docker is up to you.
+the image it needs. On macOS PortOS opens Docker Desktop, OrbStack or
+Rancher Desktop, or starts Colima. On Linux it starts the system service as root or with
+passwordless sudo.
+
+When Docker is missing, PortOS installs it: at the first contained run, when
+you set an app to Docker, when you turn the feature on, or from **Settings →
+Software**. On macOS it uses Homebrew's `colima` and `docker` and starts a
+virtual machine named `portos` that shares your home folder and the system
+temp folder. A worktree elsewhere, such as an external disk, needs Docker
+Desktop or a folder added to that machine. On Linux it uses the
+distribution's package as root or with passwordless sudo. That adds your
+account to the `docker` group, which takes effect after a restart.
+
+Turning the feature off, or moving the last app off Docker, removes what
+PortOS installed. It stays while the engine holds anything that did not come
+from contained runs, such as the SuperCollider image. A Docker you installed
+yourself is never removed.
 
 The shared engine resolver finds Docker in PATH and standard Desktop
 locations. It tries Desktop's `desktop-linux` context, the active context,

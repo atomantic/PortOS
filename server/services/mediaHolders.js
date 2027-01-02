@@ -38,6 +38,7 @@ import { ServerError } from '../lib/errorHandler.js';
 import { trashFiles } from '../lib/trashFiles.js';
 import { peerFetch, readPeerBody } from '../lib/peer/peerHttpClient.js';
 import { peerBaseUrl } from '../lib/peer/peerUrl.js';
+import { postPeerMediaCommand, peerCommandFailure } from '../lib/peer/peerMediaCommand.js';
 import { withAbortTimeout } from '../lib/abortTimeout.js';
 import { parseTsMs } from '../lib/lwwTimestamp.js';
 import { isPairedPeer } from '../lib/peer/peerPairing.js';
@@ -323,28 +324,18 @@ const RETRYABLE_CODES = new Set(['PRIMARY_UNREACHABLE', 'MEDIA_BUSY']);
  * (a refusal retrying will not change, e.g. an older peer without the route).
  */
 async function sendReleaseCommand(peer, { kind, filename, primaryInstanceId, primaryAt, sha256 }) {
-  let res;
-  try {
-    res = await withAbortTimeout(sha256 ? VERIFIED_COMMAND_TIMEOUT_MS : COMMAND_TIMEOUT_MS, (signal) => peerFetch(`${peerBaseUrl(peer)}/api/peer-media/release`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ kind, filename, primaryInstanceId, primaryAt, sha256 }),
-      signal,
-    }, peer));
-  } catch (err) {
-    return { outcome: 'unreachable', detail: err?.message || String(err) };
-  }
-  const body = await readPeerBody(res, 'json', { maxBytes: 64 * 1024, idleTimeoutMs: 5000 }).catch(() => null);
+  const { res, body, unreachable } = await postPeerMediaCommand(peer, 'release', { kind, filename, primaryInstanceId, primaryAt, sha256 },
+    sha256 ? VERIFIED_COMMAND_TIMEOUT_MS : COMMAND_TIMEOUT_MS);
+  if (unreachable) return unreachable;
   if (res.ok && body?.ok === true) return { outcome: 'ok' };
   if (res.status === 404 && body?.code === 'MEDIA_NOT_HELD') return { outcome: 'not-held' };
   if (res.status === 403 && body?.code === 'MEDIA_DELETE_FORBIDDEN') return { outcome: 'forbidden' };
   if (res.status === 409 && body?.code === 'MEDIA_CONTENT_DIFFERS') return { outcome: 'different' };
   if (res.status === 409 && body?.code === 'PRIMARY_SUPERSEDED') return { outcome: 'superseded' };
-  const detail = `http-${res.status}${body?.code ? ` ${body.code}` : ''}`;
+  const failure = peerCommandFailure(res, body);
   // The holder could not reach the primary, or is mid-change on the same file: retry later.
-  if (res.status === 409 && RETRYABLE_CODES.has(body?.code)) return { outcome: 'unreachable', detail };
-  if (res.status >= 500 && res.status !== 501) return { outcome: 'unreachable', detail };
-  return { outcome: 'error', detail };
+  if (res.status === 409 && RETRYABLE_CODES.has(body?.code)) return { ...failure, outcome: 'unreachable' };
+  return failure;
 }
 
 /** Holder instance ids per `<kind>:<filename>` with at least one other machine, plus this machine's id. */

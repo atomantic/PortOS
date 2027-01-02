@@ -285,6 +285,7 @@ async function reconcileResearchOnToggle(enabled) {
 const SOFTWARE_FEATURE_RECONCILERS = {
   rigging: async () => (await import('../services/rigging/runtimeInstall.js')).reconcileRiggingRuntime,
   facetime: async () => (await import('../services/voice/facetimeInstall.js')).reconcileFaceTimeSoftware,
+  'docker-containment': async () => (await import('../services/dockerInstall.js')).reconcileDockerInstall,
 };
 
 async function reconcileSoftwareOnToggle(featureId, enabled) {

@@ -974,6 +974,17 @@ describe('Apps CRUD Routes', () => {
       sandbox.allowContainment.mockRejectedValueOnce(new Error('settings unreadable'));
       expect((await put({ sandbox: 'docker' })).body).toEqual(saved);
       expect((await put({ sandbox: 'vm' })).status).toBe(400);
+
+      // Leaving the sandbox counts as a change; an app that was never in it leaves Docker alone.
+      sandbox.reconcileAppSandbox.mockClear();
+      const plain = { id: 'app-001', name: 'Example', contributionMode: 'origin' };
+      appsService.updateApp.mockResolvedValue(plain);
+      appsService.getAppById.mockResolvedValueOnce(plain);
+      await put({ sandbox: null });
+      expect(sandbox.reconcileAppSandbox).not.toHaveBeenCalled();
+      appsService.getAppById.mockResolvedValueOnce(saved);
+      await put({ sandbox: null });
+      expect(sandbox.reconcileAppSandbox).toHaveBeenCalledOnce();
     });
 
     it('should update an app', async () => {

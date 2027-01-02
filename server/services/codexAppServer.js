@@ -46,9 +46,9 @@ setNotificationHandler((method, params) => {
   routeTurnNotification(method, params);
   handleAccountNotification(method, params);
 });
-setConnectionLostHandler((error) => {
-  failActiveTurns(error);
-  settleLogin('ended because the Codex app-server stopped');
+setConnectionLostHandler((error, target, wasLive) => {
+  failActiveTurns(error, target);
+  if (wasLive) settleLogin('ended because the Codex app-server stopped');
 });
 
 /** Metadata-only project assignment for a locally started issue-claim thread. */

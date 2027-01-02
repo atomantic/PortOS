@@ -8,6 +8,9 @@ import { makePathsProxy, lazyTempDataRoot, cleanupTempDataRoots } from '../../li
 // row, and the install's data/ is the developer's live gallery.
 vi.mock('../../lib/fileUtils.js', async (importOriginal) =>
   makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-trim-') }));
+// clipRefinement.js reads the PATHS leaf directly.
+vi.mock('../../lib/paths.js', async (importOriginal) =>
+  makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-trim-') }));
 afterAll(cleanupTempDataRoots);
 vi.mock('../instanceIdentity.js', async (importOriginal) => ({ ...(await importOriginal()), getInstanceId: async () => 'local-inst' }));
 
@@ -61,6 +64,7 @@ const hasFfmpeg = (() => {
 })();
 
 const { trimHistoryItem } = await import('./trim.js');
+const { refinementSource } = await import('./clipRefinement.js');
 const { loadHistory, mutateVideoHistory } = await import('./history.js');
 const { PATHS } = await import('../../lib/fileUtils.js');
 const { probeFrameCount } = await import('../../lib/ffmpeg.js');
@@ -94,6 +98,15 @@ describe.skipIf(!hasFfmpeg)('trimHistoryItem (real ffmpeg)', () => {
     expect(await probeFrameCount(join(PATHS.videos, `${SOURCE_ID}.mp4`))).toBe(48);
     const history = await loadHistory();
     expect(history.map((h) => h.id)).toEqual([entry.id, SOURCE_ID]);
+  });
+
+  // Uniquely catches a trim that keeps the source's saved length, which the library card and Edit clip read.
+  it('saves the new file length on the row and in the Edit clip source', async () => {
+    await mutateVideoHistory((h) => [{ ...h[0], duration: 2, durationSec: 2 }]);
+    const entry = await trimHistoryItem(SOURCE_ID, { endSec: 0.5 });
+    expect(entry.durationSec).toBeCloseTo(0.5, 2);
+    expect(entry.duration).toBe(entry.durationSec);
+    expect((await refinementSource(entry)).durationSec).toBe(entry.durationSec);
   });
 
   // Uniquely catches a derived clip that inherits a peer source row's origin and

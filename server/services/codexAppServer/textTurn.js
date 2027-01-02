@@ -26,7 +26,8 @@ import {
   finalizeCodexTurn,
   resolveCodexEffort,
 } from '../../lib/codexTurn.js';
-import { REQUEST_TIMEOUT_MS, codexError, connect, sendRequest } from './transport.js';
+import { REQUEST_TIMEOUT_MS, codexError, connect, connectPrivate, sendRequest, stopTarget } from './transport.js';
+import { isCodexLoginPending } from './account.js';
 import {
   cachedModelEntry,
   fetchAllCodexModels,
@@ -37,6 +38,14 @@ import {
 
 /** A turn is a network round trip against a frontier model — not a local read. */
 const TURN_TIMEOUT_MS = 300_000;
+/** The deadline for the whole of the one retry of a thread's start, for a host too busy to answer in time. */
+const RETRY_OPEN_TIMEOUT_MS = 60_000;
+
+/**
+ * One lease per call currently on a connection, from opening its thread to the
+ * end of its turn. A connection another call is on is never closed for a retry.
+ */
+const leases = new Set();
 
 /**
  * Live text turns, keyed by threadId. One app-server connection serves every
@@ -50,15 +59,15 @@ let textTurnCwd = null;
 let creatingTextTurnCwd = null;
 
 /**
- * Fail every live text turn with `error`.
+ * Fail every live text turn on the lost connection `owner` with `error`.
  *
  * Each entry is removed before it is settled, so a caller that immediately
  * retries cannot observe the same thread id twice.
  */
-export function failActiveTurns(error) {
-  const turns = [...activeTurns.values()];
-  activeTurns.clear();
-  for (const turn of turns) turn.fail(error);
+export function failActiveTurns(error, owner) {
+  const turns = [...activeTurns].filter(([, turn]) => turn.owner === owner);
+  for (const [threadId] of turns) activeTurns.delete(threadId);
+  for (const [, turn] of turns) turn.fail(error);
 }
 
 /**
@@ -142,9 +151,12 @@ const turnCancelledError = () =>
  * caller is already gone, and nothing downstream waits on the acknowledgement.
  */
 const interruptCodexTurn = (owner, threadId, turnId) => {
-  if (!turnId || !owner || owner.closed) return;
-  sendRequest(owner, CODEX_TURN_RPC.turnInterrupt, { threadId, turnId })
-    .catch((err) => console.error(`❌ Codex turn interrupt failed: ${err.message}`));
+  if (!turnId || !owner || owner.closed) return null;
+  return sendRequest(owner, CODEX_TURN_RPC.turnInterrupt, { threadId, turnId })
+    .catch((err) => {
+      // A closed child took its turn with it, so there was nothing left to interrupt.
+      if (!owner.closed) console.error(`❌ Codex turn interrupt failed: ${err.message}`);
+    });
 };
 
 /**
@@ -188,6 +200,103 @@ const raceCodexAbort = (request, signal, onAbandoned = null) => {
   watched.catch(() => {});
   return Promise.race([watched, cancelled])
     .finally(() => signal.removeEventListener('abort', onAbort));
+};
+
+const closePrivate = (owner) =>
+  stopTarget(owner, codexError(CODEX_ERROR_CODES.exited, 'PortOS closed a private Codex app-server.'));
+
+/** Give up a lease. A private child dies with it, after any `interrupt` still being sent. */
+const releaseLease = (lease, interrupt = null) => {
+  leases.delete(lease);
+  lease.released = true;
+  if (!lease.isPrivate || !lease.owner) return;
+  if (interrupt) interrupt.then(() => closePrivate(lease.owner));
+  else closePrivate(lease.owner);
+};
+
+/**
+ * Connect, verify the requested speed, and start a thread. No model turn exists
+ * until this returns, so running it a second time spends nothing.
+ */
+const openThread = async (lease, { retry, signal, cwd, model, requestedTier, speed }) => {
+  const deadline = Date.now() + RETRY_OPEN_TIMEOUT_MS;
+  const left = () => Math.max(1, deadline - Date.now());
+  const limit = retry ? left() : undefined;
+  // A private child is on the lease from its spawn, so that a Stop during its
+  // handshake closes it when the lease is released.
+  const owner = await (lease.isPrivate
+    ? connectPrivate(limit, (target) => { lease.owner = target; })
+    : connect(limit));
+  lease.owner = owner;
+  // `connect()` can spawn and handshake a whole app-server child. Re-read the
+  // signal before going further for a caller that has already abandoned this.
+  if (lease.released || signal?.aborted) throw turnCancelledError();
+  const request = (method, params = {}) => sendRequest(owner, method, params, retry ? left() : REQUEST_TIMEOUT_MS);
+  let speedCatalog;
+  if (requestedTier) {
+    const [account, requirements, catalogModels, configuration] = await Promise.all([
+      request(CODEX_RPC.accountRead),
+      request('configRequirements/read'),
+      // The catalog is account-scoped and invalidated on account changes, so a
+      // fresh cache entry is as good as a re-read for the speed capability check.
+      readFreshModels() ?? fetchAllCodexModels(request, executionOptionsError).then(storeModels),
+      request('config/read', { includeLayers: false, cwd }),
+    ]);
+    if (!['chatgpt', 'chatgptAuthTokens'].includes(account?.account?.type)
+        || !configuration?.config || (configuration.config.model_provider && configuration.config.model_provider !== 'openai')
+        || configuration.config.forced_login_method === 'api'
+        || !Object.hasOwn(requirements || {}, 'requirements')) {
+      throw executionOptionsError('This app-server route could not verify subscription speed capabilities.');
+    }
+    if (speed.feature && requirements.requirements?.featureRequirements?.[speed.feature] === false) {
+      throw executionOptionsError(`The requested speed (${requestedTier}) is disabled by managed requirements.`);
+    }
+    speedCatalog = catalogModels;
+  }
+  if (lease.released || signal?.aborted) throw turnCancelledError();
+  const started = await request(CODEX_TURN_RPC.threadStart, {
+    ...CODEX_TEXT_THREAD_CONFIG,
+    ...(speed?.feature ? { config: { ...CODEX_TEXT_THREAD_CONFIG.config, features: { [speed.feature]: true } } } : {}),
+    cwd,
+    ...(model ? { model } : {}),
+  });
+  return { owner, started, speedCatalog };
+};
+
+/**
+ * `openThread`, retried once under a longer deadline when the app-server did not
+ * answer in time. The retry closes the silent connection unless something else
+ * is using it, in which case it runs on a private child instead.
+ *
+ * Both tries are raced against the signal, so Stop never waits out a deadline.
+ * Nothing needs interrupting: the thread is ephemeral and no turn exists yet.
+ */
+const openThreadWithRetry = async (options) => {
+  const { signal } = options;
+  const attempt = async (lease, retry) => {
+    leases.add(lease);
+    try {
+      return { lease, ...await raceCodexAbort(openThread(lease, { ...options, retry }), signal) };
+    } catch (err) {
+      releaseLease(lease);
+      throw err;
+    }
+  };
+
+  const first = { owner: null, isPrivate: false, released: false };
+  try {
+    return await attempt(first, false);
+  } catch (err) {
+    if (err.code !== CODEX_ERROR_CODES.timeout || signal?.aborted) throw err;
+    console.log(`🔁 Retrying the Codex thread start with ${RETRY_OPEN_TIMEOUT_MS / 1000}s to finish: ${err.message}`);
+    const stale = first.owner;
+    // No owner means the handshake itself timed out, and that child is already gone.
+    const inUse = Boolean(stale) && (isCodexLoginPending() || [...leases].some((lease) => lease.owner === stale));
+    if (stale && !inUse) {
+      stopTarget(stale, codexError(CODEX_ERROR_CODES.exited, 'PortOS replaced a Codex app-server that stopped answering.'));
+    }
+    return attempt({ owner: null, isPrivate: inUse, released: false }, true);
+  }
 };
 
 /**
@@ -246,49 +355,13 @@ export async function runCodexTextTurn({
   // per request. A thread lives inside a single app-server process, so a
   // mid-turn reconnect could not continue it — and `call`'s reconnect would
   // silently send this turn's frames to a child that has never heard of its
-  // thread id.
-  const owner = await connect();
-  let speedCatalog;
-  if (requestedTier) {
-    const [account, requirements, catalogModels, configuration] = await raceCodexAbort(Promise.all([
-      sendRequest(owner, CODEX_RPC.accountRead, {}, REQUEST_TIMEOUT_MS),
-      sendRequest(owner, 'configRequirements/read', {}, REQUEST_TIMEOUT_MS),
-      // The catalog is account-scoped and invalidated on account changes, so a
-      // fresh cache entry is as good as a re-read for the speed capability check.
-      readFreshModels()
-        ?? fetchAllCodexModels((method, params) => sendRequest(owner, method, params, REQUEST_TIMEOUT_MS), executionOptionsError)
-          .then(storeModels),
-      sendRequest(owner, 'config/read', { includeLayers: false, cwd }, REQUEST_TIMEOUT_MS),
-    ]), signal);
-    if (!['chatgpt', 'chatgptAuthTokens'].includes(account?.account?.type)
-        || !configuration?.config || (configuration.config.model_provider && configuration.config.model_provider !== 'openai')
-        || configuration.config.forced_login_method === 'api'
-        || !Object.hasOwn(requirements || {}, 'requirements')) {
-      throw executionOptionsError('This app-server route could not verify subscription speed capabilities.');
-    }
-    if (speed.feature && requirements.requirements?.featureRequirements?.[speed.feature] === false) {
-      throw executionOptionsError(`The requested speed (${requestedTier}) is disabled by managed requirements.`);
-    }
-    speedCatalog = catalogModels;
-  }
-  // `connect()` can spawn and handshake a whole app-server child, which is the
-  // longest await in this function. Re-read the signal before paying for a
-  // thread the caller has already abandoned — the up-front check above ran
-  // several awaits ago, and no listener is registered yet.
-  if (signal?.aborted) {
-    throw turnCancelledError();
-  }
-  // Raced against the signal: a Stop pressed during the handshake must not wait
-  // out `REQUEST_TIMEOUT_MS`. No compensation is needed here — the thread is
-  // ephemeral and no turn exists yet, so nothing is left running to interrupt.
-  const started = await raceCodexAbort(sendRequest(owner, CODEX_TURN_RPC.threadStart, {
-    ...CODEX_TEXT_THREAD_CONFIG,
-    ...(speed?.feature ? { config: { ...CODEX_TEXT_THREAD_CONFIG.config, features: { [speed.feature]: true } } } : {}),
-    cwd,
-    ...(model ? { model } : {}),
-  }, REQUEST_TIMEOUT_MS), signal);
+  // thread id. Only this opening step is ever retried: `turn/start` is sent once.
+  const { lease, owner, started, speedCatalog } = await openThreadWithRetry({
+    signal, cwd, model, requestedTier, speed,
+  });
   const threadId = typeof started?.thread?.id === 'string' ? started.thread.id : null;
   if (!threadId) {
+    releaseLease(lease);
     throw codexError(CODEX_ERROR_CODES.protocol, 'Codex started a thread with no id.');
   }
 
@@ -304,6 +377,7 @@ export async function runCodexTextTurn({
   // that request's own response does, and an unregistered thread drops frames.
   activeTurns.set(threadId, {
     acc,
+    owner,
     settle: () => settle(),
     fail: (err) => fail(err),
     onDelta: typeof onDelta === 'function' ? onDelta : null,
@@ -382,7 +456,7 @@ export async function runCodexTextTurn({
     // Delete BEFORE the interrupt: this is the flag a late `turn/start`
     // response reads to decide whether the turn it carries still has an owner.
     activeTurns.delete(threadId);
-    if (acc.status === 'inProgress') interruptCodexTurn(owner, threadId, acc.turnId);
+    releaseLease(lease, acc.status === 'inProgress' ? interruptCodexTurn(owner, threadId, acc.turnId) : null);
   }
 }
 
@@ -415,6 +489,7 @@ export function __codexActiveTurnCount() {
 
 export function resetTextTurn() {
   activeTurns.clear();
+  leases.clear();
   textTurnCwd = null;
   creatingTextTurnCwd = null;
 }

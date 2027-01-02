@@ -14,7 +14,7 @@ import { MANAGED_WORKTREE_CLEANUP_CONTRACT, buildManagedGithubMergeScript } from
 import { GITHUB_HOST_SETUP } from './constants.js';
 import { FORGE_REVIEWER_WAIT_NOTE } from '../../lib/reviewerConfig.js';
 import { CLAIM_GITHUB_COMMENT_FALLBACK, CLAIM_GITLAB_COMMENT_FALLBACK } from '../taskPromptDefaults/catalog/claimEvidence.js';
-import { ISSUE_BLOCKER_RECONCILIATION_GH, REQUIRED_CI_LATE_REGISTRATION_NOTE } from '../taskPromptDefaults/catalog/guidance.js';
+import { ISSUE_BLOCKER_RECONCILIATION_GH, REQUIRED_CI_LATE_REGISTRATION_NOTE, STALLED_SUITE_NAME, STALLED_SUITE_RULE } from '../taskPromptDefaults/catalog/guidance.js';
 import { CLI_REVIEW_OUTCOME_HEADING, REVIEW_VERDICT_RUN_ID_TOKEN } from './reviewerOutcome.js';
 import { PORTOS_API_URL_TOKEN } from '../../lib/portosUrls.js';
 
@@ -163,7 +163,7 @@ export function buildClaimReleasePaths(forge, leaveOpen) {
   const close = github ? 'gh issue close "${NUM}" --reason completed' : 'glab issue close "${NUM}"';
   const notPlanned = github ? '`--reason not_planned`' : 'with an explanatory note';
   return `- **Already fixed, superseded, or closed-then-reopened-for-tracking** (or **invalid/undesired** — disproven by code or goals/security) — ${leaveOpen ? `Comment evidence, apply \`${park}\`, and release with \`${release}\`.` : `Comment the delivering PR/MR, commit, issue or code/policy proof, close with \`${close}\` (${notPlanned} if superseded/invalid/undesired), and release with \`${release}\`.`} **Evidence gate:** without concrete proof of delivery or invalidity, continue.
-- **Stale reference** or **plan needing human decisions/corrections** — comment with code evidence explaining what is defective and what decisions/corrections are needed, apply \`${park}\`, then release with \`${release}\`. Use this path for genuinely human-only, destructive or irreversible decisions.`;
+- **Stale reference** or **plan needing human decisions/corrections** — comment with code evidence of the defect and the decisions/corrections needed, apply \`${park}\`, then release as above. Use this path for genuinely human-only, destructive or irreversible decisions.`;
 }
 
 // The PR/MR-side wait only runs when the reviewer list names an @login or the
@@ -171,14 +171,14 @@ export function buildClaimReleasePaths(forge, leaveOpen) {
 export function buildClaimPrSideReview(forge) {
   const github = forge === 'github';
   const pr = github ? 'PR' : 'MR';
-  return `3. **Satisfy the ${github ? `PR-SIDE` : `MR-SIDE`} reviewers.** ${github ? 'For a configured comment-triggered bot, use its appended procedure. For each other' : 'For each'} \`@<login>\` from the Phase 5 split, request the review now (${github ? `` : `resolve `}\`${github ? `gh pr edit <pr-number> --add-reviewer` : `MR_IID\` from the source branch exactly as step 5 does, then \`glab mr update "\${MR_IID}" --reviewer`} <login>\`, ${github ? `drop` : `dropping`} the \`@\`${github ? `` : `; if glab rejects the flag, run \`glab mr update --help\` rather than guessing`}) and address the findings — push fixes, capped at that reviewer's \`~max=<n>\` budget from the reviewer list (3 rounds when it carries none; the Review round caps note below restates configured budgets). A required ${github ? 'standard ' : ''}reviewer's approval gates the merge; an optional reviewer who is unavailable or gives no verdict does not. Resolve every accepted finding before proceeding, regardless of severity. ${FORGE_REVIEWER_WAIT_NOTE} If the ${github ? `repo` : `project`} auto-requests a review bot when the ${pr} opens, ${github ? 'wait that round out using the applicable reviewer procedure' : 'wait that round out and address it the same way'}. With no \`@<login>\` configured and no bot review appearing, this step is a no-op.
+  return `3. **Satisfy the ${github ? `PR-SIDE` : `MR-SIDE`} reviewers.** ${github ? 'For a configured comment-triggered bot, use its appended procedure. For each other' : 'For each'} \`@<login>\` from the Phase 5 split, request the review now (${github ? `` : `resolve `}\`${github ? `gh pr edit <pr-number> --add-reviewer` : `MR_IID\` from the source branch exactly as step 5 does, then \`glab mr update "\${MR_IID}" --reviewer`} <login>\`, ${github ? `drop` : `dropping`} the \`@\`${github ? `` : `; if glab rejects the flag, run \`glab mr update --help\` rather than guessing`}) and address the findings — push fixes, capped at that reviewer's \`~max=<n>\` budget (3 rounds when it carries none). A required ${github ? 'standard ' : ''}reviewer's approval gates the merge; an optional reviewer who is unavailable or gives no verdict does not. Resolve every accepted finding before proceeding, regardless of severity. ${FORGE_REVIEWER_WAIT_NOTE} If the ${github ? `repo` : `project`} auto-requests a review bot when the ${pr} opens, ${github ? 'wait that round out using the applicable reviewer procedure' : 'wait that round out and address it the same way'}. With no \`@<login>\` configured and no bot review appearing, this step is a no-op.
 
    **Review-stuck cleanup** (${github ? `a PR-side` : `an MR-side`} reviewer still unsatisfied after its round budget): post one summarizing ${github ? `PR comment` : `MR note`} (\`${github ? `gh pr comment` : `glab mr note`}\`), then stop, leaving the open ${pr}, the assignee, the \`in-progress\` label, the exact worktree and the local branch in place so the human picks up cold.`;
 }
 
 export function buildClaimCheckRecovery(forge, leaveOpen) {
   const change = forge === 'github' ? 'PR' : 'MR';
-  return `If a required check fails, inspect the failing job logs and identify the failure and affected head. Before reporting a hold, make a feasible bounded evidence-driven diagnosis or recovery attempt: reproduce with a focused test, fix and validate a cause, or perform one diagnostic rerun when justified. A failure that predates this branch or sits outside the diff (for example a repository-wide size ceiling or lint rule) is still this run's to fix in the ${change} when the fix is bounded and safe; "pre-existing" alone is never grounds to report blocked. Filing a follow-up alone is not an attempt; a passing rerun alone does not diagnose a flake. Never blindly retry until green or weaken tests. Respect configured retry budgets. If logs or a necessary prerequisite are unavailable, recovery is unsafe, or evidenced attempts are exhausted, report the concrete blocker and attempts, preserve the open ${change}, claim and checkout, and remain incomplete or blocked. After a fix or rerun, wait for required checks and reviews on the exact current head, then replace \`CI_VERIFIED_HEAD\` with that full verified SHA before the equality and merge gates. ${leaveOpen ? "Continue to the human handoff when they pass." : "Continue to the authorized merge when they pass."}`;
+  return `If a required check fails, inspect the failing job logs and identify the failure and affected head. Before reporting a hold, make a bounded evidence-driven recovery attempt: reproduce with a focused test, fix and validate a cause, or do one justified diagnostic rerun. A failure that predates this branch or sits outside the diff (e.g. a repository-wide size ceiling or lint rule) is still this run's to fix in the ${change} when the fix is bounded and safe; "pre-existing" alone never justifies blocked. Filing a follow-up alone is not an attempt; a passing rerun alone does not diagnose a flake. Never blindly retry until green or weaken tests. Respect configured retry budgets. If logs or a prerequisite are unavailable, recovery is unsafe, or attempts are exhausted, report the blocker and attempts, preserve the open ${change}, claim and checkout, and remain incomplete or blocked. After a fix or rerun, wait for required checks and reviews on the exact current head, then replace \`CI_VERIFIED_HEAD\` with that full verified SHA before the equality and merge gates. ${leaveOpen ? "Continue to the human handoff when they pass." : "Continue to the authorized merge when they pass."}`;
 }
 
 export function buildClaimMergeSection(forge) {
@@ -203,8 +203,6 @@ export function buildClaimCleanupSection(forge, { provisioned = false } = {}) {
   const cli = github ? 'gh' : 'glab';
   return `## Phase 7 — Clean up (post-merge ONLY)
 
-This phase runs only after the ${pr} merged via Phase 6.
-
 ${provisioned ? SERVER_PROVISIONED_WORKTREE_CLEANUP_CONTRACT : MANAGED_WORKTREE_CLEANUP_CONTRACT}
 
 **Reconcile the issue — is its whole scope delivered?** This run owns the issue until it is resolved, however many ${github ? 'PRs' : 'MRs'} that takes.
@@ -215,7 +213,7 @@ ${provisioned ? SERVER_PROVISIONED_WORKTREE_CLEANUP_CONTRACT : MANAGED_WORKTREE_
   git checkout -B "claim/issue-\${NUM}" ${github ? 'origin/main' : '"origin/${DEFAULT_BRANCH}"'}
   \`\`\`
   If the forge kept the remote branch, its head is the ${pr} you just merged: publish over it only with \`--force-with-lease="claim/issue-\${NUM}:<that merged head>"\`, never a bare force.
-  Then run Phases 4–7 again for the next coherent slice, sized by the Phase 4 slice rule.
+  Then repeat Phases 4–7 for the next slice.
 - **Blocked on the operator** — only when the next slice needs something only a human can supply (a goal-changing decision, access, credentials, hardware, a purchase); size, effort and ${pr} count never qualify. ${github ? 'Comment' : 'Post a note naming'} what shipped, what remains and exactly what is needed, \`${cli} issue ${github ? 'edit' : 'update'} "\${NUM}" ${github ? '--add-label' : '--label'} needs-input\`, then release the claim${github ? ` — the label and every current assignee, not only the authenticated account:
   \`ASSIGNEES="$(gh issue view "\${NUM}" --json assignees -q '[.assignees[].login] | join(",")')"\`
   \`gh issue edit "\${NUM}" --remove-label in-progress --remove-assignee "\${ASSIGNEES:-@me}"\`.` : ': `glab issue update "${NUM}" --unassign --unlabel in-progress` (`--unassign` clears every current assignee).'}
@@ -279,6 +277,12 @@ When Phase 1 lands on an epic (the second-pass undecomposed epic, or a selected 
     instruction: 'satisfy them before waiting on CI; with none, this step is a no-op.',
   })),
   {
+    name: 'claim-stalled-suite',
+    text: STALLED_SUITE_RULE,
+    trigger: `For ${STALLED_SUITE_NAME}`,
+    instruction: 'follow it.',
+  },
+  {
     name: 'claim-ci-late-registration',
     text: REQUIRED_CI_LATE_REGISTRATION_NOTE,
     trigger: 'If it exits at once with `no required checks reported`',
@@ -327,7 +331,7 @@ const DYNAMIC_CLAIM_HEADINGS = [
       && body.includes('Unresolved accepted findings, failed build/tests, unpublished review fixes'),
     pointer: (body, path) => {
       const heading = body.split('\n')[0];
-      return `${heading}\n\nWhen implementation and tests are ready and before opening the change request, READ \`${path}\` and follow the required local review procedure.`;
+      return `${heading}\n\nBefore opening the change request, READ \`${path}\` and follow it.`;
     },
   },
   {

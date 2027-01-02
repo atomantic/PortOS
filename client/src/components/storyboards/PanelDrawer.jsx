@@ -99,7 +99,7 @@ function ArtSection({ panel, aspectRatio, sketchNonce, moodBoardId, busy, onAddT
               <button type="button" onClick={() => onSelectTake(item.id)}
                 aria-label={`Take ${index + 1}`} aria-pressed={item.id === panel.selectedTakeId}
                 className={`block w-16 h-11 rounded overflow-hidden border ${item.id === panel.selectedTakeId ? 'border-port-accent ring-1 ring-port-accent' : 'border-port-border'}`}>
-                <img src={takeSrc(item, sketchNonce(item.sketchKey))} alt="" loading="lazy" className="w-full h-full object-cover" />
+                <MediaImage thumbnail src={takeSrc(item, sketchNonce(item.sketchKey))} alt="" loading="lazy" className="w-full h-full object-cover" />
               </button>
             </li>
           ))}

@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { MemoryRouter } from '../lib/router/index.js';
 
+vi.mock('../services/apiCatalogTypes', () => ({ listCatalogTypes: vi.fn(async () => ({ types: [] })) }));
 vi.mock('../services/apiCatalog', () => ({
   listCatalogIngredientsForRef: vi.fn(),
   linkCatalogIngredient: vi.fn(),

@@ -578,6 +578,8 @@ export const updateFilmReleaseRender = (id, body, options = {}) => request(`/vid
 export const getMediaRelease = (id, options = {}) => request(`/video-timeline/releases/${encodeURIComponent(id)}`, options);
 export const carryEarlierMediaRelease = (id, options = {}) => request(`/video-timeline/releases/${encodeURIComponent(id)}/carry`, { ...options, method: 'POST' });
 export const listReleaseNativeRenders = (id, options = {}) => request(`/video-timeline/releases/${encodeURIComponent(id)}/native-renders`, options);
+export const getReleasePortraitDesign = (id, options = {}) => request(`/video-timeline/releases/${encodeURIComponent(id)}/portrait-design`, options);
+export const startReleasePortraitDesign = (id, input, options = {}) => request(`/video-timeline/releases/${encodeURIComponent(id)}/portrait-design`, { ...options, method: 'POST', body: JSON.stringify(input) });
 export const createReleaseNativeEdit = (id, orientation, options = {}) => request(`/video-timeline/releases/${encodeURIComponent(id)}/native-edit`, { ...options, method: 'POST', body: JSON.stringify({ orientation }) });
 export const attachReleaseNativeRender = (id, render, options = {}) => {
   const { timelineId, filename, renderedAt, timelineCutHash } = render.source;

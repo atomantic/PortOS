@@ -739,13 +739,31 @@ function activeSnippetKeys() {
 }
 // `keys` defaults to every active type's snippet chain (list pages); cards pass
 // the narrower CARD_SNIPPET_KEYS set.
-function summaryPayloadSql(alias, keys = activeSnippetKeys()) {
+function summaryPayloadSql(alias, keys = activeSnippetKeys(), wholeKeys = []) {
   const snippets = [...keys].filter((k) => SUMMARY_KEY_RE.test(k)).map((k) =>
     `'${k}', CASE WHEN jsonb_typeof(${alias}.payload->'${k}') = 'string' THEN NULLIF(left(${alias}.payload->>'${k}', ${SUMMARY_LONG_KEYS.has(k) ? 1000 : 300}), '') END`);
-  return `jsonb_strip_nulls(jsonb_build_object(${snippets.join(', ')}, 'locked', ${alias}.payload->'locked',
+  const whole = wholeKeys.map((k) => `'${k}', ${alias}.payload->'${k}'`);
+  return `jsonb_strip_nulls(jsonb_build_object(${[...snippets, ...whole].join(', ')}, 'locked', ${alias}.payload->'locked',
     'primaryImageRef', ${alias}.payload->'primaryImageRef', 'imageRefs', CASE WHEN ${alias}.payload->'imageRefs'->0 IS NOT NULL THEN jsonb_build_array(${alias}.payload->'imageRefs'->0) END)) AS payload`;
 }
 const lightColumns = (alias, payloadSql) => INGREDIENT_LIGHT_COLS.split(', ').map((c) => (c === 'payload' ? payloadSql : alias ? `${alias}.${c}` : c)).join(', ');
+
+// The list columns for a picker that reads one record's links. `aliases` stay
+// because the picker filters these rows by name, alias and tag itself.
+export const pickerSummaryColumns = (alias) => lightColumns(alias, summaryPayloadSql(alias, activeSnippetKeys(), ['aliases']));
+
+const cardFields = (decoration, sharedIdentity) => ({
+  thumbnailKey: decoration?.thumbnail_key ?? null, usage: decoration?.ref_usage ?? {},
+  owningUniverse: decoration?.owning_universe ?? null, ownershipStatus: decoration?.ownership_status ?? 'needs-review',
+  sharedIdentity: sharedIdentity || null,
+});
+
+// Adds the card fields (picture key, usage, owner) to already-read ingredients.
+export async function decorateIngredientCards(ingredients) {
+  const ids = [...new Set(ingredients.map((item) => item.id))];
+  const [decorations, access] = await Promise.all([decorateIngredientPage(ids), getCatalogIdentityAccessForIds(ids)]);
+  return ingredients.map((item) => ({ ...item, ...cardFields(decorations.get(item.id), access.get(item.id)) }));
+}
 
 // Card decorations for one already-limited page, in one grouped pass over each
 // identity read view (#12989 — a per-row correlated subquery re-evaluated the
@@ -853,7 +871,7 @@ function ingredientTextSearchSql(textParam, likeParam) {
 // Each order ends in `id`, so offset pages neither repeat nor skip a row.
 const LIST_ORDER_SQL = { created: 'created_at DESC, id', updated: 'updated_at DESC, id', name: 'lower(name), id' };
 
-export async function listIngredients({ sort = 'created', ids, type, tag, query: q, refKind = null, refId = null, unlinked = false, orphaned = false, scrapId = null, limit = 50, offset = 0, includeEmbedding = false, embeddingMissing = false, staleEmbeddingModel = null, skipDecorations = false, summary = false } = {}) {
+export async function listIngredients({ sort = 'created', ids, type, types, tag, query: q, refKind = null, refId = null, unlinked = false, orphaned = false, scrapId = null, limit = 50, offset = 0, includeEmbedding = false, embeddingMissing = false, staleEmbeddingModel = null, skipDecorations = false, summary = false } = {}) {
   const conditions = ['deleted = false', survivingIngredientPredicate('catalog_ingredients')];
   const params = [];
   let idx = 1;
@@ -871,6 +889,10 @@ export async function listIngredients({ sort = 'created', ids, type, tag, query:
     if (type) {
       conditions.push(`type = $${idx++}`);
       params.push(type);
+    }
+    if (types?.length) {
+      conditions.push(`type = ANY($${idx++}::text[])`);
+      params.push(types);
     }
     if (tag) {
       conditions.push(`$${idx++} = ANY(tags)`);
@@ -960,12 +982,7 @@ export async function listIngredients({ sort = 'created', ids, type, tag, query:
   const [decorations, access] = includeEmbedding || skipDecorations ? [new Map(), new Map()]
     : await Promise.all([decorateIngredientPage(rowIds), getCatalogIdentityAccessForIds(rowIds)]);
   return {
-    items: result.rows.map((row) => {
-      const decoration = decorations.get(row.id);
-      return { ...rowToIngredient(row), thumbnailKey: decoration?.thumbnail_key ?? null, usage: decoration?.ref_usage ?? {},
-        owningUniverse: decoration?.owning_universe ?? null, ownershipStatus: decoration?.ownership_status ?? 'needs-review',
-        sharedIdentity: access.get(row.id) || null };
-    }),
+    items: result.rows.map((row) => ({ ...rowToIngredient(row), ...cardFields(decorations.get(row.id), access.get(row.id)) })),
     nextOffset: offset + result.rows.length,
   };
 }
@@ -981,13 +998,8 @@ export async function getIngredientCards(ids) {
     ORDER BY requested.position`, [ids]);
   const [decorations, access] = await Promise.all([
     decorateIngredientPage([...new Set(rows.map(row => row.id))]), getCatalogIdentityAccessForIds(ids)]);
-  return rows.map(row => {
-    const decoration = decorations.get(row.id);
-    return { ...rowToIngredient(row), id: row.requested_key, canonicalId: row.id,
-      thumbnailKey: decoration?.thumbnail_key ?? null, usage: decoration?.ref_usage ?? {},
-      owningUniverse: decoration?.owning_universe ?? null, ownershipStatus: decoration?.ownership_status ?? 'needs-review',
-      sharedIdentity: access.get(row.requested_key) || null };
-  });
+  return rows.map(row => ({ ...rowToIngredient(row), id: row.requested_key, canonicalId: row.id,
+    ...cardFields(decorations.get(row.id), access.get(row.requested_key)) }));
 }
 
 const ingredientNameKeySql = (column, firstWord) => (

@@ -20,7 +20,7 @@ import { writeResolvedSlashdoBody } from '../../lib/slashdoLoader.js';
 import { composeClaimIssuePrompt } from '../taskPromptDefaults/prompts.js';
 import { buildClaimEpicSection, buildClaimGithubHandoff, buildClaimCheckRecovery, buildClaimLinkedScreen, buildClaimMergeSection, buildClaimCleanupSection, buildClaimPrSideReview, buildClaimReleasePaths } from '../promptSections/claimOnDemand.js';
 import { CLAIM_GITHUB_COMMENT_FALLBACK, CLAIM_GITLAB_COMMENT_FALLBACK } from '../taskPromptDefaults/catalog/claimEvidence.js';
-import { ISSUE_BLOCKER_RECONCILIATION_GH, REQUIRED_CI_LATE_REGISTRATION_NOTE } from '../taskPromptDefaults/catalog/guidance.js';
+import { ISSUE_BLOCKER_RECONCILIATION_GH, REQUIRED_CI_LATE_REGISTRATION_NOTE, STALLED_SUITE_RULE } from '../taskPromptDefaults/catalog/guidance.js';
 import { PROGRAMMATIC_OUTPUT_COMPLETION_HEADING } from '../../lib/agent/agentSentinel.js';
 
 installPromptBuilderHooks();
@@ -1752,6 +1752,7 @@ describe('buildAgentPrompt — claim procedures on demand', () => {
     ['claim-comment-fallback-github', CLAIM_GITHUB_COMMENT_FALLBACK],
     ['claim-blocked-reconcile', ISSUE_BLOCKER_RECONCILIATION_GH],
     ['claim-pr-side-review-github', buildClaimPrSideReview('github')],
+    ['claim-stalled-suite', STALLED_SUITE_RULE],
     ['claim-ci-late-registration', REQUIRED_CI_LATE_REGISTRATION_NOTE],
     ['claim-linked-screen-github', resolveRoot(buildClaimLinkedScreen('github'))],
     ['claim-ci-recovery-github', buildClaimCheckRecovery('github', false)],
@@ -1800,6 +1801,7 @@ describe('buildAgentPrompt — claim procedures on demand', () => {
       ['claim-release-paths-gitlab', buildClaimReleasePaths('gitlab', true)],
       ['claim-comment-fallback-gitlab', CLAIM_GITLAB_COMMENT_FALLBACK],
       ['claim-pr-side-review-gitlab', buildClaimPrSideReview('gitlab')],
+      ['claim-stalled-suite', STALLED_SUITE_RULE],
       ['claim-linked-screen-gitlab', resolveRoot(buildClaimLinkedScreen('gitlab'))],
       ['claim-ci-recovery-gitlab', buildClaimCheckRecovery('gitlab', true)],
       ['claim-local-review', gitlabLocalReview],

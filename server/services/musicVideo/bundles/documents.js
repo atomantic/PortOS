@@ -6,6 +6,7 @@ import { z } from '../../../lib/schema/index.js';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { PATHS } from '../../../lib/fileUtils.js';
 import { treeEntryPath, walkTree } from '../../../lib/walkTree.js';
+import { walkPlainTree } from '../../../lib/projectBundles/plainTree.js';
 import { MUSIC_VIDEO_DOCUMENT_DIRECTORY, musicVideoCompositionSchema } from '../../../lib/musicVideo/musicVideoValidation.js';
 import { isPortableFilmWorkspacePath, snapshotFilmWorkspace } from '../../film/bundleWorkspaceSnapshot.js';
 import { assertInsideWithoutSymlinks } from '../../film/workspace.js';
@@ -93,16 +94,7 @@ export async function validateGeneratedIndexes(project, documents, sources) {
     try { if (!isUtf8(bytes)) throw new Error('utf8'); value = JSON.parse(bytes.toString('utf8')); } catch { throw fail('Invalid generated Music Video document index'); }
     if (!value || typeof value !== 'object' || Array.isArray(value) || value.version !== 1 || !Array.isArray(value.sections) || typeof value.basis !== 'string' || !value.basis || value.basis.length > 256
       || (value.structuralBasis != null && (typeof value.structuralBasis !== 'string' || value.structuralBasis.length > 256))) throw fail('Invalid generated Music Video document index');
-    const pending = [{ value, depth: 0 }]; let count = 0;
-    while (pending.length) {
-      const node = pending.pop(); if (++count > 100000 || node.depth > 64) throw fail('Music Video document index exceeds nesting limits');
-      if (!node.value || typeof node.value !== 'object') continue;
-      for (const key of Object.keys(node.value)) {
-        if (['__proto__', 'constructor', 'prototype'].includes(key)) throw fail('Unsafe Music Video document index key');
-        pending.push({ value: node.value[key], depth: node.depth + 1 });
-        if (count + pending.length > 100000) throw fail('Music Video document index exceeds nesting limits');
-      }
-    }
+    walkPlainTree(value, { maxNodes: 100000, tooLarge: () => fail('Music Video document index exceeds nesting limits'), unsafeKey: () => fail('Unsafe Music Video document index key') });
     if (value.baseDocumentDirectory != null && (!MUSIC_VIDEO_DOCUMENT_DIRECTORY.test(value.baseDocumentDirectory)
       || !directories.has(aliases[value.baseDocumentDirectory] || value.baseDocumentDirectory))) throw fail('A generated Music Video document base is missing');
     manifests.push(value);
