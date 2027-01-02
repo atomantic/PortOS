@@ -99,7 +99,8 @@ export function shotPicture(shot, { failed = [], clipStartSec = 0, shownClip = n
   const timed = Number.isFinite(clipStartSec) && clipStartSec > 0;
   const clipPicture = (clip) => {
     if (!clip?.video || clip.file || clip.review === 'rejected' || failed.includes(clip.src)) return null;
-    if (timed) {
+    // The server cuts a frame at a requested time out of an MP4 only (`ensureVideoPosterThumbnail`).
+    if (timed && /\.mp4$/i.test(clip.filename)) {
       const id = encodeURIComponent(filmTakeAssetId(clip));
       const frame = `/data/video-poster-thumbnails/${id}.at-${Math.round(clipStartSec * 10)}.webp`;
       if (!failed.includes(frame)) return frame;
