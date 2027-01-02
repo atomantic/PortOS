@@ -21,6 +21,7 @@
  */
 
 import { z } from '../schema/index.js';
+import { singleLineTo as cleanText } from '../textUtils.js';
 import { normalizeTitleCard, titleCardVisible } from './musicVideoTitleCard.js';
 import { CREDITS_OUTRO_LIMITS, creditsOutroSeconds, normalizeCreditsOutro } from './musicVideoCreditsOutro.js';
 
@@ -46,7 +47,6 @@ export const FESTIVAL_DESTINATION_IDS = Object.freeze(Object.keys(FESTIVAL_DESTI
 export const festivalVariantDestinationSchema = z.enum(FESTIVAL_DESTINATION_IDS);
 export const festivalVariantPublishSchema = z.object({ again: z.boolean().optional() }).strict();
 
-const cleanText = (value, max) => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : '');
 const cleanString = (value, max = 512) => (typeof value === 'string' && value.length <= max ? value : null);
 
 /** A variant's lines with the defaults filled in: the title card and credits name the festival when left blank. */

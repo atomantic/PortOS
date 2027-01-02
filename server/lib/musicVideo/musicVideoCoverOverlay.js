@@ -70,7 +70,7 @@ const ASCENT = 0.78;
 const MARGIN = 0.065;
 const TAG_SCALE = 0.03;
 
-const escapeXml = (s) => String(s).replace(/[<>&"']/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&apos;' })[c]);
+export const escapeXml = (s) => String(s).replace(/[<>&"']/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&apos;' })[c]);
 const pick = (value, list, fallback) => (list.includes(value) ? value : fallback);
 const n = (v) => v.toFixed(1);
 

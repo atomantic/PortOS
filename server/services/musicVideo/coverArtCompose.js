@@ -14,12 +14,10 @@
  */
 
 import {
-  COVER_ART_SIZE, YOUTUBE_THUMBNAIL_SIZE, coverOverlaySvg, fontAttrs, normalizeCoverDesign, tagTextFor, titleLinesFor,
+  COVER_ART_SIZE, YOUTUBE_THUMBNAIL_SIZE, coverOverlaySvg, escapeXml, fontAttrs, normalizeCoverDesign, tagTextFor, titleLinesFor,
 } from '../../lib/musicVideo/musicVideoCoverOverlay.js';
 
 export { normalizeCoverDesign } from '../../lib/musicVideo/musicVideoCoverOverlay.js';
-
-const escapeXml = (s) => String(s).replace(/[<>&"']/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&apos;' })[c]);
 
 export const PROBE_PX = 100;
 

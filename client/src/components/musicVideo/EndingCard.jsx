@@ -1,14 +1,12 @@
-import { useEffect, useId, useMemo, useState } from 'react';
-import { Play, RotateCcw, Scissors, Square, X } from '../icons';
-import FilmLookFrame from '../media/FilmLookFrame.jsx';
+import { useEffect, useMemo, useState } from 'react';
+import { Scissors } from '../icons';
 import StatsOutroCanvas from './StatsOutroCanvas.jsx';
 import StatsOutroPanel from './StatsOutroPanel.jsx';
+import { EndingCardFrame, EndingThumbnailButton } from './EndingCardParts.jsx';
 import useMusicVideoStatsOutro from '../../hooks/useMusicVideoStatsOutro.js';
 import { getMusicVideoOutroStats } from '../../services/apiMusicVideo.js';
 import { formatCount } from '../../lib/formatters.js';
 import { normalizeStatsOutro, statsOutroRows } from '../../../../server/lib/musicVideo/musicVideoStatsOutro.js';
-
-const PREVIEW_FPS = 24;
 
 /** The ending as it shows: its own settings, else the ones it gets when turned on. */
 const endingLook = (project) => normalizeStatsOutro(project.statsOutro || {});
@@ -36,23 +34,13 @@ function useEndingStats(projectId) {
 
 /** The Ending's thumbnail after the last shot on the board: its run time after the song, or Off. */
 export function EndingThumbnail({ project, open, onOpen }) {
-  const statusId = useId();
   const outro = normalizeStatsOutro(project.statsOutro);
-  const seconds = endingSeconds(project);
   return (
-    <button type="button" aria-pressed={open} onClick={onOpen} aria-describedby={statusId} aria-label="Open the ending: cutting room floor"
-      className={`min-w-0 rounded border p-2 text-left ${open ? 'border-port-accent bg-port-accent/10' : 'border-dashed border-port-border bg-port-card'}`}>
-      <span className={`flex aspect-video w-full flex-col items-center justify-center gap-1 rounded bg-black text-[#e8c27a] ${outro?.enabled ? '' : 'opacity-50'}`}>
-        <Scissors size={20} aria-hidden="true" />
-        <span className="px-1 text-center font-mono text-[10px] uppercase tracking-wider">The cutting room floor</span>
-      </span>
-      <span className="mt-1 block truncate text-sm">Ending · Cutting room floor</span>
-      <span id={statusId} className="block text-xs text-port-text-muted">
-        {outro?.enabled
-          ? <><span className="font-medium text-port-text">{seconds.toFixed(2)}s · </span>after the song</>
-          : 'Off'}
-      </span>
-    </button>
+    <EndingThumbnailButton open={open} onOpen={onOpen} label="Open the ending: cutting room floor" title="Ending · Cutting room floor"
+      enabled={outro?.enabled} seconds={endingSeconds(project)} artClassName="text-[#e8c27a]">
+      <Scissors size={20} aria-hidden="true" />
+      <span className="px-1 text-center font-mono text-[10px] uppercase tracking-wider">The cutting room floor</span>
+    </EndingThumbnailButton>
   );
 }
 
@@ -68,49 +56,23 @@ export default function EndingCard({ project, onEditLocal, onSave, onClose }) {
   const preview = useMusicVideoStatsOutro({ projectId: project.id, seconds });
   const shown = preview.stats || stats;
   const t = preview.active ? preview.t : posterTime(seconds);
-  const running = preview.active && preview.t < seconds;
   const rows = shown ? statsOutroRows(shown, look.hidden) : [];
   return (
-    <section aria-label="Ending: cutting room floor" className="space-y-2 rounded-lg border border-port-accent bg-port-card p-2">
-      <div className="flex items-center justify-between gap-2">
-        <h3 className="inline-flex min-w-0 items-center gap-1.5 text-sm font-medium">
-          <Scissors size={14} className="shrink-0 text-port-accent" aria-hidden="true" />
-          <span className="truncate">Ending · Cutting room floor</span>
-        </h3>
-        <button type="button" onClick={onClose} aria-label="Close the ending"
-          className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded text-port-text-muted pointer-fine:sm:min-h-0 pointer-fine:sm:min-w-0 sm:p-1">
-          <X size={16} aria-hidden="true" />
-        </button>
-      </div>
-      <div className="grid gap-3 @2xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-        <div className="space-y-1.5">
-          <figure className="relative aspect-video w-full overflow-hidden rounded border border-port-border bg-black">
-            <FilmLookFrame look={project.filmLook} frame={Math.round(t * PREVIEW_FPS)} playing={running} className="h-full w-full">
-              <StatsOutroCanvas stats={shown} outro={look} t={t} durationSec={seconds} />
-            </FilmLookFrame>
-          </figure>
-          <button type="button" onClick={running ? preview.stop : preview.start}
-            className="flex min-h-[44px] items-center gap-1 rounded border border-port-border px-2 text-xs pointer-fine:sm:min-h-0 sm:py-1">
-            {running ? <><Square size={14} aria-hidden="true" /> Stop</>
-              : preview.active ? <><RotateCcw size={14} aria-hidden="true" /> Replay</>
-                : <><Play size={14} aria-hidden="true" /> Play {seconds}s</>}
-          </button>
-        </div>
-        <div className="min-w-0 space-y-2">
-          <StatsOutroPanel project={project} onEditLocal={onEditLocal} onSave={onSave} />
-          {rows.length > 0 && (
-            <dl aria-label="What the ending counts" className="space-y-0.5 text-xs">
-              {rows.map((row) => (
-                <div key={row.label} className={`flex justify-between gap-2 ${row.accent ? 'font-medium text-port-accent' : ''}`}>
-                  <dt className="min-w-0 truncate">{row.label}</dt>
-                  <dd className="tabular-nums">{formatCount(row.value, { fallback: '0' })}</dd>
-                </div>
-              ))}
-            </dl>
-          )}
-          <p className="text-xs text-port-text-muted">Unused stills fill the floor behind the counts.</p>
-        </div>
-      </div>
-    </section>
+    <EndingCardFrame label="Ending: cutting room floor" icon={Scissors} title="Ending · Cutting room floor" closeLabel="Close the ending" onClose={onClose}
+      filmLook={project.filmLook} t={t} seconds={seconds} preview={preview}
+      canvas={<StatsOutroCanvas stats={shown} outro={look} t={t} durationSec={seconds} />}>
+      <StatsOutroPanel project={project} onEditLocal={onEditLocal} onSave={onSave} />
+      {rows.length > 0 && (
+        <dl aria-label="What the ending counts" className="space-y-0.5 text-xs">
+          {rows.map((row) => (
+            <div key={row.label} className={`flex justify-between gap-2 ${row.accent ? 'font-medium text-port-accent' : ''}`}>
+              <dt className="min-w-0 truncate">{row.label}</dt>
+              <dd className="tabular-nums">{formatCount(row.value, { fallback: '0' })}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      <p className="text-xs text-port-text-muted">Unused stills fill the floor behind the counts.</p>
+    </EndingCardFrame>
   );
 }
