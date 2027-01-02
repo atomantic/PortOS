@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildFilmPreviz, filmPrevizFrameAt, filmPrevizProblems, filmPrevizProject, joinFilmPrevizShot, keyFilmBlocking, keyFilmCamera, removeFilmBlockingKey, removeFilmCameraKey,
-  pruneFilmPrevizShots, relinkFilmPrevizShot, retimeFilmPreviz, retimeFilmPrevizShot, sampleFilmBlocking, sampleFilmCamera, splitFilmPrevizShot,
+  copyFilmPrevizShot, filmPrevizCopyRefusal, pruneFilmPrevizShots, relinkFilmPrevizShot, retimeFilmPreviz, retimeFilmPrevizShot, sampleFilmBlocking, sampleFilmCamera, splitFilmPrevizShot,
 } from './filmPreviz.js';
 import { filmScript, moveFilmShotCut, setFilmShotLength } from './filmScript.js';
 import { filmPrevizStoredSchema, writersRoomPrevizSchema } from './filmPrevizValidation.js';
@@ -565,5 +565,64 @@ describe('retimeFilmPreviz keeps marks and camera keys at their film time (#2866
         expect(writersRoomPrevizSchema.shape.previz.safeParse(next).error?.issues, `${startDelta}/${newLengthSec}`).toBeUndefined();
       }
     }
+  });
+});
+
+describe('Film blocking copied to other shots', () => {
+  const previz = blockedDraft();
+  const ana = (position) => ({ instanceId: 'i-ana', keys: [{ at: 0, position, facingDegrees: 0, pose: 'stand' }] });
+  const copy = (doc, from, to, options) => copyFilmPrevizShot(doc, from, to, options).shots;
+
+  it('gives people and set to the chosen shots, which keep their own camera, and blocks an unblocked one', () => {
+    const camera = keyFilmCamera({}, 0, { position: [1, 2, 3], target: [0, 1, 0], focalLengthMm: 50 }).camera;
+    const doc = { ...previz, shots: { pov: previz.shots.pov, reverse: { ...previz.shots.reverse, holderId: null, camera } } };
+    const shots = copy(doc, 'pov', ['reverse', 'glance', 'pov'], { people: true });
+    for (const id of ['reverse', 'glance']) {
+      expect(shots[id].set).toEqual(previz.shots.pov.set);
+      expect(shots[id].blocking).toEqual(previz.shots.pov.blocking);
+    }
+    expect(shots.reverse.camera).toEqual(camera);
+    expect(shots.glance).toMatchObject({ holderId: null, viewShotId: null });
+    expect(shots.pov).toBe(previz.shots.pov);
+    expect(writersRoomPrevizSchema.shape.previz.safeParse({ ...doc, shots }).success).toBe(true);
+  });
+
+  it('places people where a walk ended, one mark each', () => {
+    const track = copy(previz, 'approach', ['pov'], { people: true, hold: true }).pov.blocking[0];
+    expect(track.keys).toEqual([expect.objectContaining({ at: 0, position: [0, 0, -2] })]);
+    expect(writersRoomPrevizSchema.shape.previz.safeParse(copyFilmPrevizShot(previz, 'approach', ['pov'], { people: true, hold: true })).success).toBe(true);
+  });
+
+  // Catches a camera that rides or aims at someone who left, or a saved view of another set.
+  it('drops a saved view of another set and a point of view or aim on someone who is not copied', () => {
+    const doc = { ...previz, shots: { approach: previz.shots.approach, 'two-shot': { ...previz.shots['two-shot'], holderId: 'i-bo', aimId: 'i-bo' } } };
+    expect(copy(doc, 'approach', ['two-shot'], { people: true })['two-shot']).toMatchObject({ viewShotId: null, holderId: null, aimId: null, set: previz.shots.approach.set });
+  });
+
+  it('shows whoever held the source camera where they no longer hold it', () => {
+    const doc = { ...previz, shots: { pov: { ...previz.shots.pov, visibleIds: ['i-bo'] } } };
+    expect(copy(doc, 'pov', ['glance'], { people: true }).glance.visibleIds).toEqual(['i-bo', 'i-ana']);
+  });
+
+  it('copies the camera alone to blocked shots, without a view of another set or a person who is not there', () => {
+    const doc = { ...previz, shots: {
+      'two-shot': { ...previz.shots['two-shot'], aimId: 'i-bo', holderId: null },
+      reverse: { set: { kind: 'builtin', id: 'room' }, blocking: [ana([0, 0, 0])] },
+    } };
+    const shots = copy(doc, 'two-shot', ['reverse', 'glance'], { camera: true });
+    expect(shots.reverse).toMatchObject({ viewShotId: null, aimId: null, set: doc.shots.reverse.set, blocking: doc.shots.reverse.blocking });
+    expect(shots).not.toHaveProperty('glance');
+    const both = copy(doc, 'two-shot', ['reverse'], { people: true, camera: true }).reverse;
+    expect(both).toMatchObject({ viewShotId: 'side', aimId: 'i-bo', set: doc.shots['two-shot'].set });
+  });
+
+  it('refuses a copy over the key limit in words and changes nothing', () => {
+    const keys = Array.from({ length: 120 }, (_, i) => ({ at: i / 120, position: [0, 0, 0], facingDegrees: 0 }));
+    const big = { set: { kind: 'builtin', id: 'floor' }, blocking: Array.from({ length: 40 }, (_, i) => ({ instanceId: `i-${i}`, keys })) };
+    const doc = { cast: [], shots: { a: big } };
+    const to = ['b', 'c', 'd', 'e'];
+    expect(filmPrevizCopyRefusal(doc, 'a', to, { people: true })).toMatch(/at most 20,000 marks and camera keys.*24,000/);
+    expect(copyFilmPrevizShot(doc, 'a', to, { people: true })).toBe(doc);
+    expect(filmPrevizCopyRefusal(doc, 'a', to, { people: true, hold: true })).toBeNull();
   });
 });

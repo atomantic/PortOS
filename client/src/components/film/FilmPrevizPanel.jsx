@@ -1,15 +1,16 @@
 // Film Blocking panel: build cuts, repair stale shots, manage cast instances and key the current shot's people and camera at the playhead.
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import useFieldDraft from '../../hooks/useFieldDraft.js';
 import { plural } from '../../lib/formatters.js';
 import InlineConfirmRow from '../ui/InlineConfirmRow.jsx';
 import { PREVIZ_PAWN_COLORS } from '../../../../server/lib/musicVideo/musicVideoPrevizLimits.js';
 import { FILM_PREVIZ_HAND_SIDES, FILM_PREVIZ_LIMITS, FILM_PREVIZ_POSES, FILM_PREVIZ_SETS } from '../../../../server/lib/film/filmPrevizVocabulary.js';
+import FilmCopyBlocking from './apply/FilmCopyBlocking.jsx';
 import FilmSaveError from './FilmSaveError.jsx';
 import { filmShotLabel } from './filmShotLabel.js';
 import {
-  FILM_PREVIZ_BUILTIN_SETS, buildFilmPreviz, defaultFilmPrevizShot, filmPrevizInstanceNames, filmPrevizSet, keyFilmBlocking, keyFilmCamera,
+  FILM_PREVIZ_BUILTIN_SETS, buildFilmPreviz, copyFilmPrevizShot, defaultFilmPrevizShot, filmPrevizCopyRefusal, filmPrevizInstanceNames, filmPrevizSet, keyFilmBlocking, keyFilmCamera,
   KEY_EPSILON, newFilmPrevizInstanceId, pruneFilmPrevizShots, relinkFilmPrevizShot, removeFilmBlockingKey, removeFilmCameraKey, sampleFilmBlocking, sampleFilmCamera,
 } from '../../../../server/lib/film/filmPreviz.js';
 
@@ -431,7 +432,45 @@ function RelinkBlocking({ ids, onRelink }) {
   );
 }
 
-export default function FilmPrevizPanel({ scenes, stableIds, scene, previz, catalog, problems, at, frameCamera, commit, available, busy, error, onRetry, loop, onToggleLoop, onSeek }) {
+// The next shot of the same moment: the same set and people, each where they ended up.
+const CONTINUE = Object.freeze({ people: true, hold: true });
+
+// Takes blocking from the shot before, or gives the open shot's to others. `listScenes` are the shots of the whole film.
+function CopyBlocking({ scene, listScenes, stableIds, previz, commit }) {
+  const [sourceId, setSourceId] = useState(null);
+  const at = listScenes.findIndex((item) => item.sceneId === scene.sceneId);
+  const previous = at > 0 ? listScenes[at - 1] : null;
+  const from = previous && stableIds.has(previous.sceneId) && Object.hasOwn(previz.shots, previous.sceneId) ? previous.sceneId : null;
+  // Memoized: it counts every key of the version, and the panel renders as the playhead moves.
+  const refusal = useMemo(() => (from ? filmPrevizCopyRefusal(previz, from, [scene.sceneId], CONTINUE) : null), [previz, from, scene.sceneId]);
+  const blockedBy = previous && !from ? `Shot ${filmShotLabel(previous)} has no blocking to continue from.` : refusal;
+  const source = listScenes.find((item) => item.sceneId === sourceId);
+  const others = useMemo(() => listScenes.filter((item) => item.sceneId !== sourceId && stableIds.has(item.sceneId)), [listScenes, sourceId, stableIds]);
+  const replaced = Object.hasOwn(previz.shots, scene.sceneId);
+  return (
+    <>
+      {previous && (
+        <button type="button" className="port-studio-btn" disabled={Boolean(blockedBy)} title="Take the set and the people of the previous shot, each where they end up"
+          onClick={() => commit((current) => copyFilmPrevizShot(current, from, [scene.sceneId], CONTINUE), { label: `Continue shot ${filmShotLabel(scene)} from the previous shot`, announce: replaced })}>
+          Continue from previous shot
+        </button>
+      )}
+      {replaced && (
+        <button type="button" className="port-studio-btn" disabled={!listScenes.some((item) => item.sceneId !== scene.sceneId && stableIds.has(item.sceneId))} onClick={() => setSourceId(scene.sceneId)}>
+          Copy to other shots…
+        </button>
+      )}
+      {blockedBy && <p className={`w-full ${label}`}>{blockedBy}</p>}
+      {source && Object.hasOwn(previz.shots, sourceId) && (
+        <FilmCopyBlocking key={sourceId} source={source} others={others} previz={previz} onClose={() => setSourceId(null)}
+          onCopy={(ids, what) => commit((current) => copyFilmPrevizShot(current, sourceId, ids, what),
+            { label: `Copy blocking of shot ${filmShotLabel(source)} to ${plural(ids.length, 'shot')}`, announce: true })} />
+      )}
+    </>
+  );
+}
+
+export default function FilmPrevizPanel({ scenes, listScenes = scenes, stableIds, scene, previz, catalog, problems, at, frameCamera, commit, available, busy, error, onRetry, loop, onToggleLoop, onSeek }) {
   if (!available) return <p className="text-xs text-port-text-muted">Save the screenplay to block its shots in 3D.</p>;
   const blockedCount = [...stableIds].filter((id) => Object.hasOwn(previz.shots, id)).length;
   const names = filmPrevizInstanceNames(previz.cast);
@@ -464,6 +503,7 @@ export default function FilmPrevizPanel({ scenes, stableIds, scene, previz, cata
                 {shot ? 'Reset shot' : 'Block this shot'}
               </button>
             )}
+            {stable && <CopyBlocking scene={scene} listScenes={listScenes} stableIds={stableIds} previz={previz} commit={commit} />}
           </div>
           {stable && !shot && problems.unresolvedShotIds.length > 0 && (
             <RelinkBlocking key={scene.sceneId} ids={problems.unresolvedShotIds}

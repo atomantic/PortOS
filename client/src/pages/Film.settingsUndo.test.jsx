@@ -426,6 +426,36 @@ describe('Film undo of shot settings (#28323)', () => {
     const before = { cast: CAST, shots: SHOTS };
     const blocking = () => ({ cast: stored.previz.cast, shots: stored.previz.shots });
 
+    it('copies people to the chosen shots, which keep their camera, as one Undo step', async () => {
+      await openBlocking();
+      await click('Copy to other shots…');
+      const dialog = within(screen.getByRole('dialog', { name: 'Copy blocking to other shots' }));
+      expect(dialog.getByRole('checkbox', { name: /^People and set/ })).toBeChecked();
+      expect(dialog.getByRole('checkbox', { name: /^Camera/ })).not.toBeChecked();
+      fireEvent.click(dialog.getByRole('button', { name: 'All' }));
+      expect(dialog.getByRole('status')).toHaveTextContent('1 of the chosen shots already has blocking that will be replaced.');
+      await click('Copy to 1 shot');
+      expect(screen.queryByRole('dialog', { name: 'Copy blocking to other shots' })).not.toBeInTheDocument();
+      expect(stored.previz.shots.cabin).toEqual({ ...SHOTS.cabin, blocking: SHOTS.pier.blocking });
+      expect(stored.previz.shots.pier).toEqual(SHOTS.pier);
+      await undo();
+      expect(blocking()).toEqual(before);
+      expect(announced()).toHaveTextContent('Undid Copy blocking of shot pier to 1 shot');
+    });
+
+    it('continues from the previous shot, each person where they ended up, and takes that back in one step', async () => {
+      await openBlocking();
+      expect(screen.queryByRole('button', { name: 'Continue from previous shot' })).not.toBeInTheDocument();
+      await act(async () => { stepShot('next'); });
+      await click('Continue from previous shot');
+      expect(stored.previz.shots.cabin.blocking).toEqual([
+        track('ana', expect.objectContaining({ at: 0, position: [4, 0, 0] })), track('bo', expect.objectContaining({ at: 0, position: [7, 0, 0] })),
+      ]);
+      expect(stored.previz.shots.cabin).not.toHaveProperty('camera');
+      await undo();
+      expect(blocking()).toEqual(before);
+    });
+
     it('brings back the marks and camera keys of a reset shot with Cmd+Z, saves them, and resets it again', async () => {
       await openBlocking();
       await click('Reset shot');
