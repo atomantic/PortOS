@@ -6,6 +6,7 @@ import { fieldChanges, restoreChanges } from './undo/settingChanges.js';
 import { isFilmLookNeutral, normalizeFilmLook } from '../../lib/filmLook.js';
 import { splitShotEffects } from '../../../../server/lib/film/shotText.js';
 import { applyShotPatch, pruneShotFinishing } from '../../../../server/lib/film/shotFinishing.js';
+import { rolledEndPatch, rolledStartPatch } from '../../../../server/lib/film/retime/rolledCutPatch.js';
 import { isDefaultFrame, normalizeFrame } from '../../../../server/lib/film/filmFrame.js';
 import { clipSpeedRate } from '../../../../server/lib/musicVideo/musicVideoLayers.js';
 import { saveWritersRoomFinishing } from '../../services/apiFilm';
@@ -120,6 +121,16 @@ export default function useFilmFinishing({ work, onChange, onConflict }) {
     })
   ), [commit]);
 
+  // The cut into `shotId` moves `delta` seconds and both pictures stay where they are in film time. `previous` is the
+  // shot before the cut. Returns the changed fields, for the undo entry of the script edit.
+  const rollShotStart = useCallback((shotId, delta, { video = false, previous } = {}) => (
+    editShots((current) => {
+      let shots = applyShotPatch(current, shotId, rolledStartPatch(current[shotId], delta, { video }));
+      if (previous) shots = applyShotPatch(shots, previous.shotId, rolledEndPatch(current[previous.shotId], delta, previous));
+      return Object.keys(fieldChanges(current, shots)).length ? shots : current;
+    })
+  ), [commit]);
+
   // Drops the settings of shots no longer in the script; only ever called from an explicit click, so undoing a deletion keeps them.
   const pruneShots = useCallback((liveIds) => {
     commit((state) => {
@@ -172,6 +183,7 @@ export default function useFilmFinishing({ work, onChange, onConflict }) {
     editCameras,
     holdShots,
     splitShot,
+    rollShotStart,
     pruneShots,
     previewShot,
     settleShot,

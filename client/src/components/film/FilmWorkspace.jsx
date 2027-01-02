@@ -61,7 +61,7 @@ import { isFilmInspectorSection } from './filmDockLayout.js';
 import { filmShotActions } from './filmShotActions.js';
 import { FilmGuidePanel, FilmStagePanel } from './FilmStagePanel.jsx';
 import { shotChoices, shotPosters } from './filmTakes.js';
-import { approveFilmTake, followShotsTrack, hasUsableFilmClip, stableFilmShotIds, filmScript, filmSpeakers, filmSrt, filmVoiceLinesStatus, filmVoiceSource, insertFilmNote, insertFilmShotAfter, insertFilmTake, promoteFilmShot, rejectFilmTakes, setFilmTakeNote, lengthenFilmShot, mergeFilmShot, removeFilmShot, moveFilmShotCut, moveFilmTakeFirst, removeFilmNote, removeFilmTake, reorderFilmShot, resolveSoundtrackCues, selectTrackTake, setFilmStartStill, setFilmTakeReview, soundtrackTrackKey, splitFilmShot } from '../../lib/filmScript.js';
+import { approveFilmTake, followShotsTrack, hasUsableFilmClip, stableFilmShotIds, filmDefaultTake, filmScript, filmSpeakers, filmSrt, filmVoiceLinesStatus, filmVoiceSource, insertFilmNote, insertFilmShotAfter, insertFilmTake, promoteFilmShot, rejectFilmTakes, setFilmTakeNote, lengthenFilmShot, mergeFilmShot, removeFilmShot, moveFilmShotCut, moveFilmTakeFirst, removeFilmNote, removeFilmTake, reorderFilmShot, resolveSoundtrackCues, selectTrackTake, setFilmStartStill, setFilmTakeReview, soundtrackTrackKey, splitFilmShot } from '../../lib/filmScript.js';
 import { filmOpenScriptRecoveryAction, toastFilmRecoveryError } from './filmRecoveryToast.jsx';
 import { staleShotFinishingIds } from '../../../../server/lib/film/shotFinishing.js';
 import { takeRepairNeighbors } from '../../../../server/lib/film/takeRepair/takeRepairPin.js';
@@ -726,7 +726,21 @@ export default function FilmWorkspace({
     soundtrack.clearOverrun(sceneId);
   };
 
-  // A moved cut is an ordinary unsaved script edit; a provisional shot or an out-of-range length cannot be edited this way.
+  // Moving the start of shot `laterId` from `from` to `to` keeps both pictures in place in film time. Returns the
+  // `settings` of the script edit (undo/useFilmBodyEdits.js). The last shot's end has no shot after it.
+  function rollCut(from, to, laterId) {
+    if (!laterId || !finishing.available) return undefined;
+    const shots = filmScript(from).scenes;
+    const index = shots.findIndex((item) => item.sceneId === laterId);
+    const startOf = filmScript(to).scenes[index].startSec;
+    const video = (item) => Boolean(filmDefaultTake(item)?.video);
+    return {
+      finishing: finishing.rollShotStart(laterId, Math.round((startOf - shots[index].startSec) * 1000) / 1000, {
+        video: video(shots[index]), previous: { shotId: shots[index - 1].sceneId, video: video(shots[index - 1]) },
+      }),
+    };
+  }
+  // A moved cut is a script edit that saves itself; a provisional shot or an out-of-range length cannot be edited this way.
   const moveCut = (sceneId, edge, t) => {
     const next = moveFilmShotCut(bodyRef.current, sceneId, edge, t);
     if (next === null) {
@@ -743,7 +757,9 @@ export default function FilmWorkspace({
       );
       return;
     }
-    onReplaceBody(next, 'Move cut');
+    const scenes = filmScript(next).scenes;
+    const laterId = edge === 'start' ? sceneId : scenes[scenes.findIndex((item) => item.sceneId === sceneId) + 1]?.sceneId;
+    onReplaceBody(next, 'Move cut', { save: true, settings: rollCut(bodyRef.current, next, laterId) });
   };
   const splitShot = (sceneId, atSec) => {
     const before = filmScript(bodyRef.current).scenes.find((item) => item.sceneId === sceneId);
@@ -959,6 +975,7 @@ export default function FilmWorkspace({
     saving: Boolean(saving || autosaving || activeDraftTextPending), draftKey: `${workId ?? ''}:${activeDraftId ?? ''}`,
     preview: playback.preview,
     onReplaceBody: (next, label, options) => onReplaceBody(next, label, { ...options, announce: !reviewing }),
+    onRollCut: rollCut,
     onPromoteShot: canPromote ? promoteShot : null, onOpenScript: openShotInScript });
   const startFromPreviousBlock = useMemo(() => {
     const at = filmProject.scenes.findIndex((scene) => scene.sceneId === shot?.sceneId);

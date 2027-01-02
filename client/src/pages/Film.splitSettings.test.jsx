@@ -410,3 +410,73 @@ describe('Film split and its settings (#28318)', () => {
     expect(stored.body).toContain('A boat drifts.');
   });
 });
+
+describe('Film cut move and its settings (#28326)', () => {
+  // Shot `cabin` runs from 4 s with a clip start of 2 s, a caption 1.5 s in and a glitch 2 s in.
+  const LATER = { clipStartSec: 2, textEffect: { ...text, startSec: 1.5 }, glitches: [{ atSec: 2, style: 'glitch' }] };
+  const moved = (clipStartSec, textAt, glitchAt) => ({ clipStartSec, textEffect: { ...LATER.textEffect, startSec: textAt }, glitches: [{ atSec: glitchAt, style: 'glitch' }] });
+  const moveCut = (t) => act(async () => { timeline.props.onMoveCut('pier', 'end', t); });
+
+  beforeEach(() => { vi.spyOn(toast, 'error'); });
+  afterEach(() => {
+    const errors = [...toast.error.mock.calls];
+    cleanup();
+    vi.restoreAllMocks();
+    for (const mock of [getWritersRoomWork, saveWritersRoomDraft, saveWritersRoomFinishing, saveWritersRoomSoundtrack]) mock.mockReset();
+    expect(errors).toEqual([]);
+  });
+
+  it('saves a moved cut by itself and keeps the later picture, caption and glitch in film time through Undo and Redo', async () => {
+    await openShot({ shots: { cabin: LATER } });
+    await moveCut(3);
+    await waitFor(() => expect(stored.body).toContain('[[SHOT pier 3s'));
+    await settled();
+    expect(saveScriptButton()).not.toBeInTheDocument();
+    expect(stored.body).toContain('[[SHOT cabin 7s');
+    expect(stored.finishing.shots).toEqual({ cabin: moved(1, 2.5, 3) });
+
+    await undo();
+    await waitFor(() => expect(stored.body).toBe(SCRIPT));
+    await settled();
+    expect(stored.finishing.shots).toEqual({ cabin: LATER });
+
+    await redo();
+    await waitFor(() => expect(stored.body).toContain('[[SHOT pier 3s'));
+    await settled();
+    expect(stored.finishing.shots).toEqual({ cabin: moved(1, 2.5, 3) });
+  });
+
+  it('undoes one move at a time when the cut moves again during the first save', async () => {
+    await openShot({ shots: { cabin: LATER } });
+    const finish = holdSave();
+    await moveCut(5);
+    await moveCut(5.5);
+    await finish();
+    await waitFor(() => expect(stored.body).toContain('[[SHOT pier 5.5s'));
+    await settled();
+    // The caption was due when the shot now starts, so it keeps no start time of its own.
+    const { startSec: _startSec, ...untimed } = LATER.textEffect;
+    expect(stored.finishing.shots).toEqual({ cabin: { clipStartSec: 3.5, textEffect: untimed, glitches: [{ atSec: 0.5, style: 'glitch' }] } });
+
+    await undo();
+    await waitFor(() => expect(stored.body).toContain('[[SHOT pier 5s'));
+    await settled();
+    expect(stored.finishing.shots).toEqual({ cabin: moved(3, 0.5, 1) });
+    await undo();
+    await waitFor(() => expect(stored.body).toBe(SCRIPT));
+    await settled();
+    expect(stored.finishing.shots).toEqual({ cabin: LATER });
+  });
+
+  it('takes the clip start back when a move waiting with typed changes is discarded', async () => {
+    serve({ shots: { cabin: LATER } });
+    await openFilm(undefined, '/film/example/script/pier');
+    fireEvent.change(editShot(), { target: { value: 'A boat sails.' } });
+    await moveCut(3);
+    await waitFor(() => expect(stored.finishing.shots).toEqual({ cabin: moved(1, 2.5, 3) }));
+    expect(stored.body).toBe(SCRIPT);
+    await act(async () => { fireEvent.click(allDraftsLink()); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Discard' })); });
+    await waitFor(() => expect(stored.finishing.shots).toEqual({ cabin: LATER }));
+  });
+});
