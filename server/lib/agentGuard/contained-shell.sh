@@ -39,9 +39,10 @@ if [ -n "$root" ] && [ "$npm_lifecycle_event" = npx ] && [ "$1" = -c ]; then
   case "$name" in
     */*) ;;
     *mcp*)
-      found=$(command -v "$name" 2>/dev/null)
+      # The file behind the link decides: npm link points a command at a checkout.
+      found=$(command -v "$name" 2>/dev/null) && found=$(realpath "$found" 2>/dev/null) || found=
       case "$found" in
-        /*) from=$(cd "${found%/*}/" 2>/dev/null && pwd -P) && ! in_repository "$from" && exec /bin/sh "$@" ;;
+        /*) ! in_repository "${found%/*}" && exec /bin/sh "$@" ;;
       esac
       ;;
   esac

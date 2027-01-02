@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { sandboxGuardEnv } from './sandbox.js';
@@ -73,11 +73,16 @@ describe.skipIf(process.platform === 'win32')('scripts of a sandboxed checkout o
       });
       expect(started.stdout, command).toBe('started\n');
     }
-    // The real resolver, from a package below the directory that ships the command.
+    // The real resolver, from a package below the directory that ships the command, and through
+    // a link outside the repository that points back into it, as npm link leaves.
+    mkdirSync(join(dir, 'node_modules/.bin'), { recursive: true });
+    symlinkSync(join(repo, 'node_modules/.bin/local-mcp'), join(dir, 'node_modules/.bin/linked-mcp'));
     for (const cwd of [repo, join(repo, 'packages/a')]) {
-      const shipped = run(cwd, 'npm', ['exec', '--offline', '--yes', '--', 'local-mcp']);
-      expect(shipped.status, cwd).not.toBe(0);
-      expect(shipped.stdout, cwd).not.toContain('ran-on-host');
+      for (const name of ['local-mcp', 'linked-mcp']) {
+        const shipped = run(cwd, 'npm', ['exec', '--offline', '--yes', '--', name]);
+        expect(shipped.status, `${name} in ${cwd}`).not.toBe(0);
+        expect(shipped.stdout, `${name} in ${cwd}`).not.toContain('ran-on-host');
+      }
     }
     expect(script(repo, 'not-installed-mcp', 'npx').status).toBe(126);
     expect(script(repo, 'vitest run', 'npx').status).toBe(126);
