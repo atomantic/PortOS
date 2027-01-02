@@ -64,6 +64,8 @@ function DeleteTimeline({ project, onDelete, onCancel }) {
   }, [project.id]);
   const rows = inventory?.rows ?? [];
   const removable = rows.filter(row => !row.reason);
+  // "Move to Film" owners use a reserved id namespace (server/lib/film/timelineImportIdentity.js).
+  const adopted = !!project.filmWorkId?.startsWith('wr-work-f11e-');
   return (
     <div className="basis-full min-w-0 space-y-2 text-xs">
       {!inventory && <p role="status">Checking exports…</p>}
@@ -75,9 +77,10 @@ function DeleteTimeline({ project, onDelete, onCancel }) {
             <ul className="max-h-48 overflow-y-auto">{rows.map(row => <li key={row.id} className="break-all">{row.filename} · {formatBytes(row.bytes)} · {row.reason || (keep ? 'Keep' : 'Trash')}</li>)}</ul>
           </details>
           {!!removable.length && <label className="flex gap-2"><input type="checkbox" checked={keep} onChange={event => setKeep(event.target.checked)} />Keep all exports</label>}
-          <p>Source footage and Film versions stay in your library.</p>
+          <p>{adopted ? 'Source footage stays in your library.' : 'Source footage and Film versions stay in your library.'}</p>
         </>
       )}
+      {adopted && <p>This also removes its Film from the Film library.</p>}
       <ConfirmButtonPair prompt="Delete project?" ariaLabel={`Delete project ${project.name}?`}
         confirmDisabled={!inventory?.preview} onConfirm={() => onDelete(keep ? undefined : inventory.preview)} onCancel={onCancel} className="flex-wrap" />
     </div>

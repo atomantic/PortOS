@@ -211,6 +211,10 @@ same cut editor. It does not create screenplay shots, rerender media, copy
 assets, change release links, or remove the older Timeline gallery. Existing
 Timeline bookmarks still open the cut.
 
+The adopted Film follows its timeline. Renaming the cut renames the Film, and
+deleting the timeline also removes the Film from the library. A Film left
+behind by an earlier delete offers **Remove** on its library card.
+
 The editable cut and its Film owner stay on this instance and are included in
 normal local backups. Film's portable project bundle does not yet support
 these independent timeline lanes; export the existing MP4 for now. Ordinary
