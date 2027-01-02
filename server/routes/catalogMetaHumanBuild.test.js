@@ -14,7 +14,7 @@ import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/m
 const root = () => lazyTempDataRoot('cast-metahuman-build-test-');
 vi.mock('../lib/paths.js', async original => makePathsProxy(await original(), { dataRoot: root }));
 const mocks = vi.hoisted(() => ({
-  task: vi.fn(), writable: vi.fn(), get: vi.fn(), media: vi.fn(), addTask: vi.fn(), running: vi.fn(), provider: vi.fn(), attachMedia: vi.fn(),
+  task: vi.fn(), activeTask: vi.fn(), writable: vi.fn(), get: vi.fn(), media: vi.fn(), addTask: vi.fn(), running: vi.fn(), provider: vi.fn(), attachMedia: vi.fn(),
 }));
 vi.mock('../services/catalogDB/identityAccess.js', () => ({ assertCatalogIdentityWritable: mocks.writable }));
 vi.mock('../services/catalogDB/ingredients.js', () => ({ getIngredient: mocks.get }));
@@ -23,7 +23,7 @@ vi.mock('../services/catalog/catalogPrimitives.js', () => ({ getPrimitiveContext
 vi.mock('../services/catalog/catalogMedia.js', () => ({ uploadIngredientMediaFile: mocks.attachMedia }));
 vi.mock('../services/cos/cos.js', () => ({ isRunning: mocks.running }));
 vi.mock('../services/cos/cosTaskStore.js', () => ({ addTask: mocks.addTask }));
-vi.mock('../services/cos/cosTaskViews.js', () => ({ getTaskById: mocks.task }));
+vi.mock('../services/cos/cosTaskViews.js', () => ({ getTaskById: mocks.task, findActiveTask: mocks.activeTask }));
 vi.mock('../services/instanceIdentity.js', () => ({ getInstanceId: async () => 'example-instance' }));
 vi.mock('../services/provider/pickedProvider.js', () => ({ resolvePickedProvider: mocks.provider }));
 vi.mock('../services/provider/providers.js', () => ({ getActiveProvider: mocks.provider }));
@@ -117,6 +117,12 @@ beforeEach(async () => {
     return task;
   });
   mocks.task.mockImplementation(async id => queuedTasks.get(id));
+  mocks.activeTask.mockImplementation(async predicate => {
+    for (const task of queuedTasks.values()) {
+      if (['pending', 'in_progress', 'blocked'].includes(task.status) && predicate(task)) return task;
+    }
+    return null;
+  });
   mocks.attachMedia.mockImplementation(async ({ dataBase64 }) => {
     await writeFile(join(PATHS.models, 'example-model.glb'), Buffer.from(dataBase64, 'base64'));
     return { mediaKey: 'example-model.glb' };
@@ -524,8 +530,48 @@ describe('Cast MetaHuman modeling routes', () => {
     mocks.media.mockResolvedValueOnce([...refs, img('outside.png')]);
     expect((await post(buildUrl('cast-example'), { baseAvatarId })).status).toBe(422);
     expect(mocks.addTask).not.toHaveBeenCalled();
-    mocks.addTask.mockResolvedValueOnce({ id: 'task-active', duplicate: true });
-    expect((await post(buildUrl('cast-example'), { baseAvatarId })).status).toBe(409);
+    mocks.addTask.mockResolvedValueOnce({ id: 'task-active', status: 'in_progress', duplicate: true });
+    const conflict = await post(buildUrl('cast-example'), { baseAvatarId });
+    expect(conflict.status).toBe(409);
+    expect(conflict.body.code).toBe('CAST_METAHUMAN_BUILD_ACTIVE');
+    expect(conflict.body.context).toEqual({ taskId: 'task-active', status: 'in_progress' });
     expect(await readdir(runsDir)).toEqual(before);
+  });
+
+  it('reports the active Cast MetaHuman build for pending, in_progress, or blocked tasks and enforces host control', async () => {
+    const activeUrl = `${buildUrl('cast-example')}/active`;
+    const getActive = (id = 'cast-example') => request(app).get(`${buildUrl(id)}/active`).set('Authorization', 'Bearer example-session');
+
+    // Host control is enforced on the GET route.
+    expect((await request(app).get(activeUrl)).status).toBe(403);
+
+    // Idle when no tasks exist.
+    const idle = await getActive();
+    expect(idle.status).toBe(200);
+    expect(idle.body).toBeNull();
+
+    // Queue a real build and check pending, in_progress, blocked, and completed transitions.
+    const queued = await post(buildUrl('cast-example'), { baseAvatarId, provider: 'codex' });
+    expect(queued.status).toBe(202);
+    const { taskId, runId } = queued.body;
+    const task = queuedTasks.get(taskId);
+
+    for (const status of ['pending', 'in_progress', 'blocked']) {
+      queuedTasks.set(taskId, { ...task, status });
+      const res = await getActive('cast-example');
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ taskId, runId, status });
+    }
+
+    // Another Cast does not see this run.
+    const other = await getActive('other-cast');
+    expect(other.status).toBe(200);
+    expect(other.body).toBeNull();
+
+    // Completed task is no longer active.
+    queuedTasks.set(taskId, { ...task, status: 'completed' });
+    const done = await getActive('cast-example');
+    expect(done.status).toBe(200);
+    expect(done.body).toBeNull();
   });
 });

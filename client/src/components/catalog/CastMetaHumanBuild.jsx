@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { Box, Loader2 } from '../icons';
 import AgentBlenderReadiness from '../blenderModels/AgentBlenderReadiness.jsx';
@@ -12,6 +12,7 @@ import useRunWithPicker from '../../hooks/useRunWithPicker';
 import useAsyncAction from '../../hooks/useAsyncAction';
 import { listHumanoidAvatars } from '../../services/apiHumanoidAvatars.js';
 import { startCatalogMetaHumanBuild } from '../../services/apiCatalog';
+import { safeReadJsonSession, safeRemoveSession, safeWriteJsonSession } from '../../lib/safeStorage.js';
 import { catalogMetaHumanInputs } from '../../../../server/lib/catalog/catalogMetaHumanInputs.js';
 import { CAST_LIKENESS_TARGETS, DEFAULT_CAST_LIKENESS_TARGET } from '../../../../server/lib/catalog/catalogMetaHumanLikeness.js';
 import { formatPercent } from '../../lib/formatters.js';
@@ -19,7 +20,36 @@ import { humanoidModelRevision, isHumanoidVoiceReady } from '../../../../server/
 
 const AVATAR_EVENTS = ['voice:avatar:library:changed'];
 const DIRECTION_LIMIT = 2000;
+const DRAFT_STORAGE_PREFIX = 'portos:cast-metahuman-draft:';
+const ACTIVE_STATUS_LABEL = {
+  pending: 'Modeling agent queued',
+  in_progress: 'Modeling agent running',
+  blocked: 'Modeling agent blocked',
+};
 const inputClass = 'w-full rounded border border-port-border bg-port-bg px-2 py-1.5 text-port-text';
+
+const draftStorageKey = (recordId, refinement) =>
+  `${DRAFT_STORAGE_PREFIX}${recordId}:${refinement?.mediaKey || 'new'}`;
+
+function readDraft(key) {
+  const raw = safeReadJsonSession(key, null);
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const pin = raw.providerPin && typeof raw.providerPin === 'object' && !Array.isArray(raw.providerPin)
+    ? {
+      provider: typeof raw.providerPin.provider === 'string' ? raw.providerPin.provider : '',
+      model: typeof raw.providerPin.model === 'string' ? raw.providerPin.model : '',
+      effort: typeof raw.providerPin.effort === 'string' ? raw.providerPin.effort : '',
+    }
+    : null;
+  return {
+    base: typeof raw.base === 'string' ? raw.base : '',
+    direction: typeof raw.direction === 'string' ? raw.direction : '',
+    likenessTarget: typeof raw.likenessTarget === 'string' && Object.hasOwn(CAST_LIKENESS_TARGETS, raw.likenessTarget)
+      ? raw.likenessTarget
+      : DEFAULT_CAST_LIKENESS_TARGET,
+    providerPin: pin,
+  };
+}
 
 async function loadBases({ signal }) {
   const result = await listHumanoidAvatars({}, { signal, silent: true });
@@ -29,11 +59,15 @@ async function loadBases({ signal }) {
 
 const ready = avatar => isHumanoidVoiceReady(avatar?.build) && avatar.build.mappedJointCount >= 10;
 
-function BuildForm({ record, inputs, missingMedia, onQueued, refinement }) {
+function BuildForm({ record, inputs, missingMedia, activeBuild, onActiveBuild, refinement }) {
   const { data: bases, loading, error, refetch } = useSocketResource(loadBases, { events: AVATAR_EVENTS });
-  const [base, setBase] = useState(refinement?.library.humanoidAvatar.avatarId || '');
-  const [direction, setDirection] = useState('');
-  const [likenessTarget, setLikenessTarget] = useState(DEFAULT_CAST_LIKENESS_TARGET);
+  const draftKey = draftStorageKey(record.id, refinement);
+  const [initialDraft] = useState(() => readDraft(draftKey));
+  const defaultBase = refinement?.library.humanoidAvatar.avatarId || '';
+  const [base, setBase] = useState(() => (refinement ? defaultBase : initialDraft?.base || ''));
+  const [direction, setDirection] = useState(() => initialDraft?.direction || '');
+  const [likenessTarget, setLikenessTarget] = useState(() => initialDraft?.likenessTarget || DEFAULT_CAST_LIKENESS_TARGET);
+  const [draftPin, setDraftPin] = useState(() => initialDraft?.providerPin || null);
   const target = CAST_LIKENESS_TARGETS[likenessTarget];
   const likenessId = useId();
   const baseFieldId = useId();
@@ -41,19 +75,99 @@ function BuildForm({ record, inputs, missingMedia, onQueued, refinement }) {
   const referenceCount = new Set(inputs.references.map(row => row.mediaKey)).size;
   const missingFiles = [...inputs.references, ...inputs.maps].filter(row => missingMedia?.has(row.mediaKey));
   const chosenBase = bases?.find(avatar => avatar.id === base);
-  const picker = useRunWithPicker({ seed: refinement ? chosenBase?.build.castReferenceBuild?.execution : null });
+  const pickerSeed = draftPin ?? (refinement ? chosenBase?.build.castReferenceBuild?.execution : null);
+  const picker = useRunWithPicker({
+    seed: pickerSeed,
+    preselectDefaults: draftPin ? Boolean(draftPin.provider) : true,
+  });
+  const hasDraftContent = (!refinement && Boolean(base))
+    || Boolean(direction)
+    || likenessTarget !== DEFAULT_CAST_LIKENESS_TARGET
+    || Boolean(draftPin);
+
+  useEffect(() => {
+    if (hasDraftContent) {
+      safeWriteJsonSession(draftKey, {
+        ...(refinement ? {} : { base }),
+        direction,
+        likenessTarget,
+        ...(draftPin && { providerPin: draftPin }),
+      });
+    } else {
+      safeRemoveSession(draftKey);
+    }
+  }, [draftKey, refinement, base, direction, likenessTarget, draftPin, hasDraftContent]);
+
+  const clearDraft = ({ resetPicker = false } = {}) => {
+    safeRemoveSession(draftKey);
+    if (!refinement) setBase('');
+    setDirection('');
+    setLikenessTarget(DEFAULT_CAST_LIKENESS_TARGET);
+    setDraftPin(null);
+    if (resetPicker) {
+      picker.setSelectedProviderId?.('');
+      picker.setSelectedModel?.('');
+      picker.setEffort?.('');
+    }
+  };
+
+  const selectorProps = {
+    ...picker.selectorProps,
+    onProviderChange: (id) => {
+      picker.selectorProps?.onProviderChange?.(id);
+      setDraftPin({ provider: id, model: '', effort: '' });
+    },
+    onModelChange: (model) => {
+      picker.selectorProps?.onModelChange?.(model);
+      setDraftPin(prev => ({
+        provider: prev?.provider ?? picker.selectedProviderId ?? '',
+        model,
+        effort: prev?.effort ?? picker.effort ?? '',
+      }));
+    },
+    onEffortChange: (effort) => {
+      picker.selectorProps?.onEffortChange?.(effort);
+      setDraftPin(prev => ({
+        provider: prev?.provider ?? picker.selectedProviderId ?? '',
+        model: prev?.model ?? picker.selectedModel ?? '',
+        effort,
+      }));
+    },
+  };
+
   const validParent = !refinement || (chosenBase?.castMediaKey === refinement.mediaKey
     && chosenBase.spec?.castIngredientId === record.id);
   const hasFront = !inputs.missingViews.includes('front');
-  const canQueue = hasFront && !missingFiles.length && !loading && !error && ready(chosenBase) && validParent
+  const hasActiveBuild = Boolean(activeBuild?.taskId);
+  const hasReadyBaseOption = Boolean(bases?.some(ready));
+  const needsBaseSelection = !refinement && !loading && !error && hasReadyBaseOption && !base;
+  const staleSelectedBase = !refinement && !loading && !error && hasReadyBaseOption && Boolean(base) && !ready(chosenBase);
+  const noProcessProviders = !picker.loading && !picker.error && picker.providers.length === 0;
+  const canQueue = !hasActiveBuild && hasFront && !missingFiles.length && !loading && !error && ready(chosenBase) && validParent
     && !picker.loading && !picker.error && picker.providers.length > 0 && !isTextOverLimit(direction, DIRECTION_LIMIT);
+
   const [queue, queuing] = useAsyncAction(async () => {
-    const result = await startCatalogMetaHumanBuild(record.id, {
-      baseAvatarId: base, direction, likenessTarget, ...picker.pin,
-      ...(refinement && { refinement: { mediaKey: refinement.mediaKey, revision: humanoidModelRevision(chosenBase) } }),
-    }, { silent: true });
+    let result;
+    try {
+      result = await startCatalogMetaHumanBuild(record.id, {
+        baseAvatarId: base, direction, likenessTarget, ...picker.pin,
+        ...(refinement && { refinement: { mediaKey: refinement.mediaKey, revision: humanoidModelRevision(chosenBase) } }),
+      }, { silent: true });
+    } catch (err) {
+      if (err?.status === 409 && err?.code === 'CAST_METAHUMAN_BUILD_ACTIVE' && err?.context?.taskId) {
+        onActiveBuild({
+          taskId: err.context.taskId,
+          runId: err.context.runId ?? null,
+          status: err.context.status || 'in_progress',
+        });
+        toast.error(err.message);
+        return;
+      }
+      throw err;
+    }
     if (!result?.taskId) throw new Error('Modeling job was not queued');
-    onQueued(result.taskId);
+    clearDraft();
+    onActiveBuild({ taskId: result.taskId, runId: result.runId ?? null, status: 'pending' });
     toast.success(refinement ? 'MetaHuman refinement agent queued' : 'MetaHuman modeling agent queued');
   });
 
@@ -82,13 +196,20 @@ function BuildForm({ record, inputs, missingMedia, onQueued, refinement }) {
         </option>)}
       </select>
       {error && <ListLoadError what="imported MetaHumans" error={error} onRetry={refetch} />}
-      {!loading && !error && !bases?.some(ready) && <p className="text-xs text-port-warning">No voice-ready base available. <Link to="/3d/avatars" className="underline">Import a MetaHuman</Link> with its skeletal and facial controls first.</p>}
-      {!!bases?.some(ready) && <Link to="/3d/avatars" className="text-xs text-port-accent-text underline">Manage base avatars</Link>}
+      {!loading && !error && !hasReadyBaseOption && <p className="text-xs text-port-warning">No voice-ready base available. <Link to="/3d/avatars" className="underline">Import a MetaHuman</Link> with its skeletal and facial controls first.</p>}
+      {needsBaseSelection && <p className="text-xs text-port-warning">Select a voice-ready base MetaHuman above before queueing.</p>}
+      {staleSelectedBase && <p className="text-xs text-port-warning">The previously selected base MetaHuman is no longer available or voice ready. Select another base above.</p>}
+      {hasReadyBaseOption && <Link to="/3d/avatars" className="text-xs text-port-accent-text underline">Manage base avatars</Link>}
     </div>}
     <div className="space-y-1">
       <p className="text-xs font-medium">Run with</p>
-      <ProviderModelSelector {...picker.selectorProps} disabled={queuing} />
-      {!picker.loading && !picker.error && <AgentBlenderReadiness key={picker.pin.provider ?? ''} provider={picker.pin.provider} disabled={queuing} />}
+      <ProviderModelSelector {...selectorProps} disabled={queuing} />
+      {noProcessProviders && (
+        <p className="text-xs text-port-warning">
+          No enabled local process provider available. Enable a CLI or TUI provider in <Link to="/ai/presets" className="underline">AI Providers</Link> before queueing.
+        </p>
+      )}
+      {!picker.loading && !picker.error && picker.providers.length > 0 && <AgentBlenderReadiness key={picker.pin.provider ?? ''} provider={picker.pin.provider} disabled={queuing} />}
     </div>
     <div className="space-y-1">
       <label htmlFor={likenessId} className="block text-xs font-medium">Likeness target</label>
@@ -104,15 +225,32 @@ function BuildForm({ record, inputs, missingMedia, onQueued, refinement }) {
         placeholder={refinement ? "What needs improvement, and which details should stay as they are?" : "Which wardrobe, expression or material details should the agent prioritize?"} />
     </div>
     <p className="text-xs text-port-text-muted">The agent uses the Cast's selected identity references and maps with local modeling tools; it works on local copies of the selected base and references, saves editable sources, tests a rigged GLB, and attaches a new model to Cast only when it passes the importer and retains working controls. MetaHuman assets are not for AI training. This does not activate a Voice Call avatar.</p>
-    <button type="submit" className="port-btn port-btn-primary text-xs" disabled={!canQueue || queuing}>
-      {queuing && <Loader2 size={13} aria-hidden="true" className="animate-spin" />}{refinement ? 'Queue refinement' : 'Queue MetaHuman modeling'}
-    </button>
+    <div className="flex flex-wrap items-center gap-2">
+      <button type="submit" className="port-btn port-btn-primary text-xs" disabled={!canQueue || queuing}>
+        {queuing && <Loader2 size={13} aria-hidden="true" className="animate-spin" />}{refinement ? 'Queue refinement' : 'Queue MetaHuman modeling'}
+      </button>
+      {hasDraftContent && (
+        <button type="button" className="port-btn port-btn-secondary text-xs" disabled={queuing} onClick={() => clearDraft({ resetPicker: true })}>
+          Reset draft
+        </button>
+      )}
+    </div>
+    {hasActiveBuild && (
+      <p className="text-xs text-port-text-muted">
+        A modeling task is already active for this Cast. Open it in Chief of Staff before queueing another.
+      </p>
+    )}
   </form>;
 }
 
-export default function CastMetaHumanBuild({ record, media, missingMedia, refinement }) {
+export default function CastMetaHumanBuild({ record, media, missingMedia, refinement, activeBuild, onActiveBuild }) {
   const [open, setOpen] = useState(false);
-  const [taskId, setTaskId] = useState(null);
+  const [localActiveBuild, setLocalActiveBuild] = useState(null);
+  const currentActiveBuild = activeBuild !== undefined ? activeBuild : localActiveBuild;
+  const handleActiveBuild = useCallback((next) => {
+    if (onActiveBuild) onActiveBuild(next);
+    else setLocalActiveBuild(next);
+  }, [onActiveBuild]);
   const inputs = useMemo(() => catalogMetaHumanInputs(media), [media]);
   return <section className="space-y-2 rounded border border-port-border p-3" aria-label={refinement ? "MetaHuman refinement" : "MetaHuman modeling"}>
     <div className="flex flex-wrap gap-2 justify-between items-start">
@@ -124,7 +262,21 @@ export default function CastMetaHumanBuild({ record, media, missingMedia, refine
         {open ? 'Hide modeling settings' : refinement ? 'Refine with agent' : 'Create MetaHuman with agent'}
       </button>
     </div>
-    {open && <BuildForm record={record} inputs={inputs} missingMedia={missingMedia} onQueued={setTaskId} refinement={refinement} />}
-    {taskId && <p role="status" className="text-xs text-port-success">Modeling agent queued. <Link to={`/cos/tasks?task=${encodeURIComponent(taskId)}&source=user`} className="underline">Follow the task</Link>.</p>}
+    {currentActiveBuild?.taskId && (
+      <p
+        role="status"
+        className={`text-xs rounded border px-2.5 py-1.5 ${
+          currentActiveBuild.status === 'blocked'
+            ? 'border-port-warning/40 bg-port-warning/10 text-port-warning'
+            : 'border-port-success/40 bg-port-success/10 text-port-success'
+        }`}
+      >
+        {ACTIVE_STATUS_LABEL[currentActiveBuild.status] || 'Modeling agent active'}{currentActiveBuild.status ? ` (${currentActiveBuild.status})` : ''}.{' '}
+        <Link to={`/cos/tasks?task=${encodeURIComponent(currentActiveBuild.taskId)}&source=user`} className="underline">
+          Follow the task
+        </Link>.
+      </p>
+    )}
+    {open && <BuildForm record={record} inputs={inputs} missingMedia={missingMedia} activeBuild={currentActiveBuild} onActiveBuild={handleActiveBuild} refinement={refinement} />}
   </section>;
 }

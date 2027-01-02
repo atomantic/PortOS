@@ -1,7 +1,21 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
-vi.mock('../../services/apiCatalog', () => ({ attachCatalogExistingSurfaceMap: vi.fn(), recheckCatalogSurfaceMap: vi.fn(), setCatalogSurfaceMapOverride: vi.fn(), generateCatalogSurfaceMap: vi.fn(), generateCatalogView: vi.fn(), startCatalogMetaHumanBuild: vi.fn(), updateCatalogIngredientMediaLibrary: vi.fn(), acceptCatalogViewEdit: vi.fn() }));
+const socket = vi.hoisted(() => {
+  const handlers = new Map();
+  return {
+    handlers,
+    emit: vi.fn(),
+    on: (event, handler) => {
+      if (!handlers.has(event)) handlers.set(event, new Set());
+      handlers.get(event).add(handler);
+    },
+    off: (event, handler) => handlers.get(event)?.delete(handler),
+    fire: (event, data) => { for (const handler of handlers.get(event) || []) handler(data); },
+  };
+});
+vi.mock('../../services/socket', () => ({ default: socket }));
+vi.mock('../../services/apiCatalog', () => ({ attachCatalogExistingSurfaceMap: vi.fn(), recheckCatalogSurfaceMap: vi.fn(), setCatalogSurfaceMapOverride: vi.fn(), generateCatalogSurfaceMap: vi.fn(), generateCatalogView: vi.fn(), getActiveCatalogMetaHumanBuild: vi.fn(), startCatalogMetaHumanBuild: vi.fn(), updateCatalogIngredientMediaLibrary: vi.fn(), acceptCatalogViewEdit: vi.fn() }));
 vi.mock('../imageGen/GalleryImagePicker', () => ({ default: ({ onSelect, multiple, excluded }) => (
   <div data-testid="picker" data-multiple={String(multiple)} data-excluded={excluded.join(',')}>
     <button type="button" onClick={() => onSelect({ filename: 'a.png' })}>pick a</button>
@@ -43,7 +57,7 @@ vi.mock('../blenderModels/AgentBlenderReadiness.jsx', () => ({ default: () => nu
 vi.mock('../ProviderModelSelector', () => ({ default: () => <div>Agent model and effort picker</div> }));
 import { listHumanoidAvatars } from '../../services/apiHumanoidAvatars.js';
 import Catalog3dPanel from './Catalog3dPanel';
-import { attachCatalogExistingSurfaceMap, recheckCatalogSurfaceMap, setCatalogSurfaceMapOverride, generateCatalogSurfaceMap, generateCatalogView, startCatalogMetaHumanBuild, updateCatalogIngredientMediaLibrary, acceptCatalogViewEdit } from '../../services/apiCatalog';
+import { attachCatalogExistingSurfaceMap, recheckCatalogSurfaceMap, setCatalogSurfaceMapOverride, generateCatalogSurfaceMap, generateCatalogView, getActiveCatalogMetaHumanBuild, startCatalogMetaHumanBuild, updateCatalogIngredientMediaLibrary, acceptCatalogViewEdit } from '../../services/apiCatalog';
 import { generateImage } from '../../services/apiImageVideo.js';
 import { cancelMediaJob } from '../../services/apiMediaJobs';
 
@@ -78,6 +92,7 @@ beforeEach(() => {
   generateCatalogView.mockResolvedValue({ jobId: 'job' });
   updateCatalogIngredientMediaLibrary.mockResolvedValue({});
   attachCatalogExistingSurfaceMap.mockResolvedValue({ attached: true, check: { ok: true, reasons: [] } });
+  getActiveCatalogMetaHumanBuild.mockResolvedValue(null);
 });
 
 describe('Catalog3dPanel', () => {
@@ -492,8 +507,41 @@ describe('Cast MetaHuman build', () => {
   it('does not offer a build on objects or read-only Cast entries', async () => {
     const view = await mountReady();
     expect(screen.queryByRole('button', { name: 'Create MetaHuman with agent' })).toBeNull();
+    expect(getActiveCatalogMetaHumanBuild).not.toHaveBeenCalled();
     view.unmount();
     await mountReady({ record: { id: 'cast-example', type: 'character' }, readOnly: true });
     expect(screen.queryByRole('button', { name: 'Create MetaHuman with agent' })).toBeNull();
+    expect(getActiveCatalogMetaHumanBuild).not.toHaveBeenCalled();
+  });
+
+  it('shares the active MetaHuman build across the initial builder and refinement cards and blocks duplicate submission', async () => {
+    const model = { mediaKey: 'prior.glb', kind: 'model', caption: 'Prior model', library: {
+      builtFrom: { front: 'front.png' }, humanoidAvatar: { backend: 'metahuman', avatarId: 'avatar-prior', voiceLipSyncReady: true },
+    } };
+    listHumanoidAvatars.mockResolvedValue({ avatars: [{ id: 'avatar-prior', castMediaKey: 'prior.glb',
+      spec: { name: 'Prior model', castIngredientId: 'cast-example' },
+      build: { backend: 'metahuman', voiceLipSyncReady: true, mappedJointCount: 17, builtAt: 'revision-one' } }] });
+    getActiveCatalogMetaHumanBuild.mockResolvedValue({ taskId: 'task-cast-active', runId: 'run-1', status: 'in_progress' });
+
+    await mountReady({ media: [...media, model], record: { id: 'cast-example', type: 'character' } });
+
+    const links = await screen.findAllByRole('link', { name: 'Follow the task' });
+    expect(links).toHaveLength(2);
+    for (const link of links) {
+      expect(link).toHaveAttribute('href', '/cos/tasks?task=task-cast-active&source=user');
+    }
+    expect(screen.getAllByText(/Modeling agent running \(in_progress\)/)).toHaveLength(2);
+
+    // Expanding refinement shows queueing disabled because an active build exists.
+    fireEvent.click(screen.getByRole('button', { name: 'Refine with agent' }));
+    const refinementRegion = screen.getByRole('region', { name: 'MetaHuman refinement' });
+    await waitFor(() => expect(within(refinementRegion).getByText(/already active for this Cast/)).toBeInTheDocument());
+    expect(within(refinementRegion).getByRole('button', { name: 'Queue refinement' })).toBeDisabled();
+
+    // Completing the task in CoS clears the banner and re-enables queueing via cos:tasks:changed.
+    getActiveCatalogMetaHumanBuild.mockResolvedValue(null);
+    await act(async () => { socket.fire('cos:tasks:changed'); });
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'Follow the task' })).toBeNull());
+    expect(within(refinementRegion).getByRole('button', { name: 'Queue refinement' })).toBeEnabled();
   });
 });

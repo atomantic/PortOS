@@ -23,7 +23,7 @@ import { isProcessProvider } from '../../lib/provider/providerTypes.js';
 import { PORTOS_APP_ID } from '../../lib/appIdentity.js';
 import { PORTOS_API_URL_TOKEN } from '../../lib/portosUrls.js';
 import { catalogMetaHumanInputs } from '../../lib/catalog/catalogMetaHumanInputs.js';
-import { CAST_METAHUMAN_BUILD_STALE, CAST_METAHUMAN_BUILD_TASK, castMetaHumanBuildTaskId, hasCastMetaHumanBuildBinding } from '../../lib/catalog/catalogMetaHumanBuildContract.js';
+import { CAST_METAHUMAN_BUILD_STALE, CAST_METAHUMAN_BUILD_TASK, castMetaHumanBuildTaskId, hasCastMetaHumanBuildBinding, isCastMetaHumanBuildTask } from '../../lib/catalog/catalogMetaHumanBuildContract.js';
 import { comparisonInstructions, prepareCastMetaHumanComparison } from './catalogMetaHumanComparison.js';
 import { castLikenessTarget, assessCastLikeness, CAST_LIKENESS_GUIDANCE } from '../../lib/catalog/catalogMetaHumanLikeness.js';
 import { castQualityReport, describeSurfaceFailures, settleSurface } from '../../lib/catalog/catalogMetaHumanQuality.js';
@@ -42,7 +42,8 @@ const baseFilename = 'base.glb';
 const cleanFilename = 'clean.glb';
 const runRoot = () => join(PATHS.data, 'humanoid-avatar-builds');
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
-const fail = (message, status = 422, code = 'CAST_METAHUMAN_BUILD') => new ServerError(message, { status, code });
+const fail = (message, status = 422, code = 'CAST_METAHUMAN_BUILD', context) =>
+  new ServerError(message, { status, code, ...(context && { context }) });
 
 const localDeps = {
   writable: assertCatalogIdentityWritable,
@@ -60,6 +61,7 @@ const localDeps = {
   instance: async () => (await import('../instanceIdentity.js')).getInstanceId(),
   addTask: async (...args) => (await import('../cos/cosTaskStore.js')).addTask(...args),
   task: async id => (await import('../cos/cosTaskViews.js')).getTaskById(id),
+  activeTask: async predicate => (await import('../cos/cosTaskViews.js')).findActiveTask(predicate),
   git: execGit,
   prepareComparison: prepareCastMetaHumanComparison,
   check: async (...args) => (await import('../blenderChecks/checks.js')).startBlenderCheckOfFile(...args),
@@ -145,6 +147,20 @@ Measure the surface of ${modelFilename} at any time with GET ${api}/surface and 
 Preserve skeletal skin weights, all working facial morphs and their names, jaw/eye/tongue movement and blink controls. Make garment, hair and accessory geometry animate with the rig. Use self-contained textures and realistic materials. Retain editable local modeling source/scripts and reference-alignment notes in the workspace. Render front/profile/back and a close-up, inspect them against the Cast reference images and iterate; exercise body posing, mouth and blink shapes and check for clipping, flipped asymmetry or broken deformations. Preserve the source license. Build a self-contained binary glTF 2 model called ${modelFilename} (128 MiB maximum, no external URIs) with the working base skeleton and all its working morph controls retained. Do not submit an unchanged base or empty/text-only deliverable.
 PortOS says below whether this run can start Blender itself. Where it cannot, and before you deliver, use its native check: POST ${api}/check with the same Bearer authentication and JSON body {"file":"candidate","looks":["textured","clay","grazing"],"expressions":["jaw-open","blink","pucker"]} ({"file":"base"} checks the staged base). Each view gets one picture per look from the same camera. It imports ${modelFilename} in PortOS's own sandboxed Blender and returns an id; read ${PORTOS_API_URL_TOKEN}/api/blender-checks/<id> until its status is done, error or canceled, then look at each listed preview. The result carries the input and tool hashes: cite them in your report, and confirm the input hash is that of the file you deliver. A refusal (for example Blender not in Trusted local mode) is a blocker to report, never a setting to change; continue with work on the GLB itself and say which checks were not run. This check never replaces the native MetaHuman import and rig validation at delivery.
 When the model is actually ready, POST to ${api}/complete using PORTOS_API_TOKEN as Bearer authentication on this local PortOS API (never print the token). JSON body: {"report":"Concise design, measured fitting results or reason unavailable, reference alignment, visual and rig test results, limitations, and relative paths of editable sources and proof renders."}. Include the optional fitEvidence object described above if reporting structured evidence; omit it if only prose is available. Include qualityChecks as described above. A native validator checks and imports the exact GLB, registers it on this Cast, and exposes it for film and Voice Call selection (does not activate a call). If validation fails, fix the local candidate and retry. If a faithful and usable rig cannot be achieved, leave work and concrete blockers in the workspace, report failure honestly, and do not call complete. Your success requires the returned avatar and attached media keys, not just a plan.`;
+}
+
+/** Return the active pending, in_progress, or blocked MetaHuman build task for this Cast, or null when idle. */
+export async function getActiveCatalogMetaHumanBuild(ingredientId, { deps = localDeps } = {}) {
+  if (typeof ingredientId !== 'string' || !ingredientId) return null;
+  const task = await deps.activeTask(
+    candidate => isCastMetaHumanBuildTask(candidate) && candidate?.metadata?.castIngredientId === ingredientId,
+  );
+  if (!task?.id) return null;
+  return {
+    taskId: task.id,
+    runId: task.metadata?.castMetaHumanBuildRunId || null,
+    status: task.status,
+  };
 }
 
 export async function startCatalogMetaHumanBuild(ingredientId, { baseAvatarId, direction, provider, model, effort, refinement, likenessTarget }, { deps = localDeps, dataRoot = runRoot() } = {}) {
@@ -261,7 +277,14 @@ export async function startCatalogMetaHumanBuild(ingredientId, { baseAvatarId, d
       prompt: buildCatalogMetaHumanPrompt({ directory, ingredientId: item.id, runId, refinement: Boolean(parent) }),
       metadata: { analysisType: CAST_METAHUMAN_BUILD_TASK, castIngredientId: item.id, castMetaHumanBuildRunId: runId, castMetaHumanBuildManifestSha256: manifestSha256 },
     }, 'user');
-    if (task?.duplicate) throw fail('A modeling task for this Cast is already queued or running. Open it in Chief of Staff.', 409, 'CAST_METAHUMAN_BUILD_ACTIVE');
+    if (task?.duplicate) {
+      throw fail(
+        'A modeling task for this Cast is already queued or running. Open it in Chief of Staff.',
+        409,
+        'CAST_METAHUMAN_BUILD_ACTIVE',
+        { taskId: task.id, status: task.status },
+      );
+    }
     if (!task?.id) throw fail(task?.error || 'Could not queue modeling agent', 503);
     if (task.id !== taskId) throw fail('Modeling task identity did not match its workspace', 409);
     return { taskId: task.id, runId };

@@ -13,7 +13,8 @@ import ModelInputPreview from '../media/ModelInputPreview';
 import toast from '../ui/Toast';
 import useImageRenderSettings from '../../hooks/useImageRenderSettings';
 import { useModelInputPreview } from '../../hooks/useModelInputPreview';
-import { attachCatalogExistingSurfaceMap, recheckCatalogSurfaceMap, setCatalogSurfaceMapOverride, generateCatalogSurfaceMap, generateCatalogView, updateCatalogIngredientMediaLibrary } from '../../services/apiCatalog';
+import { useSocketResource } from '../../hooks/useSocketResource';
+import { attachCatalogExistingSurfaceMap, recheckCatalogSurfaceMap, setCatalogSurfaceMapOverride, generateCatalogSurfaceMap, generateCatalogView, getActiveCatalogMetaHumanBuild, updateCatalogIngredientMediaLibrary } from '../../services/apiCatalog';
 import { RENDER_TARGET } from '../../lib/imageGenModes';
 import { UNRESOLVED_RENDER_CFG } from '../../lib/pipelineImageDefaults';
 import { snapshotRigPortrait } from '../../../../server/lib/voice/riggedAvatar.js';
@@ -27,6 +28,7 @@ import {
 const GlbViewer = lazyWithReload(() => import('../media/GlbViewer'));
 const GalleryImagePicker = lazyWithReload(() => import('../imageGen/GalleryImagePicker'));
 const SLOT_LABELS = { front: 'Front view', side: 'Side view', back: 'Back view', sheet: 'Reference sheet' };
+const METAHUMAN_BUILD_EVENTS = ['cos:tasks:changed', 'cos:agent:spawned', 'cos:agent:completed'];
 const isViewCandidate = (m) => !m.deleted && (m.kind === 'portrait' || m.kind === 'reference') && !isMapRole(m.role);
 
 function CastVoiceCall({ mediaKey, avatar }) {
@@ -194,6 +196,16 @@ export default function Catalog3dPanel({ record, media, missingMedia, readOnly, 
   const candidates = list.filter(isViewCandidate);
   const size = sizeText(record);
   const isPlace = record?.type === 'place';
+  const canBuildMetaHuman = !readOnly && record?.type === 'character' && Boolean(record?.id);
+  const fetchActiveBuild = useCallback(
+    ({ signal }) => getActiveCatalogMetaHumanBuild(record.id, { signal, silent: true, hostControlOptional: true }),
+    [record?.id],
+  );
+  const { data: activeMetaHumanBuild, updateData: setActiveMetaHumanBuild } = useSocketResource(fetchActiveBuild, {
+    events: METAHUMAN_BUILD_EVENTS,
+    resourceKey: record?.id || null,
+    enabled: canBuildMetaHuman,
+  });
 
   const setView = useCallback(async (m, view) => {
     setBusy(`view:${m.mediaKey}`);
@@ -415,7 +427,10 @@ export default function Catalog3dPanel({ record, media, missingMedia, readOnly, 
               </FilePickerButton>
           )}
         </div>
-        {!readOnly && record?.type === 'character' && <CastMetaHumanBuild key={record.id} record={record} media={list} missingMedia={missingMedia} />}
+        {canBuildMetaHuman && (
+          <CastMetaHumanBuild key={record.id} record={record} media={list} missingMedia={missingMedia}
+            activeBuild={activeMetaHumanBuild} onActiveBuild={setActiveMetaHumanBuild} />
+        )}
         {models.length === 0 ? <p className="text-xs text-port-text-muted">No 3D model yet. World Builder saves the one it builds here; you can also upload a GLB.</p> : (
           <div className="grid gap-2 sm:grid-cols-2">
             {models.map((m) => (
@@ -431,9 +446,10 @@ export default function Catalog3dPanel({ record, media, missingMedia, readOnly, 
                 {!readOnly && record?.type === 'character' && (m.role === 'humanoid-avatar' || m.library?.humanoidAvatar) && !missingMedia?.has(m.mediaKey) && (
                   <CastVoiceCall mediaKey={m.mediaKey} avatar={m.library?.humanoidAvatar} />
                 )}
-                {!readOnly && !m.readOnly && record?.type === 'character' && m.library?.humanoidAvatar?.backend === 'metahuman'
+                {canBuildMetaHuman && !m.readOnly && m.library?.humanoidAvatar?.backend === 'metahuman'
                   && m.library.humanoidAvatar.avatarId && !missingMedia?.has(m.mediaKey) && (
-                  <CastMetaHumanBuild key={m.mediaKey} record={record} media={list} missingMedia={missingMedia} refinement={m} />
+                  <CastMetaHumanBuild key={m.mediaKey} record={record} media={list} missingMedia={missingMedia}
+                    refinement={m} activeBuild={activeMetaHumanBuild} onActiveBuild={setActiveMetaHumanBuild} />
                 )}
               </div>
             ))}
