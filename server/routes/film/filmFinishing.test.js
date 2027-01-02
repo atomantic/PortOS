@@ -245,6 +245,46 @@ describe('Film finishing (film look + start/mid/end shot effects)', () => {
     });
   });
 
+  it('refuses an effect key it would drop and a text window that never shows, naming the field (#28337)', async () => {
+    const work = (await request(app).post('/api/writers-room/works').send({ title: 'Example Refusals', kind: 'screenplay' })).body;
+    await request(app).put(`/api/writers-room/works/${work.id}/draft`).send({ body: 'INT. ROOM\n[[SHOT a 8s]]\nWait.' });
+    const url = `/api/writers-room/works/${work.id}/versions/${work.activeDraftVersionId}/finishing`;
+    const put = (shot) => request(app).put(url).send({ baseRevision: null, shots: { a: shot } });
+    const patch = (shot) => request(app).patch(url).send({ shots: { a: shot } });
+
+    for (const [shot, key] of [
+      [{ glitches: [{ atSec: 1, style: 'color-split', lenghtSec: 2 }] }, 'lenghtSec'],
+      [{ wipeIn: { style: 'push-left', length: 1 } }, 'length'],
+      [{ cutEffect: { style: 'dissolve', overlap: 2 } }, 'overlap'],
+    ]) {
+      for (const send of [put, patch]) {
+        const refused = await send(shot);
+        expect(refused.status).toBe(400);
+        expect(refused.body.context.details[0]).toMatchObject({ message: `Unrecognized key: "${key}"` });
+        expect(refused.body.context.details[0].path).toMatch(/^shots\.a\./);
+      }
+    }
+
+    const backwards = await put({ textEffect: { text: 'Later', startSec: 5, endSec: 1 } });
+    expect(backwards.status).toBe(400);
+    expect(JSON.stringify(backwards.body)).toContain('textEffect.endSec');
+    expect(JSON.stringify(backwards.body)).toContain('endSec 1 is not after startSec 5');
+
+    // A patch sends one end of the window; the other is the saved one.
+    const saved = await put({ textEffect: { text: 'Later', startSec: 5, endSec: 7 } });
+    expect(saved.body.shots.a.textEffect).toMatchObject({ startSec: 5, endSec: 7 });
+    for (const textEffect of [{ endSec: 5 }, { startSec: 7 }]) {
+      const refused = await patch({ textEffect });
+      expect(refused.status).toBe(400);
+      expect(refused.body.error).toContain('shots.a.textEffect.endSec');
+    }
+    const moved = await patch({ textEffect: { startSec: 6 } });
+    expect(moved.body.finishing.shots.a.textEffect).toMatchObject({ startSec: 6, endSec: 7 });
+    // An effect past the end of its shot is kept, so a longer shot brings it back.
+    const late = await patch({ glitches: [{ atSec: 500, style: 'color-split' }] });
+    expect(late.body.finishing.shots.a.glitches).toEqual([{ atSec: 500, style: 'color-split' }]);
+  });
+
   it('rejects unknown film look keys, unsupported versions and invalid shot effects', async () => {
     const send = (body) => request(app)
       .put('/api/writers-room/works/wr-work-x/versions/wr-draft-x/finishing')

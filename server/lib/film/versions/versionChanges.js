@@ -37,6 +37,10 @@ export function filmVersionShots({ script = '', scenes = filmScript(String(scrip
   });
 }
 
+const differingSettings = (before, after) => [...new Set([...Object.keys(before), ...Object.keys(after)])]
+  .filter((name) => !isDeepStrictEqual(before[name], after[name]))
+  .sort();
+
 const byId = (shots) => {
   const map = new Map();
   shots.forEach((shot) => { if (!map.has(shot.id)) map.set(shot.id, shot); });
@@ -47,6 +51,7 @@ const byId = (shots) => {
  * `[{ shotId, changes, from, to, before, after }]` for every changed shot, in the new order with removed shots last.
  * `from`/`to` are the old and new shot numbers and `before`/`after` the default takes. A renumbered shot alone is
  * not a change, and `moved` means its order changed against the other kept shots.
+ * A `finishing` change also has `settings`, the sorted names of the settings that differ.
  */
 export function shotListChanges(beforeShots, afterShots) {
   const before = byId(beforeShots);
@@ -62,14 +67,15 @@ export function shotListChanges(beforeShots, afterShots) {
   for (const [id, shot] of after) {
     const old = before.get(id);
     if (!old) { changed.push(entry(id, ['added'], null, shot)); continue; }
+    const settings = differingSettings(old.finishing, shot.finishing);
     const changes = [
       !inOrder.has(id) && 'moved',
       old.take?.filename !== shot.take?.filename && 'take',
       old.seconds !== shot.seconds && 'length',
       old.clipStartSec !== shot.clipStartSec && 'clipStart',
-      !isDeepStrictEqual(old.finishing, shot.finishing) && 'finishing',
+      settings.length && 'finishing',
     ].filter(Boolean);
-    if (changes.length) changed.push(entry(id, changes, old, shot));
+    if (changes.length) changed.push({ ...entry(id, changes, old, shot), ...(settings.length ? { settings } : {}) });
   }
   for (const [id, old] of before) if (!after.has(id)) changed.push(entry(id, ['removed'], old, null));
   return changed;

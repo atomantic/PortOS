@@ -750,6 +750,13 @@ still or take. It only reads and calls no model.
   last frame show their picture at the cut instead. The Stage always shows held
   pictures. Wipes fit inside the incoming shot and need no spare footage.
 - The editable timeline export leaves out looks, fades and other effects.
+- A save refuses an unknown key in an effect, and a text that ends before it
+  starts, and names the field. An in-shot effect set past the end of its shot is
+  kept but not drawn.
+- A rendered cut keeps a note for each effect its MP4 does not draw (a beat
+  toggle, an effect past the end of its shot), naming the shot by id. The film's
+  list of cuts returns the notes with the latest render.
+- Comparing two versions names the shot settings that changed.
 - A soundtrack upload is at most 256 MB, and a track keeps up to 24 alternative
   takes. A development file is at most 512 MiB.
 
