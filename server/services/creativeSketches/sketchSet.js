@@ -102,7 +102,7 @@ const nothingToRenderWith = () => new ServerError('The commission of this idea w
 async function retryTune(id, { assignment }) {
   const writer = await resolveSketchWriter(assignment);
   const sketch = await requeueSketch(id);
-  makeTune(sketch, writer).catch(err => console.error(`❌ Creative sketch ${id.slice(0, 8)} could not be settled: ${err.message}`));
+  makeTune(sketch, writer, { enforce: false }).catch(err => console.error(`❌ Creative sketch ${id.slice(0, 8)} could not be settled: ${err.message}`));
   return readSketch(id);
 }
 
@@ -136,15 +136,16 @@ export async function retrySketch(id) {
 
 const TUNE_RULES = 'Write an original instrumental of 32 bars at 100 to 120 BPM, about 64 to 77 seconds, with a clear beginning and ending. Use named imports from portos-synth, const declarations and one final export default song(...). Use DSL calls and method chains, literals, arrays, plain objects and simple numeric arithmetic. No callbacks (including each), functions, spread, computed keys or other JavaScript.';
 
-// Each call to the writer is one AI action of the day. False, and nothing charged, once none is left.
-async function chargeTuneCall() {
+// Each call to the writer is one AI action of the day. The budget guards unattended spending: with `enforce` it
+// answers false, and charges nothing, once none is left. The owner's own click is recorded and never refused.
+async function chargeTuneCall({ enforce }) {
   const { getDomainBudgetStatus, recordDomainUsage } = await import('../domainUsage.js');
-  if (!(await getDomainBudgetStatus('cos')).withinBudget) return false;
+  if (enforce && !(await getDomainBudgetStatus('cos')).withinBudget) return false;
   await recordDomainUsage('cos', { actions: 1 });
   return true;
 }
 
-async function makeTune(sketch, { provider, model, effort }) {
+async function makeTune(sketch, { provider, model, effort }, { enforce = true } = {}) {
   try {
     const [{ previewMusicCodePrompt, saveCodeTakeToTrack, writeMusicCode }, { renderLocalSongSynth }, tracks] = await Promise.all([
       import('../musicCode.js'), import('../../lib/songSynth/songSynthLocalRenderer.js'), import('../tracks/index.js'),
@@ -167,7 +168,7 @@ async function makeTune(sketch, { provider, model, effort }) {
     const first = await writeCode();
     // One correction: the writer gets its code and what was wrong with it. With the budget used up, the first reason stands.
     const { code, wav } = await render(first).catch(async (err) => {
-      if (!await chargeTuneCall()) throw err;
+      if (!await chargeTuneCall({ enforce })) throw err;
       return render(await writeCode({ current: first, compileError: err.message }));
     });
     const track = await tracks.createTrack({ title: sketch.title });
