@@ -996,7 +996,8 @@ describe('Film', () => {
       currentTime: { get: () => 3, set: seek },
     });
     fireEvent.loadedMetadata(video);
-    expect(seek).toHaveBeenLastCalledWith(0);
+    // Half a frame into the take's first frame.
+    expect(seek).toHaveBeenLastCalledWith(expect.closeTo(0.02, 3));
     const narration = screen.getByLabelText('Try narration');
     fireEvent.change(narration, { target: { files: [new File(['a'], 'voice.webm', { type: 'audio/webm' })] } });
     fireEvent.change(narration, { target: { files: [] } });

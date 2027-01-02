@@ -144,6 +144,12 @@ A merged shot takes its settings from both sides, whichever shot you keep:
 Splitting a shot and merging the halves gives back its effects and clip start.
 **Undo** restores the kept shot's settings.
 
+To choose where a clip starts, pause on a frame in the shot editor and press
+**Set In here**. The shot then opens on that frame in **Cut window**, on
+**Stage** and in the finished film. While paused, **Stage** shows the frame that
+the finished film has there, also at another speed. While a clip plays, its
+picture can be a frame off.
+
 To change how long a shot plays, use **Shot length** under the clip in the shot
 editor: type it, step it by a frame, drag the end of the cut window, or pause on
 a frame and press **Set Out here**. **Change film length** moves the later shots
@@ -314,9 +320,13 @@ changed the same one, Film says so and shows the saved value.
   then set **Into next shot** or **At the end** for the last shot. Watch the
   handoff on **Stage**.
 - Under **In-shot effects**, **Add effect** places an effect halfway through
-  the shot. Choose its style, start time, length, repeats and strength. To
-  place it at the playhead instead, choose a tile in **Effects**.
-  **Manage effects** opens the controls for the shot at the playhead.
+  the shot, and a paused picture goes to it. Choose its style, start time,
+  length, repeats and strength. To place it at the playhead instead, choose a
+  tile in **Effects**. **Manage effects** opens the controls for the shot at
+  the playhead.
+- While the film is paused, the playhead rests on the effect you add or select,
+  so a second one lands in the same place. While it plays, the effect loops from
+  0.75 s before it starts.
 - In **Cut window**, use **Jump to effect** to pause on a timed effect.
   Clear **Preview effects** to compare the same frame without in-shot effects.
   This keeps the framing, timing and saved settings. **Full source** shows

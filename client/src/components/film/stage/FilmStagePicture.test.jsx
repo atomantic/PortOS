@@ -8,9 +8,9 @@ const second = { sceneId: 'yard', startSec: 2, endSec: 4 };
 const wide = { name: 'Wide', src: '/wide.mp4', video: true };
 const close = { name: 'Close', src: '/close.mp4', video: true };
 
-function stage(nextTake = close, clipVolume = 0.35, nextShot = second) {
+function stage(nextTake = close, clipVolume = 0.35, nextShot = second, nextStartSec = 1) {
   const props = {
-    videoRef: createRef(), playing: true, nextShot, nextTake, nextStartSec: 1,
+    videoRef: createRef(), playing: true, nextShot, nextTake, nextStartSec,
     shot: first, take: wide, src: wide.src, clipStartSec: 0, clipVolume,
     sync: vi.fn(), onClipLength: vi.fn(), setError: vi.fn(),
   };
@@ -82,7 +82,7 @@ describe('Film stage cuts', () => {
     Object.defineProperties(incoming, { duration: { value: 8 }, readyState: { value: 4 } });
     fireEvent.loadedMetadata(incoming);
     fireEvent.loadedData(incoming);
-    expect(incoming.currentTime).toBe(1);
+    expect(Math.floor(incoming.currentTime * 24)).toBe(24);
     expect(onClipLength).not.toHaveBeenCalled();
     expect(sync).not.toHaveBeenCalled();
     expect(active).toBeVisible();
@@ -93,8 +93,22 @@ describe('Film stage cuts', () => {
     expect(incoming.muted).toBe(false);
     expect(incoming.volume).toBe(0.35);
     expect(onClipLength).toHaveBeenCalledWith(close.src, 8);
-    expect(sync).toHaveBeenCalledWith(incoming, 1);
+    expect(sync).toHaveBeenCalledWith(incoming, 1, undefined, null, { clipStartSec: 1, speedFps: 0, reverse: false, shotStartSec: 2, shotEndSec: 4 });
     expect(active).not.toBeInTheDocument();
+  });
+
+  it('preloads the frame that the finished film opens the next shot on, and leaves a clip that starts at 0 alone', () => {
+    const cue = (nextStartSec, speedFps) => {
+      const { container, unmount } = stage(close, 0.35, { ...second, speedFps }, nextStartSec);
+      const incoming = container.querySelector('video[aria-hidden="true"]');
+      Object.defineProperty(incoming, 'duration', { value: 8 });
+      fireEvent.loadedMetadata(incoming);
+      const sec = incoming.currentTime;
+      unmount();
+      return sec;
+    };
+    expect([cue(0.458, 0), cue(0.458, 24)].map((sec) => Math.floor(sec * 24))).toEqual([11, 12]);
+    expect(cue(0, 0)).toBe(0);
   });
 
   it.each([[8, 3.999], [2.5, 2.499]])('preloads a reversed take just inside the retimed out point (source length %s)', (duration, cue) => {

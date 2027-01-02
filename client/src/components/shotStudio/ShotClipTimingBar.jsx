@@ -1,6 +1,7 @@
 // Shared visual clip offset scrubber and frame-accurate timing controls for Film and Music Video.
 
 import { useRef, useState } from 'react';
+import { filmShotSourceWindow } from '../../../../server/lib/film/retime/shotSourceWindow.js';
 import { MAX_VOLUME } from '../../../../server/lib/video/videoTimelineConstraints.js';
 import useFieldDraft from '../../hooks/useFieldDraft.js';
 import { CLIP_SPEED_FPS_RANGE, CLIP_TIMING_FPS, clipSpeedRate } from '../../lib/musicVideoLayers.js';
@@ -325,11 +326,14 @@ export default function ShotClipTimingBar({
     }
   };
 
-  // A reversed Film cut ends on its start offset, so the frame on screen opens the shot only from a start one shot's footage earlier.
+  // Opens the shot on the frame on screen. A sped-up cut opens a little after its start, and a reversed Film cut ends on
+  // its start, so the start goes that much earlier.
+  const frameOnScreen = playheadSec == null ? null : Math.floor(playheadSec * fps + 0.01);
   const reversedFromStart = reverse && !offsetFromEnd;
   const setInFromPlayhead = () => {
-    if (disabled || !onChangeStartSec || playheadSec == null) return;
-    commitStart(reversedFromStart ? Math.max(0, playheadSec + 1 / fps - shotSec * rate) : playheadSec);
+    if (disabled || !onChangeStartSec || frameOnScreen == null) return;
+    const { firstFrameSec } = filmShotSourceWindow({ startSec: 0, endSec: shotSec }, { speedFps }, { fps });
+    commitStart(reversedFromStart ? Math.max(0, (frameOnScreen + 1) / fps - shotSec * rate) : frameOnScreen / fps - firstFrameSec);
   };
 
   const commitSpeed = (next) => {
@@ -346,8 +350,8 @@ export default function ShotClipTimingBar({
   const speedPreset = SPEED_PRESETS.some(([value]) => value === speedFps) ? speedFps : '';
 
   // Ends the shot after the frame on screen, at the clip's speed. A reversed cut ends on its start frame, which the length does not move.
-  const endHereSec = playheadSec == null || reverse ? null
-    : ((Math.floor(playheadSec * fps + 0.01) + 1) / fps - inSec - startSec) / rate;
+  const endHereSec = frameOnScreen == null || reverse ? null
+    : ((frameOnScreen + 1) / fps - inSec - startSec) / rate;
 
   const field = 'min-h-7 rounded border border-port-border bg-port-bg px-1.5 text-xs tabular-nums pointer-coarse:min-h-11';
   const stepBtn = 'port-studio-btn px-1.5 pointer-coarse:min-h-11 pointer-coarse:min-w-11';

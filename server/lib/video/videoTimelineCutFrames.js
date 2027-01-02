@@ -26,16 +26,18 @@ export const trimEndSec = (segment, fps) => Math.max(segment.outSec, (frameAt(se
  */
 export const roundingPadFrames = (segment) => (segment.speedFps ? 2 + Math.ceil(1 / filterRate(segment)) : 2);
 
+/** The source frame, counted at `fps`, that the render shows `frame` frames into a clip. A held tail repeats the last moving picture. */
+export function shownSourceFrame(segment, frame, fps) {
+  const count = trimmedFrames(segment, fps);
+  const moving = Math.min(frame, movingFrames(segment, fps) - 1);
+  // Retimed, several source frames can land on one output frame: the fps filter keeps the last of them.
+  const played = Math.min(count - 1, Math.max(0, Math.ceil((moving + 1) * filterRate(segment) - 1e-6) - 1));
+  return frameAt(segment.inSec, fps) + (segment.reverse ? count - 1 - played : played);
+}
+
 /**
  * The time in a clip's source of its `'first'` or `'last'` moving picture in the render, at the middle of that
  * frame so a video element seeks onto it. `frames` is the segment's length on the timeline's grid, which can end
- * the clip a frame early. A held tail repeats the last moving picture.
+ * the clip a frame early.
  */
-export function edgeSourceSec(segment, edge, fps, frames) {
-  const start = frameAt(segment.inSec, fps);
-  const count = trimmedFrames(segment, fps);
-  const frame = edge === 'first' ? 0 : Math.min(frames, movingFrames(segment, fps)) - 1;
-  // Retimed, several source frames can land on one output frame: the fps filter keeps the last of them.
-  const played = Math.min(count - 1, Math.max(0, Math.ceil((frame + 1) * filterRate(segment) - 1e-6) - 1));
-  return (start + (segment.reverse ? count - 1 - played : played) + 0.5) / fps;
-}
+export const edgeSourceSec = (segment, edge, fps, frames) => (shownSourceFrame(segment, edge === 'first' ? 0 : frames - 1, fps) + 0.5) / fps;

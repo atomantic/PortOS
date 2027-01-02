@@ -3,6 +3,7 @@ import { timelineShotAt } from '../../lib/musicVideoTimeline.js';
 import { soundtrackTrackKey } from '../../lib/filmScript.js';
 import { CLIP_TIMING_FPS, clipSpeedRate } from '../../lib/musicVideoLayers.js';
 import { prepareMediaMix, setMediaFade } from '../../lib/mediaLevel.js';
+import { filmSourceFrameSec } from '../../../../server/lib/film/retime/shotSourceWindow.js';
 import { cueFadeLevel } from '../../../../server/lib/film/soundtrack/cues.js';
 
 // Elapsed editorial time keeps advancing over missing footage and short takes.
@@ -15,7 +16,7 @@ const NO_FINISH = {};
 // HAVE_FUTURE_DATA (3) is the minimum to advance a forward-playing element.
 // Missing, muted audio, failed and intentionally exhausted media are not stalls.
 function needsBuffer(media, at, stop, t) {
-  if (!media || media.error || at < 0 || (stop != null && t >= stop)) return false;
+  if (!media || media.error || at < 0 || (stop != null && t >= stop) || (media.ended && !media.seeking)) return false;
   if (Number.isFinite(media.duration) && media.duration > 0 && at >= media.duration) return false;
   return media.seeking || media.readyState < 3;
 }
@@ -164,6 +165,7 @@ export default function useFilmPlayback(plan, shotId, soundtrack = NO_TRACKS, lo
     const reversed = timing?.reverse === true;
     const finiteDuration = Number.isFinite(media.duration) && media.duration > 0;
     let at;
+    let picture = null;
     if (timing && timing.shotStartSec != null) {
       const start = timing.clipStartSec ?? 0;
       const within = Math.max(0, t - timing.shotStartSec);
@@ -174,13 +176,21 @@ export default function useFilmPlayback(plan, shotId, soundtrack = NO_TRACKS, lo
         at = Math.max(start, cue - elapsed * rate);
       } else {
         at = start + within * rate;
+        const frameSec = (sec) => filmSourceFrameSec({ startSec: timing.shotStartSec, endSec: timing.shotEndSec }, timing, sec,
+          { durationSec: media.duration, fps: CLIP_TIMING_FPS, playing });
+        // A seek goes to the picture that the finished film shows now. A playing clip runs on from the one the shot
+        // opened on, so its drift is counted from there.
+        const target = frameSec(within);
+        picture = { target, expected: playing ? frameSec(0) + within * rate : target };
       }
     } else {
       at = t - offset;
     }
     const time = Math.max(0, at);
-    const target = finiteDuration ? Math.min(media.duration, time) : time;
     const outside = at < 0 || (finiteDuration && at >= media.duration) || (stopAt !== null && t >= stopAt);
+    const inClip = picture !== null && !outside;
+    const target = inClip ? picture.target : finiteDuration ? Math.min(media.duration, time) : time;
+    const expected = inClip ? picture.expected : target;
     // Avoid seeking or starting the other cues on every frame of a shot preview.
     if (cut && (outside || media.muted || media.error)) {
       if (!media.paused) media.pause();
@@ -200,11 +210,16 @@ export default function useFilmPlayback(plan, shotId, soundtrack = NO_TRACKS, lo
     const tolerance = precise ? 0.001 : cut ? 1 / CLIP_TIMING_FPS : 0.15;
     // Replacing a pending seek can starve the decoder and leave the outgoing shot on screen.
     const decoding = media.seeking && (cut ? !cut.seek : playing);
-    if (media.readyState >= 1 && !decoding && Number.isFinite(target) && Math.abs(media.currentTime - target) > tolerance) media.currentTime = target;
+    // A clip that has not reached its start yet would flash the footage before it, however short that is.
+    const early = inClip && media.currentTime < (timing.clipStartSec ?? 0) - 0.001;
+    const seek = media.readyState >= 1 && !decoding && Number.isFinite(target) && (early || Math.abs(media.currentTime - expected) > tolerance);
+    if (seek) media.currentTime = target;
     // Browsers cannot natively play backwards, so reversed clips stay paused and are stepped on animation frames.
     // The stalled element may need an outstanding play request to load on
     // mobile. Pause the other streams; do not repeatedly replace its seek.
-    if (!playing || reversed || outside) media.pause();
+    // A clip can end just before the clock gets there. Playing it again would start it over.
+    const ended = inClip && media.ended && !seek;
+    if (!playing || reversed || outside || ended) media.pause();
     else if (media.paused) media.play().catch(err => {
       if (!media.isConnected || err.name === 'AbortError') return;
       if (onFail) return onFail();

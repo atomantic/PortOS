@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { cleanup, render, screen, fireEvent, within, waitFor, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -391,6 +392,41 @@ describe('ShotTimeline', () => {
     expect(screen.getByRole('region', { name: 'Effects of Shot s2' })).toBeInTheDocument();
   });
 
+  // Uniquely catches a paused playhead that runs up to a new effect, over the cut and into the shot before (#28721).
+  it('adds effects to the shot and frame on screen from a playhead paused just after a cut, and rests on a selected one', () => {
+    vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'performance'] });
+    let clock;
+    const pauseAt = (t) => { clock = { t, playing: false }; act(() => { vi.advanceTimersByTime(100); }); };
+    const edits = [];
+    function Board() {
+      const [scenes, setScenes] = useState(project.scenes);
+      return <ShotTimeline project={{ ...project, scenes }} shotName={shotName} onOpenShot={() => {}} onSeek={() => {}} effectOptions={{}} songClock={() => clock}
+        onEditShot={(sceneId, patch) => {
+          edits.push([sceneId, patch.glitches.at(-1).atSec]);
+          setScenes((list) => list.map((scene) => (scene.sceneId === sceneId ? { ...scene, ...patch } : scene)));
+        }} onPreview={(t, playing) => { clock = { t, playing }; }} />;
+    }
+    pauseAt(4.2);
+    render(<Board />);
+    const add = () => { fireEvent.click(screen.getByRole('button', { name: 'Add an effect at the playhead' })); pauseAt(clock.t); };
+    pauseAt(4.2);
+    add();
+    add();
+    // 4.2 s is in film frame 100, the fifth of the shot: the effects start there and the playhead stays on it.
+    expect(edits).toEqual([['s2', 0.167], ['s2', 0.167]]);
+    expect(clock).toEqual({ t: 4.2, playing: false });
+
+    // Selected from the shot before, an effect brings the playhead to its first frame, and one added there joins it.
+    pauseAt(1);
+    const marker = document.querySelector('[data-effect-id="s2:0"]');
+    fireEvent.pointerDown(marker, { clientX: 84, pointerId: 1, button: 0 });
+    fireEvent.pointerUp(marker, { clientX: 84, pointerId: 1 });
+    expect([Math.floor(clock.t * 24), clock.playing]).toEqual([100, false]);
+    pauseAt(clock.t);
+    add();
+    expect(edits.at(-1)).toEqual(['s2', 0.167]);
+  });
+
   // Uniquely catches a dragged end saving the wrong field (or moving the start), and a selection that autoplays, a play/pause control that misses the loop, and a loop that never jumps back.
   it('trims an in-shot effect by its end, swaps its style in place, cues it without playing, and loops it once played', () => {
     // The playhead loop runs on animation frames and times its loop-back jump with performance.now(); both are driven by hand so no wall-clock or machine load decides the outcome (#16580).
@@ -414,8 +450,8 @@ describe('ShotTimeline', () => {
     const body = document.querySelector('[data-effect-id="s2:0"]');
     fireEvent.pointerDown(body, { clientX: 125, pointerId: 2, button: 0 });
     fireEvent.pointerUp(body, { clientX: 125, pointerId: 2 });
-    // Selecting it cues the player just before it, without playing.
-    expect(onPreview).toHaveBeenLastCalledWith(5.25, false);
+    // Selecting it while paused rests on its first frame, without playing.
+    expect(onPreview).toHaveBeenLastCalledWith(6.021, false);
     expect(screen.getByLabelText('Effect 1 style').closest('li')).toHaveAttribute('aria-current', 'true');
     const styles = screen.getByRole('group', { name: 'Style of effect 1' });
     expect(within(styles).getAllByRole('heading', { level: 4 }).map((heading) => heading.textContent)).toEqual([

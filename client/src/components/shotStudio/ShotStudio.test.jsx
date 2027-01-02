@@ -375,11 +375,11 @@ describe('ShotPreviewPlayer', () => {
     expect(screen.getByText('0:02.00')).toBeInTheDocument();
     expect(onPlayheadChange).toHaveBeenLastCalledWith(expect.closeTo(2, 6));
 
-    // Even with reverse enabled, Go to clip start seeks to cutIn (1 s) in Full source mode.
+    // Even with reverse enabled, Go to clip start seeks into the start frame (1 s) in Full source mode.
     fireEvent.click(screen.getByRole('button', { name: 'Go to clip start' }));
-    expect(video.currentTime).toBe(1);
+    expect(Math.floor(video.currentTime * 24)).toBe(24);
     expect(screen.getByText('0:01.00')).toBeInTheDocument();
-    expect(onPlayheadChange).toHaveBeenLastCalledWith(1);
+    expect(onPlayheadChange).toHaveBeenLastCalledWith(video.currentTime);
   });
 
   it('clamps jumpToIn and stepFrame to valid bounds when startSec exceeds duration or duration is missing', () => {
@@ -397,8 +397,8 @@ describe('ShotPreviewPlayer', () => {
     expect(video.currentTime).toBeCloseTo(1 / 24, 6);
 
     fireEvent.click(screen.getByRole('button', { name: 'Go to clip start' }));
-    expect(video.currentTime).toBe(12);
-    expect(onPlayheadChange).toHaveBeenLastCalledWith(12);
+    expect(Math.floor(video.currentTime * 24)).toBe(12 * 24);
+    expect(onPlayheadChange).toHaveBeenLastCalledWith(video.currentTime);
 
     // Once duration (8 s) is known, jumpToIn clamps startSec (12 s) to duration - 0.001.
     Object.defineProperties(video, { readyState: { value: 2 }, duration: { value: 8 } });
@@ -408,6 +408,44 @@ describe('ShotPreviewPlayer', () => {
     expect(video.currentTime).toBeCloseTo(7.999, 6);
     expect(onPlayheadChange).toHaveBeenLastCalledWith(expect.closeTo(7.999, 6));
   });
+});
+
+// A start saved with three decimals lies just before its frame for two frames in three, and a sped-up cut opens a little
+// after its start, so the cut window opened on the picture before the one that was picked (#28731).
+it.each([-12, 0, 12, 24])('opens the cut on the frame that was on screen when Set In here was pressed (%i fps faster)', (speedFps) => {
+  const onChangeStartSec = vi.fn();
+  function Studio() {
+    const [startSec, setStartSec] = useState(0);
+    const [playheadSec, setPlayheadSec] = useState(null);
+    onChangeStartSec.mockImplementation(setStartSec);
+    return (
+      <>
+        <ShotPreviewPlayer take={{ name: 'Walk', src: '/data/videos/walk.mp4', video: true }} shotSec={2} startSec={startSec} speedFps={speedFps} onPlayheadChange={setPlayheadSec} />
+        <ShotClipTimingBar clipSec={8} shotSec={2} startSec={startSec} speedFps={speedFps} playheadSec={playheadSec} onChangeStartSec={onChangeStartSec} />
+      </>
+    );
+  }
+  render(<Studio />);
+  const video = screen.getByLabelText('Walk');
+  Object.defineProperties(video, { readyState: { value: 4 }, duration: { value: 8 } });
+  fireEvent.loadedMetadata(video);
+  const press = (name) => fireEvent.click(screen.getByRole('button', { name }));
+  const onScreen = () => Math.floor(video.currentTime * 24);
+  for (const frame of [11, 25, 37]) {
+    press('Full source');
+    video.currentTime = (frame - 1) / 24;
+    press('Next preview frame');
+    press('Set In here');
+    press('Cut window');
+    expect(onScreen()).toBe(frame);
+    // The cut window is on the same frame, so the same button has nothing to change.
+    press('Set In here');
+    expect(onScreen()).toBe(frame);
+    press('Next preview frame');
+    press('Go to clip start');
+    expect(onScreen()).toBe(frame);
+  }
+  expect(onChangeStartSec.mock.calls.map(([sec]) => sec)).toEqual([11, 25, 37].map((frame) => Math.round((frame - (speedFps > 0 ? 1 : 0)) / 24 * 1000) / 1000));
 });
 
 describe('Shot length in the clip timing bar', () => {

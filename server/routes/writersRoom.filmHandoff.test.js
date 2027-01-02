@@ -24,7 +24,7 @@ vi.mock('../lib/ffmpeg.js', { spy: true });
 
 const { default: writersRoomRoutes } = await import('./writersRoom.js');
 const { filmScript } = await import('../lib/film/filmScript.js');
-const { filmShotSourceWindow } = await import('../lib/film/retime/shotSourceWindow.js');
+const { filmShotSourceWindow, filmSourceFrameSec } = await import('../lib/film/retime/shotSourceWindow.js');
 const { resolveFilmCut } = await import('../services/writersRoom/filmChapterCut.js');
 const { buildFfmpegArgs } = await import('../services/videoTimeline/local.js');
 const { saveHistory } = await import('../services/videoGen/history.js');
@@ -325,4 +325,66 @@ describe('Joining Film shots by their frames (#27770)', () => {
     const none = await joinFrames(await film(), 'J1', 'trade-frames', { startStill: 'open.png' });
     expect([none.status, none.body.code]).toEqual([409, 'FILM_TRADE_NO_END_FRAME']);
   });
+});
+
+// Each take shows its own frame numbers, and one cut plays them at every start and speed, so each film frame says which
+// take frame the finished film has there.
+describe.skipIf(!ffmpeg)('The take frame on screen beside the finished film (#28731)', () => {
+  const BITS = 12;
+  const [W, H] = [BITS * 8, 32];
+  const RATES = { cinema: '24000/1001', film: '24', pal: '25', video: '30', fast: '60' };
+  const rateOf = (take) => { const [frames, sec = 1] = RATES[take].split('/').map(Number); return frames / sec; };
+  const SECONDS = 6;
+  const SHOTS = [
+    // Frames 11, 25 and 37 as Set In here stores them, and 25 as one millisecond less.
+    ...[0.458, 1.041, 1.042, 1.542].flatMap((clipStartSec) => [-12, 0, 12, 24].map((speedFps) => ['film', 1, { clipStartSec, speedFps }])),
+    // Slow, uneven and triple speed, reversed shots, lengths off the frame grid, takes that run out, and takes of other rates.
+    ...[-18, 2, 4, 18, 48].map((speedFps) => ['film', 1, { clipStartSec: 0.458, speedFps }]),
+    ['film', 1, { clipStartSec: 0.458, reverse: true }], ['film', 1, { clipStartSec: 1.042, speedFps: 12, reverse: true }],
+    ['film', 0.77, { clipStartSec: 0.458 }], ['film', 0.77, { clipStartSec: 0.458, speedFps: 12 }], ['film', 1.03, { clipStartSec: 1.042 }],
+    ['film', 1, { clipStartSec: 5.5, holdLastFrame: true }], ['film', 1, { clipStartSec: 4.542, speedFps: 24, holdLastFrame: true }],
+    ...['pal', 'video', 'fast', 'cinema'].flatMap((take) => [0, 12].map((speedFps) => [take, 1, { clipStartSec: 0.458, speedFps }])),
+  ].map(([take, seconds, settings], index) => ({ id: `F${index + 1}`, take, seconds, settings }));
+
+  it('names the take frame the cut plays on every film frame', async () => {
+    await mkdir(PATHS.videos, { recursive: true });
+    const run = async (args, onStdout) => {
+      const made = await runFfmpegProcess({ bin: ffmpeg, args: ['-y', '-loglevel', 'error', ...args], ...(onStdout ? { onStdout } : {}) });
+      expect(made.ok, made.reason).toBe(true);
+    };
+    for (const [take, rate] of Object.entries(RATES)) {
+      await run(['-f', 'lavfi', '-i', `color=c=black:s=${W}x${H}:r=${rate}:d=${SECONDS},format=yuv420p,geq=lum='if(mod(floor(N/pow(2,floor(X/8))),2),200,40)':cb=128:cr=128`,
+        '-qp', '0', join(PATHS.videos, `${take}.mp4`)]);
+    }
+    await saveHistory(Object.keys(RATES).map((take) => ({ id: take, filename: `${take}.mp4`, width: W, height: H, numFrames: Math.floor(rateOf(take) * SECONDS), fps: rateOf(take) })));
+
+    const body = ['INT. ROOM - DAY', ...SHOTS.flatMap(({ id, take, seconds }) => [`[[SHOT ${id} ${seconds}s]]`, `[[TAKE ${take}.mp4 | Clip]]`, 'Running.'])].join('\n');
+    const work = (await request(app).post('/api/writers-room/works').send({ title: 'Example Light', kind: 'screenplay' })).body;
+    await request(app).put(`/api/writers-room/works/${work.id}/draft`).send({ body });
+    const versionId = (await request(app).get(`/api/writers-room/works/${work.id}`)).body.activeDraftVersionId;
+    const saved = await request(app).put(`/api/writers-room/works/${work.id}/versions/${versionId}/finishing`)
+      .send({ baseRevision: null, shots: Object.fromEntries(SHOTS.map(({ id, settings }) => [id, settings])) });
+    expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+    const draft = (await request(app).get(`/api/writers-room/works/${work.id}`)).body.drafts.find((item) => item.id === versionId);
+    const { resolved } = await resolveFilmCut(work.id, {
+      draftId: draft.id, contentHash: draft.contentHash, soundtrackRevision: null, target: 'film', range: { startShotId: SHOTS[0].id, endShotId: SHOTS.at(-1).id },
+    });
+    const cut = join(PATHS.videos, 'numbered-cut.mp4');
+    await run(buildFfmpegArgs({ ...resolved, canonW: W, canonH: H }, cut, { pictureOnly: true }).args);
+    const chunks = [];
+    await run(['-i', cut, '-f', 'rawvideo', '-pix_fmt', 'gray', 'pipe:1'], (chunk) => chunks.push(chunk));
+    const raw = Buffer.concat(chunks);
+    const finished = Array.from({ length: raw.length / (W * H) }, (_, frame) => Array.from({ length: BITS }, (__, bit) => (
+      raw[frame * W * H + (H / 2) * W + bit * 8 + 4] > 128 ? 2 ** bit : 0
+    )).reduce((sum, value) => sum + value, 0));
+
+    for (const [index, shot] of filmScript(body).scenes.entries()) {
+      const { take, settings } = SHOTS[index];
+      const [first, end] = [shot.startSec, shot.endSec].map((sec) => Math.round(sec * 24 + 1e-6));
+      // A browser shows the take frame whose time has come at the seek time.
+      const shown = Array.from({ length: end - first }, (_, k) => Math.floor(rateOf(take)
+        * filmSourceFrameSec(shot, settings, (first + k + 0.5) / 24 - shot.startSec, { durationSec: SECONDS, fps: 24 })));
+      expect.soft(shown, `${take} ${JSON.stringify(settings)}`).toEqual(finished.slice(first, end));
+    }
+  }, 120_000);
 });
