@@ -75,7 +75,8 @@ const FILM = {
       { shotId: 'pier', inSec: 0, durationSec: 4, clipStartSec: 1, take: 'boat.mp4' }, { shotId: 'mast', inSec: 4, durationSec: 3, clipStartSec: 0.5, take: 'mast.mp4' },
       { shotId: 'cabin', inSec: 12, durationSec: 6, clipStartSec: 2, take: 'cabin.mp4' },
     ] } },
-    cue('gull', 'mast', 4, 0.2), cue('creak', 'cabin', 12, 1),
+    // The horn starts after the end of its shot.
+    cue('gull', 'mast', 4, 0.2), cue('creak', 'cabin', 12, 1), cue('splash', 'pier', 0, 3.7), cue('horn', 'mast', 4, 4),
   ],
   previz: { cast: [{ id: 'ana', name: 'Ana' }], shots: { pier: blocked(0), mast: blocked(4), cabin: blocked(9) } },
 };
