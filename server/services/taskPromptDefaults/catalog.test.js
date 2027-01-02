@@ -66,6 +66,22 @@ describe('scheduled task prompt catalog', () => {
     }
   });
 
+  it.each(['github', 'gitlab', 'jira'])('lets a %s claim publish past a stalled suite, never past a failure or an unverified merge', (forge) => {
+    for (const prCompletion of ['review-then-merge', 'merge-on-green', 'merge-then-review', 'leave-open']) {
+      const prompt = composeClaimIssuePrompt({ forge, prCompletion });
+      const parts = prompt.split('**A local suite that cannot finish**');
+      // The Phase 5 hold points forward to the one copy of the rule in Phase 6.
+      expect(parts, prCompletion).toHaveLength(3);
+      expect(parts[1].startsWith(', Phase 6).'), prCompletion).toBe(true);
+      expect(parts[1]).toContain('## Phase 6');
+      const rule = parts[2].split('\n')[0];
+      expect(rule).toContain('while the change\'s focused tests pass');
+      expect(rule).toContain('A failed assertion is still a failure.');
+      expect(rule).toContain('otherwise leave it open and report `incomplete` with its link.');
+      expect(rule).toContain('Never merge without a green run of the required checks.');
+    }
+  });
+
   // The Settings editor shows these bodies verbatim, so a hard-wrapped paragraph
   // renders with mid-sentence breaks. Newlines separate paragraphs, list items,
   // headings and code; prose inside one of them stays on one line.

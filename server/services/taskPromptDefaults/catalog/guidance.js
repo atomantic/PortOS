@@ -26,6 +26,11 @@ export const ISSUE_BLOCKER_RECONCILIATION_GH = `**Reconcile stale \`blocked\` la
 
 export const REQUIRED_REVIEW_PUBLICATION_RULE = `**Required-review publication rule:** Set \`REVIEW_LIFECYCLE\` to the installation's \`server/scripts/local-review-lifecycle.mjs\`, and \`REVIEW_WORKTREE\`/\`REVIEW_BRANCH\` to the assigned absolute path/branch. Before review, run \`node "$REVIEW_LIFECYCLE" init-status "$REVIEW_WORKTREE" "$REVIEW_BRANCH"\`. If a required reviewer is unavailable (provider, quota, timeout, transport, malformed/empty output or no verdict), record \`review-blocked\` with \`node "$REVIEW_LIFECYCLE" write-status "$REVIEW_WORKTREE" "$REVIEW_BRANCH" review-blocked\`, continue to push and open the PR/MR, keep claim markers and stop before merge. Do not substitute self-review. ${REVIEW_UNAVAILABLE_REPORTING_NOTE} If every reviewer has a configuration fault and none gives a verdict, report: ${ZERO_REVIEWER_COVERAGE_NOTE} Optional (~opt) unavailability leaves \`REVIEW_STATUS=clean\`. Unresolved findings, rejection, failed validation, unpushed fixes or state/publication failure block publication.`;
 
+// For a suite this machine cannot run to the end (overload, a dead browser or
+// simulator). It never covers a failed assertion and never permits an unverified merge.
+export const STALLED_SUITE_NAME = '**A local suite that cannot finish**';
+export const STALLED_SUITE_RULE = `${STALLED_SUITE_NAME} (stall, timeout, dead browser or simulator) while the change's focused tests pass: run it once more on its own. If it still cannot finish, publish, and in the PR/MR body name the command, its run time and what passed. A failed assertion is still a failure. If CI runs that suite on PRs/MRs, CI decides under the normal rules; otherwise leave it open and report \`incomplete\` with its link. Never merge without a green run of the required checks.`;
+
 // Mirrors scripts/ci-dependabot-admission.js: CI on a dependency-bot PR is held
 // until a repository writer re-runs it, so the held step's message must stay
 // recognizable to every prompt that triages bot PRs (dependency-updates Phase 1,
