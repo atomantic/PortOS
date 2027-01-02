@@ -714,8 +714,11 @@ player names a beat toggle, which plays as a cut in the render too.
 
 A dissolve shows held pictures here, as it does on the Stage: the picture the
 next clip starts on comes in, then the picture the clip before it ended on goes
-out. In the render a clip keeps moving through the dissolve when its file has
-enough footage past the cut.
+out. PortOS can take those pictures out of an MP4 only. A WebM or MOV clip comes
+in with its stored picture, which is from the middle of the clip, and goes out
+with it when you jump past the cut instead of playing through it. In the render a
+clip keeps moving through the dissolve when its file has enough footage past the
+cut.
 
 On a slow machine, clear **Effects** beside the zoom control. It changes only the
 player, and the choice is remembered in this browser.
