@@ -170,9 +170,9 @@ A score of 100 means that no counted finding of the qualifying scans is still op
 | Score | 100 | 84 | 80 | 74 | 66 | 58 | 40 |
 
 - **Polish costs nothing.** Severity 1 to 3 goes into one checklist issue per audit; a bug, security or data-safety finding gets its own issue. Each such issue is marked `<!-- portos-audit:<category>:polish -->` and can stay open at 100.
-- **The score follows the tracker.** A scan follows the issues of its lane that were created up to 24 hours after it started and were not closed before it started. When all of them are closed, the category returns to 100 and shows "Findings closed", with no new scan. An issue closed as not planned or duplicate counts as closed.
-- **A clean scan does not lift an earlier one.** While an issue that an earlier scan follows is open, that scan keeps its score. If several do, the worst sets the score of the category.
-- **An unknown is not a fix.** When the tracker cannot be read, or no issue belongs to the newest scan, the score of that scan stays and the page says so. The page does not say "Nothing open" then, or while an applicable category has no rating.
+- **The score follows the tracker.** The newest scan follows the issues of its lane that were created up to 24 hours after it started and were not closed before it started. When all of them are closed, the category returns to 100 and shows "Findings closed", with no new scan. An issue closed as not planned or duplicate counts as closed.
+- **A clean scan does not lift an earlier one.** While an issue that an earlier scan filed is open, that scan keeps its score. If several do, the worst sets the score of the category. The issues of an earlier scan are those created in the 24 hours after it started, and before the next scan that had findings.
+- **An unknown is not a fix.** When the tracker cannot be read, or no issue belongs to the newest scan, the score of that scan stays and the page says so. The page does not say "No scan finding open" then, or while an applicable category has no rating.
 - **Audit and fix runs** count the worst severity still open after their merged fixes. A run that does not report it keeps the result from before the fixes.
 - **The overall score** is the average of the rated categories.
 
@@ -183,7 +183,8 @@ The table applies each time a score is shown, so scores from older releases and 
 Known limits:
 
 - PortOS cannot tell which issue a scan counted. While any issue that the scan follows is open, the score of its worst finding stays, even when that finding is fixed and a lighter one is open.
-- Any issue with the label of the lane counts, also one that a person filed.
+- An older issue that an earlier scan saw again without filing it stops counting after one clean scan.
+- Any issue with the label of the lane counts, also one that a person filed. One that is created more than 24 hours after the newest scan does not count until the next scan.
 - PortOS reads the issues created in the last 90 days. It does not see an older one, and one that was moved or deleted counts as open until then.
 
 ## Deep audits
