@@ -167,8 +167,31 @@ describe('ShotClipTimingBar', () => {
         onChangeSpeedFps={vi.fn()}
       />,
     );
-    expect(screen.getByTestId('clip-speed-readout')).toHaveTextContent('36 fps (1.5×)');
+    expect(screen.getByRole('spinbutton', { name: 'Speed' })).toHaveValue(36);
+    expect(screen.getByTestId('clip-speed-readout')).toHaveTextContent('fps (1.5×)');
     expect(screen.getByRole('status')).toHaveTextContent('runs out 0.67 s before the shot ends');
+  });
+
+  it('sets a reversed clip In from the frame on screen, so the shot opens on it', () => {
+    const onChangeStartSec = vi.fn();
+    render(<ShotClipTimingBar clipSec={12} shotSec={4} startSec={0} reverse playheadSec={6} onChangeStartSec={onChangeStartSec} />);
+    fireEvent.click(screen.getByRole('button', { name: /Set In here/ }));
+    expect(onChangeStartSec).toHaveBeenCalledExactlyOnceWith(2.042);
+  });
+
+  it('saves a speed once from the menu, and takes a typed frame rate', () => {
+    const onChangeSpeedFps = vi.fn();
+    render(<ShotClipTimingBar onChangeSpeedFps={onChangeSpeedFps} />);
+    fireEvent.change(screen.getByRole('combobox', { name: 'Speed preset' }), { target: { value: '-12' } });
+    expect(onChangeSpeedFps).toHaveBeenCalledExactlyOnceWith(-12);
+
+    const fps = screen.getByRole('spinbutton', { name: 'Speed' });
+    fireEvent.change(fps, { target: { value: '48' } });
+    fireEvent.blur(fps);
+    expect(onChangeSpeedFps).toHaveBeenLastCalledWith(24);
+    fireEvent.change(fps, { target: { value: '' } });
+    fireEvent.blur(fps);
+    expect(onChangeSpeedFps).toHaveBeenCalledTimes(2);
   });
 
   // An 8 s track drawn 800 px wide: 100 px is one second.
