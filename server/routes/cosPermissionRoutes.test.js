@@ -12,12 +12,17 @@ import express from '../lib/http/index.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 
-const { agents, tasks, hold, notify } = vi.hoisted(() => ({
-  agents: new Map(), tasks: new Map(), hold: vi.fn(), notify: { add: vi.fn(async () => ({})), remove: vi.fn(async () => ({})) },
+const { agents, tasks, apps, hold, notify } = vi.hoisted(() => ({
+  agents: new Map(),
+  tasks: new Map(),
+  apps: new Map([['example-app', { id: 'example-app', name: 'Example App' }]]),
+  hold: vi.fn(),
+  notify: { add: vi.fn(async () => ({})), remove: vi.fn(async () => ({})) },
 }));
 vi.mock('../lib/fileUtils.js', async (importOriginal) => makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-permissions-') }));
 vi.mock('../services/shell.js', () => ({ holdSessionInput: hold }));
 vi.mock('../services/notifications.js', () => ({ addNotificationOnce: notify.add, removeByMetadata: notify.remove }));
+vi.mock('../services/apps.js', () => ({ getAppById: async (id) => apps.get(id) ?? null }));
 vi.mock('../services/cos/cosTaskStore.js', () => ({ getTaskById: async (id) => tasks.get(id) ?? null }));
 vi.mock('../services/cos/cosAgentLifecycle.js', () => ({
   getAgentRecord: async (id) => agents.get(id) ?? null,
@@ -30,6 +35,7 @@ const { updatePermissionRequest } = await import('../services/cos/cosPermissionR
 const { activeAgents } = await import('../services/agent/agentState.js');
 const { buildImprovementDedupSets } = await import('../services/cos/cosImprovementTasks.js');
 const { clearedRetryHoldMetadata } = await import('../lib/taskRetryHold.js');
+const { buildNotificationMessage } = await import('../lib/telegramMessage.js');
 
 const HOOK = join(import.meta.dirname, '../lib/agentPermissionHook/claude/permissionRequest.mjs');
 const git = (...args) => execFileSync('git', ['-C', repo, '-c', 'user.name=Example', '-c', 'user.email=example@example.com', ...args], { encoding: 'utf8' }).trim();
@@ -191,6 +197,79 @@ describe('permission decisions', () => {
     const { body: again } = await call('', envelope(run, { promptId: 'prompt-2' }));
     expect(again).toMatchObject({ id: null, status: 'repeated', decision: { behavior: 'deny' } });
   });
+  it('enriches live and held requests with task title and app name and sends contextual notifications', async () => {
+    notify.add.mockClear();
+    const run = await startRun();
+    tasks.set(run.taskId, { id: run.taskId, status: 'in_progress', description: 'Deploy release artifacts\nVerify checksums after upload' });
+    const { body: opened } = await call('', envelope(run));
+
+    expect(notify.add).toHaveBeenCalledWith('permissionRequestId', opened.id, expect.objectContaining({
+      title: 'Example App: Permission needed for Bash',
+      description: expect.stringContaining('Deploy release artifacts'),
+      link: `/cos/tasks?task=${encodeURIComponent(run.taskId)}&source=internal`,
+      metadata: expect.objectContaining({ app: 'example-app', appName: 'Example App', taskId: run.taskId, agentId: run.agentId }),
+    }));
+
+    const liveView = await listed(run);
+    expect(liveView).toMatchObject({
+      live: true,
+      app: 'example-app',
+      appName: 'Example App',
+      taskTitle: 'Deploy release artifacts',
+    });
+
+    // When taskId is absent, notification falls back cleanly to /cos/tasks.
+    const orphanAgentId = `agent-example-${count += 1}`;
+    agents.set(orphanAgentId, { id: orphanAgentId, taskId: null, status: 'running', metadata: { workspacePath: repo, app: 'example-app', runId: `run-${count}` } });
+    const orphanEnv = await service.issuePermissionChannel(orphanAgentId);
+    const orphanRun = { agentId: orphanAgentId, taskId: null, env: orphanEnv };
+    notify.add.mockClear();
+    const { body: orphanOpened } = await call('', envelope(orphanRun));
+    expect(notify.add).toHaveBeenCalledWith('permissionRequestId', orphanOpened.id, expect.objectContaining({
+      title: 'Example App: Permission needed for Bash',
+      link: '/cos/tasks',
+    }));
+  });
+
+  it('scrubs credential-shaped values from task titles and app names before truncation and Telegram forwarding', async () => {
+    notify.add.mockClear();
+    const run = await startRun();
+    const syntheticGhToken = ['ghp', 'abcdefghijklmnopqrstuvwx'].join('_');
+    const syntheticApiKey = ['sk', 'abcdefghijklmnopqrstuvwx'].join('-');
+    // Place the token across the 160-character truncation boundary so truncation-before-scrubbing would leak a prefix.
+    const prefix = 'Deploy release '.padEnd(152, 'x');
+    tasks.set(run.taskId, {
+      id: run.taskId,
+      status: 'in_progress',
+      description: `${prefix} ${syntheticGhToken} and password=supersecretvalue\nSecond line ignored`,
+    });
+    agents.get(run.agentId).metadata.taskAppName = `Billing ${syntheticApiKey}`;
+
+    const { body: opened } = await call('', envelope(run));
+    expect(notify.add).toHaveBeenCalledTimes(1);
+    const notification = notify.add.mock.calls[0][2];
+    const telegram = buildNotificationMessage(notification);
+
+    expect(notification.title).toContain('[REDACTED]');
+    expect(notification.title).not.toContain(syntheticApiKey);
+    expect(notification.description).not.toContain(syntheticGhToken);
+    expect(notification.description).not.toContain('ghp_');
+    expect(notification.description).not.toContain('supersecretvalue');
+    expect(JSON.stringify(notification.metadata)).not.toContain(syntheticApiKey);
+    expect(JSON.stringify(notification.metadata)).not.toContain(syntheticGhToken);
+    expect(telegram.text).not.toContain(syntheticGhToken);
+    expect(telegram.text).not.toContain('ghp_');
+    expect(telegram.text).not.toContain(syntheticApiKey);
+    expect(telegram.text).not.toContain('supersecretvalue');
+
+    const liveView = await listed(run);
+    expect(liveView.taskTitle).not.toContain(syntheticGhToken);
+    expect(liveView.taskTitle).not.toContain('ghp_');
+    expect(liveView.taskTitle).not.toContain('supersecretvalue');
+    expect(liveView.taskTitle.length).toBeLessThanOrEqual(160);
+    // Exact request authority remains intact.
+    expect((await call(`/${opened.id}/decision`, { decision: 'allow-once', fingerprint: liveView.fingerprint })).status).toBe(200);
+  });
 });
 
 describe('a run that ends with a refused permission', () => {
@@ -209,14 +288,21 @@ describe('a run that ends with a refused permission', () => {
     expect(JSON.stringify(held)).not.toContain('example.com');
     expect(held.taskUpdate.metadata).toMatchObject(clearedRetryHoldMetadata());
 
-    const task = { id: run.taskId, ...held.taskUpdate };
+    const task = { id: run.taskId, description: 'Sync release metadata', ...held.taskUpdate };
     tasks.set(task.id, task);
     const sets = buildImprovementDedupSets([task]);
     expect(sets.existingTaskTypes.has('app:example-app:feature-ideas')).toBe(true);
     expect(sets.appsWithPendingImprovement.size).toBe(0);
     expect(sets.appsWithBlockedImprovement.size).toBe(0);
 
-    expect(await listed(run)).toMatchObject({ live: false, status: 'lapsed', redacted: true, operation: expect.not.stringContaining('example-value') });
+    expect(await listed(run)).toMatchObject({
+      live: false,
+      status: 'lapsed',
+      redacted: true,
+      appName: 'Example App',
+      taskTitle: 'Sync release metadata',
+      operation: expect.not.stringContaining('example-value'),
+    });
     expect((await call(`/${opened.id}/decision`, { decision: 'allow-once', fingerprint })).status).toBe(409);
     expect((await poll(run, opened.id, input)).body.decision.behavior).toBe('deny');
 

@@ -128,6 +128,13 @@ vi.mock('../services/apiPipeline.js', async importOriginal => ({
   previewPipelineTtsVoice: vi.fn(),
 }));
 
+vi.mock('../services/apiVoice.js', (importOriginal) => mockApi(importOriginal, {
+  getVoiceStudioStatus: vi.fn(async () => ({
+    supported: true, ready: true, busy: false, state: 'idle',
+    zonos: { supported: true, small: true, mini: true, busy: false, state: 'idle', detail: '' },
+  })),
+}));
+
 vi.mock('../services/apiTracks.js', (importOriginal) => mockApi(importOriginal, {
   trackImportEventsUrl: (jobId) => `/api/tracks/import/${jobId}/events`,
   trackAudioUrl: (filename) => `/data/music/${filename}`,

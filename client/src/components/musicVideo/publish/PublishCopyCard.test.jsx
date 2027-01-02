@@ -47,6 +47,31 @@ describe('PublishCopyCard', () => {
     expect(screen.getByText('Example copy prompt: My story')).toBeTruthy();
   });
 
+  it('refreshes the prompt and unedited shared title after a release rename without replacing an edited shared title', async () => {
+    const { previewMusicVideoPublishCopy } = await import('../../../services/apiMusicVideo.js');
+    previewMusicVideoPublishCopy.mockResolvedValueOnce({ prompt: 'Original title', promptAdditions: [] });
+    previewMusicVideoPublishCopy.mockResolvedValueOnce({ prompt: 'New release title', promptAdditions: [] });
+    const publishKit = { drafting: false, saving: false, draftCopy: vi.fn(), saveCopy: vi.fn(async () => true) };
+    const original = { ...PROJECT, source: { timelineId: 'example' } };
+    const { rerender } = render(<PublishCopyCard project={original} publishKit={publishKit} enabledTargets={['youtube']} />);
+    fireEvent.click(screen.getByText('What Draft copy will send'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Show full prompt' }));
+    expect(screen.getByText('Original title')).toBeVisible();
+    fireEvent.click(screen.getByLabelText('Use a shared title and copy'));
+    expect(screen.getByLabelText('Shared title')).toHaveValue(PROJECT.name);
+    rerender(<PublishCopyCard project={{ ...original, name: 'New release title' }} publishKit={publishKit} enabledTargets={['youtube']} />);
+    expect(screen.queryByText('Original title')).toBeNull();
+    expect(screen.getByText('Loading the prompt…')).toBeVisible();
+    expect(screen.getByLabelText('Shared title')).toHaveValue('New release title');
+    fireEvent.click(await screen.findByRole('button', { name: 'Show full prompt' }));
+    expect(screen.getByText('New release title')).toBeVisible();
+    fireEvent.change(screen.getByLabelText('Shared title'), { target: { value: 'My shared draft title' } });
+    rerender(<PublishCopyCard project={{ ...original, name: 'Another release title' }} publishKit={publishKit} enabledTargets={['youtube']} />);
+    expect(screen.getByLabelText('Shared title')).toHaveValue('My shared draft title');
+    expect(publishKit.saveCopy).not.toHaveBeenCalled();
+    expect(publishKit.draftCopy).not.toHaveBeenCalled();
+  });
+
   it('shows the default-model chip, sends fixed selection when pinned, and omits provider in Auto mode', async () => {
     localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'llm', providerName: 'Example LLM', model: 'model-a', effort: 'high' }));
     const publishKit = { drafting: false, saving: false, draftCopy: vi.fn(), saveCopy: vi.fn(async () => true) };

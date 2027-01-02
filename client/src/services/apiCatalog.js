@@ -379,6 +379,9 @@ export const generateCatalogView = (id, body, { preview = false, ...options } = 
 export const acceptCatalogViewEdit = (id, body, options) =>
   request(`/catalog/ingredients/${enc(id)}/media/views/accept-edit`, { method: 'POST', body: JSON.stringify(body), ...options });
 
+export const getActiveCatalogMetaHumanBuild = (id, options) =>
+  request(`/catalog/ingredients/${enc(id)}/media/metahuman-build/active`, options);
+
 export const startCatalogMetaHumanBuild = (id, body, options) =>
   request(`/catalog/ingredients/${enc(id)}/media/metahuman-build`, { method: 'POST', body: JSON.stringify(body), ...options });
 

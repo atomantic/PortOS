@@ -23,7 +23,7 @@ export async function signInTabPath(url, { list, open } = {}) {
     const before = tabs.find((tab) => tab.id === openedTabs.get(url) && (isAuthPage(tab) || matchesTargetOrigin(tab.url, url)));
     const tab = before ?? tabs.find((entry) => URL.canParse(entry.url) && addressOf(entry.url) === addressOf(url)) ?? await (open ?? navigateToUrl)(url);
     openedTabs.set(url, tab.id);
-    return liveTabPath(tab.id, { site: url });
+    return liveTabPath(tab.id, { site: url, control: true });
   } catch (error) {
     console.log(`🌐 No sign-in tab to link: ${error.message}`);
     return null;

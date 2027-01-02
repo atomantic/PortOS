@@ -43,7 +43,7 @@ async function ensureProviderPage(accountType) {
   await requestTabHelp({
     targetId: signInTabId, site: url, reason: 'Sign in to your mail here. PortOS needs it to archive or delete messages.',
   }).catch((err) => console.log(`📧 No notification for the ${accountType} sign-in: ${err.message}`));
-  const signedInPage = await waitForSignIn(accountType, liveTabPath(signInTabId, { site: url }));
+  const signedInPage = await waitForSignIn(accountType, liveTabPath(signInTabId, { site: url, control: true }));
   await completeTabHelp(signInTabId).catch((err) => console.error(`❌ Could not clear the ${accountType} sign-in notification: ${err.message}`));
   return signedInPage;
 }

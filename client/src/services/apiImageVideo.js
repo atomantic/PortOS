@@ -571,6 +571,10 @@ export const previewVideoPrompt = (fields, options = {}) => request('/video-gen/
 // Video timeline projects (non-linear editor)
 export const listMediaReleases = (offset = 0, { archived = false, view, search = '', ...options } = {}) => request(`/video-timeline/releases?limit=25&offset=${encodeURIComponent(offset)}${view ? `&view=${encodeURIComponent(view)}` : `&archived=${encodeURIComponent(archived)}`}${search ? `&search=${encodeURIComponent(search)}` : ''}`, options);
 export const setMediaReleaseArchived = (id, archived, { source, ...options } = {}) => request(`/video-timeline/releases/${encodeURIComponent(id)}/archive`, { ...options, method: 'PATCH', body: JSON.stringify({ archived, source }) });
+export const setMediaReleaseName = (id, name, { source, ...options } = {}) => request(`/video-timeline/releases/${encodeURIComponent(id)}/name`, { ...options, method: 'PATCH', body: JSON.stringify({ name, source }) });
+export const selectFilmRelease = (id, options = {}) => request(`/video-timeline/releases/${encodeURIComponent(id)}/select-film-release`, { ...options, method: 'POST', body: JSON.stringify({}) });
+export const acknowledgeFilmPartialFill = (id, body, options = {}) => request(`/video-timeline/releases/${encodeURIComponent(id)}/acknowledge-partial-fill`, { ...options, method: 'POST', body: JSON.stringify(body) });
+export const updateFilmReleaseRender = (id, body, options = {}) => request(`/video-timeline/releases/${encodeURIComponent(id)}/update-film-render`, { ...options, method: 'POST', body: JSON.stringify(body) });
 export const getMediaRelease = (id, options = {}) => request(`/video-timeline/releases/${encodeURIComponent(id)}`, options);
 export const carryEarlierMediaRelease = (id, options = {}) => request(`/video-timeline/releases/${encodeURIComponent(id)}/carry`, { ...options, method: 'POST' });
 export const setMediaReleaseTrack = (id, trackId, options = {}) => request(`/video-timeline/releases/${encodeURIComponent(id)}/song`, {

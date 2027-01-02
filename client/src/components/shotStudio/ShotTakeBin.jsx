@@ -1,6 +1,7 @@
 // Shared visual take grid/bin with media-type filters, hover video preview, and consistent In cut/Review badges for Film and Music Video.
 
 import { useRef, useState } from 'react';
+import { formatFilmClipRendererLabel } from '../../lib/filmClipLanes.js';
 import { formatCount, formatDurationSec } from '../../lib/formatters.js';
 import useFileObjectUrl from '../../hooks/useFileObjectUrl.js';
 import { Check, Clock, Film, Image as ImageIcon, Loader2 } from '../icons';
@@ -108,7 +109,7 @@ function ShotTakeCard({ item, aspect, compact, onPreview, onUse, useDisabled, re
         {item.name}
       </span>
 
-      {item.rendererLabel && <span className="truncate px-0.5 text-[10px] text-port-text-muted" title={item.rendererLabel}>{item.rendererLabel === 'grok' ? 'Grok' : item.rendererLabel}</span>}
+      {item.rendererLabel && <span className="truncate px-0.5 text-[10px] text-port-text-muted" title={item.rendererLabel}>{formatFilmClipRendererLabel(item.rendererLabel)}</span>}
       {renderMeta?.(item)}
 
       <span className={`block px-0.5 text-[10px] ${

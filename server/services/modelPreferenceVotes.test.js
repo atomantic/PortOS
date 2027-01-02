@@ -73,11 +73,36 @@ describe('blind preference votes', () => {
   });
 
   it('undoes one vote by id (a repeat takes nothing more) and clears the rest', async () => {
-    await post(vote('tie'));
-    const { latestId } = (await post(vote('winner', alpha))).body;
-    expect((await request(app).delete(`${URL}/${latestId}`)).body.totalVotes).toBe(1);
-    expect((await request(app).delete(`${URL}/${latestId}`)).status).toBe(404);
-    expect((await request(app).delete(URL)).body).toEqual({ models: [], totalVotes: 0, latestId: null });
+    const first = (await post(vote('tie'))).body;
+    expect(first.minComparisonsToRank).toBe(5);
+    expect(first.latestVote).toMatchObject({
+      id: first.latestId,
+      outcome: 'tie',
+      winner: null,
+      models: [alpha, beta],
+    });
+    expect(typeof first.latestVote.at).toBe('string');
+
+    const second = (await post(vote('winner', alpha))).body;
+    expect(second.latestVote).toMatchObject({
+      id: second.latestId,
+      outcome: 'winner',
+      winner: alpha,
+      models: [alpha, beta],
+    });
+
+    const afterUndo = (await request(app).delete(`${URL}/${second.latestId}`)).body;
+    expect(afterUndo.totalVotes).toBe(1);
+    expect(afterUndo.latestId).toBe(first.latestId);
+    expect(afterUndo.latestVote).toMatchObject({ id: first.latestId, outcome: 'tie', winner: null, models: [alpha, beta] });
+    expect((await request(app).delete(`${URL}/${second.latestId}`)).status).toBe(404);
+    expect((await request(app).delete(URL)).body).toEqual({
+      models: [],
+      totalVotes: 0,
+      latestId: null,
+      minComparisonsToRank: 5,
+      latestVote: null,
+    });
   });
 
   it('never reads a damaged file as empty, and sets it aside before the next vote', async () => {

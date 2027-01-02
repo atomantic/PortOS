@@ -85,4 +85,18 @@ export const CATALOG_SOCKET_CONTRACTS = {
       properties: { refKind: { type: 'string' }, refId: { type: 'string' } }, additionalProperties: false,
     },
   },
+  'catalog:metahuman-build-changed': {
+    direction: 'server-to-client',
+    summary: 'A Cast MetaHuman build reservation was acquired or released; refresh the matching Cast active build status.',
+    payloadSchema: {
+      type: 'object',
+      required: ['ingredientId', 'runId', 'phase'],
+      properties: {
+        ingredientId: { type: 'string' },
+        runId: { type: 'string' },
+        phase: { type: 'string', enum: ['staging', 'queued', 'released'] },
+      },
+      additionalProperties: false,
+    },
+  },
 };

@@ -239,6 +239,54 @@ describe('one holder per tab', () => {
     await second.take();
     expect(second.control()).toMatchObject({ holder: 'you' });
   });
+
+  it('correlates takeSeq only to the requesting viewer outcome and never to unrelated holder broadcasts', async () => {
+    const viewerA = await watch();
+    const viewerB = await watch();
+    const beforeA = viewerA.socket.of('browser-live:control').length;
+
+    // Defer A's authority check for its non-forcing take while B takes and releases the tab.
+    const gateA = Promise.withResolvers();
+    let deferred = false;
+    access.check.mockImplementation(async (socket) => {
+      if (!deferred && socket === viewerA.socket) {
+        deferred = true;
+        return gateA.promise;
+      }
+      return true;
+    });
+
+    viewerA.send('take-control', { takeover: false, takeSeq: 1 });
+    await settle();
+
+    viewerB.send('take-control', { takeover: false, takeSeq: 1 });
+    await settle();
+    const controlB = viewerB.control().controlId;
+    expect(viewerB.control()).toMatchObject({ holder: 'you', controlId: controlB, takeSeq: 1 });
+
+    viewerB.send('release-control', { controlId: controlB });
+    await settle();
+
+    gateA.resolve(true);
+    await vi.waitFor(() => expect(viewerA.socket.of('browser-live:control').slice(beforeA)).toHaveLength(3));
+
+    const eventsA = viewerA.socket.of('browser-live:control').slice(beforeA);
+    expect(eventsA).toEqual([
+      { viewId: viewerA.viewId, holder: 'other', controlId: null, ended: null },
+      { viewId: viewerA.viewId, holder: 'none', controlId: null, ended: null },
+      { viewId: viewerA.viewId, holder: 'you', controlId: expect.any(String), ended: null, takeSeq: 1 },
+    ]);
+    expect('takeSeq' in eventsA[0]).toBe(false);
+    expect('takeSeq' in eventsA[1]).toBe(false);
+
+    // A non-forcing take while another viewer holds control gets a correlated denial with its own takeSeq.
+    const beforeB = viewerB.socket.of('browser-live:control').length;
+    viewerB.send('take-control', { takeover: false, takeSeq: 2 });
+    await settle();
+    expect(viewerB.socket.of('browser-live:control').slice(beforeB)).toEqual([
+      { viewId: viewerB.viewId, holder: 'other', controlId: null, ended: 'released', takeSeq: 2 },
+    ]);
+  });
 });
 
 describe('letting go', () => {

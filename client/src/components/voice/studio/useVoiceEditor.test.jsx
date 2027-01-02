@@ -253,6 +253,140 @@ describe('useVoiceEditor async lifetime, naming and session isolation', () => {
     expect(result.current.take.samples).toBeUndefined();
   });
 
+  it('cancels an active renderStudioBase via cancelImport without error and allows immediate resubmission', async () => {
+    const firstReq = deferred();
+    const secondReq = deferred();
+    const signals = [];
+    apiVoice.renderStudioBase
+      .mockImplementationOnce((_recipe, opts) => {
+        signals.push(opts?.signal);
+        return firstReq.promise;
+      })
+      .mockImplementationOnce((_recipe, opts) => {
+        signals.push(opts?.signal);
+        return secondReq.promise;
+      });
+    sampleAudio.decodeSample.mockResolvedValue({
+      samples: new Float32Array([0.2, 0.3]),
+      baseWav: new ArrayBuffer(8),
+    });
+
+    const { result } = renderHook(
+      (props) => useVoiceEditor(props),
+      {
+        wrapper,
+        initialProps: {
+          profile: null,
+          reference: null,
+          recipe: null,
+          generator: null,
+          sessionKey: 'sample:::0',
+          onCreated: vi.fn(),
+          onChanged: vi.fn(),
+          onDeleted: vi.fn(),
+        },
+      },
+    );
+
+    let firstImport;
+    act(() => {
+      firstImport = result.current.take.importTake(null, { engine: 'zonos-small', instructions: 'Warm alto', seed: 42, text: 'Hello' });
+    });
+    expect(result.current.take.busy).toBe('Generating base voice…');
+    expect(signals[0]?.aborted).toBe(false);
+
+    act(() => {
+      result.current.take.cancelImport();
+    });
+    expect(signals[0]?.aborted).toBe(true);
+    expect(result.current.take.busy).toBe('');
+    expect(result.current.take.error).toBe('');
+
+    // Immediate resubmission succeeds while the aborted promise settles with AbortError
+    let secondImport;
+    act(() => {
+      secondImport = result.current.take.importTake(null, { engine: 'zonos-small', instructions: 'Warm alto', seed: 43, text: 'Hello again' });
+    });
+    expect(result.current.take.busy).toBe('Generating base voice…');
+    expect(signals[1]?.aborted).toBe(false);
+
+    await act(async () => {
+      firstReq.reject(new DOMException('Aborted', 'AbortError'));
+      await firstImport;
+    });
+    expect(result.current.take.error).toBe('');
+    expect(result.current.take.busy).toBe('Generating base voice…');
+
+    await act(async () => {
+      secondReq.resolve(new Uint8Array([1, 2, 3, 4]).buffer);
+      await secondImport;
+    });
+    expect(result.current.take.busy).toBe('');
+    expect(result.current.take.name).toBe('Zonos voice');
+    expect(result.current.take.samples).toEqual(new Float32Array([0.2, 0.3]));
+  });
+
+  it('fences a cancelled pending decodeSample in the same session so a newer import is not overwritten', async () => {
+    const firstDecode = deferred();
+    const secondDecode = deferred();
+    sampleAudio.decodeSample
+      .mockReturnValueOnce(firstDecode.promise)
+      .mockReturnValueOnce(secondDecode.promise);
+
+    const { result } = renderHook(
+      (props) => useVoiceEditor(props),
+      {
+        wrapper,
+        initialProps: {
+          profile: null,
+          reference: null,
+          recipe: null,
+          generator: null,
+          sessionKey: 'sample:::0',
+          onCreated: vi.fn(),
+          onChanged: vi.fn(),
+          onDeleted: vi.fn(),
+        },
+      },
+    );
+
+    const firstFile = new File(['a'], 'first.wav', { type: 'audio/wav' });
+    let firstImport;
+    act(() => {
+      firstImport = result.current.take.importTake(firstFile);
+    });
+    expect(result.current.take.busy).toBe('Decoding recording…');
+
+    act(() => {
+      result.current.take.cancelImport();
+    });
+    expect(result.current.take.busy).toBe('');
+    expect(result.current.take.error).toBe('');
+
+    const newerFile = new File(['b'], 'newer.wav', { type: 'audio/wav' });
+    let secondImport;
+    act(() => {
+      secondImport = result.current.take.importTake(newerFile);
+    });
+    expect(result.current.take.busy).toBe('Decoding recording…');
+
+    await act(async () => {
+      secondDecode.resolve({ samples: new Float32Array([0.5, 0.6]), baseWav: new ArrayBuffer(8) });
+      await secondImport;
+    });
+    expect(result.current.take.busy).toBe('');
+    expect(result.current.take.name).toBe('newer');
+    expect(result.current.take.samples).toEqual(new Float32Array([0.5, 0.6]));
+
+    // Late resolution of the cancelled decode must NOT overwrite the newer active take
+    await act(async () => {
+      firstDecode.resolve({ samples: new Float32Array([0.1, 0.2]), baseWav: new ArrayBuffer(8) });
+      await firstImport;
+    });
+    expect(result.current.take.name).toBe('newer');
+    expect(result.current.take.samples).toEqual(new Float32Array([0.5, 0.6]));
+  });
+
   it('ignores delayed save and deleteVoice callbacks after navigating to another session', async () => {
     const saveReq = deferred();
     const deleteReq = deferred();

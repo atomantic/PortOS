@@ -14,8 +14,8 @@ export const trackAudioUrl = (filename) => `/data/music/${encodeURIComponent(fil
 // a pointer (`audioFilename`) into the shared music library; the bytes are
 // uploaded/generated there. `options` lets a caller suppress request()'s
 // auto-toast with `{ silent: true }`.
-// Picker rows only — `{ id, title, artist, durationSec, audioFilename, createdAt }`, no takes or
-// lyrics. Use for any chooser that does not read other track fields.
+// Picker rows only — identity, duration, chosen audio, dates and compact active take details;
+// no take history or lyrics. Use for any chooser that does not read other track fields.
 export const listTrackSummaries = (options = {}) => request('/tracks', options);
 export const searchTrackSummaries = (page, options = {}) => request(`/tracks${queryString(page)}`, options);
 export const getTrack = (id, options = {}) => request(`/tracks/${encodeURIComponent(id)}`, options);

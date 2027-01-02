@@ -61,6 +61,11 @@ router.post('/media/views', asyncHandler(async (req, res) => {
 }));
 
 // Model-building is a host-bound CoS job; only operators may queue or deliver it.
+router.get('/media/metahuman-build/active', asyncHandler(async (req, res) => {
+  (await import('../services/authGate.js')).assertHostControl(req);
+  const { getActiveCatalogMetaHumanBuild } = await import('../services/catalog/catalogMetaHumanBuild.js');
+  res.json(await getActiveCatalogMetaHumanBuild(req.params.id));
+}));
 router.post('/media/metahuman-build', asyncHandler(async (req, res) => {
   (await import('../services/authGate.js')).assertHostControl(req);
   const body = validateRequest(catalogMetaHumanBuildSchema, req.body);

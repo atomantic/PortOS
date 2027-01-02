@@ -18,6 +18,21 @@ describe('tracks logic', () => {
       for (const key of Object.keys(summary)) expect(summary[key]).toBe(full[key]);
     });
 
+    it('projects updated and exact active take metadata without unrelated history or lyrics', () => {
+      const activeTake = { audioFilename: 'chosen.wav', title: 'Chosen mix', source: 'suno', sunoSongId: '00000000-0000-4000-8000-000000000001', createdAt: '2026-01-03T00:00:00Z' };
+      const raw = { id: 'track', title: 'Song', audioFilename: activeTake.audioFilename, updatedAt: '2026-01-04T00:00:00Z', createdAt: '2026-01-01T00:00:00Z',
+        renders: [{ ...activeTake, lyrics: 'private lyrics' }, { audioFilename: 'later.wav', createdAt: '2026-01-05T00:00:00Z' }] };
+      const summary = summarizeTrack(raw);
+      expect(summary).toMatchObject({ updatedAt: raw.updatedAt, activeTake });
+      expect(summary.activeTake).toEqual(activeTake);
+      expect(summary).not.toHaveProperty('renders');
+      expect(summarizeTrack({ ...raw, renders: undefined, activeTake })).toEqual(summary);
+      expect(summarizeTrack({ ...raw, audioFilename: 'missing.wav' })).not.toHaveProperty('activeTake');
+      expect(summarizeTrack({ ...raw, renders: [...raw.renders, activeTake] })).not.toHaveProperty('activeTake');
+      expect(summarizeTrack({ ...raw, renders: undefined, activeTake: { ...activeTake, audioFilename: 'other.wav' } })).not.toHaveProperty('activeTake');
+      expect(summarizeTrack({ ...raw, updatedAt: 'invalid' })).not.toHaveProperty('updatedAt');
+    });
+
     it('drops what sanitizeTrack drops and normalizes an out-of-range duration to null', () => {
       expect(summarizeTrack(null)).toBeNull();
       expect(summarizeTrack({ id: 'track-1', title: '   ' })).toBeNull();

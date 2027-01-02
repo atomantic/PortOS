@@ -399,6 +399,7 @@ describe('FilmShotInlineRender', () => {
       savedMotion={{ motionPrompt: 'Open the door' }} onSaveMotion={save} />;
     const { rerender } = render(view('one'));
     await chooseRenderer('grok');
+    await waitFor(() => expect(mocks.previewFilmClips).toHaveBeenCalledTimes(1));
     fireEvent.click(screen.getByRole('button', { name: 'Edit motion' }));
     const motion = screen.getByRole('textbox', { name: 'Motion from this frame' });
     expect(motion).toHaveValue('Open the door');
@@ -518,6 +519,214 @@ describe('FilmShotInlineRender', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'Open in Script' }));
     expect(onOpenScript).toHaveBeenCalledExactlyOnceWith('auto-1');
+  });
+
+  it('debounces rapid custom motion typing, retains preview and price while refreshing, and disables Queue clip until fresh quote arrives', async () => {
+    vi.useFakeTimers();
+    try {
+      let resolveRefresh;
+      mocks.previewFilmClips
+        .mockResolvedValueOnce({
+          lane: 'fal',
+          model: 'fal-ai/minimax/hailuo-02/standard/image-to-video',
+          estimateUsd: 0.28,
+          shots: [{ shotId: 'shot-18', clipSec: 6, prompt: 'Open the door', sentPrompt: 'Open the door. Hold.', promptAdditions: [{ id: 'cam', label: 'Camera', text: 'Hold.' }] }],
+          skipped: [],
+        })
+        .mockImplementationOnce(() => new Promise((resolve) => { resolveRefresh = resolve; }));
+
+      render(
+        <FilmShotInlineRender
+          workId="wr-1"
+          shot={SHOT}
+          revision={REVISION}
+          stable
+          savedMotion={{ motionPrompt: 'Open the door' }}
+        />,
+      );
+
+      await act(async () => { await Promise.resolve(); });
+      fireEvent.change(screen.getByLabelText('Render on'), { target: { value: 'fal' } });
+      fireEvent.change(screen.getByLabelText('Model'), { target: { value: 'fal-ai/minimax/hailuo-02/standard/image-to-video' } });
+      await act(async () => { vi.advanceTimersByTime(500); });
+      await act(async () => { await Promise.resolve(); });
+
+      expect(mocks.previewFilmClips).toHaveBeenCalledTimes(1);
+      expect(screen.getByText(/About \$0\.28/)).toBeInTheDocument();
+      const queue = screen.getByRole('button', { name: 'Queue clip' });
+      expect(queue).toBeEnabled();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Customize render prompt' }));
+      const field = screen.getByRole('textbox', { name: 'Motion for this render only' });
+
+      // Rapidly type 10 characters: no preview request fires during typing, no busy announcement flashes,
+      // and the prior preview and price stay mounted while Queue clip is disabled.
+      for (const suffix of ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0']) {
+        fireEvent.change(field, { target: { value: `Push in ${suffix}` } });
+        await act(async () => { vi.advanceTimersByTime(50); });
+      }
+      expect(mocks.previewFilmClips).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText(/Preparing clip…/)).toBeNull();
+      expect(screen.getByText(/About \$0\.28/)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Show full prompt' })).toBeInTheDocument();
+      expect(queue).toBeDisabled();
+
+      // After the 500 ms pause, exactly one preview request fires while retained preview and price stay visible.
+      await act(async () => { vi.advanceTimersByTime(500); });
+      expect(mocks.previewFilmClips).toHaveBeenCalledTimes(2);
+      expect(mocks.previewFilmClips).toHaveBeenLastCalledWith('wr-1', expect.objectContaining({ motionOverride: 'Push in 0' }), { silent: true });
+      expect(screen.getByText(/Preparing clip…/)).toBeInTheDocument();
+      expect(screen.getByText(/About \$0\.28/)).toBeInTheDocument();
+      expect(queue).toBeDisabled();
+
+      // Once the refreshed quote arrives, Queue clip re-enables with the updated price.
+      await act(async () => {
+        resolveRefresh({
+          lane: 'fal',
+          model: 'fal-ai/minimax/hailuo-02/standard/image-to-video',
+          estimateUsd: 0.42,
+          shots: [{ shotId: 'shot-18', clipSec: 8, prompt: 'Push in 0', sentPrompt: 'Push in 0. Hold.', promptAdditions: [{ id: 'cam', label: 'Camera', text: 'Hold.' }] }],
+          skipped: [],
+        });
+        await Promise.resolve();
+      });
+      expect(screen.queryByText(/Preparing clip…/)).toBeNull();
+      expect(screen.getByText(/About \$0\.42/)).toBeInTheDocument();
+      expect(queue).toBeEnabled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps Queue clip disabled through debounce and refresh when returning to the prior prompt (A→B→A) while retaining display preview', async () => {
+    vi.useFakeTimers();
+    try {
+      let resolveRefresh;
+      mocks.previewFilmClips
+        .mockResolvedValueOnce({
+          lane: 'fal',
+          model: 'fal-ai/minimax/hailuo-02/standard/image-to-video',
+          estimateUsd: 0.28,
+          shots: [{ shotId: 'shot-18', clipSec: 6, prompt: 'Open the door', sentPrompt: 'Open the door. Hold.', promptAdditions: [{ id: 'cam', label: 'Camera', text: 'Hold.' }] }],
+          skipped: [],
+        })
+        .mockImplementationOnce(() => new Promise((resolve) => { resolveRefresh = resolve; }));
+
+      render(
+        <FilmShotInlineRender
+          workId="wr-1"
+          shot={SHOT}
+          revision={REVISION}
+          stable
+          savedMotion={{ motionPrompt: 'Open the door' }}
+        />,
+      );
+
+      await act(async () => { await Promise.resolve(); });
+      fireEvent.change(screen.getByLabelText('Render on'), { target: { value: 'fal' } });
+      fireEvent.change(screen.getByLabelText('Model'), { target: { value: 'fal-ai/minimax/hailuo-02/standard/image-to-video' } });
+      await act(async () => { vi.advanceTimersByTime(500); });
+      await act(async () => { await Promise.resolve(); });
+
+      expect(mocks.previewFilmClips).toHaveBeenCalledTimes(1);
+      expect(screen.getByText(/About \$0\.28/)).toBeInTheDocument();
+      const queue = screen.getByRole('button', { name: 'Queue clip' });
+      expect(queue).toBeEnabled();
+
+      // A → B → A: click Customize render prompt, then immediately Use shot prompt.
+      fireEvent.click(screen.getByRole('button', { name: 'Customize render prompt' }));
+      expect(queue).toBeDisabled();
+      fireEvent.click(screen.getByRole('button', { name: 'Use shot prompt' }));
+
+      // Before any new preview arrives, Queue clip must remain disabled while old preview stays visible for display only.
+      expect(mocks.previewFilmClips).toHaveBeenCalledTimes(1);
+      expect(queue).toBeDisabled();
+      expect(screen.getByText(/About \$0\.28/)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Show full prompt' })).toBeInTheDocument();
+
+      // Still disabled during the debounce window and while the fresh preview request is in flight.
+      await act(async () => { vi.advanceTimersByTime(499); });
+      expect(mocks.previewFilmClips).toHaveBeenCalledTimes(1);
+      expect(queue).toBeDisabled();
+      expect(screen.queryByText(/Preparing clip…/)).toBeNull();
+
+      await act(async () => { vi.advanceTimersByTime(1); });
+      expect(mocks.previewFilmClips).toHaveBeenCalledTimes(2);
+      expect(screen.getByText(/Preparing clip…/)).toBeInTheDocument();
+      expect(screen.getByText(/About \$0\.28/)).toBeInTheDocument();
+      expect(queue).toBeDisabled();
+
+      // Re-enables only after the fresh confirmation arrives.
+      await act(async () => {
+        resolveRefresh({
+          lane: 'fal',
+          model: 'fal-ai/minimax/hailuo-02/standard/image-to-video',
+          estimateUsd: 0.31,
+          shots: [{ shotId: 'shot-18', clipSec: 6, prompt: 'Open the door', sentPrompt: 'Open the door. Hold.', promptAdditions: [{ id: 'cam', label: 'Camera', text: 'Hold.' }] }],
+          skipped: [],
+        });
+        await Promise.resolve();
+      });
+      expect(screen.queryByText(/Preparing clip…/)).toBeNull();
+      expect(screen.getByText(/About \$0\.31/)).toBeInTheDocument();
+      expect(queue).toBeEnabled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('shows an inline notice when custom motion is cleared to blank or whitespace and clears it on text or Use shot prompt', async () => {
+    render(
+      <FilmShotInlineRender
+        workId="wr-1"
+        shot={SHOT}
+        revision={REVISION}
+        stable
+        savedMotion={{ motionPrompt: 'Open the door' }}
+      />,
+    );
+    await chooseRenderer('grok');
+    fireEvent.click(screen.getByRole('button', { name: 'Customize render prompt' }));
+    const field = screen.getByRole('textbox', { name: 'Motion for this render only' });
+
+    fireEvent.change(field, { target: { value: '   ' } });
+    expect(screen.getByRole('alert')).toHaveTextContent(/Custom motion cannot be empty/);
+    expect(screen.getByRole('button', { name: 'Queue clip' })).toBeDisabled();
+
+    fireEvent.change(field, { target: { value: 'Slow pan left' } });
+    expect(screen.queryByText(/Custom motion cannot be empty/)).toBeNull();
+
+    fireEvent.change(field, { target: { value: '' } });
+    expect(screen.getByRole('alert')).toHaveTextContent(/Custom motion cannot be empty/);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Use shot prompt' }));
+    expect(screen.queryByText(/Custom motion cannot be empty/)).toBeNull();
+    expect(screen.queryByRole('textbox', { name: 'Motion for this render only' })).toBeNull();
+  });
+
+  it('retries failed provenance reads inline without closing details and formats non-Grok renderer names', async () => {
+    mocks.getFilmClipProvenance
+      .mockRejectedValueOnce(new Error('Provenance temporarily unavailable'))
+      .mockResolvedValueOnce({
+        model: 'google:veo-3.1-generate-001',
+        motion: 'Slow dolly.',
+        sentPrompt: 'Slow dolly.',
+        retry: null,
+        retryBlocked: 'Frame changed.',
+      });
+
+    render(<FilmShotInlineRender workId="wr-1" shot={SHOT} revision={REVISION} stable take={SHOT.takes[1]} />);
+    const disclosure = screen.getByText('Prompt used').closest('details');
+    await act(async () => { disclosure.open = true; fireEvent(disclosure, new Event('toggle')); await new Promise(resolve => setTimeout(resolve)); });
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Provenance temporarily unavailable');
+    expect(disclosure.open).toBe(true);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(disclosure.open).toBe(true);
+    const renderer = await screen.findByText('Renderer: Google Veo · Veo 3.1');
+    expect(renderer).toHaveAttribute('title', 'google:veo-3.1-generate-001');
+    expect(mocks.getFilmClipProvenance).toHaveBeenCalledTimes(2);
   });
 });
 
