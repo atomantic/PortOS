@@ -96,7 +96,7 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('branch Sync', () => {
     expect(await readFile(join(repo, 'untracked.txt'), 'utf8')).toBe('another agent work\n');
   });
 
-  it('reports locked and non-fast-forward branches as failed while retaining up-to-date branches', async () => {
+  it('reports locked branches as failed and skips diverged branches without touching them', async () => {
     sandbox = await makeGitSandbox({ origin: true });
     const { repo, origin, scratch } = sandbox;
     await execGit(['checkout', '-b', 'feature'], repo);
@@ -119,7 +119,7 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('branch Sync', () => {
     const locked = await execGit(['fetch', 'origin', 'feature:feature'], repo, { ignoreExitCode: true });
     expect(locked.exitCode).not.toBe(0);
     expect(locked.stderr).not.toMatch(/fatal|rejected/);
-    expect(await updateBranches(repo)).toMatchObject({ currentBranch: 'main', main: 'up to date', feature: 'failed', diverged: 'failed' });
+    expect(await updateBranches(repo)).toMatchObject({ currentBranch: 'main', main: 'up to date', feature: 'failed', diverged: 'skipped-diverged' });
   });
 
   describe('checked-out branch states', () => {
@@ -162,7 +162,32 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('branch Sync', () => {
       expect(await head(repo)).toBe(await head(origin));
     });
 
-    it('reports a diverged clean checked-out branch as failed and leaves its HEAD alone', async () => {
+    it.each([true, false])('skips nonmatching tracking refs without touching the local branch (checked out: %s)', async checkedOut => {
+      sandbox = await makeGitSandbox({ origin: true });
+      const { repo, origin, scratch } = sandbox;
+      await execGit(['checkout', '-b', 'topic', 'main'], repo);
+      await commitFile(repo, 'topic.txt', 'topic base\n');
+      await execGit(['push', '-u', 'origin', 'topic'], repo);
+
+      const other = await cloneOther(origin, scratch);
+      await execGit(['checkout', '-b', 'reference', 'main'], other);
+      await commitFile(other, 'reference.txt', 'another line\n');
+      await execGit(['push', '-u', 'origin', 'reference'], other);
+      await execGit(['checkout', 'topic'], other);
+      await commitFile(other, 'next.txt', 'safe same-name fast-forward\n');
+      await execGit(['push', 'origin', 'topic'], other);
+
+      await execGit(['fetch', 'origin'], repo);
+      await execGit(['branch', '--set-upstream-to=origin/reference', 'topic'], repo);
+      const before = await head(repo);
+      if (!checkedOut) await execGit(['checkout', 'main'], repo);
+      observation.commands = [];
+      expect(await updateBranches(repo)).toMatchObject({ topic: 'skipped-other-tracking' });
+      expect(observation.commands.some(args => args.includes('topic:topic') || args.includes('origin/topic'))).toBe(false);
+      expect((await execGit(['rev-parse', 'topic'], repo)).stdout.trim()).toBe(before);
+    });
+
+    it('skips a diverged clean checked-out branch without attempting a merge', async () => {
       sandbox = await makeGitSandbox({ origin: true });
       const { repo, origin, scratch } = sandbox;
       const other = await cloneOther(origin, scratch);
@@ -170,7 +195,9 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('branch Sync', () => {
       await execGit(['push', 'origin', 'main'], other);
       await commitFile(repo, 'local.txt', 'local change\n');
       const before = await head(repo);
-      expect(await updateBranches(repo)).toMatchObject({ currentBranch: 'main', main: 'failed' });
+      observation.commands = [];
+      expect(await updateBranches(repo)).toMatchObject({ currentBranch: 'main', main: 'skipped-diverged' });
+      expect(observation.commands.some(args => args[0] === 'merge')).toBe(false);
       expect(await head(repo)).toBe(before);
     });
   });

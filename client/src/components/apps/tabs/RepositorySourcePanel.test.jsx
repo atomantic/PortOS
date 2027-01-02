@@ -133,6 +133,18 @@ describe('managed app repository sources', () => {
     expect(screen.queryAllByRole('heading', { level: 4 })).toHaveLength(0);
   });
 
+  it('explains a clean but diverged checkout rather than promising a normal managed update', async () => {
+    const status = canonicalStatus();
+    status.sources = [{ ...status.sources[0], localVsOrigin: { ahead: 1, behind: 25, state: 'diverged' } }];
+    getAppRepositorySources.mockResolvedValue(status);
+    render(<MemoryRouter><RepositorySourcePanel appId="app-example" appName="Example App" /></MemoryRouter>);
+    expect(await screen.findByText('Checkout diverged')).toBeInTheDocument();
+    expect(screen.getByText('Local and remote history have diverged. Reconcile the commits before updating the app.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Resolve with agent' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Update app' })).not.toBeInTheDocument();
+    expect(screen.queryByText('One managed update will bring the source stack forward.')).not.toBeInTheDocument();
+  });
+
   it('lets an agent prepare a copy-only Eidoverse recovery after the migration check stops an update', async () => {
     addCosTask.mockResolvedValue({ id: 'world-recovery' });
     useAppOperation.mockReturnValue({

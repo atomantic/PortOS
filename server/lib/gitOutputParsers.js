@@ -69,9 +69,16 @@ export function parseBranchVerboseLine(line) {
   };
 }
 
-/** Why a refspec fetch of a tracked, non-current branch is pointless or refused by git (null = fetch it). */
-export const branchUpdateSkipReason = b =>
-  (b.worktree ? 'skipped-worktree' : b.gone ? 'skipped-gone' : b.behind === 0 ? 'up to date' : null);
+// Branch refresh fetches origin and advances same-name origin refs only.
+// Counts for another tracker cannot justify updating or declaring this ref current.
+export function branchUpdateSkipReason(b) {
+  if (b.worktree) return 'skipped-worktree';
+  if (b.tracking !== `origin/${b.name}`) return 'skipped-other-tracking';
+  if (b.gone) return 'skipped-gone';
+  if (b.behind === 0) return 'up to date';
+  if (b.ahead > 0 && b.behind > 0) return 'skipped-diverged';
+  return null;
+}
 
 export const SUBMODULE_STATUS_RE = /^([+ \-U])([0-9a-f]+)\s+(\S+)/;
 

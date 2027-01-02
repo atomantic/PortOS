@@ -19,6 +19,9 @@ export function describeRepositorySourceStatus(source) {
   if (repositoryForkPushable(source) && source.forkVsUpstream?.state === 'diverged') {
     return { tone: 'error', label: 'Fork diverged' };
   }
+  if (source.localVsOrigin?.state === 'diverged') {
+    return { tone: 'error', label: 'Checkout diverged' };
+  }
   // A fork PortOS may fast-forward is actionable drift; one it can only read is
   // context, not a call to action, so it must not colour the badge as if a
   // button here would clear it.
@@ -33,9 +36,6 @@ export function describeRepositorySourceStatus(source) {
   if (localBehind > 0) {
     return { tone: 'attention', label: `Checkout ${localBehind} behind` };
   }
-  if (source.localVsOrigin?.state === 'diverged') {
-    return { tone: 'error', label: 'Checkout diverged' };
-  }
   if (source.forkSyncable && source.runtimeBranchVsFork?.behind > 0) {
     const { target, source: forkBranch, behind } = source.runtimeBranchVsFork;
     return { tone: 'attention', label: `${target} is ${behind} behind ${forkBranch}` };
@@ -49,8 +49,12 @@ export function describeRepositorySourceStatus(source) {
   return { tone: 'current', label: 'Current' };
 }
 
-function describeUpdateSummary(status, { remoteStale, upstreamUnknown, sources }) {
+function describeUpdateSummary(status, { remoteStale, upstreamUnknown, sources, needsRecovery }) {
   if (!status) return '';
+  if (sources.some(source => source.localVsOrigin?.state === 'diverged')) {
+    return 'Local and remote history have diverged. Reconcile the commits before updating the app.';
+  }
+  if (needsRecovery) return 'Resolve the local checkout changes before updating the app.';
   if (status.updateAvailable) return 'One managed update will bring the source stack forward.';
   if (remoteStale) return 'Remote freshness is unknown; a managed update can retry the source checkouts.';
   if (upstreamUnknown) return 'Origin is current; the canonical upstream check is retried on the next refresh.';
@@ -84,11 +88,11 @@ export function deriveRepositoryUpdateState(status, hasLocalChanges) {
     forkDiverged,
     forkNeedsSync,
     runtimeBranch,
-    showCurrent: !status?.updateAvailable && !remoteUnknown,
+    showCurrent: !status?.updateAvailable && !remoteUnknown && !needsRecovery,
     canUpdate,
     needsRecovery,
     shouldOfferUpdate,
     primaryLabel,
-    updateSummary: describeUpdateSummary(status, { remoteStale, upstreamUnknown, sources }),
+    updateSummary: describeUpdateSummary(status, { remoteStale, upstreamUnknown, sources, needsRecovery }),
   };
 }
