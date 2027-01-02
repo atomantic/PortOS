@@ -9,6 +9,7 @@ import { formatCount } from '../../lib/formatters.js';
 import { Link } from '../../lib/router/index.js';
 import useCatalogCards from '../../hooks/useCatalogCards.js';
 import IngredientPicker from '../IngredientPicker.jsx';
+import MediaImage from '../MediaImage';
 import ListLoadError from '../ui/ListLoadError.jsx';
 import { Box, Check, Eye, Images, Mountain, Palette, Plus, Trash2, UserRound } from '../icons';
 import { inputCls, productionCounts } from './commissionForm.js';
@@ -47,7 +48,7 @@ export function BoardSamples({ id, subject = false, sheet = false }) {
           <ul className="flex flex-wrap gap-2">
             {pins.slice(0, 3).map(pin => (
               <li key={pin.id} className="flex min-w-32 flex-1 items-center gap-2 rounded-md border border-port-border p-2">
-                {pin.image && <img loading="lazy" src={pin.image} alt="Board pin" className="size-14 shrink-0 rounded object-cover" />}
+                {pin.image && <MediaImage thumbnail loading="lazy" src={pin.image} alt="Board pin" className="size-14 shrink-0 rounded object-cover" />}
                 <span className="line-clamp-3 break-words">{pin.words || 'Image only'}</span>
               </li>
             ))}
@@ -75,7 +76,7 @@ function SubjectTile({ subject, card, missing, editing, onClick }) {
     <button type="button" title={title} aria-expanded={editing} onClick={onClick}
       className={`flex min-w-0 flex-[1_0_8.5rem] items-center gap-2 rounded-lg border p-1.5 text-left text-xs hover:border-port-accent/60 ${editing ? 'border-port-accent bg-port-accent/10' : 'border-port-border bg-port-bg/50'}`}>
       {card?.thumbnailKey && !missing
-        ? <img alt="" loading="lazy" src={`/data/images/${encodeURIComponent(card.thumbnailKey)}`} className="size-9 shrink-0 rounded-md object-cover" />
+        ? <MediaImage thumbnail alt="" loading="lazy" src={`/data/images/${encodeURIComponent(card.thumbnailKey)}`} className="size-9 shrink-0 rounded-md object-cover" />
         : <span className={`flex size-9 shrink-0 items-center justify-center rounded-md ${color}`}><Icon size={18} aria-hidden="true" /></span>}
       <span className="min-w-0 flex-1">
         <span className={`line-clamp-2 wrap-anywhere font-medium ${missing ? 'text-port-warning' : 'text-port-text'}`}>
@@ -110,7 +111,7 @@ function SubjectRow({ boards, index, subject, card, missing, change, remove, clo
           missing || (card && card.type !== type)
             ? <span className="min-w-0 flex-1 text-sm text-port-warning">Missing {singular}. Remove it and choose another.</span>
             : <Link className="min-w-0 flex-1 truncate text-sm text-port-accent hover:underline" to={ingredientPath({ type, id: card?.canonicalId || ingredientId })}>
-              {card?.thumbnailKey && <img alt="" loading="lazy" src={`/data/images/${encodeURIComponent(card.thumbnailKey)}`} className="mr-2 inline-block size-10 rounded object-cover" />}
+              {card?.thumbnailKey && <MediaImage thumbnail alt="" loading="lazy" src={`/data/images/${encodeURIComponent(card.thumbnailKey)}`} className="mr-2 inline-block size-10 rounded object-cover" />}
               {card?.name || 'Loading…'}
             </Link>
         ) : (

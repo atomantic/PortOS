@@ -5,6 +5,7 @@ import RecordRenderPinRow from '../imageGen/RecordRenderPinRow';
 import MusicVideoLlmPicker from '../musicVideo/MusicVideoLlmPicker';
 import SentPromptPanel from '../media/SentPromptPanel';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
+import MediaImage from '../MediaImage';
 import { getStoryboardPanelMake } from '../../services/apiStoryboards.js';
 import { formatCount } from '../../lib/formatters';
 import { newStoryboardEntityId } from '../../../../server/lib/storyboard/storyboardVocabulary.js';
@@ -75,7 +76,7 @@ function ImageStrip({ images, onRemove, label }) {
     <ul className="grid grid-cols-3 sm:grid-cols-4 gap-1.5" aria-label={label}>
       {images.map((ref) => (
         <li key={ref.image} className="relative">
-          <img src={takeSrc(ref)} alt={ref.label || ''} loading="lazy" className="w-full aspect-square object-cover rounded border border-port-border" />
+          <MediaImage thumbnail src={takeSrc(ref)} alt={ref.label || ''} loading="lazy"className="w-full aspect-square object-cover rounded border border-port-border" />
           {ref.label && <span className="block truncate text-[10px] text-gray-400">{ref.label}</span>}
           {onRemove && (
             <button type="button" onClick={() => onRemove(ref)} aria-label={`Remove ${ref.label || 'reference'}`}
@@ -277,8 +278,8 @@ export default function PanelMakeTab({ board, found, sketchNonce, handlers }) {
                 <li key={take.id}>
                   <button type="button" onClick={() => handlers.onSelectTake(take.id)} aria-pressed={take.id === panel.selectedTakeId}
                     aria-label={`Frame ${index + 1}`}
-                    className={`block w-full rounded overflow-hidden border ${take.id === panel.selectedTakeId ? 'border-port-accent ring-2 ring-port-accent' : 'border-port-border'}`}>
-                    <img src={takeSrc(take, sketchNonce(take.sketchKey))} alt="" loading="lazy" className="w-full object-cover" />
+                    className={`block w-full min-h-[44px] min-w-[44px] rounded overflow-hidden border ${take.id === panel.selectedTakeId ? 'border-port-accent ring-2 ring-port-accent' : 'border-port-border'}`}>
+                    <MediaImage thumbnail src={takeSrc(take, sketchNonce(take.sketchKey))} alt="" loading="lazy" className="w-full object-cover" />
                   </button>
                 </li>
               ))}

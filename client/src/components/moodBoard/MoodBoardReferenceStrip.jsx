@@ -27,6 +27,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { LayoutGrid, ChevronDown, ChevronRight, ExternalLink, ImageIcon, Plus, Loader2 } from '../icons';
 import toast from '../ui/Toast';
+import MediaImage from '../MediaImage';
 import { listMoodBoardNames, getMoodBoard, createMoodBoard } from '../../services/apiMoodBoard.js';
 import { moodBoardItemSrc } from '../../lib/moodBoardItemSrc';
 import { moodBoardItemPrompt } from '../../lib/moodBoardAnalysis';
@@ -225,9 +226,10 @@ export default function MoodBoardReferenceStrip({
                       target="_blank"
                       rel="noopener noreferrer"
                       title={t.caption || 'Open board'}
+                      aria-label={t.caption || 'Open board'}
                       className="block aspect-square rounded overflow-hidden bg-port-card border border-port-border hover:border-port-accent"
                     >
-                      <img src={t.src} alt={t.caption} loading="lazy" className="w-full h-full object-cover" />
+                      <MediaImage thumbnail src={t.src} alt={t.caption} loading="lazy" className="w-full h-full object-cover" />
                     </a>
                   ))}
                 </div>
