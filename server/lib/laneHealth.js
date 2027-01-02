@@ -297,24 +297,22 @@ export function computeLaneHealth({
  * `open` (with the count), `fixed` (with the last close), `untracked` when no issue belongs to the scan,
  * or `unknown` when this tracker read cannot tell. Only `fixed` may raise a score.
  *
- * A scan does not file again what already has an open issue. One that filed nothing is therefore
- * followed through the lane issues that were still open when it started.
+ * A scan follows the lane issues it met or filed: created within a day of its start, and not closed
+ * before it. A scan does not file again what is already filed, so the older issues belong to it too.
  */
 export function createScanFollower({ issues, fetchedAt, truncated }) {
   const byLane = groupByLane(issues.filter((issue) => !issueKeys(issue).some(isPolishKey)));
   const readAt = parseTime(fetchedAt) ?? -Infinity;
-  const oldestRead = truncated ? Math.min(...issues.map((issue) => parseTime(issue.createdAt) ?? Infinity)) : -Infinity;
   return (laneId, scannedMs) => {
-    const laneIssues = byLane.get(laneId) || [];
-    const filed = laneIssues.filter((issue) => parseTime(issue.createdAt) >= scannedMs);
-    const covered = filed.length ? oldestRead <= scannedMs : !truncated;
-    if (readAt < scannedMs || !covered) return { status: 'unknown' };
-    const followed = filed.length ? filed
-      : laneIssues.filter((issue) => !isClosed(issue) || parseTime(issue.closedAt) >= scannedMs);
-    if (!followed.length) return { status: 'untracked' };
+    if (readAt < scannedMs) return { status: 'unknown' };
+    const followed = (byLane.get(laneId) || []).filter((issue) => parseTime(issue.createdAt) < scannedMs + DAY_MS
+      && (!isClosed(issue) || parseTime(issue.closedAt) >= scannedMs));
     const open = followed.filter((issue) => !isClosed(issue)).length;
     if (open) return { status: 'open', open };
-    return { status: 'fixed', fixedAt: new Date(Math.max(...followed.map((issue) => parseTime(issue.closedAt) ?? scannedMs))).toISOString() };
+    // A cut-off read can miss an older issue that is still open.
+    if (truncated) return { status: 'unknown' };
+    if (!followed.length) return { status: 'untracked' };
+    return { status: 'fixed', fixedAt: new Date(Math.max(...followed.map((issue) => parseTime(issue.closedAt)))).toISOString() };
   };
 }
 
