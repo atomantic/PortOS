@@ -275,6 +275,10 @@ export const appSchema = z.object({
       return true;
     });
   }).optional(),
+  // Opt-in for collaborator/upstream repos: create and attach PortOS's standard
+  // category, severity, and dispatch labels when filing issues instead of the
+  // body-only suggested-label format. Unset/false keeps shared repos label-safe.
+  useStandardIssueLabels: z.boolean().optional(),
   defaultUseWorktree: z.boolean().optional(),
   defaultOpenPR: z.boolean().optional(),
   // Omitted inherits reviewed PortOS auto-merge for new tasks; PATCH must not

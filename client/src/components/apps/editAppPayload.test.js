@@ -66,4 +66,12 @@ describe('buildAppSavePayload collaborator mode and issueFilingLabels', () => {
       issueFilingLabels: [],
     });
   });
+
+  it('persists useStandardIssueLabels changes when toggled', () => {
+    expect(buildInitialAppForm(BASE_APP).useStandardIssueLabels).toBe(false);
+    expect(save(BASE_APP, { useStandardIssueLabels: true })).toEqual({ useStandardIssueLabels: true });
+    expect(save({ ...BASE_APP, useStandardIssueLabels: true }, { useStandardIssueLabels: false })).toEqual({
+      useStandardIssueLabels: false,
+    });
+  });
 });
