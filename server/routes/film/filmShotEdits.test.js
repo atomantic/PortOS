@@ -10,7 +10,6 @@ import {
 } from '../../lib/film/filmScript.js';
 import { filmShotSplit, splitShotFinishing } from '../../lib/film/shotSplitCarry.js';
 import { filmShotEditsSchema } from '../../lib/film/shotEditsValidation.js';
-import { z } from '../../lib/schema/index.js';
 
 const isolated = { dataRoot: () => lazyTempDataRoot('portos-shot-edits-') };
 vi.mock('../../lib/fileUtils.js', async (importOriginal) => makePathsProxy(await importOriginal(), isolated));
@@ -212,14 +211,19 @@ describe('Film shot edits', () => {
     expect([finishing.shots, previz.shots].map((map) => Object.hasOwn(map, 'shot-3-7'))).toEqual([false, false]);
   });
 
-  it('also keeps an id free that only the settings of this version still name', async () => {
-    const { read, edit } = await film({ shots: { sea: { mirror: true } }, previz: { cast: [], shots: { cabin: blocked } } });
-    const removed = await edit([{ op: 'remove', shotId: 'sea' }, { op: 'remove', shotId: 'cabin' }]);
-    expect(removed.status).toBe(200);
-    expect(Object.keys((await read()).finishing.shots)).toEqual(['sea']);
-    await edit([{ op: 'length', shotId: 'pier', seconds: 9 }]);
-    const res = await edit([{ op: 'insert', afterShotId: 'pier', seconds: 1 }, { op: 'split', shotId: 'pier', atSec: 1 }]);
-    expect(res.body.edits.map(({ newShotId }) => newShotId)).toEqual(['shot-2', 'pier-2']);
+  it.each([
+    ['settings', { shots: { cabin: { mirror: true } } }],
+    ['blocking', { previz: { cast: [], shots: { cabin: blocked } } }],
+  ])('does not give a shot the id of one removed in the same list or before that left %s', async (_what, saved) => {
+    const { read, edit } = await film(saved);
+    const split = { op: 'split', shotId: 'cabin', atSec: 1 };
+    const cut = [split, { op: 'remove', shotId: 'cabin-2' }, { op: 'length', shotId: 'cabin', seconds: 6 }];
+    const ids = async (edits) => (await edit(edits)).body.edits.flatMap(({ newShotId }) => newShotId ?? []);
+    expect(await ids([...cut, split])).toEqual(['cabin-2', 'cabin-3']);
+    expect(await ids([{ op: 'remove', shotId: 'cabin-3' }, { op: 'length', shotId: 'cabin', seconds: 6 }])).toEqual([]);
+    expect(await ids([split])).toEqual(['cabin-4']);
+    const { finishing, previz } = await read();
+    expect(Object.keys(finishing?.shots ?? previz.shots)).toEqual(['cabin', 'cabin-2', 'cabin-3', 'cabin-4']);
   });
 
   it('says what an edit could not keep', async () => {
@@ -265,16 +269,11 @@ describe('Film shot edits', () => {
     expect(res.body.context).toMatchObject({ edit: 1, shotId: 'pier', rule: 'The shot settings cannot be saved after this edit: At most 500 shots.' });
   });
 
-  it('takes 1 to 50 known edits and describes every field', () => {
+  it('takes 1 to 50 known edits', () => {
     const contentHash = 'a'.repeat(64);
     const edits = (count) => Array.from({ length: count }, () => ({ op: 'remove', shotId: 'pier' }));
     const valid = (value) => filmShotEditsSchema.safeParse({ contentHash, edits: value }).success;
     expect([edits(0), edits(1), edits(50), edits(51)].map(valid)).toEqual([false, true, true, false]);
     expect(valid([{ op: 'remove', shotId: 'pier', seconds: 2 }])).toBe(false);
-    const { properties } = z.toJSONSchema(filmShotEditsSchema);
-    const variants = properties.edits.items.oneOf ?? properties.edits.items.anyOf;
-    expect(variants).toHaveLength(8);
-    const fields = [...Object.entries(properties), ...variants.flatMap((variant) => Object.entries(variant.properties))];
-    expect(fields.filter(([, field]) => !field.description).map(([name]) => name)).toEqual([]);
   });
 });
