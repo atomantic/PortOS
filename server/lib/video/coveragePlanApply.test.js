@@ -43,6 +43,20 @@ describe('filmCoverageApply', () => {
     expect(filmCoverageApply(applied.body, again, after, { clipStarts: applied.clipStarts })).toMatchObject({ body: applied.body, edits: [], skipped: [] });
   });
 
+  it('returns the script with only its cuts moved, and every start the plan gives a shot whose cut moved (#28564)', () => {
+    const body = BODY.replace('[[TAKE answer.mp4]]', '[[TAKE ask.mp4]]');
+    const clipStarts = { answer: 4.083 };
+    const input = filmInput(body, { clipStarts, marks: [{ kind: 'glance', startSec: 2 }] });
+    // The plan continues Anna's clip, which starts where the clip of `answer` already does.
+    const plan = setCoverageTake(moveCoverageCut(planCoverage(input), input, 2, 2), input, 2, 'ask:ask.mp4');
+    const applied = filmCoverageApply(body, plan, input, { clipStarts });
+    expect(filmScript(applied.rolledBody).scenes.map((shot) => [shot.sceneId, shot.startSec])).toEqual([['ask', 0], ['answer', 4.083]]);
+    expect(applied.clipStarts).toMatchObject({ answer: 4.083 });
+    expect(applied.edits).not.toContainEqual(expect.stringMatching(/^Start answer/));
+    // Missing coverage gives the shot no start, so its clip is left to the cut.
+    expect(filmCoverageApply(body, setCoverageTake(plan, input, 2, null), input, { clipStarts }).clipStarts).not.toHaveProperty('answer');
+  });
+
   it('refuses a stale plan, reports a removed cut and missing coverage instead of acting on them', () => {
     const input = filmInput(BODY, { preferences: { keepAuthoredCuts: false, singleShot: true } });
     const plan = setCoverageTake(planCoverage(input), input, 0, null);
