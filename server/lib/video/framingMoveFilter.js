@@ -55,8 +55,9 @@ export function framingMoveFilters(crop, w, h, { frames, reverse = false }) {
   };
   const [x, y] = [axis('x'), axis('y')];
 
-  // `sar` counts as in timelineFitFilter. Each edge is rounded on its own, so the whole move is within half a source pixel of
-  // its place, as a crop that rests is. With the hundredth, an edge at a half rounds the same way in both halves of a split.
+  // `sar` counts as in timelineFitFilter. Each edge is rounded on its own, to half a source pixel. The side that comes out
+  // short also makes the widest window smaller, so the move runs within about two source pixels of its place. It never jumps,
+  // as the rounding is the same for every frame. With the hundredth it is also the same in both halves of a split.
   const [fullW, fullH] = [`min(iw,ih*${w}/(${h}*sar))/${num(wide)}`, `min(ih,iw*sar*${h}/${w})/${num(wide)}`];
   const edges = (side, full, { least, travel }) => {
     const first = `(${side}-${full})*${least}+0.01`;

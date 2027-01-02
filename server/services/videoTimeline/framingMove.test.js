@@ -120,6 +120,15 @@ describe.skipIf(!ffmpeg)('a zoomed and moving crop in the export', () => {
     }
   });
 
+  it('moves once over a mirrored clip with its speed and its hold, as the player does', () => {
+    const crop = { x: 10, y: 50, zoom: 1.2, to: { x: 80, y: 30, zoom: 2 } };
+    const frames = render([clip('take.mp4', 0, 2, { speedFps: 24, holdSec: 1, duration: 2, mirror: true, crop })]);
+    expect(frames).toHaveLength(48);
+    for (const n of [0, 12, 24, 36, 47]) {
+      expect(meanDifference(frames[n], framed('take.png', framingAt(crop, n / 48), true)), `frame ${n}`).toBeLessThan(2);
+    }
+  });
+
   it.each([
     ['stills', still('edge.png', 1), still('black.png', 1)],
     ['clips with footage outside the cut', clip('edge.mp4', 1, 2), clip('black.mp4', 1, 2)],
