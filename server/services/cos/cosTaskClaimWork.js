@@ -266,7 +266,7 @@ export async function buildClaimWorkTask(app, {
     csv: reviewersCsv
   } = claimReviewers;
   const portosRules = await applyPortosOnlyRules(template, app, forgeContext?.repo);
-  const issueAuthorFilterBlock = resolveIssueAuthorFilterBlock(promptTaskType, resolvedAuthorFilter, { portosTarget: portosRules.portosTarget });
+  const issueAuthorFilterBlock = resolveIssueAuthorFilterBlock(promptTaskType, resolvedAuthorFilter, { upstreamTarget: portosRules.upstreamTarget });
   const issueExcludeLabelsBlock = resolveIssueExcludeLabelsBlock(metadata.issueExcludeLabels);
   // Swarm mode (`/do:next --swarm`) is prepended (not an in-template
   // placeholder) so it stays an opt-in orchestration wrapper that needs no

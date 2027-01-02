@@ -13,6 +13,7 @@ import { resolveIssueAuthorFilterBlock, resolveIssueCandidateListBlock, resolveI
 import { PORTOS_DELEGATION_RULE } from '../taskPromptDefaults/catalog/guidance.js';
 import { resolveAppForgeTarget } from '../managedAppWorkTracker.js';
 import { UPSTREAM_FULL_NAME } from '../../lib/gitRemote.js';
+import { PORTOS_APP_ID } from '../../lib/appIdentity.js';
 
 export {
   resolveIssueAuthorFilterBlock, resolveIssueCandidateListBlock, resolveIssueExcludeLabelsBlock,
@@ -20,21 +21,24 @@ export {
 };
 
 /**
- * Render a claim template's PortOS-only rules for this app's forge target: drop
- * the delegation rule when the target is known to be another repository, and
- * report `portosTarget` for the author-filter block. An unreadable target (null)
- * keeps both. `forgeRepo` is the `owner/name` a preflight already resolved.
+ * Apply the two PortOS-only claim rules, which answer different questions. The
+ * delegation rule is about the PortOS codebase: it is dropped from `template`
+ * only for an app other than PortOS itself whose forge target is not upstream,
+ * so a PortOS fork keeps it. The CI issue exception is about the upstream
+ * tracker: `upstreamTarget` is handed to the author-filter block. An unreadable
+ * target (null) keeps both. `forgeRepo` is the `owner/name` a preflight resolved.
  */
 export async function applyPortosOnlyRules(template, app, forgeRepo = null) {
   if (!template.includes(PORTOS_DELEGATION_RULE) && !template.includes('{issueAuthorFilter}')) {
-    return { template, portosTarget: null };
+    return { template, upstreamTarget: null };
   }
   const fullName = forgeRepo
     || await resolveAppForgeTarget(app, { purpose: 'issue' }).then(({ target }) => target?.fullName).catch(() => null);
-  const portosTarget = fullName ? fullName.toLowerCase() === UPSTREAM_FULL_NAME.toLowerCase() : null;
+  const upstreamTarget = fullName ? fullName.toLowerCase() === UPSTREAM_FULL_NAME.toLowerCase() : null;
+  const dropDelegationRule = app?.id !== PORTOS_APP_ID && upstreamTarget === false;
   return {
-    template: portosTarget === false ? template.replaceAll(`\n${PORTOS_DELEGATION_RULE}`, '') : template,
-    portosTarget,
+    template: dropDelegationRule ? template.replaceAll(`\n${PORTOS_DELEGATION_RULE}`, '') : template,
+    upstreamTarget,
   };
 }
 
@@ -85,8 +89,8 @@ export async function buildImprovementTaskDescription({ promptTemplate, app, pro
   // per-app override) and value-constrained by sanitizeTaskMetadata, so read it
   // from `metadata` (default 'self', the slashdo `/do:next --self` security
   // boundary — only claim issues you filed).
-  const { template, portosTarget } = await applyPortosOnlyRules(promptTemplate, app, forgeRepo);
-  const issueAuthorFilterBlock = resolveIssueAuthorFilterBlock(promptTaskType, metadata.issueAuthorFilter || 'self', { portosTarget });
+  const { template, upstreamTarget } = await applyPortosOnlyRules(promptTemplate, app, forgeRepo);
+  const issueAuthorFilterBlock = resolveIssueAuthorFilterBlock(promptTaskType, metadata.issueAuthorFilter || 'self', { upstreamTarget });
   // {issueExcludeLabels} directive — merged + normalized by sanitizeTaskMetadata
   // the same way, so read it straight from `metadata`.
   const issueExcludeLabelsBlock = resolveIssueExcludeLabelsBlock(metadata.issueExcludeLabels);

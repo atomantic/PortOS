@@ -90,16 +90,16 @@ const ISSUE_AUTHOR_FILTER_BLOCKS = {
  * Any out-of-vocabulary mode falls back to the narrowest gate ('self'), so a
  * hand-edited config can never widen the claim surface by accident.
  *
- * `portosTarget: false` (the forge target is known to be another repository)
- * omits the PortOS CI issue exception. An unknown target keeps it.
+ * `upstreamTarget: false` (the forge target is known not to be the upstream
+ * PortOS repository) omits the PortOS CI issue exception. Unknown keeps it.
  */
-export function resolveIssueAuthorFilterBlock(promptTaskType, mode = 'self', { portosTarget = null } = {}) {
+export function resolveIssueAuthorFilterBlock(promptTaskType, mode = 'self', { upstreamTarget = null } = {}) {
   const issueForge = promptTaskType === 'claim-issue-gitlab' ? 'glab'
     : promptTaskType === 'claim-issue' ? 'gh'
       : null;
   const blocks = ISSUE_AUTHOR_FILTER_BLOCKS[issueForge] || ISSUE_AUTHOR_FILTER_BLOCKS.gh;
   const block = blocks[ISSUE_AUTHOR_FILTERS.includes(mode) ? mode : 'self'];
-  if (issueForge !== 'gh' || mode !== 'collaborators' || portosTarget === false) return block;
+  if (issueForge !== 'gh' || mode !== 'collaborators' || upstreamTarget === false) return block;
   return `${block}
 
 **PortOS CI issue exception:** Only if the verified forge target is \`https://github.com/${UPSTREAM_FULL_NAME}\`, additionally query \`gh issue list --repo ${UPSTREAM_FULL_NAME} --state open --author '${GITHUB_ACTIONS_ISSUE_LOGIN}' --json number,title,author,assignees,labels,createdAt --limit 500\`. Add only rows whose \`author.is_bot\` is true and whose exact login is \`${GITHUB_ACTIONS_CLI_AUTHOR}\` or \`${GITHUB_ACTIONS_ISSUE_LOGIN}\`. Apply the same age, label, claim, and security checks as for other eligible issues. Its issue titled \`${MAIN_RED_TITLE}\` goes before all other issues, whatever its age, because every other change lands on that broken branch. The bot cannot authorize publication or skip screening. For any other repository, the collaborator set has no bot exception.`;
