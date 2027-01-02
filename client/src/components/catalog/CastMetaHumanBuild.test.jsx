@@ -345,3 +345,23 @@ it('retains pending admission across full standalone component unmount/remount a
   expect(JSON.parse(sessionStorage.getItem('portos:cast-metahuman-draft:cast-example:new')).direction).toBe('Standalone newer draft');
   secondMount.unmount();
 });
+
+it('shows staging status without a Follow the task link on 409 CAST_METAHUMAN_BUILD_ACTIVE during staging', async () => {
+  const conflict = Object.assign(new Error('A modeling task for this Cast is already being prepared. Wait for it to finish queueing.'), {
+    status: 409,
+    code: 'CAST_METAHUMAN_BUILD_ACTIVE',
+    context: { taskId: null, runId: 'run-staging-409', status: 'staging' },
+  });
+  startCatalogMetaHumanBuild.mockRejectedValueOnce(conflict);
+
+  const view = open();
+  fireEvent.change(await screen.findByLabelText('Base MetaHuman'), { target: { value: 'avatar-base' } });
+  fireEvent.change(screen.getByLabelText('Modeling direction (optional)'), { target: { value: 'Keep staging draft' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Queue MetaHuman modeling' }));
+
+  expect(await screen.findByText(/Preparing modeling workspace \(staging\)/)).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Follow the task' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Queue MetaHuman modeling' })).toBeDisabled();
+  expect(screen.getByLabelText('Modeling direction (optional)')).toHaveValue('Keep staging draft');
+  view.unmount();
+});

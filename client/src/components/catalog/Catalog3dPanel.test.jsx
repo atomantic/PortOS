@@ -636,4 +636,127 @@ describe('Cast MetaHuman build', () => {
     expect(startCatalogMetaHumanBuild).toHaveBeenCalledOnce();
     remountedPanel.unmount();
   });
+
+  it('reconciles staging state after remount when the deferred POST fails, re-enabling retry and preserving the unsent draft', async () => {
+    listHumanoidAvatars.mockResolvedValue({ avatars: [
+      { id: 'avatar-base', spec: { name: 'Base' }, build: { backend: 'metahuman', voiceLipSyncReady: true, mappedJointCount: 17 } },
+    ] });
+    const pending = Promise.withResolvers();
+    startCatalogMetaHumanBuild.mockReturnValueOnce(pending.promise);
+    getActiveCatalogMetaHumanBuild.mockResolvedValueOnce(null);
+
+    const firstPanel = await mountReady({ record: { id: 'cast-example', type: 'character' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create MetaHuman with agent' }));
+    fireEvent.change(await screen.findByLabelText('Base MetaHuman'), { target: { value: 'avatar-base' } });
+    fireEvent.change(screen.getByLabelText('Modeling direction (optional)'), { target: { value: 'Draft to retry' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Queue MetaHuman modeling' }));
+    await waitFor(() => expect(startCatalogMetaHumanBuild).toHaveBeenCalledOnce());
+
+    // Unmount 3D panel and remount while server reports provisional staging reservation.
+    firstPanel.unmount();
+    getActiveCatalogMetaHumanBuild.mockResolvedValueOnce({ taskId: null, runId: 'run-staging', status: 'staging' });
+    const remountedPanel = await mountReady({ record: { id: 'cast-example', type: 'character' } });
+
+    // Staging banner is shown without any Follow the task link (no CoS task exists yet).
+    expect(await screen.findByText(/Preparing modeling workspace \(staging\)/)).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Follow the task' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Create MetaHuman with agent' }));
+    expect(await screen.findByLabelText('Modeling direction (optional)')).toHaveValue('Draft to retry');
+    expect(screen.getByRole('button', { name: 'Queue MetaHuman modeling' })).toBeDisabled();
+
+    // Staging fails before addTask: server GET /active is now null. Even without a socket event,
+    // own request settlement refreshes activeBuild, clears staging, preserves draft, and allows retry.
+    getActiveCatalogMetaHumanBuild.mockResolvedValueOnce(null);
+    await act(async () => {
+      pending.reject(new Error('Staging failed before queueing'));
+      await pending.promise.catch(() => {});
+    });
+
+    await waitFor(() => expect(screen.queryByText(/Preparing modeling workspace \(staging\)/)).toBeNull());
+    expect(screen.queryByRole('link', { name: 'Follow the task' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Queue MetaHuman modeling' })).toBeEnabled();
+    expect(screen.getByLabelText('Modeling direction (optional)')).toHaveValue('Draft to retry');
+    expect(JSON.parse(sessionStorage.getItem('portos:cast-metahuman-draft:cast-example:new')).direction).toBe('Draft to retry');
+    remountedPanel.unmount();
+  });
+
+  it('preserves a newer real active task and unsent draft when a failed POST refreshes after remount', async () => {
+    listHumanoidAvatars.mockResolvedValue({ avatars: [
+      { id: 'avatar-base', spec: { name: 'Base' }, build: { backend: 'metahuman', voiceLipSyncReady: true, mappedJointCount: 17 } },
+    ] });
+    const pending = Promise.withResolvers();
+    startCatalogMetaHumanBuild.mockReturnValueOnce(pending.promise);
+    getActiveCatalogMetaHumanBuild.mockResolvedValueOnce(null);
+
+    const firstPanel = await mountReady({ record: { id: 'cast-example', type: 'character' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create MetaHuman with agent' }));
+    fireEvent.change(await screen.findByLabelText('Base MetaHuman'), { target: { value: 'avatar-base' } });
+    fireEvent.change(screen.getByLabelText('Modeling direction (optional)'), { target: { value: 'Keep my draft' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Queue MetaHuman modeling' }));
+    await waitFor(() => expect(startCatalogMetaHumanBuild).toHaveBeenCalledOnce());
+
+    firstPanel.unmount();
+    getActiveCatalogMetaHumanBuild.mockResolvedValueOnce({ taskId: null, runId: 'run-staging', status: 'staging' });
+    const remountedPanel = await mountReady({ record: { id: 'cast-example', type: 'character' } });
+    expect(await screen.findByText(/Preparing modeling workspace \(staging\)/)).toBeInTheDocument();
+
+    // When the failed POST settles, another real task is already active on the server.
+    getActiveCatalogMetaHumanBuild.mockResolvedValueOnce({ taskId: 'task-newer-real', runId: 'run-2', status: 'in_progress' });
+    await act(async () => {
+      pending.reject(new Error('Staging failed'));
+      await pending.promise.catch(() => {});
+    });
+
+    const link = await screen.findByRole('link', { name: 'Follow the task' });
+    expect(link).toHaveAttribute('href', '/cos/tasks?task=task-newer-real&source=user');
+    expect(screen.getByText(/Modeling agent running \(in_progress\)/)).toBeInTheDocument();
+    expect(JSON.parse(sessionStorage.getItem('portos:cast-metahuman-draft:cast-example:new')).direction).toBe('Keep my draft');
+    remountedPanel.unmount();
+  });
+
+  it('reconciles another viewer from staging to idle or queued via scoped catalog:metahuman-build-changed events', async () => {
+    listHumanoidAvatars.mockResolvedValue({ avatars: [
+      { id: 'avatar-base', spec: { name: 'Base' }, build: { backend: 'metahuman', voiceLipSyncReady: true, mappedJointCount: 17 } },
+    ] });
+    getActiveCatalogMetaHumanBuild.mockResolvedValueOnce({ taskId: null, runId: 'run-other-browser', status: 'staging' });
+
+    const view = await mountReady({ record: { id: 'cast-example', type: 'character' } });
+    expect(await screen.findByText(/Preparing modeling workspace \(staging\)/)).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Follow the task' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Create MetaHuman with agent' }));
+    fireEvent.change(await screen.findByLabelText('Base MetaHuman'), { target: { value: 'avatar-base' } });
+    expect(screen.getByRole('button', { name: 'Queue MetaHuman modeling' })).toBeDisabled();
+    expect(screen.getByText(/currently being prepared for this Cast/)).toBeInTheDocument();
+
+    const callsBeforeOtherEvent = getActiveCatalogMetaHumanBuild.mock.calls.length;
+    // Unrelated Cast reservation event must be ignored (scoped by ingredientId).
+    await act(async () => {
+      socket.fire('catalog:metahuman-build-changed', { ingredientId: 'cast-other', runId: 'run-x', phase: 'released' });
+    });
+    expect(getActiveCatalogMetaHumanBuild).toHaveBeenCalledTimes(callsBeforeOtherEvent);
+
+    // Scoped release event for this Cast reconciles to idle and re-enables queueing.
+    getActiveCatalogMetaHumanBuild.mockResolvedValueOnce(null);
+    await act(async () => {
+      socket.fire('catalog:metahuman-build-changed', { ingredientId: 'cast-example', runId: 'run-other-browser', phase: 'released' });
+    });
+    await waitFor(() => expect(screen.queryByText(/Preparing modeling workspace \(staging\)/)).toBeNull());
+    expect(screen.getByRole('button', { name: 'Queue MetaHuman modeling' })).toBeEnabled();
+
+    // Another browser acquires staging and then queues a real task; scoped events transition staging -> queued with task link.
+    getActiveCatalogMetaHumanBuild.mockResolvedValueOnce({ taskId: null, runId: 'run-second', status: 'staging' });
+    await act(async () => {
+      socket.fire('catalog:metahuman-build-changed', { ingredientId: 'cast-example', runId: 'run-second', phase: 'staging' });
+    });
+    expect(await screen.findByText(/Preparing modeling workspace \(staging\)/)).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Follow the task' })).toBeNull();
+
+    getActiveCatalogMetaHumanBuild.mockResolvedValueOnce({ taskId: 'task-real-second', runId: 'run-second', status: 'pending' });
+    await act(async () => {
+      socket.fire('catalog:metahuman-build-changed', { ingredientId: 'cast-example', runId: 'run-second', phase: 'queued' });
+    });
+    expect(await screen.findByRole('link', { name: 'Follow the task' })).toHaveAttribute('href', '/cos/tasks?task=task-real-second&source=user');
+    expect(screen.getByText(/Modeling agent queued \(pending\)/)).toBeInTheDocument();
+    view.unmount();
+  });
 });

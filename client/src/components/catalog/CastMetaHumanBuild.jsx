@@ -21,6 +21,7 @@ const AVATAR_EVENTS = ['voice:avatar:library:changed'];
 const DIRECTION_LIMIT = 2000;
 const DRAFT_STORAGE_PREFIX = 'portos:cast-metahuman-draft:';
 const ACTIVE_STATUS_LABEL = {
+  staging: 'Preparing modeling workspace',
   pending: 'Modeling agent queued',
   in_progress: 'Modeling agent running',
   blocked: 'Modeling agent blocked',
@@ -88,6 +89,14 @@ function notifyActiveBuildListeners(recordId, next) {
   }
 }
 
+function notifyRefreshActiveBuildListeners(recordId, reason) {
+  for (const listener of activeBuildListeners) {
+    if (listener.recordIdRef.current === recordId) {
+      listener.onRefreshActiveBuildRef.current?.(reason);
+    }
+  }
+}
+
 function subscribeQueueState(listener) {
   stateListeners.add(listener);
   return () => stateListeners.delete(listener);
@@ -106,11 +115,13 @@ export function resetMetaHumanBuildQueueStore() {
  * collapse/reopen and full tab unmount/remount, while only clearing a draft if
  * it still matches the submitted snapshot.
  */
-export function useMetaHumanBuildQueue({ recordId, onActiveBuild }) {
+export function useMetaHumanBuildQueue({ recordId, onActiveBuild, onRefreshActiveBuild }) {
   const activeRecordIdRef = useRef(recordId);
   activeRecordIdRef.current = recordId;
   const onActiveBuildRef = useRef(onActiveBuild);
   onActiveBuildRef.current = onActiveBuild;
+  const onRefreshActiveBuildRef = useRef(onRefreshActiveBuild);
+  onRefreshActiveBuildRef.current = onRefreshActiveBuild;
 
   const queuing = useSyncExternalStore(
     subscribeQueueState,
@@ -125,7 +136,7 @@ export function useMetaHumanBuildQueue({ recordId, onActiveBuild }) {
 
   useEffect(() => {
     if (!recordId) return undefined;
-    const listener = { recordIdRef: activeRecordIdRef, onActiveBuildRef };
+    const listener = { recordIdRef: activeRecordIdRef, onActiveBuildRef, onRefreshActiveBuildRef };
     activeBuildListeners.add(listener);
     return () => activeBuildListeners.delete(listener);
   }, [recordId]);
@@ -140,19 +151,32 @@ export function useMetaHumanBuildQueue({ recordId, onActiveBuild }) {
       try {
         result = await startCatalogMetaHumanBuild(targetRecordId, payload, { silent: true });
       } catch (err) {
-        if (err?.status === 409 && err?.code === 'CAST_METAHUMAN_BUILD_ACTIVE' && err?.context?.taskId) {
-          notifyActiveBuildListeners(targetRecordId, {
-            taskId: err.context.taskId,
-            runId: err.context.runId ?? null,
-            status: err.context.status || 'in_progress',
-          });
+        if (err?.status === 409 && err?.code === 'CAST_METAHUMAN_BUILD_ACTIVE') {
+          if (err?.context?.taskId) {
+            notifyActiveBuildListeners(targetRecordId, {
+              taskId: err.context.taskId,
+              runId: err.context.runId ?? null,
+              status: err.context.status || 'in_progress',
+            });
+          } else if (err?.context?.status === 'staging') {
+            notifyActiveBuildListeners(targetRecordId, {
+              taskId: null,
+              runId: err.context.runId ?? null,
+              status: 'staging',
+            });
+            notifyRefreshActiveBuildListeners(targetRecordId, 'conflict-staging');
+          } else {
+            notifyRefreshActiveBuildListeners(targetRecordId, 'conflict');
+          }
           toast.error(err.message);
           return null;
         }
+        notifyRefreshActiveBuildListeners(targetRecordId, 'error');
         toast.error(err?.message || 'Action failed');
         return null;
       }
       if (!result?.taskId) {
+        notifyRefreshActiveBuildListeners(targetRecordId, 'error');
         toast.error('Modeling job was not queued');
         return null;
       }
@@ -280,7 +304,9 @@ function BuildForm({ record, inputs, missingMedia, activeBuild, queuing, onQueue
   const validParent = !isRefinement || (chosenBase?.castMediaKey === refinement.mediaKey
     && chosenBase.spec?.castIngredientId === record.id);
   const hasFront = !inputs.missingViews.includes('front');
-  const hasActiveBuild = Boolean(activeBuild?.taskId);
+  const hasActiveTask = Boolean(activeBuild?.taskId);
+  const isStagingBuild = activeBuild?.status === 'staging' && !hasActiveTask;
+  const hasActiveBuild = hasActiveTask || isStagingBuild;
   const hasReadyBaseOption = Boolean(bases?.some(ready));
   const needsBaseSelection = !isRefinement && !loading && !error && hasReadyBaseOption && !base;
   const staleSelectedBase = !isRefinement && !loading && !error && hasReadyBaseOption && Boolean(base) && !ready(chosenBase);
@@ -369,12 +395,12 @@ function BuildForm({ record, inputs, missingMedia, activeBuild, queuing, onQueue
         </button>
       )}
     </div>
-    {!hasActiveBuild && queuing && (
+    {!hasActiveTask && (queuing || isStagingBuild) && (
       <p className="text-xs text-port-text-muted">
-        Queueing a modeling task for this Cast…
+        {queuing ? 'Queueing a modeling task for this Cast…' : 'A modeling task is currently being prepared for this Cast…'}
       </p>
     )}
-    {hasActiveBuild && (
+    {hasActiveTask && (
       <p className="text-xs text-port-text-muted">
         A modeling task is already active for this Cast. Open it in Chief of Staff before queueing another.
       </p>
@@ -382,17 +408,23 @@ function BuildForm({ record, inputs, missingMedia, activeBuild, queuing, onQueue
   </form>;
 }
 
-export default function CastMetaHumanBuild({ record, media, missingMedia, refinement, activeBuild, onActiveBuild, queuing, onQueueBuild, clearedDraft }) {
+export default function CastMetaHumanBuild({ record, media, missingMedia, refinement, activeBuild, onActiveBuild, onRefreshActiveBuild, queuing, onQueueBuild, clearedDraft }) {
   const [open, setOpen] = useState(false);
   const [localActiveBuild, setLocalActiveBuild] = useState(null);
   const currentActiveBuild = activeBuild !== undefined ? activeBuild : localActiveBuild;
+  const isStagingBuild = currentActiveBuild?.status === 'staging' && !currentActiveBuild?.taskId;
   const handleActiveBuild = useCallback((next) => {
     if (onActiveBuild) onActiveBuild(next);
     else setLocalActiveBuild(next);
   }, [onActiveBuild]);
+  const handleRefreshActiveBuild = useCallback((reason) => {
+    if (onRefreshActiveBuild) onRefreshActiveBuild();
+    else if (reason !== 'conflict-staging') setLocalActiveBuild(prev => (prev?.taskId ? prev : null));
+  }, [onRefreshActiveBuild]);
   const localQueue = useMetaHumanBuildQueue({
     recordId: onQueueBuild ? null : record?.id,
     onActiveBuild: handleActiveBuild,
+    onRefreshActiveBuild: handleRefreshActiveBuild,
   });
   const currentQueuing = onQueueBuild ? Boolean(queuing) : localQueue.queuing;
   const handleQueueBuild = onQueueBuild || localQueue.queueBuild;
@@ -408,6 +440,14 @@ export default function CastMetaHumanBuild({ record, media, missingMedia, refine
         {open ? 'Hide modeling settings' : refinement ? 'Refine with agent' : 'Create MetaHuman with agent'}
       </button>
     </div>
+    {isStagingBuild && (
+      <p
+        role="status"
+        className="text-xs rounded border px-2.5 py-1.5 border-port-border bg-port-bg text-port-text-muted"
+      >
+        {ACTIVE_STATUS_LABEL.staging} (staging). Waiting for Chief of Staff task to be queued.
+      </p>
+    )}
     {currentActiveBuild?.taskId && (
       <p
         role="status"

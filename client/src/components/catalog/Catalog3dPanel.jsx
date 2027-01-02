@@ -28,7 +28,7 @@ import {
 const GlbViewer = lazyWithReload(() => import('../media/GlbViewer'));
 const GalleryImagePicker = lazyWithReload(() => import('../imageGen/GalleryImagePicker'));
 const SLOT_LABELS = { front: 'Front view', side: 'Side view', back: 'Back view', sheet: 'Reference sheet' };
-const METAHUMAN_BUILD_EVENTS = ['cos:tasks:changed', 'cos:agent:spawned', 'cos:agent:completed'];
+const METAHUMAN_BUILD_EVENTS = ['catalog:metahuman-build-changed', 'cos:tasks:changed', 'cos:agent:spawned', 'cos:agent:completed'];
 const isViewCandidate = (m) => !m.deleted && (m.kind === 'portrait' || m.kind === 'reference') && !isMapRole(m.role);
 
 function CastVoiceCall({ mediaKey, avatar }) {
@@ -201,10 +201,15 @@ export default function Catalog3dPanel({ record, media, missingMedia, readOnly, 
     ({ signal }) => getActiveCatalogMetaHumanBuild(record.id, { signal, silent: true, hostControlOptional: true }),
     [record?.id],
   );
-  const { data: activeMetaHumanBuild, updateData: setActiveMetaHumanBuild } = useSocketResource(fetchActiveBuild, {
+  const {
+    data: activeMetaHumanBuild,
+    updateData: setActiveMetaHumanBuild,
+    refetch: refetchActiveMetaHumanBuild,
+  } = useSocketResource(fetchActiveBuild, {
     events: METAHUMAN_BUILD_EVENTS,
     resourceKey: record?.id || null,
     enabled: canBuildMetaHuman,
+    matchesEvent: (payload, event) => event !== 'catalog:metahuman-build-changed' || payload?.ingredientId === record?.id,
   });
   const {
     queuing: queuingMetaHumanBuild,
@@ -213,6 +218,7 @@ export default function Catalog3dPanel({ record, media, missingMedia, readOnly, 
   } = useMetaHumanBuildQueue({
     recordId: canBuildMetaHuman ? record.id : null,
     onActiveBuild: setActiveMetaHumanBuild,
+    onRefreshActiveBuild: refetchActiveMetaHumanBuild,
   });
 
   const setView = useCallback(async (m, view) => {

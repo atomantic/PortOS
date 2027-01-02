@@ -32,6 +32,7 @@ import { catalogMetaHumanBuildRunSchema } from '../../lib/catalog/catalogMetaHum
 import { assertCatalogIdentityWritable } from '../catalogDB/identityAccess.js';
 import { getIngredient } from '../catalogDB/ingredients.js';
 import { listMediaForIngredient } from '../catalogDB/media.js';
+import { emitToOperators } from '../socketIo.js';
 
 const MAX_INPUT_BYTES = 512 * 1024 * 1024;
 const MAX_MANIFEST_BYTES = 2 * 1024 * 1024;
@@ -63,6 +64,7 @@ const localDeps = {
   addTask: async (...args) => (await import('../cos/cosTaskStore.js')).addTask(...args),
   task: async id => (await import('../cos/cosTaskViews.js')).getTaskById(id),
   activeTask: async predicate => (await import('../cos/cosTaskViews.js')).findActiveTask(predicate),
+  emit: payload => emitToOperators('catalog:metahuman-build-changed', payload),
   git: execGit,
   prepareComparison: prepareCastMetaHumanComparison,
   check: async (...args) => (await import('../blenderChecks/checks.js')).startBlenderCheckOfFile(...args),
@@ -150,7 +152,7 @@ PortOS says below whether this run can start Blender itself. Where it cannot, an
 When the model is actually ready, POST to ${api}/complete using PORTOS_API_TOKEN as Bearer authentication on this local PortOS API (never print the token). JSON body: {"report":"Concise design, measured fitting results or reason unavailable, reference alignment, visual and rig test results, limitations, and relative paths of editable sources and proof renders."}. Include the optional fitEvidence object described above if reporting structured evidence; omit it if only prose is available. Include qualityChecks as described above. A native validator checks and imports the exact GLB, registers it on this Cast, and exposes it for film and Voice Call selection (does not activate a call). If validation fails, fix the local candidate and retry. If a faithful and usable rig cannot be achieved, leave work and concrete blockers in the workspace, report failure honestly, and do not call complete. Your success requires the returned avatar and attached media keys, not just a plan.`;
 }
 
-/** Return the active pending, in_progress, or blocked MetaHuman build task for this Cast, or null when idle. */
+/** Return the active pending, in_progress, blocked, or staging MetaHuman build for this Cast, or null when idle. */
 export async function getActiveCatalogMetaHumanBuild(ingredientId, { deps = localDeps } = {}) {
   if (typeof ingredientId !== 'string' || !ingredientId) return null;
   const task = await deps.activeTask(
@@ -166,7 +168,7 @@ export async function getActiveCatalogMetaHumanBuild(ingredientId, { deps = loca
   const reserved = pendingReservations.get(ingredientId);
   if (!reserved) return null;
   return {
-    taskId: reserved.taskId,
+    taskId: null,
     runId: reserved.runId,
     status: reserved.status,
   };
@@ -191,16 +193,18 @@ export async function startCatalogMetaHumanBuild(ingredientId, { baseAvatarId, d
   const existingReservation = pendingReservations.get(item.id);
   if (existingReservation) {
     throw fail(
-      'A modeling task for this Cast is already queued or running. Open it in Chief of Staff.',
+      'A modeling task for this Cast is already being prepared. Wait for it to finish queueing.',
       409,
       'CAST_METAHUMAN_BUILD_ACTIVE',
-      { taskId: existingReservation.taskId, runId: existingReservation.runId, status: existingReservation.status },
+      { taskId: null, runId: existingReservation.runId, status: existingReservation.status },
     );
   }
   const runId = randomUUID();
   const taskId = castMetaHumanBuildTaskId(runId);
-  pendingReservations.set(item.id, { taskId, runId, status: 'pending' });
+  pendingReservations.set(item.id, { runId, status: 'staging' });
+  deps.emit({ ingredientId: item.id, runId, phase: 'staging' });
   let stagedDirectory = null;
+  let queued = false;
   try {
     const basePath = await deps.avatarPath(baseAvatarId);
     const baseBytes = await readBounded(await directFile(basePath, dirname(basePath), MAX_VOICE_RIG_BYTES), MAX_VOICE_RIG_BYTES);
@@ -308,6 +312,7 @@ export async function startCatalogMetaHumanBuild(ingredientId, { baseAvatarId, d
     }
     if (!task?.id) throw fail(task?.error || 'Could not queue modeling agent', 503);
     if (task.id !== taskId) throw fail('Modeling task identity did not match its workspace', 409);
+    queued = true;
     return { taskId: task.id, runId };
   } catch (error) {
     if (stagedDirectory) await rm(stagedDirectory, { recursive: true, force: true });
@@ -315,6 +320,7 @@ export async function startCatalogMetaHumanBuild(ingredientId, { baseAvatarId, d
   } finally {
     if (pendingReservations.get(item.id)?.runId === runId) {
       pendingReservations.delete(item.id);
+      deps.emit({ ingredientId: item.id, runId, phase: queued ? 'queued' : 'released' });
     }
   }
 }
