@@ -19,10 +19,16 @@ import { useTimelinePlayback } from './useTimelinePlayback';
 
 // The three edits of the clip in the preview. `what` names the edit on the Undo button.
 const CUT_EDITS = [
-  { edit: 'start', label: 'Start here', what: 'start change', title: 'The clip begins at this picture' },
-  { edit: 'split', label: 'Split', what: 'split', title: 'Two clips that meet at this picture' },
-  { edit: 'end', label: 'End here', what: 'end change', title: 'The clip ends at this picture' },
+  { edit: 'start', label: 'Start here', what: 'start change', shortcut: 'q', title: 'The clip begins at this picture (Q)' },
+  { edit: 'split', label: 'Split', what: 'split', shortcut: 's', title: 'Two clips that meet at this picture (S)' },
+  { edit: 'end', label: 'End here', what: 'end change', shortcut: 'w', title: 'The clip ends at this picture (W)' },
 ];
+
+// The frame keys of Film's stepper, and the arrows. Each value counts steps.
+const FRAME_KEYS = { ArrowLeft: -1, ArrowRight: 1, ',': -1, '.': 1 };
+const CUT_KEYS = { ArrowUp: -1, ArrowDown: 1 };
+// Controls that hold their own keys. The shared guard leaves a range input and a slider the letters.
+const KEY_OWNERS = 'input, [role="slider"], [role="menu"], [role="listbox"]';
 
 function evaluateCut(edit, segment, within, segmentCount, metaFor, fps) {
   if (!segment) return { reason: 'Add a clip first.' };
@@ -177,11 +183,42 @@ export default function VideoTimelineWorkspace({
         removeFromLane(selection.lane, selection.key);
         return true;
       }
-      if (event.code !== 'Space' || segments.length === 0) return false;
-      if (!event.repeat) togglePlaying();
-      return true;
+      if (segments.length === 0) return false;
+      if (event.code === 'Space') {
+        if (!event.repeat) togglePlaying();
+        return true;
+      }
+      return editAtPlayhead(event);
     },
   });
+
+  // Step a frame, jump to a cut or edit the clip under the playhead. True claims the key.
+  const editAtPlayhead = (event) => {
+    const { key, shiftKey, target } = event;
+    const frames = FRAME_KEYS[key];
+    const cutStep = CUT_KEYS[key];
+    const cut = CUT_EDITS.find((entry) => entry.shortcut === key.toLowerCase());
+    if (!frames && !cutStep && !cut) return false;
+    if (shiftKey && !frames) return false;
+    if (target.closest?.(KEY_OWNERS) || document.querySelector('[role="menu"]')) return false;
+    // A clip picked up with Space moves with the arrows.
+    if (target.closest?.('[aria-roledescription="sortable"][aria-pressed="true"]')) return false;
+    // A menu button opens with Up and Down.
+    if (cutStep && target.closest?.('[aria-haspopup]')) return false;
+    if (cut) {
+      if (!event.repeat) applyCut(cut);
+      return true;
+    }
+    const at = clamp(playheadRef.current, 0, total);
+    if (frames) {
+      seek(clamp(at + frames * (shiftKey ? 1 : 1 / fps), 0, total));
+      return true;
+    }
+    const points = [...segmentStarts(playSegments), total];
+    const next = cutStep > 0 ? points.find((point) => point > at + 0.001) : points.findLast((point) => point < at - 0.001);
+    if (next !== undefined) seek(next);
+    return true;
+  };
 
   // A clip the user picks is shown in the preview, unless the film is playing or already stands in that clip.
   // An overlay or song added or changed in place is shown too when the playhead is outside it (added at the end, it starts at 0:00).
@@ -363,6 +400,7 @@ export default function VideoTimelineWorkspace({
             onClick={() => applyCut(cut)}
             aria-disabled={cut.reason ? true : undefined}
             title={cut.reason || cut.title}
+            aria-keyshortcuts={cut.shortcut}
             className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 px-2 py-2 bg-port-card border border-port-border rounded-md text-port-text whitespace-nowrap hover:border-port-accent aria-disabled:opacity-40 aria-disabled:cursor-not-allowed"
           >
             {cut.label}
@@ -383,13 +421,16 @@ export default function VideoTimelineWorkspace({
           aria-label="Playhead position"
           min={0}
           max={Math.max(0.01, total)}
-          step={0.01}
+          step={1 / fps}
           defaultValue={playheadSec}
           onChange={(e) => seek(Number(e.target.value))}
           className="min-w-0 flex-1 basis-40"
           disabled={segments.length === 0}
         />
-        <span className="font-mono text-[11px] tabular-nums whitespace-nowrap">
+        <span
+          className="font-mono text-[11px] tabular-nums whitespace-nowrap"
+          title="Left and Right (or , and .) step a frame, with Shift a second. Up and Down go to the previous or next cut."
+        >
           <span ref={timecodeRef}>{formatTimecode(t)}</span> / {formatTimecode(total)}
         </span>
         <label htmlFor="timeline-zoom" className="flex items-center gap-1 ml-auto sm:ml-2">

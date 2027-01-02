@@ -441,6 +441,21 @@ picture yourself. The take brings its own sound unless you choose
 The marks belong to one take, and opening another take clears them. They are not
 saved and never change the take in Media History.
 
+### Cut with the keyboard
+
+These keys work in Video Timeline while no field, slider or menu has the focus.
+
+| Key | In the cut |
+| --- | --- |
+| Left and Right, or , and . | One frame back or forward (Shift with an arrow: one second) |
+| Up and Down | Previous or next cut |
+| S | Split at the playhead |
+| Q, W | Start here, End here |
+| Space | Play or pause |
+
+In the **In** and **Out** fields, Up and Down move the value by one frame of the
+source file.
+
 ### Slip and roll a cut
 
 Select a clip in Video Timeline to finish its cuts a frame at a time.

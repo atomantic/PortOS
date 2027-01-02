@@ -137,3 +137,38 @@ describe('dragging the edge of a sound', () => {
     expect((await saved()).audio.tracks[0]).toMatchObject({ startSec: 1, offsetSec: 1, durationSec: 5 });
   });
 });
+
+describe('the page keys beside fields and handles', () => {
+  const playhead = () => screen.getByRole('slider', { name: 'Playhead position' });
+  const field = (name) => screen.getByRole('spinbutton', { name });
+
+  it('leaves the keys of a focused trim handle to the handle', async () => {
+    await open();
+    select(/^take-a \d/);
+    const before = playhead().value;
+    const end = handle('Trim end of take-a');
+    for (const key of ['ArrowLeft', 's', 'w', '.', 'ArrowDown']) fireEvent.keyDown(end, { key });
+    expect(playhead().value).toBe(before);
+    expect((await saved()).segments).toHaveLength(3);
+    expect(api.save.mock.lastCall[1].segments[0].outSec).toBeCloseTo(2 - 1 / 24);
+  });
+
+  it('moves In and Out by one source frame, and a look at the field saves nothing', async () => {
+    await open();
+    select(/^take-a \d/);
+    const out = field('Out (s)');
+    fireEvent.focus(out);
+    fireEvent.blur(out);
+    expect(out).toHaveValue(2);
+    expect(undo()).toHaveAttribute('aria-disabled');
+
+    fireEvent.keyDown(field('In (s)'), { key: 'ArrowUp' });
+    expect(field('In (s)').value).toBe('0.042');
+    fireEvent.keyDown(field('Out (s)'), { key: 'ArrowDown' });
+    fireEvent.keyDown(field('Out (s)'), { key: 's' });
+    const [first] = (await saved()).segments;
+    expect(first.inSec).toBeCloseTo(1 / 24, 10);
+    expect(first.outSec).toBeCloseTo(2 - 1 / 24, 10);
+    expect(api.save.mock.lastCall[1].segments).toHaveLength(3);
+  });
+});
