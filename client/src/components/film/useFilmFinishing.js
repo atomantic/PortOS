@@ -122,14 +122,18 @@ export default function useFilmFinishing({ work, onChange, onConflict }) {
   ), [commit]);
 
   // The cut into `shotId` moves `delta` seconds and both pictures stay where they are in film time. `previous` is the
-  // shot before the cut. Returns the changed fields, for the undo entry of the script edit.
-  const rollShotStart = useCallback((shotId, delta, { video = false, previous } = {}) => (
-    editShots((current) => {
-      let shots = applyShotPatch(current, shotId, rolledStartPatch(current[shotId], delta, { video }));
-      if (previous) shots = applyShotPatch(shots, previous.shotId, rolledEndPatch(current[previous.shotId], delta, previous));
+  // shot before the cut. Returns the changed fields, for the undo entry of the script edit, and what could not be kept.
+  const rollShotStart = useCallback((shotId, delta, { previous, ...later } = {}) => {
+    let lost = [];
+    const changes = editShots((current) => {
+      const sides = [{ shotId, ...rolledStartPatch(current[shotId], delta, later) }];
+      if (previous) sides.push({ shotId: previous.shotId, ...rolledEndPatch(current[previous.shotId], delta, previous) });
+      lost = sides.flatMap((side) => side.lost.map((kind) => ({ shotId: side.shotId, kind })));
+      const shots = sides.reduce((next, side) => applyShotPatch(next, side.shotId, side.patch), current);
       return Object.keys(fieldChanges(current, shots)).length ? shots : current;
-    })
-  ), [commit]);
+    });
+    return { changes, lost };
+  }, [commit]);
 
   // Drops the settings of shots no longer in the script; only ever called from an explicit click, so undoing a deletion keeps them.
   const pruneShots = useCallback((liveIds) => {

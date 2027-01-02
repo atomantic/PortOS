@@ -83,8 +83,11 @@ both pictures where they are in time. The clip start of the later shot changes
 with it, and so do its glitches and any text with a start time; a reversed clip
 before the cut changes its clip start instead of sliding. A clip that starts at 0
 has nothing earlier to show, so a cut moved earlier shows it from its first
-frame. The drag saves itself, and **Undo** reverses it. **Keep film length** does
-the same.
+frame. Text or a glitch that ends before the new cut is hidden or removed. PortOS
+says so when a move cannot keep something in place. The drag saves itself, and
+**Undo** reverses it. **Keep film length** does the same. A sound cue placed at
+the later shot still starts with its shot, so it moves by the distance the cut
+moved.
 
 To keep just the frames a shot plays, preview a saved clip, drag the highlighted
 source window and click **Trim to new take** beside the cut times. The new clip

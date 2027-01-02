@@ -52,7 +52,7 @@ import { composeShotPrompt, scriptShotPrompt } from '../../lib/filmShotPrompt.js
 import FilmShotEditor from './FilmShotEditor.jsx';
 import useFilmTakeDelete from './useFilmTakeDelete.js';
 import { joinChanges } from './undo/settingChanges.js';
-import useFilmTakeShortfalls, { useFilmTakeFacts } from './useFilmTakeShortfalls.js';
+import { useFilmTakeFacts } from './useFilmTakeShortfalls.js';
 import useClipTravelAdvice from '../../hooks/useClipTravelAdvice.js';
 import { FilmTakesPromptPanel, filmTakeTravelEntries } from './FilmShotPrompt.jsx';
 import { FilmShotsPanel } from './FilmShotsPanel.jsx';
@@ -90,6 +90,12 @@ const EMPTY_FINISHING = Object.freeze({
   settleShot: () => {},
 });
 const NO_SCENES = Object.freeze([]);
+// What a moved cut could not keep in film time (server/lib/film/retime/rolledCutPatch.js), by shot.
+const ROLL_LOSSES = Object.freeze({
+  clip: (id) => `Shot ${id}'s clip could not keep its place, so its picture moved with the cut.`,
+  text: (id) => `Shot ${id}'s text ended before the cut and is now hidden.`,
+  glitch: (id) => `Shot ${id} lost a glitch that fell before the cut.`,
+});
 const FilmCreditsEditor = lazyWithReload(() => import('./FilmCreditsEditor.jsx'));
 
 const EMPTY_PREVIZ = Object.freeze({ previz: { cast: [], shots: {} }, available: false, busy: false, commit: () => {} });
@@ -444,7 +450,7 @@ export default function FilmWorkspace({
   const travel = useClipTravelAdvice(filmTakeTravelEntries(choices), { screenTravel, mirrored });
   // The checklist's short-clip item needs every clip's delivery record, not only the open shot's.
   const clipTakes = useMemo(() => filmProject.scenes.flatMap((item) => item.takes.filter((t) => t.video)), [filmProject.scenes]);
-  const clipShortfalls = useFilmTakeShortfalls(clipTakes);
+  const { shortfalls: clipShortfalls, durations: takeSeconds } = useFilmTakeFacts(clipTakes);
   const localUrl = useFileObjectUrl(take?.file);
   const src = take?.file ? localUrl : take?.src;
 
@@ -740,12 +746,16 @@ export default function FilmWorkspace({
     const shots = filmScript(from).scenes;
     const index = shots.findIndex((item) => item.sceneId === laterId);
     const startOf = filmScript(to).scenes[index].startSec;
-    const video = (item) => Boolean(filmDefaultTake(item)?.video);
-    return {
-      finishing: finishing.rollShotStart(laterId, Math.round((startOf - shots[index].startSec) * 1000) / 1000, {
-        video: video(shots[index]), previous: { shotId: shots[index - 1].sceneId, video: video(shots[index - 1]) },
-      }),
+    const side = (item) => {
+      const take = filmDefaultTake(item);
+      return { shotId: item.sceneId, video: Boolean(take?.video), takeSec: takeSeconds?.get(take?.filename) };
     };
+    const { changes, lost } = finishing.rollShotStart(laterId, Math.round((startOf - shots[index].startSec) * 1000) / 1000, {
+      ...side(shots[index]), previous: side(shots[index - 1]),
+    });
+    // Moving the cut back does not restore these, so say what happened.
+    if (lost.length) toast.warning(`${lost.map(({ shotId, kind }) => ROLL_LOSSES[kind](shotId)).join(' ')} Undo brings it back.`);
+    return { finishing: changes };
   }
   // A moved cut is a script edit that saves itself; a provisional shot or an out-of-range length cannot be edited this way.
   const moveCut = (sceneId, edge, t) => {
