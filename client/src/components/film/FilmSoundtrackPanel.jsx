@@ -376,7 +376,7 @@ function VoiceLines({ soundtrack, shots, speakers, castVoices = filmCastVoices(s
       </div>
       {voiceStale && (
         <p role="status" className="text-[11px] text-port-warning">
-          Voice lines are out of date: a spoken line, when it starts, a voice or the film's length changed since they were rendered.
+          Voice lines are out of date. Since they were rendered, a spoken line, when it starts or a voice changed, or the film got longer and now has room for a line that was cut off.
         </p>
       )}
       {speakers.length > 0 && (

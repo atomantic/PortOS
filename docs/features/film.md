@@ -900,8 +900,9 @@ would start before the film starts at 0.
 Lines keep their time in the film when you merge shots, move a cut or apply a
 coverage plan: PortOS writes or changes the start of the lines in the shot whose
 start moved. The voice lines then stay current and need no new render. A change of
-**Shot length** that moves the later shots moves their lines too, and like any
-change of the film's length it puts the voice lines out of date.
+**Shot length** that moves later lines puts the voice lines out of date. A longer
+or shorter silent shot at the end does not, unless the end of the film had cut off
+a line and the film is now longer.
 
 Voice lines rendered by an older PortOS stay current until you merge shots or move
 a cut. Render them once more then, and later edits keep them current. An older

@@ -30,7 +30,7 @@ vi.mock('../pipeline/projectVoiceOver.js', () => ({
 const { renderFilmVoiceLines } = await import('./filmVoiceLines.js');
 const { filmScript } = await import('../../lib/film/filmScript.js');
 const { filmSubtitles } = await import('../../lib/film/filmSubtitles.js');
-const { FILM_VOICE_RECORDED, filmVoiceSource } = await import('../../lib/film/filmVoiceLines.js');
+const { FILM_VOICE_RECORDED, filmVoiceLinesStatus, filmVoiceSource } = await import('../../lib/film/filmVoiceLines.js');
 const contentHash = createHash('sha256').update(body).digest('hex');
 
 describe('renderFilmVoiceLines', () => {
@@ -84,6 +84,18 @@ describe('renderFilmVoiceLines', () => {
     renderProjectVoices.mockImplementationOnce(async (lines) => lines.map((line) => ({ filename: `${line.id}.wav`, durationSec: line.id === 'line-2' ? 2.49 : 1.5 })));
     const result = await renderFilmVoiceLines('w1', 'd1', { contentHash, baseRevision: 'r1' });
     expect(result.overruns).toEqual([{ sceneId: 'A1', overSec: 0.3 }]);
+  });
+
+  it('stays current when a silent end is added, unless the end of the film cut its last line off (#28660)', async () => {
+    const { renderProjectVoices } = await import('../pipeline/projectVoiceOver.js');
+    const longer = filmScript(`${SCRIPT}\n[[SHOT A3 3s]]\nThe credits roll.\n`).scenes;
+    const statuses = async (lastSec) => {
+      renderProjectVoices.mockImplementationOnce(async (lines) => lines.map((line) => ({ filename: `${line.id}.wav`, durationSec: line.id === 'line-3' ? lastSec : 1.5 })));
+      await renderFilmVoiceLines('w1', 'd1', { contentHash, baseRevision: 'r1' });
+      return [filmScript(SCRIPT).scenes, longer].map((scenes) => filmVoiceLinesStatus(saved.call.tracks[0], scenes, draft.value.soundtrack.voices));
+    };
+    expect(await statuses(2)).toEqual(['current', 'current']);
+    expect(await statuses(2.5)).toEqual(['current', 'stale']);
   });
 
   const cast = (extra) => [{ id: 'c1', name: 'Captain Reyes', aliases: ['captain'], voiceId: 'piper:beta', ...extra }];
