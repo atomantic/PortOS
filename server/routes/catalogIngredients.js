@@ -20,7 +20,7 @@ import {
   catalogRevisionRestoreSchema, catalogBatchMediaQuerySchema, catalogMergeSchema,
   catalogMergeHistoryQuerySchema, catalogMergeRecoverSchema, catalogIncludeEmbeddingQuerySchema,
   catalogIdeaRatingSchema, catalogIdeaReviewBatchSchema, catalogIdeaReviewQueueSchema, catalogDeletedQuerySchema,
-  catalogIngredientBulkTagSchema,
+  catalogIngredientBulkTagSchema, catalogRefIngredientsQuerySchema,
 } from '../lib/catalog/catalogValidation.js';
 import { resolveImageInputPath } from '../lib/fileUtils.js';
 import { embedIngredient, embedBatch, ingredientEmbedSeed, getEmbeddingsConfig } from '../services/embeddings.js';
@@ -66,6 +66,7 @@ router.get('/ingredients', asyncHandler(async (req, res) => {
   const result = await catalogDB.listIngredients({
     ids: params.ids,
     type: params.type,
+    types: params.types,
     tag: params.tag,
     query: params.q,
     sort: params.sort,
@@ -410,7 +411,8 @@ router.delete('/ingredients/:id/link', asyncHandler(async (req, res) => {
 }));
 
 router.get('/refs/:refKind/:refId/ingredients', asyncHandler(async (req, res) => {
-  res.json(await catalogDB.listIngredientsForRef(req.params.refKind, req.params.refId));
+  const { view } = validateRequest(catalogRefIngredientsQuerySchema, req.query);
+  res.json(await catalogDB.listIngredientsForRef(req.params.refKind, req.params.refId, { summary: view === 'summary' }));
 }));
 
 // --- Ingredient↔ingredient relations -----------------------------------

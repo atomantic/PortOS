@@ -15,6 +15,7 @@ vi.mock('../../services/socket', () => ({
     }),
   },
 }));
+vi.mock('../../services/apiCatalogTypes', () => ({ listCatalogTypes: vi.fn(async () => ({ types: [] })) }));
 vi.mock('../../services/apiCatalog', () => ({
   attachCatalogExistingSurfaceMap: vi.fn(),
   attachCatalogIngredientGeneratedImage: vi.fn(),
