@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const SCRIPT = '[[SHOT A1 4s]]\nME\nHello there.\n\nME\nSecond line.\n\n[[SHOT A2 2s]]\nCAPTAIN\nReady.\n';
 let body = SCRIPT;
@@ -84,6 +84,37 @@ describe('renderFilmVoiceLines', () => {
     renderProjectVoices.mockImplementationOnce(async (lines) => lines.map((line) => ({ filename: `${line.id}.wav`, durationSec: line.id === 'line-2' ? 2.49 : 1.5 })));
     const result = await renderFilmVoiceLines('w1', 'd1', { contentHash, baseRevision: 'r1' });
     expect(result.overruns).toEqual([{ sceneId: 'A1', overSec: 0.3 }]);
+  });
+
+  describe('a line with a start of its own (#28660)', () => {
+    const render = async (text) => {
+      body = text;
+      draft.value = { ...draft.value, contentHash: createHash('sha256').update(text).digest('hex') };
+      return renderFilmVoiceLines('w1', 'd1', { contentHash: draft.value.contentHash, baseRevision: 'r1' });
+    };
+    afterEach(() => { body = SCRIPT; });
+
+    it('is reported when an earlier line still speaks there, also after a merge', async () => {
+      const { mergeFilmShot } = await import('../../lib/film/filmScript.js');
+      // The second line runs from 1.75 s to 3.25 s, in a shot that ends at 3 s.
+      const script = SCRIPT.replace('A1 4s', 'A1 3s');
+      expect(await render(script)).toMatchObject({ overruns: [{ sceneId: 'A1', overSec: 0.3 }], warnings: [] });
+      expect(await render(mergeFilmShot(script, 'A1', 'next').body)).toMatchObject({
+        overruns: [], warnings: ["ME is still speaking for 0.3 s after CAPTAIN's line starts at 3.0 s, in shot A1."],
+      });
+      expect((await render(SCRIPT.replace('ME\nSecond', 'ME\n(at +1.2s)\nSecond'))).warnings)
+        .toEqual(['ME is still speaking for 0.3 s after their own next line starts at 1.2 s, in shot A1.']);
+    });
+
+    it('is refused in plain words, before anything is spoken, when no line starts inside the film', async () => {
+      const { renderProjectVoices } = await import('../pipeline/projectVoiceOver.js');
+      renderProjectVoices.mockClear();
+      const late = SCRIPT.replace('ME\nHello', 'ME\n(at +6s)\nHello').replace('CAPTAIN\n', 'CAPTAIN\n(at +9s)\n');
+      await expect(render(late)).rejects.toMatchObject({ code: 'FILM_VOICE_LINES_LATE', message: expect.stringContaining('Every line starts after the film ends.') });
+      expect(renderProjectVoices).not.toHaveBeenCalled();
+      expect(saved.call).toBeNull();
+      await expect(render(late.replace('+6s', '+5.9s'))).resolves.toMatchObject({ lineCount: 3 });
+    });
   });
 
   it('stays current when a silent end is added, unless the end of the film cut its last line off (#28660)', async () => {
