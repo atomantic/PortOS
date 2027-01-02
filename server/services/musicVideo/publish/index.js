@@ -356,9 +356,12 @@ export function listPublishDrafts(projectId, deps = {}) {
 export async function recordPublishPost(projectId, target, input = {}, deps = {}) {
   // The Suno post's link is the song the Hook plays: keep its song page, not a share link.
   if (target === 'suno' && isSunoShareLink(input.url)) input = { ...input, url: await canonicalizeSunoUrl(input.url, deps).catch(() => input.url) };
-  if (input.url && !input.links) {
+  if ((input.url || input.posted === true) && !input.expectedRenderHistoryId) {
     const filled = [...drafts.values()].filter((d) => d.projectId === projectId && d.target === target).at(-1);
-    if (filled?.payload?.crossLinks) input = { ...input, links: filled.payload.crossLinks };
+    if (input.releaseRenderId && filled?.payload?.nativeRender && input.releaseRenderId !== filled.payload.nativeRender.renderHistoryId) {
+      throw new ServerError('The open draft uses a different Film format. Discard it or record its exact render before recording this selection.', { status: 409, code: 'FILM_RELEASE_NOT_CURRENT' });
+    }
+    if (!input.links && filled?.payload?.crossLinks) input = { ...input, links: filled.payload.crossLinks };
     if (filled?.renderHistoryId) input = { ...input, expectedRenderHistoryId: filled.renderHistoryId, nativeRender: filled.payload?.nativeRender };
   }
   // An old Film draft already filled in the browser may still be recorded

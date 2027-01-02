@@ -629,6 +629,13 @@ describe('publishing a Film or Timeline render', () => {
 
     expect(() => buildPublishPayload('youtube', native.body, { releaseRenderId: 'portrait' })).toThrow(/current native Film render/);
     expect(() => buildPublishPayload('shorts', native.body, { releaseRenderId: 'original' })).toThrow(/current native Film render/);
+    // A manual link for another selected format cannot inherit a filled tab's
+    // source by accident. X accepts both orientations, unlike Shorts/YouTube.
+    await request(app).patch(copy).set('x-portos-release-render', 'original').send({ x: { hook: 'Example' } });
+    const xDraft = await preparePublishDraft('mp-original', 'x', { releaseRenderId: 'original', singlePost: true }, { ...deps, adapters: { x: { label: 'X', prepare } }, platforms: { x: { enabled: true } } });
+    expect((await request(app).put('/api/music-video/mp-original/publish/posts/x').set('x-portos-release-render', 'original').send({ url: 'https://example.org/wrong-format', releaseRenderId: 'portrait' })).status).toBe(409);
+    expect(state.records.get('mp-original').publishKit.posts?.x).toBeUndefined();
+    await discardPublishDraft('mp-original', xDraft.draftId, deps);
     const { nativeRenderCurrent } = await import('../lib/musicVideo/releaseVariants.js');
     expect(nativeRenderCurrent({ ...native.body, nativeRenders: [] }, native.body.nativeRenders[0])).toBe(false);
 
