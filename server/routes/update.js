@@ -286,6 +286,13 @@ router.post('/software/gh', asyncHandler(async (req, res) => {
   res.status(202).json(startGhCliInstall({ io: req.app.get('io') }));
 }));
 
+// POST /api/update/software/docker — install Docker where it can run unattended.
+// Progress streams on `software:docker`.
+router.post('/software/docker', asyncHandler(async (_req, res) => {
+  const { startDockerInstall } = await import('../services/dockerInstall.js');
+  res.status(202).json(startDockerInstall());
+}));
+
 // POST /api/update/software/ffmpeg — install FFmpeg where scripts/ensure-ffmpeg.js
 // can run unattended. Progress streams on `software:ffmpeg`.
 router.post('/software/ffmpeg', asyncHandler(async (req, res) => {

@@ -21,7 +21,7 @@ import { resolveRefs } from '../catalog/catalogRefResolver.js';
 import { assertCatalogIdentityWritable, assertCatalogIdentitiesWritable, assertCatalogAssociationRemovable, assertCatalogRelationRemovable } from './identityAccess.js';
 import { survivingIngredientPredicate } from './identitySql.js';
 import { announceAssetsChanged, announceRefsChanged, rowToRef, rowToSource, rowToIngredient, MEMBERS_CTE } from './shared.js';
-import { INGREDIENT_LIGHT_COLS } from './ingredients.js';
+import { INGREDIENT_LIGHT_COLS, decorateIngredientCards, pickerSummaryColumns } from './ingredients.js';
 import { catalogReferenceRole } from '../../lib/catalog/catalogTypes.js';
 import { toPgJson } from '../../lib/pgJson.js';
 
@@ -300,8 +300,9 @@ const exportIngredientCte = `WITH active AS (
   SELECT DISTINCT ON ((r).id) (r).* FROM candidates ORDER BY (r).id, priority
 ) `;
 
-export async function listIngredientsForRef(refKind, refId, { preserveIdentity = false, includeRetained = false } = {}) {
-  const ingredientCols = INGREDIENT_LIGHT_COLS.split(', ').map((column) => `i.${column}`).join(', ');
+// `summary` returns short rows with the card fields (picture key, owner, usage).
+export async function listIngredientsForRef(refKind, refId, { preserveIdentity = false, includeRetained = false, summary = false } = {}) {
+  const ingredientCols = summary ? pickerSummaryColumns('i') : INGREDIENT_LIGHT_COLS.split(', ').map((column) => `i.${column}`).join(', ');
   const result = await query(
     `${includeRetained ? exportIngredientCte : ''}SELECT DISTINCT ON (i.id, r.role) ${ingredientCols}, r.role
        FROM ${includeRetained ? 'export_ingredients' : 'catalog_ingredients'} i
@@ -311,7 +312,9 @@ export async function listIngredientsForRef(refKind, refId, { preserveIdentity =
        ORDER BY i.id, r.role`,
     [refKind, refId],
   );
-  return result.rows.map((row) => ({ ingredient: rowToIngredient(row), role: row.role }));
+  const ingredients = result.rows.map(rowToIngredient);
+  const rows = summary ? await decorateIngredientCards(ingredients) : ingredients;
+  return rows.map((ingredient, index) => ({ ingredient, role: result.rows[index].role }));
 }
 
 

@@ -74,7 +74,7 @@ cancel. The full contract is [CONTAINMENT.md](../CONTAINMENT.md).
 
 Managed apps can require the profile for agent runs, and apps on
 the collaborator or upstream workflow do so by default
-([contract](../CONTAINMENT.md#sandboxed-managed-apps)). That changes three
+([contract](../CONTAINMENT.md#sandboxed-managed-apps)). That changes these
 points above:
 
 - The feature has a detector. It is on while an app needs it, so a fresh
@@ -82,6 +82,9 @@ points above:
 - PortOS starts an installed engine and pulls a missing image when a run
   needs them. Images are digest-pinned, so a pull fetches only the reviewed
   one.
+- PortOS installs Docker when it is missing and a contained run needs it, and
+  removes only what it installed. Colima was chosen for macOS over Docker
+  Desktop because it asks for no licence, window or administrator password.
 - For such an app the `dependency-updates` host fallback does not apply.
 
 The script shell is a guard against repository scripts starting on the host,

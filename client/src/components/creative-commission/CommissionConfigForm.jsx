@@ -292,6 +292,7 @@ function SeedEntriesField({ seedRefs, universeId, unused, onChange }) {
         onSelect={add}
         multi
         maxSelected={room}
+        types={['character', 'place', 'object']}
         excludeIds={excludeIds}
         preferUniverseId={universeId || null}
       />

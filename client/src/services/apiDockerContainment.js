@@ -23,6 +23,6 @@ export const pullDockerContainmentImage = (major, options) =>
 export const getAppSandboxStatus = (appId, options) =>
   request(`/docker-containment/apps/${encodeURIComponent(appId)}`, options);
 
-// Turn containment on for the app, start Docker and pull the image it needs. Answers with the new status.
+// Turn containment on for the app, install or start Docker and pull the image it needs. Answers with the new status.
 export const prepareAppSandbox = (appId, options) =>
   request(`/docker-containment/apps/${encodeURIComponent(appId)}/prepare`, { method: 'POST', ...options });

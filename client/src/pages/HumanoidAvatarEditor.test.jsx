@@ -25,6 +25,7 @@ vi.mock('../lib/webglSupport.js', async original => ({ ...(await original()), is
 vi.mock('../lib/three/gltf.js', () => ({ useGLTF: Object.assign(vi.fn(), { clear: vi.fn() }) }));
 vi.mock('../lib/three/canvas.jsx', () => ({ ThreeCanvas: () => null }));
 vi.mock('../services/apiHumanoidAvatars.js', () => mockApi);
+vi.mock('../services/apiCatalogTypes.js', () => ({ listCatalogTypes: vi.fn(async () => ({ types: [] })) }));
 vi.mock('../services/apiCatalog.js', () => ({
   listCatalogIngredientsByIds: mockApi.listCatalogIngredientsByIds,
   listCatalogIngredients: mockApi.listCatalogIngredients,
