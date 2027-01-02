@@ -19,6 +19,7 @@ import { randomUUID } from 'node:crypto';
 import { trimTo } from '../../lib/textUtils.js';
 import { parseLyricSheet } from '../../lib/lyricMarkers.js';
 import { round3 } from '../../lib/primitives/roundNumber.js';
+import { writeSrt } from '../../lib/srt.js';
 
 const MAX_CUE_TEXT = 500;
 const MAX_SEC = 36000;
@@ -289,9 +290,9 @@ function lrcStamp(sec, open = '[', close = ']') {
   return `${open}${pad(Math.floor(centis / 6000), 2)}:${pad(Math.floor(centis / 100) % 60, 2)}.${pad(centis % 100, 2)}${close}`;
 }
 
-function clockStamp(sec, separator) {
+function vttStamp(sec) {
   const ms = Math.round(sec * 1000);
-  return `${pad(Math.floor(ms / 3600000), 2)}:${pad(Math.floor(ms / 60000) % 60, 2)}:${pad(Math.floor(ms / 1000) % 60, 2)}${separator}${pad(ms % 1000, 3)}`;
+  return `${pad(Math.floor(ms / 3600000), 2)}:${pad(Math.floor(ms / 60000) % 60, 2)}:${pad(Math.floor(ms / 1000) % 60, 2)}.${pad(ms % 1000, 3)}`;
 }
 
 /**
@@ -316,15 +317,13 @@ export function formatLrc(cues, { enhancedWordTimestamps = false } = {}) {
 
 /** SubRip text: numbered blocks with `HH:MM:SS,mmm --> HH:MM:SS,mmm` timings. */
 export function formatSrt(cues) {
-  return serializableCues(cues)
-    .map((entry, index) => `${index + 1}\n${clockStamp(entry.startSec, ',')} --> ${clockStamp(entry.endSec, ',')}\n${entry.text}\n`)
-    .join('\n');
+  return writeSrt(serializableCues(cues));
 }
 
 /** WebVTT text: a `WEBVTT` header, then `HH:MM:SS.mmm --> HH:MM:SS.mmm` cue blocks. */
 export function formatVtt(cues) {
   const body = serializableCues(cues)
-    .map((entry) => `${clockStamp(entry.startSec, '.')} --> ${clockStamp(entry.endSec, '.')}\n${entry.text}\n`)
+    .map((entry) => `${vttStamp(entry.startSec)} --> ${vttStamp(entry.endSec)}\n${entry.text}\n`)
     .join('\n');
   return body ? `WEBVTT\n\n${body}` : 'WEBVTT\n';
 }

@@ -9,7 +9,7 @@ import { listMusicLibrary } from '../../services/apiTracks';
 import { readFilmLine } from '../../services/apiFilm';
 import { useAsyncAction } from '../../hooks/useAsyncAction.js';
 import { libraryAudioName } from '../../lib/formatters';
-import { canFollowShots, filmCastVoices, filmChangedLines, resolveSoundtrackCues, soundtrackTrackKey } from '../../lib/filmScript.js';
+import { FILM_VOICE_RECORDED, canFollowShots, filmCastVoices, filmChangedLines, resolveSoundtrackCues, soundtrackTrackKey } from '../../lib/filmScript.js';
 import DraftNumber from '../ui/DraftNumber';
 import FilePickerButton from '../ui/FilePickerButton';
 import toast from '../ui/Toast';
@@ -318,10 +318,12 @@ function Cues({ soundtrack, shots, shotId, missing, library, loadLibrary, finish
 function VoiceLines({ soundtrack, speakers, castVoices = filmCastVoices(speakers, soundtrack.voices), castStatus = 'ready', scriptDirty, voiceStale, onLengthenShot }) {
   const report = soundtrack.voiceReport;
   const unvoiced = speakers.filter((speaker) => !castVoices[speaker]?.voice);
+  const allRecorded = speakers.length > 0 && speakers.every((speaker) => soundtrack.voices[speaker] === FILM_VOICE_RECORDED);
   // A cast that is loading or failed to load is not a cast without voices.
   const castUnread = castStatus !== 'ready' && speakers.some((speaker) => !soundtrack.voices[speaker]);
   const blocked = scriptDirty ? 'Save the script to render its voice lines.'
     : !speakers.length ? 'Put a speaker in capitals above their lines to voice them.'
+      : allRecorded ? 'Every speaker is recorded, so there is nothing to speak.'
       : castUnread ? (castStatus === 'error' ? 'Casting voices could not be read. Reload the film, or choose a voice for each speaker.' : 'Reading Casting voices…')
         : unvoiced.length ? `Choose a voice for ${unvoiced.join(', ')}.`
           : soundtrack.tracks.some(track => track.role === 'dialogue') ? '' : soundtrack.limitReason;
@@ -332,19 +334,27 @@ function VoiceLines({ soundtrack, speakers, castVoices = filmCastVoices(speakers
     <section aria-labelledby="film-voice-lines" className="space-y-1.5 rounded border border-port-border/80 bg-port-bg/40 p-2">
       <h4 id="film-voice-lines" className="text-xs font-semibold text-port-text">Voice lines</h4>
       <p className="text-[11px] text-port-text-muted">
-        Speak each line with a local voice at the start of its shot, as the Dialogue track. Unchanged lines are reused.
+        Speak each line with a local voice at the start of its shot, as the Dialogue track. Unchanged lines are reused. A speaker you record yourself is left out.
       </p>
       {speakers.length > 0 && (
         <ul className="grid gap-1.5 sm:grid-cols-2">
           {speakers.map((speaker) => {
-            const { cast, fromCast } = castVoices[speaker] ?? {};
+            const recorded = soundtrack.voices[speaker] === FILM_VOICE_RECORDED;
+            const { cast, fromCast } = (!recorded && castVoices[speaker]) || {};
             const studio = fromCast ? cast.studio : null;
             return (
               <li key={speaker} className="min-w-0">
-                {/* A Studio voice is not in the catalog list, so the empty choice names it. */}
-                <VoicePicker value={studio ? '' : soundtrack.voices[speaker] ?? cast?.voice ?? ''} label={speaker}
-                  placeholder={studio ? `Voice Studio voice of ${cast.name}${studio.voiceId ? ` (${studio.voiceId})` : ''}` : 'Choose a local voice'}
-                  disabled={soundtrack.rendering} onChange={(voice) => soundtrack.setVoice(speaker, voice || '')} />
+                {recorded ? <p className="text-[10px] uppercase tracking-wider text-port-text-muted">{speaker}</p> : (
+                  // A Studio voice is not in the catalog list, so the empty choice names it.
+                  <VoicePicker value={studio ? '' : soundtrack.voices[speaker] ?? cast?.voice ?? ''} label={speaker}
+                    placeholder={studio ? `Voice Studio voice of ${cast.name}${studio.voiceId ? ` (${studio.voiceId})` : ''}` : 'Choose a local voice'}
+                    disabled={soundtrack.rendering} onChange={(voice) => soundtrack.setVoice(speaker, voice || '')} />
+                )}
+                <label className="flex min-h-7 items-center gap-1 text-[11px] text-port-text-muted pointer-coarse:min-h-11">
+                  <input type="checkbox" aria-label={`Recorded, don't speak ${speaker}`} checked={recorded} disabled={soundtrack.rendering}
+                    onChange={(event) => soundtrack.setVoice(speaker, event.target.checked ? FILM_VOICE_RECORDED : '')} />
+                  Recorded, don&apos;t speak
+                </label>
                 {fromCast && <p className="text-[11px] text-port-text-muted">From Casting</p>}
                 {fromCast && cast.warning && <p role="status" className="text-[11px] text-port-warning">{cast.warning}</p>}
                 {!fromCast && cast && (

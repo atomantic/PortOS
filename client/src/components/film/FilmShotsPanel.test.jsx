@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { downloadBlob } from '../../lib/downloadBlob.js';
 import * as filmChecklistModule from '../../lib/filmChecklist.js';
 import * as filmShotLabelModule from './filmShotLabel.js';
-import { approveFilmTake, filmScript, filmSrt } from '../../lib/filmScript.js';
+import { approveFilmTake, filmScript } from '../../lib/filmScript.js';
 import { shotPosters } from './filmTakes.js';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { FilmShotsPanel } from './FilmShotsPanel.jsx';
@@ -102,18 +102,19 @@ describe('FilmShotsPanel practice link', () => {
 });
 
 describe('FilmShotsPanel subtitles', () => {
-  it('downloads the stored cues, and names why it cannot when the track is missing or out of date', () => {
-    const text = filmSrt([{ shotId: 'door', speaker: 'ME', text: 'Hello.', startSec: 0, durationSec: 1.5 }]);
-    renderRail(new Map(), { subtitles: { text, blocked: '' } });
+  it('downloads the subtitles under the film name and says how many times are estimates', () => {
+    const text = '1\n00:00:00,000 --> 00:00:01,500\nHello.\n';
+    renderRail(new Map(), { subtitles: { text, name: 'Example film.srt', blocked: '', note: '3 lines are timed from their shot' } });
     fireEvent.click(screen.getByRole('button', { name: 'Subtitles (.srt)' }));
-    expect(downloadBlob).toHaveBeenCalledWith('1\n00:00:00,000 --> 00:00:01,500\nHello.\n', 'Subtitles.srt', 'application/x-subrip');
+    expect(downloadBlob).toHaveBeenCalledWith(text, 'Example film.srt', 'application/x-subrip');
+    expect(screen.getByText('3 lines are timed from their shot')).toBeInTheDocument();
   });
 
   it('disables the download with a reason', () => {
-    renderRail(new Map(), { subtitles: { text: '', blocked: 'Voice lines are out of date. Render them again.' } });
+    renderRail(new Map(), { subtitles: { text: '', blocked: 'No spoken lines.' } });
     const button = screen.getByRole('button', { name: 'Subtitles (.srt)' });
     expect(button).toBeDisabled();
-    expect(button).toHaveAttribute('title', 'Voice lines are out of date. Render them again.');
+    expect(button).toHaveAttribute('title', 'No spoken lines.');
   });
 });
 

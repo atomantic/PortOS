@@ -58,7 +58,7 @@ import { isFilmInspectorSection } from './filmDockLayout.js';
 import { filmShotActions } from './filmShotActions.js';
 import { FilmGuidePanel, FilmStagePanel } from './FilmStagePanel.jsx';
 import { shotChoices, shotPosters } from './filmTakes.js';
-import { filmCastVoices, filmDefaultTake, followShotsTrack, stableFilmShotIds, filmScript, filmSpeakers, filmSrt, filmVoiceLinesStatus, filmVoiceMap, filmVoiceSource, resolveSoundtrackCues, selectTrackTake, soundtrackTrackKey } from '../../lib/filmScript.js';
+import { filmCastVoices, filmDefaultTake, followShotsTrack, stableFilmShotIds, filmScript, filmSpeakers, filmSubtitles, filmVoiceLinesStatus, filmVoiceMap, filmVoiceSource, resolveSoundtrackCues, selectTrackTake, soundtrackTrackKey } from '../../lib/filmScript.js';
 import useFilmRecovery from './edits/useFilmRecovery.js';
 import useFilmShotEdits from './edits/useFilmShotEdits.js';
 import useFilmTakeActions from './edits/useFilmTakeActions.js';
@@ -461,12 +461,16 @@ export default function FilmWorkspace({
   const voiceSource = useMemo(() => (ready && voicesKnown ? filmVoiceSource(plan.scenes, filmVoiceMap(castVoices)) : null), [ready, voicesKnown, plan, castVoices]);
   const dialogue = soundtrack.tracks.find((track) => track.role === 'dialogue');
   const voiceStatus = filmVoiceLinesStatus(dialogue, voiceSource);
-  const subtitles = useMemo(() => ({
-    // A single spoken take on the Dialogue track keeps its line; only a render (it has a `source`) has the subtitles.
-    text: dialogue?.source && dialogue.lines?.length ? filmSrt(dialogue.lines.map((line) => ({ ...line, startSec: line.startSec + dialogue.offsetSec }))) : '',
-    blocked: !(dialogue?.source && dialogue.lines?.length) ? 'Render voice lines to make subtitles.'
-      : voiceStatus === 'stale' ? 'Voice lines are out of date. Render them again.' : '',
-  }), [dialogue, voiceStatus]);
+  const subtitles = useMemo(() => {
+    const { text, estimated } = ready
+      ? filmSubtitles(plan.scenes, { tracks: soundtrack.tracks, voices: soundtrack.voices, current: voiceStatus === 'current' })
+      : { text: '', estimated: 0 };
+    return {
+      text, name: `${title || 'Subtitles'}.srt`,
+      blocked: text ? '' : 'Put a speaker in capitals above their lines to make subtitles.',
+      note: estimated ? `${estimated === 1 ? '1 line is' : `${estimated} lines are`} timed from ${estimated === 1 ? 'its' : 'their'} shot` : '',
+    };
+  }, [ready, plan, soundtrack.tracks, soundtrack.voices, voiceStatus, title]);
   // Plan coverage (#25122) is bound to this exact script text: any edit since makes a plan stale.
   const coverageRevision = (text) => `film:${activeDraftId || 'draft'}:${text.length}:${hashString(text)}`;
   const coverageInput = (text, { window, marks, preferences, locks, transcript }) => filmCoverageInput(text === body ? plan : filmScript(text), window, {

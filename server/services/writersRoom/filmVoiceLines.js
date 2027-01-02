@@ -15,7 +15,7 @@ import { runFfmpegProcess } from '../../lib/ffmpeg.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { filmScript, filmSpokenLines } from '../../lib/film/filmScript.js';
 import { removeTrackTake, selectTrackTake, takeLimitReason } from '../../lib/film/soundtrack/takes.js';
-import { FILM_DIALOGUE_LINES_MAX, filmCastVoices, filmVoiceMap, filmVoiceSource, filmVoiceTakes } from '../../lib/film/filmVoiceLines.js';
+import { FILM_DIALOGUE_LINES_MAX, FILM_VOICE_RECORDED, filmCastVoices, filmVoiceMap, filmVoiceSource, filmVoiceTakes } from '../../lib/film/filmVoiceLines.js';
 import { FILM_DIALOGUE_FILE_PREFIX } from '../../lib/musicFilename.js';
 import { ffmpegMissingError } from '../../lib/ffmpeg/missing.js';
 
@@ -90,8 +90,14 @@ async function renderLines(workId, draftId, { contentHash, baseRevision, respeak
   if (full) throw refuse(full, 'FILM_VOICE_LINES_TAKES');
   const plan = filmScript(body);
   if (plan.issues.length) throw refuse(plan.issues[0], 'FILM_VOICE_LINES_SCRIPT');
-  const spoken = filmSpokenLines(plan.scenes);
-  if (!spoken.length) throw refuse('Write spoken lines under a speaker name before rendering voice lines.', 'FILM_VOICE_LINES_EMPTY');
+  const scripted = filmSpokenLines(plan.scenes);
+  if (!scripted.length) throw refuse('Write spoken lines under a speaker name before rendering voice lines.', 'FILM_VOICE_LINES_EMPTY');
+  const own = draft.soundtrack?.voices ?? {};
+  // Lines of a speaker set to "Recorded, don't speak" are left to the user's own audio.
+  const spoken = scripted.filter(line => own[line.speaker] !== FILM_VOICE_RECORDED);
+  if (!spoken.length) {
+    throw refuse("Every speaker is set to Recorded, don't speak, so there is nothing to speak.", 'FILM_VOICE_LINES_EMPTY');
+  }
   if (spoken.length > FILM_DIALOGUE_LINES_MAX) {
     throw refuse(`Voice lines render up to ${FILM_DIALOGUE_LINES_MAX} spoken lines; this draft has ${spoken.length}.`, 'FILM_VOICE_LINES_LIMIT');
   }
@@ -99,7 +105,6 @@ async function renderLines(workId, draftId, { contentHash, baseRevision, respeak
   if (long) throw refuse(`Shot ${long.shot.sceneId}: a line by ${long.speaker} is longer than 2000 characters. Split it to render it.`, 'FILM_VOICE_LINES_TEXT');
 
   // Check every speaker before rendering anything, so a missing voice binds nothing.
-  const own = draft.soundtrack?.voices ?? {};
   const speakers = [...new Set(spoken.map(line => line.speaker))];
   // A speaker without the film's own choice takes the cast member's voice.
   let characters = [];
@@ -107,7 +112,9 @@ async function renderLines(workId, draftId, { contentHash, baseRevision, respeak
     const { loadWorkCast } = await import('./workCast.js');
     ({ characters } = await loadWorkCast(workId, { studioVoices: true }));
   }
-  const resolved = filmCastVoices(speakers, own, characters);
+  const allSpeakers = [...new Set(scripted.map(line => line.speaker))];
+  const resolved = filmCastVoices(allSpeakers, own, characters);
+  // The signature takes the whole map, so it knows which speakers are recorded.
   const voices = filmVoiceMap(resolved);
   const unvoiced = speakers.filter(speaker => !voices[speaker]);
   if (unvoiced.length) {

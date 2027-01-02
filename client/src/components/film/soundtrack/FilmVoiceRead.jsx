@@ -1,5 +1,6 @@
 // Speak one line with a local voice and hand the finished file back as a take.
 import { useState } from 'react';
+import { FILM_VOICE_RECORDED } from '../../../lib/filmScript.js';
 import { readFilmLine } from '../../../services/apiFilm.js';
 import { useVoiceStudioStatus } from '../../../hooks/useVoiceStudioStatus.js';
 import { Link } from '../../../lib/router/index.js';
@@ -45,7 +46,9 @@ function directedReadiness(engine, studioStatus) {
   return { ready: true, message: '', isError: false };
 }
 
-export default function FilmVoiceRead({ direct, workId, shot, startLine, voices, busy, run, cancel }) {
+export default function FilmVoiceRead({ direct, workId, shot, startLine, voices: choices, busy, run, cancel }) {
+  // "Recorded, don't speak" is a choice for the render, not a voice to preselect here.
+  const voices = Object.fromEntries(Object.entries(choices).filter(([, voice]) => voice !== FILM_VOICE_RECORDED));
   const spoken = useSpokenLine(shot, (speaker) => setVoice((current) => voices[speaker] ?? current), startLine);
   const { text } = spoken;
   const [voice, setVoice] = useState(voices[spoken.lines[spoken.line]?.speaker] ?? '');
