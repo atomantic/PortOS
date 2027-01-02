@@ -77,9 +77,11 @@ export default function useUnsavedSettings({ draft, workId, activeDraftVersionId
   const unsaved = useRef([]);
   const sends = useRef([]);
   const sending = useRef(false);
-  // Blocking moves whose script is saved, and what each one changed once it was carried.
+  // Blocking moves whose script is saved, and what each one changed once it was carried, with the record `saves` that all moves up to
+  // the next refused save share.
   const ready = useRef([]);
   const carried = useRef(new WeakMap());
+  const saves = useRef({ refused: false });
   // The newest script known to be saved. After a reload it can be ahead of `savedBody`.
   const savedScript = useRef(savedBody);
   // Steps that wait for a save continue after a render, so they read the slots here.
@@ -146,7 +148,8 @@ export default function useUnsavedSettings({ draft, workId, activeDraftVersionId
     const moves = ready.current;
     if (!moves.length) return;
     ready.current = [];
-    const ids = stableFilmShotIds(filmScript(savedScript.current).scenes);
+    const { scenes } = filmScript(savedScript.current);
+    const ids = stableFilmShotIds(scenes);
     previz.commit((current) => {
       const moved = moves.reduce((state, { blocking, redo }, index) => {
         let move = blocking;
@@ -157,8 +160,9 @@ export default function useUnsavedSettings({ draft, workId, activeDraftVersionId
             || moves.slice(index + 1).some((later) => later.redo && later.blocking.merge?.removedId === toId));
           move = { ...blocking, splits: splits.length ? splits : undefined };
         }
-        const next = moveBlocking(state, move, redo, carried.current.get(blocking) ?? null);
-        if (next.changes) carried.current.set(blocking, next.changes);
+        const last = carried.current.get(blocking);
+        const next = moveBlocking(state, move, redo, { changes: last?.changes, exact: last?.saves.refused, scenes });
+        if (next.changes) carried.current.set(blocking, { changes: next.changes, saves: saves.current });
         return next.previz;
       }, current);
       if (moved === current) return current;
@@ -200,6 +204,11 @@ export default function useUnsavedSettings({ draft, workId, activeDraftVersionId
       }
       addMoves(ready.current, [{ settings: { blocking: changes }, redo }]);
       if (!saving && !switchingDraft && !autosaving) carry();
+    },
+    /** For a save of 3D blocking that was refused: nobody knows whether the stored blocking has the moves made before it. */
+    blockingRefused: () => {
+      saves.current.refused = true;
+      saves.current = { refused: false };
     },
     whenStored: () => whenStored(SLOTS),
     /**

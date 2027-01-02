@@ -602,6 +602,47 @@ describe('Film undo of shot settings (#28323)', () => {
       });
     });
 
+    describe('of a cut, when another tab turned someone in the shot since', () => {
+      it.each([['cut', () => moveCut(2)], ['split', splitPier]])('puts the marks back where they were before the %s', async (_name, change) => {
+        await openBlocking();
+        await change();
+        const cut = structuredClone(blocking());
+        await saveElsewhere(turnBo);
+        await undo();
+        await waitFor(() => expect(stored.body).toBe(SCRIPT));
+        await settled();
+        const expected = structuredClone(before);
+        turnBo({ previz: expected });
+        const [bo, track] = [expected, blocking()].map(({ shots }) => shots.pier.blocking.find(({ instanceId }) => instanceId === 'bo').keys);
+        expect(track[0]).toMatchObject({ at: 0, position: bo[0].position, facingDegrees: 90 });
+        // Everything that nobody touched is exactly as before, also the marks that the shorter shot had lost.
+        expect(ana(stored.previz.shots.pier)).toEqual(ana(SHOTS.pier));
+        expect(stored.previz.shots.pier.camera).toEqual(SHOTS.pier.camera);
+        expect(stored.previz.shots.cabin).toEqual(SHOTS.cabin);
+        await redo();
+        await waitFor(() => expect(ana(stored.previz.shots.pier)).toEqual(ana(cut.shots.pier)));
+        expect(stored.previz.shots.pier.blocking[1].keys[0].facingDegrees).toBe(90);
+      });
+
+      it('leaves marks alone that never moved, because the save of the moved ones was refused', async () => {
+        await openBlocking();
+        const save = saveWritersRoomPreviz.getMockImplementation();
+        // The other tab saves its blocking just before this page sends the marks for the moved cut.
+        saveWritersRoomPreviz.mockImplementationOnce(async (...args) => {
+          turnBo(stored);
+          stored.previz.revision = 'elsewhere';
+          return save(...args);
+        });
+        await moveCut(2);
+        await waitFor(() => expect(toast.error).toHaveBeenCalledOnce());
+        await settled();
+        await undo();
+        await waitFor(() => expect(stored.body).toBe(SCRIPT));
+        await settled();
+        expect(ana(stored.previz.shots.pier)).toEqual(ana(SHOTS.pier));
+      });
+    });
+
     it('forgets the blocking changes, and only those, when a save is refused because another page changed the blocking', async () => {
       await openBlocking();
       await edit({ mirror: true });

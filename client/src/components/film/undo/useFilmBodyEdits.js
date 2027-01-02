@@ -66,7 +66,7 @@ export default function useFilmBodyEdits({ draft, workId, activeDraftVersionId, 
     };
     if (settings.cuts) settings.last = redo ? made : { finishing: swapChanges(made.finishing), soundtrack: swapChanges(made.soundtrack) };
   };
-  const { track, blockingWaits, restoreBlocking: undoBlocking, revert: revertUnsavedSettings, separate, whenStored: settingsStored } = useUnsavedSettings({
+  const { track, blockingWaits, restoreBlocking: undoBlocking, blockingRefused: movesRefused, revert: revertUnsavedSettings, separate, whenStored: settingsStored } = useUnsavedSettings({
     draft, workId, activeDraftVersionId, autosaving, finishing, soundtrack, previz,
   });
 
@@ -161,7 +161,10 @@ export default function useFilmBodyEdits({ draft, workId, activeDraftVersionId, 
     drop((value) => isSettingEdit(value) && !value.settings.previz && (!ids || ids.some((id) => Object.hasOwn(value.settings.finishing ?? {}, id))));
   };
   /** For a save of 3D blocking that was refused: the stored blocking replaces the one on screen. */
-  const blockingRefused = () => drop((value) => isSettingEdit(value) && !!value.settings.previz);
+  const blockingRefused = () => {
+    drop((value) => isSettingEdit(value) && !!value.settings.previz);
+    movesRefused();
+  };
   // Every script edit up to the next refused finishing save has this one record (cutStep() in cutChanges.js).
   const shotSaves = useRef({ refused: false });
   /** For a finishing save that was refused: the stored settings replace those on screen. */
