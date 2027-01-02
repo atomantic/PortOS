@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { filmScript } from './filmScript.js';
-import { filmSrt, filmVoiceLinesStatus, filmVoiceSource, filmVoiceTakes, lengthenFilmShot } from './filmVoiceLines.js';
+import { filmCastVoices, filmVoiceMap, filmSrt, filmVoiceLinesStatus, filmVoiceSource, filmVoiceTakes, lengthenFilmShot } from './filmVoiceLines.js';
 import { writersRoomSoundtrackSchema } from '../writersRoomValidation.js';
 
 const script = (line = 'Hello there.') => `INT. HALL - DAY
@@ -50,6 +50,27 @@ describe('filmVoiceSource', () => {
     expect(filmVoiceLinesStatus({ source: current }, current)).toBe('current');
     expect(filmVoiceLinesStatus({ source: current }, source(script('Goodbye.')))).toBe('stale');
     expect(filmVoiceLinesStatus({ source: current }, null)).toBe('unknown');
+  });
+});
+
+describe('filmCastVoices (#28662)', () => {
+  const cast = (voiceId) => [{ name: 'Reyes', aliases: ['The Captain'], voiceId }];
+  const signed = (own, characters) => source(script(), filmVoiceMap(filmCastVoices(['ME', 'CAPTAIN'], own, characters)));
+
+  it('takes the cast voice by alias, until the film chooses one, and again once that is cleared', () => {
+    const of = (own) => filmCastVoices(['CAPTAIN'], own, cast('piper:beta')).CAPTAIN;
+    expect(of({})).toMatchObject({ voice: 'piper:beta', fromCast: true });
+    expect(of({ CAPTAIN: 'piper:alpha' })).toMatchObject({ voice: 'piper:alpha', fromCast: false, cast: { voice: 'piper:beta' } });
+    expect(of({ CAPTAIN: '' })).toMatchObject({ voice: 'piper:beta', fromCast: true });
+  });
+
+  it('signs the same voices alike wherever they came from, and goes stale only for speakers on the cast voice', () => {
+    const own = { ME: 'piper:alpha' };
+    const rendered = signed(own, cast('piper:beta'));
+    expect(rendered).toBe(source(script()));
+    expect(signed(own, cast('piper:gamma'))).not.toBe(rendered);
+    expect(signed(voices, cast('piper:gamma'))).toBe(rendered);
+    expect(signed(own, [{ ...cast('piper:beta')[0], studioVoice: { profileId: 'voice-a', profileRevision: 2 } }])).not.toBe(rendered);
   });
 });
 

@@ -9,7 +9,7 @@ import { listMusicLibrary } from '../../services/apiTracks';
 import { readFilmLine } from '../../services/apiFilm';
 import { useAsyncAction } from '../../hooks/useAsyncAction.js';
 import { libraryAudioName } from '../../lib/formatters';
-import { canFollowShots, resolveSoundtrackCues, soundtrackTrackKey } from '../../lib/filmScript.js';
+import { canFollowShots, filmCastVoices, resolveSoundtrackCues, soundtrackTrackKey } from '../../lib/filmScript.js';
 import DraftNumber from '../ui/DraftNumber';
 import FilePickerButton from '../ui/FilePickerButton';
 import toast from '../ui/Toast';
@@ -298,13 +298,16 @@ function Cues({ soundtrack, shots, shotId, missing, library, loadLibrary, finish
 }
 
 // Speak each saved line with its speaker's local voice, bound as the Dialogue track.
-function VoiceLines({ soundtrack, speakers, scriptDirty, voiceStale, onLengthenShot }) {
+function VoiceLines({ soundtrack, speakers, castVoices = filmCastVoices(speakers, soundtrack.voices), castStatus = 'ready', scriptDirty, voiceStale, onLengthenShot }) {
   const report = soundtrack.voiceReport;
-  const unvoiced = speakers.filter((speaker) => !soundtrack.voices[speaker]);
+  const unvoiced = speakers.filter((speaker) => !castVoices[speaker]?.voice);
+  // A cast that is loading or failed to load is not a cast without voices.
+  const castUnread = castStatus !== 'ready' && speakers.some((speaker) => !soundtrack.voices[speaker]);
   const blocked = scriptDirty ? 'Save the script to render its voice lines.'
     : !speakers.length ? 'Put a speaker in capitals above their lines to voice them.'
-      : unvoiced.length ? `Choose a voice for ${unvoiced.join(', ')}.`
-        : soundtrack.tracks.some(track => track.role === 'dialogue') ? '' : soundtrack.limitReason;
+      : castUnread ? (castStatus === 'error' ? 'Casting voices could not be read. Reload the film, or choose a voice for each speaker.' : 'Reading Casting voices…')
+        : unvoiced.length ? `Choose a voice for ${unvoiced.join(', ')}.`
+          : soundtrack.tracks.some(track => track.role === 'dialogue') ? '' : soundtrack.limitReason;
   // Only the render that is playing has lines; a recorded take in its place has none.
   const lines = soundtrack.tracks.find(track => track.role === 'dialogue')?.lines ?? [];
   return (
@@ -315,12 +318,24 @@ function VoiceLines({ soundtrack, speakers, scriptDirty, voiceStale, onLengthenS
       </p>
       {speakers.length > 0 && (
         <ul className="grid gap-1.5 sm:grid-cols-2">
-          {speakers.map((speaker) => (
-            <li key={speaker} className="min-w-0">
-              <VoicePicker value={soundtrack.voices[speaker] ?? ''} label={speaker} placeholder="Choose a local voice"
-                disabled={soundtrack.rendering} onChange={(voice) => soundtrack.setVoice(speaker, voice || '')} />
-            </li>
-          ))}
+          {speakers.map((speaker) => {
+            const { cast, fromCast } = castVoices[speaker] ?? {};
+            const studio = fromCast ? cast.studio : null;
+            return (
+              <li key={speaker} className="min-w-0">
+                {/* A Studio voice is not in the catalog list, so the empty choice names it. */}
+                <VoicePicker value={studio ? '' : soundtrack.voices[speaker] ?? cast?.voice ?? ''} label={speaker}
+                  placeholder={studio ? `Voice Studio voice of ${cast.name}${studio.voiceId ? ` (${studio.voiceId})` : ''}` : 'Choose a local voice'}
+                  disabled={soundtrack.rendering} onChange={(voice) => soundtrack.setVoice(speaker, voice || '')} />
+                {fromCast && <p className="text-[11px] text-port-text-muted">From Casting</p>}
+                {fromCast && cast.warning && <p role="status" className="text-[11px] text-port-warning">{cast.warning}</p>}
+                {!fromCast && cast && (
+                  <button type="button" className="port-studio-btn" aria-label={`Use Casting voice for ${speaker}`} disabled={soundtrack.rendering}
+                    onClick={() => soundtrack.setVoice(speaker, '')}>Use Casting voice</button>
+                )}
+              </li>
+            );
+          })}
         </ul>
       )}
       <div className="flex flex-wrap items-center gap-1.5">
@@ -358,6 +373,7 @@ function VoiceLines({ soundtrack, speakers, scriptDirty, voiceStale, onLengthenS
       {report?.overruns && (
         <div role="status" className="space-y-0.5 text-[11px] text-port-text-muted">
           <p>Bound {report.lineCount === 1 ? '1 line' : `${report.lineCount} lines`} as the Dialogue track.</p>
+          {report.warnings?.map((warning) => <p key={warning} className="text-port-warning">{warning}</p>)}
           {report.overruns.map(({ sceneId, overSec }) => (
             <p key={sceneId} className="flex flex-wrap items-center gap-1.5 text-port-warning">
               Shot {sceneId}: lines run {overSec.toFixed(1)} s over
@@ -372,7 +388,7 @@ function VoiceLines({ soundtrack, speakers, scriptDirty, voiceStale, onLengthenS
   );
 }
 
-export default function FilmSoundtrackPanel({ soundtrack, follow, missing, shots = [], shotId = null, speakers = [], scriptDirty = false, voiceStale = false, onLengthenShot, generationShotId = shotId, cueScriptDirty = scriptDirty, workId, title, draft, finishing, auditioning, auditionError, onAudition, onStopAudition, auditioningFile = null, brokenFiles = NO_BROKEN_FILES, onAuditionTake }) {
+export default function FilmSoundtrackPanel({ soundtrack, follow, missing, shots = [], shotId = null, speakers = [], castVoices, castStatus, scriptDirty = false, voiceStale = false, onLengthenShot, generationShotId = shotId, cueScriptDirty = scriptDirty, workId, title, draft, finishing, auditioning, auditionError, onAudition, onStopAudition, auditioningFile = null, brokenFiles = NO_BROKEN_FILES, onAuditionTake }) {
   const [library, setLibrary] = useState(null);
   // The cue whose chooser asked for Runway. Each request reopens the one Runway panel for that cue.
   const [runway, setRunway] = useState(null);
@@ -431,7 +447,7 @@ export default function FilmSoundtrackPanel({ soundtrack, follow, missing, shots
       </ul>
       <Cues soundtrack={soundtrack} shots={shots} shotId={shotId} missing={missing} library={library} loadLibrary={loadLibrary} finishing={finishing} sources={sources} following={following} />
       {workId && draft && finishing && <FilmAudioCueGeneration key={runway?.id ?? 0} request={runway} auditioningFile={auditioningFile} onAuditionTake={onAuditionTake} workId={workId} draft={draft} shots={shots} shotId={generationShotId} soundtrack={soundtrack} finishing={finishing} scriptDirty={cueScriptDirty} auditioning={auditioning} auditionError={auditionError} onAudition={onAudition} onStopAudition={onStopAudition} />}
-      <VoiceLines soundtrack={soundtrack} speakers={speakers} scriptDirty={scriptDirty} voiceStale={voiceStale} onLengthenShot={onLengthenShot} />
+      <VoiceLines soundtrack={soundtrack} speakers={speakers} castVoices={castVoices} castStatus={castStatus} scriptDirty={scriptDirty} voiceStale={voiceStale} onLengthenShot={onLengthenShot} />
     </div>
   );
 }

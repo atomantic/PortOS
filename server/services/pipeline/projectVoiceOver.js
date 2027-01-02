@@ -15,6 +15,8 @@ import { synthesize } from '../voice/tts.js';
 
 const failures = createBoundedStateMap();
 const renders = createSingleFlight();
+// An approved Voice Studio voice: `studio:<revision>.<profileId>`, so an edited profile names new files.
+const STUDIO_VOICE = /^studio:\d+\.(.+)$/;
 // A take above 0 is a read the user asked for again. Take 0 keeps the name of files made before takes.
 const filenameFor = (line, take) => 'dialogue-' + createHash('sha256').update(JSON.stringify(take ? [line.voice, line.text, take] : [line.voice, line.text])).digest('hex') + '.wav';
 
@@ -49,15 +51,20 @@ export async function renderProjectVoices(lines, { regenerateId, inspect = false
     }
     if (!durationMs && !inspect) {
       try {
-        catalog ??= await listAllVoices();
-        const { engine, voice } = parseVoiceId(line.voice);
-        if (!engine || !catalog.some(entry => entry.id === line.voice && entry.downloaded !== false)) {
-          throw new Error(engine === 'kokoro' ? 'Kokoro is retired. Select another voice in Settings → Voice.'
-            : 'Voice unavailable. Install the voice and its engine in Settings → Voice, then regenerate.');
+        const profileId = STUDIO_VOICE.exec(line.voice)?.[1];
+        let options = { profileId, route: 'studio' };
+        if (!profileId) {
+          catalog ??= await listAllVoices();
+          const { engine, voice } = parseVoiceId(line.voice);
+          if (!engine || !catalog.some(entry => entry.id === line.voice && entry.downloaded !== false)) {
+            throw new Error(engine === 'kokoro' ? 'Kokoro is retired. Select another voice in Settings → Voice.'
+              : 'Voice unavailable. Install the voice and its engine in Settings → Voice, then regenerate.');
+          }
+          // The configured speed is the voice assistant's; film speech is always 1x. An approved profile keeps its own.
+          options = { engine, voice, rate: 1 };
         }
         durationMs = await renders.run(filename, async () => {
-          // The configured speed is the voice assistant's; film speech is always 1x.
-          const { wav } = await synthesize(line.text, { engine, voice, rate: 1 });
+          const { wav } = await synthesize(line.text, options);
           const length = wavDurationMs(wav);
           if (!length) throw new Error('The voice returned an unreadable WAV.');
           await atomicWrite(path, wav);

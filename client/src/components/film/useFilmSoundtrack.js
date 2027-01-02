@@ -243,13 +243,13 @@ export default function useFilmSoundtrack({ work, plan, onChange, ownSave, onCon
       if (outcome.err.code === 'FILM_VOICE_LINES_STALE' || outcome.err.code === 'SOUNDTRACK_CONFLICT') onConflict?.();
       return;
     }
-    const { soundtrack, lineCount, overruns } = outcome.result;
+    const { soundtrack, lineCount, overruns, warnings } = outcome.result;
     setLibraryEpoch((epoch) => epoch + 1);
     onChange((current) => ({
       ...current,
       drafts: current.drafts.map((item) => (item.id === draftId ? { ...item, soundtrack } : item)),
     }));
-    setVoiceReport({ lineCount, overruns });
+    setVoiceReport({ lineCount, overruns, warnings });
   });
 
   // An overrun is settled once its shot is lengthened; drop it from the report.

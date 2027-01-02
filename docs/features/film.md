@@ -824,6 +824,15 @@ stays intact. If a shot still uses a file on the floor, the panel flags it.
 Ratings belong to this film across its versions. A shot’s own take review
 and other films using the same file keep their separate decisions.
 
+## Casting voices
+
+In **Soundtrack → Voice lines**, a speaker whose name or alias matches a cast
+member takes that character's voice, shown with **From Casting** under it. An
+approved Voice Studio voice is used when the cast member belongs to a universe.
+If it cannot speak here, the character's catalog voice is used and the page says
+so. A voice chosen in the film always wins; **Use Casting voice** clears it.
+Changing the cast voice marks the voice lines of speakers who use it out of date.
+
 ## Speak a line again
 
 Film and Pipeline speech does not follow the voice assistant's **Speech rate**.
