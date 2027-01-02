@@ -32,27 +32,46 @@ export function sizeCanvas(canvas, { width, height }) {
 }
 
 /**
+ * The cuts whose pictures are worth loading with the playhead at `time`: the one behind it, the next one and the two
+ * after that. `time` has to change at least once a shot.
+ */
+export function useCutsNear(cuts, time, fps) {
+  const frame = Math.floor(time * fps + 1e-6);
+  const next = cuts.filter(({ cutFrame }) => cutFrame <= frame).length;
+  return useMemo(() => cuts.slice(Math.max(0, next - 1), next + 3), [cuts, next]);
+}
+
+/**
  * `cuts` are `{ cutFrame, fromSceneId }` in order. Call `hold(frame, size)` on every painted frame: near a cut it
  * copies what the figure shows. `heldPicture(cut, size)` is that copy as a canvas, or null while nothing has loaded.
- * `stills` are the outgoing pictures it falls back to, loaded ahead.
+ * `stills` are the outgoing pictures it falls back to, loaded ahead for the cuts near `time`.
  */
-export default function useHeldPicture({ scenes, cuts, posters, figureRef }) {
+export default function useHeldPicture({ scenes, cuts, posters, figureRef, time, fps }) {
   const heldRef = useRef({ key: null, canvas: null });
+  const imagesRef = useRef(new Map());
+  const near = useCutsNear(cuts, time, fps);
   const stills = useMemo(() => {
     const byId = new Map((scenes || []).map((scene) => [scene.sceneId, scene]));
+    const images = new Map();
     const map = new Map();
-    for (const cut of cuts) {
+    for (const cut of near) {
       const scene = byId.get(cut.fromSceneId);
       const src = posters?.get?.(cut.fromSceneId) || (scene?.referenceImageId ? `/data/images/${scene.referenceImageId}` : null);
       if (!src || typeof Image === 'undefined') continue;
-      const img = new Image();
-      img.src = src;
+      // An edit gives new scenes and posters, mostly of the same pictures. One that failed to load is asked for again.
+      let img = images.get(src) ?? imagesRef.current.get(src);
+      if (!img || (img.complete && !img.naturalWidth)) {
+        img = new Image();
+        img.src = src;
+      }
+      images.set(src, img);
       const mirror = scene?.mirror === true;
       const style = pictureCropStyle(scene?.crop, mirror) ?? { objectFit: 'contain' };
       map.set(cut.fromSceneId, { img, mirror, style });
     }
+    imagesRef.current = images;
     return map;
-  }, [scenes, cuts, posters]);
+  }, [scenes, near, posters]);
 
   const keyOf = useCallback((cut, { width, height }) => {
     const still = stills.get(cut.fromSceneId);

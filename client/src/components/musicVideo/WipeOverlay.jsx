@@ -23,7 +23,7 @@ export default function WipeOverlay({
   const canvasRef = useRef(null);
   const incomingRef = useRef({ canvas: null, cut: null });
   const cuts = useMemo(() => sceneWipeCuts(scenes, fps, { endSec, planned, cameras }), [scenes, fps, endSec, planned, cameras]);
-  const { stills, hold, heldPicture } = useHeldPicture({ scenes, cuts, posters, figureRef });
+  const { stills, hold, heldPicture } = useHeldPicture({ scenes, cuts, posters, figureRef, time, fps });
 
   const paintWipeFrame = useCallback((t) => {
     const canvas = canvasRef.current;

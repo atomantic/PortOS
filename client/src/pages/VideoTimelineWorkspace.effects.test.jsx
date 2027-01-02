@@ -61,6 +61,7 @@ beforeEach(() => {
 afterEach(() => {
   delete HTMLVideoElement.prototype.videoWidth;
   delete HTMLVideoElement.prototype.videoHeight;
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
@@ -175,6 +176,33 @@ it('draws the effects of a cut on the frames the export puts them', () => {
     'animatic-wipe': frames(parity.wipes, ({ cutFrame, frames: length }) => [cutFrame, cutFrame + length]),
     'animatic-glitch': frames(parity.glitches, (glitch) => glitch.frames),
   });
+});
+
+// Each picture can be an ffmpeg run on the server.
+it('asks only for the pictures of the cuts near the playhead, and not again after an edit', () => {
+  const asked = [];
+  const PageImage = window.Image;
+  vi.stubGlobal('Image', function CountedImage() {
+    const image = new PageImage();
+    asked.push(image);
+    return image;
+  });
+  const effect = [{ cutEffect: { style: 'dissolve', enabled: true, overlapSec: 1 } }, { wipeOut: { style: 'iris', lengthSec: 0.5 } }];
+  const segments = Array.from({ length: 60 }, (_, i) => clip(`c${i}`, effect[i % 2]));
+  const names = () => asked.splice(0).map((image) => /([^/]+)\.webp$/.exec(image.src)[1]).sort();
+  const { rerender } = render(<VideoTimelineWorkspace {...fixture(segments)} />);
+  // The last pictures of the clips before the next three dissolves and the next three wipes, and the first ones after those dissolves.
+  expect(names()).toEqual(['c0.at-39', 'c1.at-20', 'c1.at-39', 'c2.at-39', 'c3.at-20', 'c3.at-39', 'c4.at-39', 'c5.at-20', 'c5.at-39']);
+
+  // The cut behind the playhead too. A wipe ends clip 29, and a dissolve clip 30.
+  seekTo(61);
+  expect(names()).toEqual(['c28.at-39', 'c29.at-20', 'c29.at-39', 'c30.at-39', 'c31.at-20', 'c31.at-39', 'c32.at-39', 'c33.at-20', 'c33.at-39', 'c34.at-39', 'c35.at-20', 'c35.at-39']);
+
+  rerender(<VideoTimelineWorkspace {...fixture(segments.map((segment) => ({ ...segment, volume: 0.5 })))} />);
+  expect(names()).toEqual([]);
+  // The next clip's cuts add one wipe or one dissolve.
+  seekTo(63);
+  expect(names()).toEqual(['c36.at-39', 'c37.at-20']);
 });
 
 it('dissolves from a clip into a still, with both pictures when the playhead jumps there', () => {
