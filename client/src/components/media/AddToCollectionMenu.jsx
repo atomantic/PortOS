@@ -1,7 +1,8 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { FolderPlus, Check } from '../icons';
 import toast from '../ui/Toast';
 import CollectionPickerShell from './CollectionPickerShell';
+import { PickerMenuTrigger, usePickerMenu } from './PickerMenuTrigger';
 import CollectionRowLabel from './CollectionRowLabel';
 import { addMediaCollectionItem, listMediaCollectionSummaries, removeMediaCollectionItem } from '../../services/apiImageVideo.js';
 
@@ -17,34 +18,12 @@ import { addMediaCollectionItem, listMediaCollectionSummaries, removeMediaCollec
 // A collection that holds the item is listed first, so the tick is in view when the menu opens.
 const listFirst = (collection) => collection.hasMember === true;
 
-// Only the trigger button varies by size — popover styling is fixed.
-const SIZES = {
-  sm: { button: 'shrink-0 min-h-[44px] min-w-[44px] px-1.5 py-1 text-[10px]', icon: 'w-3 h-3' },
-  md: { button: 'shrink-0 min-h-[44px] min-w-[44px] px-2 py-1.5 text-xs', icon: 'w-3.5 h-3.5' },
-  // MediaCard's file row sizes the trigger to its grid cell. A 44px min-width
-  // here is what pushed Delete onto its own line on a five-up render card.
-  fill: { button: 'h-full w-full min-w-0 min-h-[44px] px-0 py-1 text-[10px]', icon: 'w-3.5 h-3.5' },
-};
-
-export default function AddToCollectionMenu({ item, size = 'sm', open: openProp, onOpenChange, anchorRef: externalAnchorRef, hideTrigger = false }) {
-  const [innerOpen, setInnerOpen] = useState(false);
-  const open = openProp ?? innerOpen;
-  const setOpen = useCallback((next) => {
-    const value = typeof next === 'function' ? next(open) : next;
-    if (onOpenChange) onOpenChange(value);
-    else setInnerOpen(value);
-  }, [onOpenChange, open]);
+export default function AddToCollectionMenu({ item, size = 'sm', open, onOpenChange, anchorRef, hideTrigger = false }) {
+  const menu = usePickerMenu({ open, onOpenChange, anchorRef });
   const [busyId, setBusyId] = useState(null);
-  const triggerRef = useRef(null);
-  const pickerAnchorRef = externalAnchorRef || triggerRef;
 
   const itemKey = item.key;
   const itemRef = item.kind === 'video' ? item.id : item.filename;
-
-  const handleToggleOpen = (e) => {
-    e.stopPropagation();
-    setOpen((prev) => !prev);
-  };
 
   // Summaries with a server-computed `hasMember` for this item: the menu never needs the item lists.
   const loadItems = useCallback((options) => listMediaCollectionSummaries({ member: itemKey }, options), [itemKey]);
@@ -109,26 +88,13 @@ export default function AddToCollectionMenu({ item, size = 'sm', open: openProp,
     }
   }, [item.kind, itemRef]);
 
-  const sizeCls = SIZES[size] || SIZES.sm;
-
   return (
     <>
-      {!hideTrigger && (
-        <button
-          ref={triggerRef}
-          type="button"
-          onClick={handleToggleOpen}
-          className={`port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 ${sizeCls.button} bg-port-border hover:bg-port-border/70 text-white rounded flex items-center justify-center`}
-          title="Add to collection" aria-label="Add to collection"
-          aria-expanded={open}
-        >
-          <FolderPlus className={sizeCls.icon} />
-        </button>
-      )}
+      {!hideTrigger && <PickerMenuTrigger menu={menu} size={size} label="Add to collection" icon={FolderPlus} />}
       <CollectionPickerShell
-        anchorRef={pickerAnchorRef}
-        open={open}
-        onClose={() => setOpen(false)}
+        anchorRef={menu.anchorRef}
+        open={menu.open}
+        onClose={() => menu.setOpen(false)}
         title="Collections"
         width={240}
         minWidth={180}
