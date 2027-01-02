@@ -30,6 +30,7 @@ The [Film page](../../pages/Film.jsx) hosts the script-driven Film suite.
 | `soundtrack/FilmAudioSources.jsx`, `soundtrack/filmAudioSources.js`, `soundtrack/FilmTakes.jsx` | Source chooser for a cue, its role filter, and the takes a track keeps. |
 | `soundtrack/FilmFollowShots.jsx`, `soundtrack/useFollowShots.js` | The Follow shots switch, its shots without sound, and the built file rehearsal plays. |
 | `soundtrack/FilmVoiceRead.jsx`, `soundtrack/FilmCodeSource.jsx`, `soundtrack/FilmAudioCueGeneration.jsx` | Local voice reads, the code studio drawer and Runway Creative audio. |
+| `soundtrack/VoiceLineList.jsx` | The script's spoken lines under Voice lines: when each starts, and Speak again. |
 | `soundtrack/FilmElevenLabsRead.jsx`, `soundtrack/SpokenLine.jsx`, `soundtrack/FilmMusicModel.jsx`, `soundtrack/FilmSunoSource.jsx` | Other hosted and local sources: ElevenLabs reads, the shared line editor, music models and Suno. |
 | `study/FilmSceneStudy.jsx`, `study/StudyFrames.jsx`, `study/studyFrames.js` | Scene Study from Shots or Development. Preview a single Grok or Runway render, inspect a gallery clip, and keep timecoded references without replacing takes. |
 | `FilmDevelopmentPanel.jsx`, `development/FilmArtifactBrowser.jsx`, `useFilmDevelopment.js`, `filmDevelopmentAdapter.js` | Search and manage Film artifacts, removed entries and version history. |
