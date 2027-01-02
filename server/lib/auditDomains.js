@@ -31,8 +31,8 @@ export function scoreForWorstSeverity(severity) {
 }
 
 /**
- * Audit key suffix of a lane's one checklist of polish (`<!-- portos-audit:<category>:polish -->`).
- * That issue can stay open without holding a score down.
+ * Audit key suffix of an issue that holds only polish (`<!-- portos-audit:<category>:polish -->`).
+ * Such an issue can stay open without holding a score down.
  */
 export const POLISH_AUDIT_KEY = 'polish';
 

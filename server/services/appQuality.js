@@ -16,7 +16,7 @@ import { tryReadFile } from '../lib/jsonIo.js';
 import { CONSOLIDATED_AUDIT_DOMAINS } from '../lib/auditDomains.js';
 import { isFileIssuesMode, normalizeAuditTaskType } from '../lib/auditCatalog.js';
 import { PR_COMPLETIONS, resolvePrCompletion } from '../lib/prDisposition.js';
-import { AUDIT_FRESHNESS_MS, evaluateAuditQualityReport, followTrackedFindings, leftFindings, parseAuditSlice, qualityScore, qualityWorstSeverity, summarizeAppQuality, buildAppQualityHistory, dailyQualityRecords } from '../lib/auditQuality.js';
+import { AUDIT_FRESHNESS_MS, evaluateAuditQualityReport, followTrackedFindings, parseAuditSlice, qualityScore, qualityWorstSeverity, summarizeAppQuality, buildAppQualityHistory, dailyQualityRecords } from '../lib/auditQuality.js';
 import { createScanFollower } from '../lib/laneHealth.js';
 import { collectAppQuality, collectAppsQualityBatch, qualityRecord, readQualityRecords, readReleaseQuality } from './appQualityFederation.js';
 import { toPgJson } from '../lib/pgJson.js';
@@ -92,12 +92,14 @@ export async function readRecentAuditSlices(appId, taskType, deps = {}) {
   });
 }
 
-/** Raise the scores whose findings the tracker has closed since their scan; skips the tracker when no score can rise. */
+/** Follow the tracker for the scans that left findings, and say as `tracker` how old that read is; none left, no read. */
 async function followTracker(app, quality, readLaneIssues) {
-  const scans = quality.categories.filter(leftFindings).map(category => Date.parse(category.window.assessedAt));
+  const scans = quality.categories.flatMap(category => (category.window.left || []).map(scan => Date.parse(scan.assessedAt)));
   if (!scans.length) return quality;
-  const read = await readLaneIssues(app, { after: Math.max(...scans) }).catch(() => ({ ok: false }));
-  return followTrackedFindings(quality, read.ok ? createScanFollower(read) : () => ({ status: 'unknown' }));
+  const read = await readLaneIssues(app, { after: Math.max(...scans) })
+    .catch(() => ({ ok: false, failedAt: new Date().toISOString() }));
+  return { ...followTrackedFindings(quality, read.ok ? createScanFollower(read) : () => ({ status: 'unknown' })),
+    tracker: { readAt: read.ok ? read.fetchedAt : null, failedAt: read.failedAt ?? null, refreshing: read.refreshing === true } };
 }
 
 /**

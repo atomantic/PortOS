@@ -204,9 +204,9 @@ This contract overrides narrower slice-selection or ranking advice in the missio
    Reachability check, before ranking: apply the section below to every candidate.
 ${category === 'security' ? `   Security assessment: require evidence of attacker control, a reachable sink and unauthorized impact, including configuration and existing controls. Distinguish accidental owner-input reliability harm, conditional exposure, unconfirmed candidates and justified dispositions. Calibrate severity by exploitability under the threat model: host-local or conditional defense-in-depth gaps without a direct exploit path are severity 3–5, not 7–8. Do not count rejected or unconfirmed candidates as verified security defects. Preserve defenses against compromised dependencies, external content and browser-origin access to local services; trace and reuse existing screening only where the actual path invokes it. For PortOS, follow docs/SECURITY_RISK_ASSESSMENT.md, search prior dispositions and record conditions for reevaluation.` : ''}${category === 'privacy' ? `   Privacy calibration: distinguish remote, external-API or operational-log personal-data exfiltration (severity 7–9) from single-user host-local file-mode or temp-file umask tightening (severity 3–5).` : ''}${category === 'test-quality-coverage' ? `   Testing strategy check: look for a repository testing strategy doc first (for example docs/TESTING_STRATEGY.md, TESTING_STRATEGY.md, or a testing strategy section in CONTRIBUTING.md or AGENTS.md). When present, treat its explicit scope, PR versus scheduled/release CI tiering, fix-forward boundaries, and demoted or retired test patterns as binding: do not penalize the slice, file issues for, or re-add tests, guards, or PR gates the strategy intentionally removed or moved off PRs unless a verified severe security or data-loss regression shows the decision no longer holds.\n   Coverage verification: before marking a split helper or route untested, inspect parent routers, facade service suites and shared assertion harnesses to confirm whether the behavior is already covered at a higher public boundary.\n   Severity calibration: a missing test is a risk, not a fault the user meets. When the code is right today, rate the gap 1–3. Rate it 4–6 when it hides a defect that exists now, when regressions there have already reached users or the default branch, when a whole workflow has no test at any public boundary, or when a test passes on a broken contract. Rate it 7 or higher only when the untested rule alone prevents permanent data loss, a leak of private data or unauthorized access. A rule that can be removed without a failing test is a candidate, not a finding: file it only when a likely change would break the rule and the user would notice.` : ''}${category === 'infrastructure-environment' ? `   Testing strategy check: when a repository has a testing strategy doc (for example docs/TESTING_STRATEGY.md or TESTING_STRATEGY.md), honor its explicit PR versus scheduled/release CI placement and do not recommend moving demoted suites back onto PR gates.` : ''}
 4. Keep investigation bounded after this scan. Report scanned roots, tools/commands, candidate ranking, exclusions, reviewed paths, unreviewed inventory and stopping reason. If tools or budget prevent broad discovery, report partial coverage, never claim a global worst or a clean repository.
-5. Assess the PRE-FIX state of the SLICE you deep-reviewed: report its verified defects and do not choose a score. PortOS reads the score from the worst severity in step 6 and nothing else (severity → score: ${QUALITY_SCORE_BANDS.map(({ severity, score }) => `${severity} → ${score}`).join(', ')}). ${QUALITY_CLEAN_SCORE} means that no counted finding is open, so speculative hardening, defensive layers, micro-optimizations and extra abstractions earn nothing. Verified over-engineering (speculative abstractions, unnecessary validation/archive/ledger/retry layers, or bloated CI/gates without demonstrated harm) is a material defect of severity 4–6. On a re-check, steps 5 and 6 count only what step 3 names. Copy the score for your worstSeverity into sliceScore so that older PortOS installs can read the report, or use sliceScore:null for an unavailable or inapplicable assessment.
+5. Assess the PRE-FIX state of the SLICE you deep-reviewed: report its verified defects and do not choose a score. PortOS reads the score from the worst severity in step 6 and nothing else (severity → score: ${QUALITY_SCORE_BANDS.map(({ severity, score }) => `${severity} → ${score}`).join(', ')}). ${QUALITY_CLEAN_SCORE} means that no counted finding is open, so speculative hardening, defensive layers, micro-optimizations and extra abstractions earn nothing. Verified over-engineering (speculative abstractions, unnecessary validation/archive/ledger/retry layers, or bloated CI/gates without demonstrated harm) is a material defect of severity 4–6. On a re-check, steps 5 and 6 count only what step 3 names. Put the score for your worstSeverity in sliceScore, or sliceScore:null for an unavailable or inapplicable assessment. PortOS corrects a number that does not match the table.
    Name the slice by the canonical repo-relative top-level paths or area you actually read, with the primary feature path first. Never extrapolate a repository-wide result from a signal scan. Explain worstSeverity with concrete evidence from the reviewed paths. In audit-and-fix mode, when your run lands and verifies fixes for defects in this slice (passing tests and merged/delivered PR), also include "postFixWorstSeverity", the worst severity still open after them (0 when you fixed every finding), and "postFixSliceScore", the score for that severity. PortOS keeps them only on verified fix deliveries and ignores them in file-issues or leave-open PR runs.
-6. Rate the worst finding's severity on 1–10: 1–3 minor localized impact, 4–6 material recurring cost, 7–8 major workflow/reliability impact, 9–10 critical data/security/availability failure. Rate what the user of this app will really meet, by the likelihood from the reachability check: a fault that needs a rare or unusual situation is 1–3. That does not lower permanent data loss, a leak of private data or unauthorized access to the host, once a likely way to reach it is shown. Use 0 only when no material finding was verified. List this severity for every finding in the narrative. Severity 1 to 3 is polish: put such findings in one checklist issue at most, never in one issue each, and do not count them. Put <!-- portos-audit:${category}:${POLISH_AUDIT_KEY} --> in the body of that checklist issue and of no other, so that it can stay open without lowering the score.
+6. Rate the worst finding's severity on 1–10: 1–3 minor localized impact, 4–6 material recurring cost, 7–8 major workflow/reliability impact, 9–10 critical data/security/availability failure. Rate what the user of this app will really meet, by the likelihood from the reachability check: a fault that needs a rare or unusual situation is 1–3. That does not lower permanent data loss, a leak of private data or unauthorized access to the host, once a likely way to reach it is shown. Use 0 only when no material finding was verified. List this severity for every finding in the narrative. Severity 1 to 3 is polish and is not counted: put such findings in one checklist issue at most, but give a bug, security or data-safety finding its own issue. Put <!-- portos-audit:${category}:${POLISH_AUDIT_KEY} --> in the body of each issue that holds only findings of severity 1 to 3, and of no other, so that it can stay open without lowering the score.
 7. Include exactly one single-line QUALITY_AUDIT_JSON: {...} in your completion sentinel summary AND final response, with no secrets or personal data. Replace the example values with observed evidence. The category is fixed to this task; do not rate other categories. Beside it, include exactly one line AUDIT_SLICE: <comma-separated top-level paths or areas deep-reviewed> naming the same slice; PortOS records it so later runs of this lane can re-verify remediated slices or rotate to uncovered areas. Keep ordinary completion/PR instructions and summaries too. The report's inner JSON "summary" field must contain plain assessment prose only, with no QUALITY_AUDIT_JSON: or AUDIT_SLICE: lines.
 QUALITY_AUDIT_JSON: {"version":2,"category":"${category}","slice":"top-level paths or area deep-reviewed","sliceScore":null,"worstSeverity":0,"coverage":"unavailable","confidence":"low","summary":"Explain the slice assessment and strongest evidence","scannedFiles":0,"totalFiles":0}
 Allowed coverage: broad, partial, unavailable, not-applicable. Allowed confidence: low, medium, high. coverage describes the Step 1 signal scan. totalFiles is this audit domain's eligible first-party inventory after exclusions (for example, UI files for accessibility, API files for api-contract, infrastructure/CI/dev-environment files for infrastructure-environment, or non-test source files for security and privacy). Do not use a raw repo-wide listing as the denominator unless every file in it is eligible. scannedFiles counts distinct eligible files actually covered by the Step 1 signal scan, never the Step 3 deep-read file count. Broad requires scanning at least ${broadCoverageMinPercent}% of a nonempty inventory (deep review remains bounded). Partial assessments are excluded from the overall score. For partial coverage, use sliceScore:null when the inspected evidence cannot support a slice score; explain why rather than inventing one. A numeric partial score is provisional. If unavailable or not-applicable, sliceScore must be null and explain why. Even a zero-finding audit returns this assessment.
@@ -316,6 +316,18 @@ export function numericQualityReport(report) {
   return { version: 1, category, score: qualityRunScore(report), worstSeverity, coverage, confidence, scannedFiles: projectedScannedFiles, totalFiles };
 }
 
+/**
+ * Replace the agent's numbers with the table's, so the stored row, the wire and `.quality.json` carry the
+ * score the page shows. A `null` stays: the run is unscored.
+ */
+function withTableScores(report) {
+  const score = scoreForWorstSeverity(report.worstSeverity);
+  if (report.version === 1) return report.score === null ? report : { ...report, score };
+  if (report.sliceScore === null) return report;
+  const postFix = report.postFixWorstSeverity ?? (report.postFixSliceScore == null ? null : report.worstSeverity);
+  return { ...report, sliceScore: score, ...(postFix !== null && { postFixSliceScore: scoreForWorstSeverity(postFix) }) };
+}
+
 function sanitizeReportSummary(value) {
   return value.split(/\r?\n/)
     .filter(line => !/^\s*(?:AUDIT_SLICE|QUALITY_AUDIT_JSON):/.test(line))
@@ -352,6 +364,10 @@ export function evaluateAuditQualityReport(summary, category, auditQuality = nul
   if (!raw || typeof raw !== 'object') return { reason: 'invalid-json' };
   if (typeof raw.summary === 'string') raw.summary = sanitizeReportSummary(raw.summary);
   if (raw.version === 2 && typeof raw.slice === 'string') raw.slice = clampAuditSlice(raw.slice);
+  // The severity decides the score, so a report that left the number out is still complete.
+  if (raw.version === 2 && raw.sliceScore === undefined) {
+    raw.sliceScore = ['broad', 'partial'].includes(raw.coverage) ? scoreForWorstSeverity(raw.worstSeverity) : null;
+  }
   // Keep scored evidence below the broad coverage minimum as a partial assessment.
   const claim = raw.coverage === 'broad' && qualityRunScore(raw) !== null
     && Number.isFinite(raw.scannedFiles) && Number.isFinite(raw.totalFiles)
@@ -363,7 +379,7 @@ export function evaluateAuditQualityReport(summary, category, auditQuality = nul
     return { reason: `schema:${issue.path.join('.') || 'root'}:${issue.code}` };
   }
   if (parsed.data.category !== normalizeAuditTaskType(category)) return { reason: 'category-mismatch' };
-  return { report: parsed.data };
+  return { report: withTableScores(parsed.data) };
 }
 
 export function parseAuditQualityReport(summary, category) {
@@ -555,19 +571,26 @@ function selectCategoryWindow(id, runs, now) {
 
 const meanScore = rated => (rated.length ? Math.round(rated.reduce((sum, c) => sum + c.score, 0) / rated.length) : null);
 
-/** Whether a category's newest qualifying run left a counted finding, which the tracker may since have closed. */
-export const leftFindings = category => category.window.runs > 0 && category.score < QUALITY_CLEAN_SCORE;
-
 /**
- * Let each category score follow the tracker after its newest qualifying run: back to 100 once the
- * findings that run left are closed, with no new scan. `follow(id, scannedMs)` is `createScanFollower`'s
- * reader; any state but `fixed` keeps the run's score. Adds the state as `findings`.
+ * Let each category score follow the tracker. It returns to 100 once the findings of its newest qualifying
+ * run are closed, with no new scan. An earlier scan whose findings are still open keeps its lower score,
+ * because a scan of another slice fixes nothing. `follow(id, scannedMs)` is `createScanFollower`'s reader.
+ * Adds the state as `findings`, with the scan that sets the score as `scannedAt` while one is open.
  */
 export function followTrackedFindings(quality, follow) {
   const categories = quality.categories.map(category => {
-    if (!leftFindings(category)) return category;
-    const findings = follow(category.id, Date.parse(category.window.assessedAt));
-    return { ...category, findings, ...(findings.status === 'fixed' ? { score: QUALITY_CLEAN_SCORE } : {}) };
+    const { window } = category;
+    if (!window.left?.length) return category;
+    const scans = window.left.map(scan => ({ ...scan, state: follow(category.id, Date.parse(scan.assessedAt)) }));
+    const open = scans.filter(scan => scan.state.status === 'open').sort((a, b) => a.score - b.score);
+    if (open.length) {
+      return { ...category, score: Math.min(window.score, open[0].score),
+        findings: { status: 'open', open: Math.max(...open.map(scan => scan.state.open)), scannedAt: open[0].assessedAt } };
+    }
+    // A clean newest run has nothing of its own to follow, but an unread tracker may still hold an earlier scan's findings.
+    const own = window.score < QUALITY_CLEAN_SCORE ? follow(category.id, Date.parse(window.assessedAt))
+      : scans.find(scan => scan.state.status === 'unknown')?.state;
+    return { ...category, ...(own && { findings: own }), ...(own?.status === 'fixed' && { score: QUALITY_CLEAN_SCORE }) };
   });
   return { ...quality, score: meanScore(categories.filter(c => c.window.runs > 0)), categories };
 }
@@ -579,7 +602,8 @@ export function followTrackedFindings(quality, follow) {
  * broad coverage, medium/high confidence, scored), isolating consolidated domains
  * from pre-consolidation legacy member runs older than the earliest fresh
  * qualifying domain-native run; `window` reports whether a qualifying run fed it
- * (`runs: 0 | 1`) along with that run's date, score, coverage, confidence, and worst severity. A newer partial or low-confidence
+ * (`runs: 0 | 1`) along with that run's date, score, coverage, confidence, and worst severity, and lists in `left`
+ * every qualifying scan that left a counted finding, for `followTrackedFindings`. A newer partial or low-confidence
  * run does not erase a fresh qualifying score. With no qualifying run the row falls
  * back to the newest run's own score, shown beside its stale/partial/low-confidence
  * evidence, and does not contribute. Everything else about the row (coverage,
@@ -656,7 +680,9 @@ export function summarizeAppQuality(records = [], now = Date.now(), { inapplicab
         runs: window.length,
         worstSeverity: qualifyingReport ? qualityWorstSeverity(qualifyingReport) : null,
         ...(qualifyingReport ? { score: scanScore, assessedAt: window[0].record.assessedAt,
-          coverage: qualifyingReport.coverage, confidence: qualifyingReport.confidence } : {}),
+          coverage: qualifyingReport.coverage, confidence: qualifyingReport.confidence,
+          left: runs.filter(run => qualifiesForWindow(run, now) && qualityScore(run.report) < QUALITY_CLEAN_SCORE)
+            .map(run => ({ assessedAt: run.record.assessedAt, score: qualityScore(run.report) })) } : {}),
       },
       assessedAt: assessedAt || null, agentId: record?.agentId || null, sourcePeerId: record?.sourcePeerId || null, sourcePeerName: record?.sourcePeerName || null, stale, contributes, applicable, inapplicableReason,
       ...(Object.hasOwn(CONSOLIDATED_AUDIT_DOMAINS, id) ? { members: domainMemberSeries(id, runs, now) } : {}) };
