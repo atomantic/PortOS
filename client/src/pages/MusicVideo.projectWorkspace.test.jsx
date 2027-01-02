@@ -82,6 +82,8 @@ describe('MusicVideo bounded summary index and project isolation (#10169)', () =
     listMusicVideoProjects.mockRejectedValueOnce(new Error('List network failure'));
     renderMV('/music-video/mv-1/board');
     await screen.findByRole('heading', { level: 2, name: PROJECT_WITH_CLIP.name });
+    // The theme's scan lines stay off a page whose pictures are judged.
+    expect(document.querySelector('[data-port-media-review]')).toBeInTheDocument();
     expect(alertBox.query()).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 2, name: PROJECT_WITH_CLIP.name })).toBeInTheDocument();
   });
