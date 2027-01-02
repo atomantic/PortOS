@@ -607,12 +607,11 @@ describe('text note render lifecycle (#10531)', () => {
   it('turns the claimed note into an image in place, keeping its words as the caption', () => {
     const claimed = claimItemRender(board(), 'n1').board;
     const queued = settleItemRender(claimed, 'n1', { jobId: 'job-1', status: 'queued' }).board;
-    const prompt = `Mood board reference image: ${note.text}`;
-    const { board: done, item, changed } = applyRenderedItem(queued, 'n1', { jobId: 'job-1', filename: 'job-1.png', prompt });
+    const { board: done, item, changed } = applyRenderedItem(queued, 'n1', { jobId: 'job-1', filename: 'job-1.png' });
     expect(changed).toBe(true);
     expect(done.items.map((it) => it.id)).toEqual(['i0', 'n1', 'n2']);
     expect(item).toMatchObject({
-      id: 'n1', type: 'image', mediaKey: 'image:job-1.png', text: null, prompt,
+      id: 'n1', type: 'image', mediaKey: 'image:job-1.png', text: null, prompt: null,
       caption: note.text, source: note.source, createdAt: note.createdAt,
     });
     expect(item.render).toBeUndefined();
