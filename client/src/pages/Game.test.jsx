@@ -16,11 +16,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const api = vi.hoisted(() => ({
   integrityByGame: {},
   integrityCalls: [],
-}));
-
-vi.mock('../services/apiGames.js', () => ({
-  listGames: vi.fn(async () => [
-    {
+  gamesById: {
+    'verified-game': {
       id: 'verified-game',
       appId: 'app-1',
       name: 'Verified Game',
@@ -36,9 +33,10 @@ vi.mock('../services/apiGames.js', () => ({
         builtAt: '2026-07-28T12:00:00.000Z',
         manifestPath: 'manifests/game-assets-v2.json',
       },
+      createdAt: '2026-07-28T12:00:00.000Z',
       updatedAt: '2026-07-28T12:00:00.000Z',
     },
-    {
+    'unbuilt-game': {
       id: 'unbuilt-game',
       appId: 'app-1',
       name: 'Unbuilt Game',
@@ -47,9 +45,10 @@ vi.mock('../services/apiGames.js', () => ({
       artworkBindings: [],
       feedbackHistory: [],
       compiledManifest: null,
+      createdAt: '2026-07-28T12:00:00.000Z',
       updatedAt: '2026-07-28T12:00:00.000Z',
     },
-    {
+    'artwork-game': {
       id: 'artwork-game',
       appId: 'app-1',
       name: 'Artwork Game',
@@ -58,14 +57,28 @@ vi.mock('../services/apiGames.js', () => ({
       artworkBindings: [{ id: 'art-1', role: 'title-key-art', imageFilename: 'cover.png', label: 'Cover', destinationPath: 'game/assets/art/title/title-key-art.png' }],
       feedbackHistory: [],
       compiledManifest: null,
+      createdAt: '2026-07-28T12:00:00.000Z',
       updatedAt: '2026-07-28T12:00:00.000Z',
     },
-  ]),
+  },
+}));
+
+vi.mock('../services/apiGames.js', () => ({
+  listGames: vi.fn(async () => Object.values(api.gamesById).map((game) => ({
+    id: game.id,
+    appId: game.appId,
+    name: game.name,
+    spriteCount: game.spriteBindings.length,
+    musicCount: game.musicBindings.length,
+    artworkCount: game.artworkBindings.length,
+    createdAt: game.createdAt,
+    updatedAt: game.updatedAt,
+  }))),
   getGameIntegrity: vi.fn(async (id) => {
     api.integrityCalls.push(id);
     return api.integrityByGame[id] ?? null;
   }),
-  getGame: vi.fn(),
+  getGame: vi.fn(async (id) => api.gamesById[id] ?? null),
   createGame: vi.fn(),
   compileGameAssets: vi.fn(),
   requestGameFeedback: vi.fn(),
@@ -106,6 +119,7 @@ const renderAt = (path) => render(
 
 describe('Game page', () => {
   beforeEach(() => {
+    vi.clearAllMocks();
     api.integrityCalls = [];
     api.integrityByGame = {
       'verified-game': {
@@ -162,16 +176,33 @@ describe('Game page', () => {
   // The index route has no `:id`, so every id-keyed derivation has to tolerate
   // an undefined id — including the "is this result for the game on screen?"
   // comparison, where undefined must NOT read as a match.
-  it('renders the index route, which has no game id', async () => {
+  it('renders the index route with summary games and picker apps only', async () => {
+    const { listGames, getGame } = await import('../services/apiGames.js');
+    const { getApps } = await import('../services/apiApps.js');
+    const { listSpriteRecords } = await import('../services/apiSprites.js');
+    const { listTrackSummaries } = await import('../services/apiTracks.js');
     renderAt('/game');
     expect(await screen.findByText('Create a Game workspace')).toBeInTheDocument();
     expect(screen.getByText('Verified Game')).toBeInTheDocument();
+    expect(screen.getByText(/1 sprites · 0 tracks · 0 artwork/)).toBeInTheDocument();
+    expect(listGames).toHaveBeenCalledWith({ silent: true, view: 'summary' });
+    expect(getApps).toHaveBeenCalledWith({ silent: true, view: 'picker' });
+    expect(listSpriteRecords).not.toHaveBeenCalled();
+    expect(listTrackSummaries).not.toHaveBeenCalled();
+    expect(getGame).not.toHaveBeenCalled();
     expect(api.integrityCalls).toEqual([]);
   });
 
-  it('shows a verified game as launchable', async () => {
+  it('shows a verified game as launchable and loads only that game plus summary libraries', async () => {
+    const { listGames, getGame } = await import('../services/apiGames.js');
+    const { listSpriteRecords } = await import('../services/apiSprites.js');
+    const { listTrackSummaries } = await import('../services/apiTracks.js');
     renderAt('/game/verified-game');
     expect(await screen.findByText('Verified')).toBeInTheDocument();
+    expect(getGame).toHaveBeenCalledWith('verified-game', { silent: true });
+    expect(listGames).not.toHaveBeenCalled();
+    expect(listSpriteRecords).toHaveBeenCalledWith({ silent: true, view: 'summary' });
+    expect(listTrackSummaries).toHaveBeenCalledWith({ silent: true });
     expect(screen.getByRole('button', { name: 'Start game' })).toBeEnabled();
     const back = screen.getByRole('link', { name: 'All Games' });
     expect(back.className).toContain('h-11');
@@ -239,10 +270,9 @@ describe('Game page', () => {
     // The compile's follow-up refresh belongs to the game it was started on.
     // Once the route has moved on it must not take over the newest-read slot.
     let finishCompile;
-    const { compileGameAssets, getGame, listGames } = await import('../services/apiGames.js');
-    const [verified] = await listGames();
+    const { compileGameAssets, getGame } = await import('../services/apiGames.js');
+    const verified = api.gamesById['verified-game'];
     compileGameAssets.mockImplementationOnce(() => new Promise((resolve) => { finishCompile = resolve; }));
-    getGame.mockResolvedValueOnce(verified);
 
     renderAt('/game/verified-game');
     fireEvent.click(await screen.findByRole('button', { name: /Rebuild & verify/ }));
@@ -250,8 +280,10 @@ describe('Game page', () => {
     fireEvent.click(await screen.findByRole('link', { name: /Unbuilt Game/ }));
     expect(await screen.findByText('Not built')).toBeInTheDocument();
 
+    const getGameBefore = getGame.mock.calls.length;
+    getGame.mockResolvedValueOnce(verified);
     finishCompile({ created: true, version: 3 });
-    await waitFor(() => expect(getGame).toHaveBeenCalled());
+    await waitFor(() => expect(getGame.mock.calls.length).toBeGreaterThan(getGameBefore));
     await new Promise((resolve) => { setTimeout(resolve, 0); });
     expect(screen.getByText('Not built')).toBeInTheDocument();
     expect(screen.queryByText('Checking…')).not.toBeInTheDocument();
@@ -272,8 +304,8 @@ describe('Game page', () => {
   });
 
   it('shows a failed studio read with Retry, not an empty studio or a deleted game', async () => {
-    const { listGames } = await import('../services/apiGames.js');
-    listGames.mockRejectedValueOnce(new Error('Games unavailable'));
+    const { getGame } = await import('../services/apiGames.js');
+    getGame.mockRejectedValueOnce(new Error('Games unavailable'));
 
     renderAt('/game/verified-game');
     expect(await screen.findByText('Could not load the Game studio.')).toBeInTheDocument();

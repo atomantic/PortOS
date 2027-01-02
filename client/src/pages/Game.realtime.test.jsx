@@ -16,8 +16,17 @@ vi.mock('../hooks/useSocketEvent', () => ({
   }),
 }));
 vi.mock('../services/apiGames.js', () => ({
-  listGames: vi.fn(async () => live.rows),
-  getGame: vi.fn(),
+  listGames: vi.fn(async () => live.rows.map((entry) => ({
+    id: entry.id,
+    appId: entry.appId,
+    name: entry.name,
+    spriteCount: entry.spriteBindings.length,
+    musicCount: entry.musicBindings.length,
+    artworkCount: entry.artworkBindings.length,
+    createdAt: entry.updatedAt,
+    updatedAt: entry.updatedAt,
+  }))),
+  getGame: vi.fn(async (id) => live.rows.find((entry) => entry.id === id) ?? null),
   getGameIntegrity: vi.fn(async () => null),
   updateGame: vi.fn(),
   deleteGame: vi.fn(),
@@ -98,28 +107,30 @@ describe('Game page realtime reconcile', () => {
     fireEvent.change(input, { target: { value: 'Typed draft' } });
     live.rows = [makeGame('game-alpha', 'Alpha Renamed', '2026-07-28T13:00:00.000Z'), makeGame('game-beta', 'Beta')];
     await push({ id: 'game-alpha', change: 'updated' });
-    await waitFor(() => expect(games.listGames).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(games.getGame).toHaveBeenCalledTimes(2));
+    expect(games.listGames).not.toHaveBeenCalled();
     expect(screen.getByDisplayValue('Typed draft')).toBeInTheDocument();
   });
 
-  it('re-reads only the list for another game and leaves the open game alone', async () => {
+  it('ignores events for another game on /game/:id without refetching /api/games or /api/games/:id', async () => {
     renderAt('/game/game-alpha');
     await screen.findByDisplayValue('Alpha');
     const integrityCalls = games.getGameIntegrity.mock.calls.length;
     live.rows = [makeGame('game-alpha', 'Alpha'), makeGame('game-beta', 'Beta', '2026-07-28T13:00:00.000Z')];
     await push({ id: 'game-beta', change: 'updated' });
-    await waitFor(() => expect(games.listGames).toHaveBeenCalledTimes(2));
-    expect(games.getGame).not.toHaveBeenCalled();
+    expect(games.listGames).not.toHaveBeenCalled();
+    expect(games.getGame).toHaveBeenCalledTimes(1);
     expect(games.getGameIntegrity.mock.calls).toHaveLength(integrityCalls);
     expect(screen.getByDisplayValue('Alpha')).toBeInTheDocument();
   });
 
-  it('adds a game created elsewhere to the index list', async () => {
+  it('adds a game created elsewhere to the index list via summary refresh', async () => {
     renderAt('/game');
     await screen.findByText('Alpha');
     live.rows = [...live.rows, makeGame('game-gamma', 'Gamma')];
     await push({ id: 'game-gamma', change: 'created' });
     expect(await screen.findByText('Gamma')).toBeInTheDocument();
+    expect(games.listGames).toHaveBeenLastCalledWith({ silent: true, view: 'summary' });
   });
 
   it('reconciles on reconnect and leaves a game that vanished while offline', async () => {
@@ -154,7 +165,8 @@ describe('Game page realtime reconcile', () => {
     await screen.findByDisplayValue('Alpha');
     const integrityCalls = games.getGameIntegrity.mock.calls.length;
     await push({ id: 'game-alpha', change: 'updated' });
-    await waitFor(() => expect(games.listGames).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(games.getGame).toHaveBeenCalledTimes(2));
+    expect(games.listGames).not.toHaveBeenCalled();
     expect(games.getGameIntegrity.mock.calls).toHaveLength(integrityCalls);
   });
 
@@ -170,7 +182,7 @@ describe('Game page realtime reconcile', () => {
     fireEvent.change(input, { target: { value: 'game/typed.ogg' } });
     live.rows = [withMusic('game-alpha', 'Alpha', 'game/elsewhere.ogg', '2026-07-28T13:00:00.000Z')];
     await push({ id: 'game-alpha', change: 'updated' });
-    await waitFor(() => expect(games.listGames).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(games.getGame).toHaveBeenCalledTimes(2));
     expect(document.getElementById('music-dest-music-1')).toHaveValue('game/typed.ogg');
 
     // A clean row adopts the value another tab saved.
@@ -190,17 +202,17 @@ describe('Game page realtime reconcile', () => {
     const built = makeGame('game-alpha', 'Alpha', '2026-07-28T13:00:00.000Z');
     let finish;
     games.compileGameAssets.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
-    games.getGame.mockResolvedValue(built);
     renderAt('/game/game-alpha');
     const build = await screen.findByRole('button', { name: /build & verify/i });
     const before = games.getGameIntegrity.mock.calls.length;
     fireEvent.click(build);
     live.rows = [built];
     await push({ id: 'game-alpha', change: 'updated' });
-    await waitFor(() => expect(games.listGames).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(games.getGame).toHaveBeenCalledTimes(2));
     await act(async () => { finish({ created: true, version: 1 }); });
-    await waitFor(() => expect(games.getGame).toHaveBeenCalled());
+    await waitFor(() => expect(games.getGame).toHaveBeenCalledTimes(3));
     await act(async () => {});
+    expect(games.listGames).not.toHaveBeenCalled();
     expect(games.getGameIntegrity.mock.calls.length - before).toBe(1);
   });
 
