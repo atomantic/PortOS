@@ -133,8 +133,8 @@ export const loadCompactHistory = async () => (await loadSnapshot()).compact;
 /** Immutable full history for readers. Mutators use the fresh parse from loadHistory(). */
 export const readHistorySnapshot = async () => (await loadSnapshot()).rows;
 
-/** Immutable history map keyed by first-matching id, from one snapshot check. */
-export const readHistoryById = async () => (await loadSnapshot()).byId;
+/** Per-request history map keyed by first-matching id, from one snapshot check. */
+export const readHistoryById = async () => new Map((await loadSnapshot()).byId);
 
 // Resolve ONE entry by its history id, or `null` when no entry carries it (#4165).
 // A history id is NOT the filename stem — `videoGen/local.js` names a clip

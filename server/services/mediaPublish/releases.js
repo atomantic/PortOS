@@ -469,22 +469,23 @@ export async function listReleases({ archived = false, view, search = '' } = {})
   ]);
   const saved = new Map();
   const rowsByWorkId = new Map();
-  const filmWorkIds = new Set();
   for (const row of rows) {
     const key = row.renderHistoryId ? `mp-${row.renderHistoryId}` : row.id;
     if (!saved.has(key) || row.filmCanonical === true) saved.set(key, row);
-    if (isFilmRelease(row.source)) {
-      filmWorkIds.add(row.source.workId);
+    if (row.source?.workId) {
       const list = rowsByWorkId.get(row.source.workId);
       if (list) list.push(row);
       else rowsByWorkId.set(row.source.workId, [row]);
     }
   }
+  const currentTimelineWorkIds = new Set();
   for (const timeline of timelines) {
-    if (isFilmRelease(timeline.source)) filmWorkIds.add(timeline.source.workId);
+    const { source } = timeline;
+    if (source?.kind !== 'film' || !source.contentHash || source.independent) continue;
+    if (source.workId) currentTimelineWorkIds.add(source.workId);
   }
-  const activeDraftsByWorkId = filmWorkIds.size > 0
-    ? await (await import('../writersRoom/workManifest.js')).getActiveDraftsByWorkIds(filmWorkIds)
+  const activeDraftsByWorkId = currentTimelineWorkIds.size > 0
+    ? await (await import('../writersRoom/workManifest.js')).getActiveDraftsByWorkIds(currentTimelineWorkIds)
     : new Map();
   const cuts = new Map(timelines.map(t => [t.id, t]));
   const latest = latestTimelineRenders(history);
@@ -553,6 +554,14 @@ export async function listReleases({ archived = false, view, search = '' } = {})
     const key = release.source.workId;
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(release);
+  }
+  const missingGroupWorkIds = [];
+  for (const workId of groups.keys()) {
+    if (!currentTimelineWorkIds.has(workId)) missingGroupWorkIds.push(workId);
+  }
+  if (missingGroupWorkIds.length > 0) {
+    const extraDrafts = await (await import('../writersRoom/workManifest.js')).getActiveDraftsByWorkIds(missingGroupWorkIds);
+    for (const [workId, draft] of extraDrafts) activeDraftsByWorkId.set(workId, draft);
   }
   const filmContext = { timelines, history, latest, activeDraftsByWorkId, resolveRenderVideoFile: resolveRenderFile };
   for (const [workId, group] of groups) {

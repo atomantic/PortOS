@@ -11,6 +11,7 @@ vi.mock('../lib/sharing/withoutLocation.js', async original => ({ ...await origi
 vi.mock('../lib/paths.js', async original => makePathsProxy(await original(), { dataRoot: () => lazyTempDataRoot('media-publish-') }));
 const state = vi.hoisted(() => ({
   records: new Map(), history: [], currentHistory: null, timelines: [], platforms: {}, corruptSettings: false, revision: null, revisionsByWorkId: null,
+  validateWorkId: false,
   emit: vi.fn(), retire: vi.fn(async () => {}), createNativeCut: vi.fn(),
   listProjects: vi.fn(), readHistorySnapshot: vi.fn(), readHistoryById: vi.fn(), getWork: vi.fn(), getActiveDraftsByWorkIds: vi.fn(),
 }));
@@ -61,24 +62,31 @@ vi.mock('../services/videoTimeline/local.js', async original => ({
   getProject: async id => state.timelines.find(t => t.id === id), retireFilmReleaseRenderStorage: state.retire,
 }));
 vi.mock('../services/writersRoom/filmChapterCut.js', async original => ({ ...await original(), createFilmChapterCut: state.createNativeCut }));
-vi.mock('../services/writersRoom/workManifest.js', async original => ({
-  ...await original(),
-  getWork: async id => {
-    state.getWork(id);
-    const rev = state.revisionsByWorkId ? state.revisionsByWorkId.get(id) : state.revision;
-    return rev ? { activeDraftVersionId: rev.id, drafts: [rev] } : null;
-  },
-  getActiveDraftsByWorkIds: async workIds => {
-    const ids = [...new Set([...(workIds || [])].filter(Boolean))];
-    state.getActiveDraftsByWorkIds(ids);
-    const active = new Map();
-    for (const id of ids) {
+vi.mock('../services/writersRoom/workManifest.js', async original => {
+  const { assertValidWorkId } = await import('../services/writersRoom/_shared.js');
+  return {
+    ...await original(),
+    getWork: async id => {
+      state.getWork(id);
+      if (state.validateWorkId) assertValidWorkId(id);
       const rev = state.revisionsByWorkId ? state.revisionsByWorkId.get(id) : state.revision;
-      if (rev) active.set(id, rev);
-    }
-    return active;
-  },
-}));
+      return rev ? { activeDraftVersionId: rev.id, drafts: [rev] } : null;
+    },
+    getActiveDraftsByWorkIds: async workIds => {
+      const ids = [...new Set([...(workIds || [])].filter(Boolean))];
+      state.getActiveDraftsByWorkIds(ids);
+      if (state.validateWorkId) {
+        for (const id of ids) assertValidWorkId(id);
+      }
+      const active = new Map();
+      for (const id of ids) {
+        const rev = state.revisionsByWorkId ? state.revisionsByWorkId.get(id) : state.revision;
+        if (rev) active.set(id, rev);
+      }
+      return active;
+    },
+  };
+});
 vi.mock('../services/socketIo.js', async original => ({ ...await original(), emitToOperators: state.emit }));
 vi.mock('../services/tracks/index.js', async original => ({
   ...await original(), getTrack: async id => ({
@@ -117,6 +125,7 @@ beforeEach(async () => {
   state.records.clear();
   state.revision = { id: 'active', contentHash: 'current', finishing: { frame: { aspect: '16:9', height: 720 } } };
   state.revisionsByWorkId = null;
+  state.validateWorkId = false;
   state.pg = false;
   state.platforms = {};
   state.corruptSettings = false;
@@ -974,5 +983,89 @@ describe('publishing a Film or Timeline render', () => {
     expect(state.getWork).not.toHaveBeenCalled();
     expect(state.readHistorySnapshot).toHaveBeenCalledTimes(1);
     expect(state.readHistoryById).toHaveBeenCalledTimes(1);
+  });
+
+  it('skips unrelated independent and unrendered film timelines when batching active-draft lookups', async () => {
+    const validWorkId = 'wr-work-11111111-1111-1111-1111-111111111111';
+    state.validateWorkId = true;
+    state.revisionsByWorkId = new Map([
+      [validWorkId, { id: 'wr-draft-11111111-1111-1111-1111-111111111111', contentHash: 'current', finishing: { frame: { aspect: '16:9', height: 720 } } }],
+    ]);
+    const validTimeline = {
+      ...cut,
+      id: 'valid-cut',
+      name: 'Valid Film',
+      source: { kind: 'film', workId: validWorkId, draftId: 'wr-draft-11111111-1111-1111-1111-111111111111', contentHash: 'current', soundtrackRevision: null, finishingRevision: null, chapterId: null },
+    };
+    const independentUnrendered = {
+      ...cut,
+      id: 'legacy-independent',
+      name: 'Legacy Independent',
+      source: { kind: 'film', workId: 'legacy-work', independent: true, contentHash: 'old', chapterId: null },
+    };
+    const unhashedUnrendered = {
+      ...cut,
+      id: 'legacy-no-hash',
+      name: 'Legacy No Hash',
+      source: { kind: 'film', workId: 'legacy-no-hash-work', chapterId: null },
+    };
+    state.timelines = [validTimeline, independentUnrendered, unhashedUnrendered];
+    state.history = [{
+      ...master,
+      id: 'valid-render',
+      timelineProjectId: validTimeline.id,
+      filename: 'full.mp4',
+      timelineCutHash: timelineCutHash(validTimeline),
+    }];
+    state.getWork.mockClear();
+    state.getActiveDraftsByWorkIds.mockClear();
+
+    const res = await request(app).get(releases);
+    expect(res.status).toBe(200);
+    expect(res.body.items).toHaveLength(1);
+    expect(res.body.items[0]).toMatchObject({ id: 'mp-valid-render', name: 'Valid Film', filmVersion: { state: 'current' } });
+    expect(state.getActiveDraftsByWorkIds).toHaveBeenCalledTimes(1);
+    expect(state.getActiveDraftsByWorkIds).toHaveBeenCalledWith([validWorkId]);
+    expect(state.getWork).not.toHaveBeenCalled();
+  });
+
+  it('batches active-draft lookups for orphaned saved film releases whose timeline was deleted', async () => {
+    const liveWorkId = 'wr-work-22222222-2222-2222-2222-222222222222';
+    const orphanWorkId = 'wr-work-33333333-3333-3333-3333-333333333333';
+    state.validateWorkId = true;
+    state.revisionsByWorkId = new Map([
+      [liveWorkId, { id: 'wr-draft-2222', contentHash: 'live-hash', finishing: { frame: { aspect: '16:9', height: 720 } } }],
+      [orphanWorkId, { id: 'wr-draft-3333', contentHash: 'orphan-hash', finishing: { frame: { aspect: '16:9', height: 720 } } }],
+    ]);
+    const liveTimeline = {
+      ...cut,
+      id: 'live-cut',
+      name: 'Live Film',
+      source: { kind: 'film', workId: liveWorkId, draftId: 'wr-draft-2222', contentHash: 'live-hash', soundtrackRevision: null, finishingRevision: null, chapterId: null },
+    };
+    state.timelines = [liveTimeline];
+    state.history = [{
+      ...master,
+      id: 'live-render',
+      timelineProjectId: liveTimeline.id,
+      filename: 'full.mp4',
+      createdAt: '2026-01-02T00:00:00Z',
+      timelineCutHash: timelineCutHash(liveTimeline),
+    }];
+    state.records.set('mp-orphan-render', {
+      name: 'Orphaned Film',
+      filmCanonical: true,
+      renderHistoryId: 'orphan-render',
+      source: { kind: 'film', workId: orphanWorkId, timelineId: 'deleted-cut', chapterId: null, filename: 'missing.mp4', renderedAt: '2026-01-01T00:00:00Z' },
+    });
+    state.getWork.mockClear();
+    state.getActiveDraftsByWorkIds.mockClear();
+
+    const res = await request(app).get(releases);
+    expect(res.status).toBe(200);
+    expect(res.body.items.map(item => item.id)).toEqual(['mp-live-render', 'mp-orphan-render']);
+    expect(res.body.items[1]).toMatchObject({ id: 'mp-orphan-render', unavailable: true, filmVersion: { state: 'unknown', activeDraftId: 'wr-draft-3333' } });
+    expect(state.getActiveDraftsByWorkIds.mock.calls).toEqual([[[liveWorkId]], [[orphanWorkId]]]);
+    expect(state.getWork).not.toHaveBeenCalled();
   });
 });
