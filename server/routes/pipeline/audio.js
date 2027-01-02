@@ -161,14 +161,14 @@ router.post('/issues/:id/stages/audio/extract-lines', asyncHandler(async (req, r
     );
   }
   const series = await seriesSvc.getSeries(issue.seriesId).catch((err) => { throw mapServiceError(err); });
-  // Carry forward already-rendered audio on re-extract when the same speaker
-  // + same line text appears in the fresh extraction — otherwise a small edit
-  // anywhere upstream would silently invalidate every previously-rendered WAV.
+  // Carry forward voices, recordings and start times on re-extract when the same
+  // speaker + line text appears in the fresh extraction — otherwise a small edit
+  // anywhere upstream would silently take every line out of the episode.
   // Phase B.4: canon lives on the linked universe — bind dialogue speakers
   // by name against `universe.characters` instead of the now-defunct
   // `series.characters`.
   const canon = await getSeriesCanon(series);
-  const { lines, preservedCount } = extractDialogueLines(issue, { characters: canon.characters }, {
+  const { lines, preservedCount, droppedCount, droppedWithWorkCount } = extractDialogueLines(issue, { characters: canon.characters }, {
     preserveFrom: existingLines,
   });
   const { issue: updatedIssue, stage } = await issuesSvc.updateStage(req.params.id, 'audio', {
@@ -176,7 +176,7 @@ router.post('/issues/:id/stages/audio/extract-lines', asyncHandler(async (req, r
     lines,
     errorMessage: '',
   });
-  res.json({ issue: updatedIssue, stage, lineCount: lines.length, preservedCount });
+  res.json({ issue: updatedIssue, stage, lineCount: lines.length, preservedCount, droppedCount, droppedWithWorkCount });
 }));
 
 // Per-line edit endpoint. Replaces the prior whole-stage PATCH path so a

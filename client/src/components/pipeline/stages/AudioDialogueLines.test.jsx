@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import toast from '../../ui/Toast';
+import { extractPipelineAudioLines } from '../../../services/apiPipeline.js';
 
 vi.mock('../../voice/VoicePicker', () => ({ default: () => null }));
 vi.mock('../../ui/Toast', () => ({ default: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }) }));
@@ -83,5 +85,28 @@ describe('AudioDialogueLines captions and transcripts', () => {
     expect(track).toHaveAttribute('kind', 'captions');
     expect(track).toHaveAttribute('src', 'blob:dialogue-vtt-1');
     expect(track).toHaveAttribute('srclang', 'en');
+  });
+});
+
+describe('AudioDialogueLines re-extract', () => {
+  it('asks what is kept, then names the dropped lines', async () => {
+    extractPipelineAudioLines.mockResolvedValue({
+      stage: { lines: [] }, issue: null, lineCount: 2, preservedCount: 1, droppedCount: 2, droppedWithWorkCount: 1,
+    });
+    render(
+      <AudioDialogueLines
+        issue={{ id: 'issue-1', stages: { storyboards: { scenes: [{}] } } }}
+        stage={{ status: 'ready', lines: [{ id: 'line-001', text: 'Hello.' }] }}
+        onStageUpdate={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Re-extract from storyboards' }));
+    expect(screen.getByText('Replace 1 line with a fresh extract? Unchanged lines keep their voice, recording and start time. Lines you edited here are replaced.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Replace' }));
+
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith(
+      'Extracted 2 lines · preserved 1 rendered · dropped 2 earlier lines (1 with a recording or start time)',
+    ));
   });
 });

@@ -28,6 +28,7 @@ const transcribeMock = vi.fn();
 vi.mock('../voice/stt.js', () => ({ transcribe: (...a) => transcribeMock(...a) }));
 
 const { parseVoiceId, listAllVoices, synthesizeToFile, extractDialogueLines, resolveVoiceForLine, wavDurationMs } = await import('./audio.js');
+const { selectPlacedVoLines } = await import('./audioMux.js');
 
 // Build a minimal canonical PCM WAV header for `dataBytes` of audio at the given
 // sample rate / channels / bit depth, so duration math is exercised end-to-end.
@@ -376,6 +377,38 @@ describe('extractDialogueLines', () => {
     // line-003 (NARRATOR / "Outside, the rain began.") — same speaker + text → preserved.
     expect(lines[2].audioFilename).toBe('vo-keep-002.wav');
     expect(preservedCount).toBe(2);
+  });
+
+  const storyboard = (...dialogue) => ({ stages: { storyboards: { scenes: [{ dialogue }] } } });
+  const say = (line, character = 'JEAN') => ({ character, line });
+  const work = (text, offsetSec, extra = {}) => ({
+    characterName: 'JEAN', text, offsetSec, voiceIdOverride: 'kokoro:af_heart',
+    expectedSpeech: `${text} heard`, audioFilename: `vo-${offsetSec}.wav`, ...extra,
+  });
+
+  it('keeps start time, voice, expected speech and recording on unchanged lines after one scene is edited', () => {
+    const previous = [work('First.', 0), work('Second.', 4), work('Third.', 8)];
+    const result = extractDialogueLines(storyboard(say('First.'), say('Second, reworded.'), say('Third.')), series, { preserveFrom: previous });
+    expect(result.lines[0]).toMatchObject({
+      offsetSec: 0, voiceIdOverride: 'kokoro:af_heart', expectedSpeech: 'First. heard', audioFilename: 'vo-0.wav',
+    });
+    expect(result.lines[2]).toMatchObject({ offsetSec: 8, audioFilename: 'vo-8.wav' });
+    expect(result.lines[1]).toMatchObject({ offsetSec: null, audioFilename: null });
+    expect(result).toMatchObject({ preservedCount: 2, droppedCount: 1, droppedWithWorkCount: 1 });
+    expect(selectPlacedVoLines(result.lines).map((l) => l.offsetSec)).toEqual([0, 8]);
+  });
+
+  it('keeps the chosen voice and start time of a line that was never spoken', () => {
+    const previous = [{ characterName: 'JEAN', text: 'Later.', voiceIdOverride: 'kokoro:am_adam', offsetSec: 2.5 }];
+    const result = extractDialogueLines(storyboard(say('Later.')), series, { preserveFrom: previous });
+    expect(result.lines[0]).toMatchObject({ voiceIdOverride: 'kokoro:am_adam', offsetSec: 2.5, audioFilename: null });
+    expect(result).toMatchObject({ preservedCount: 0, droppedCount: 0, droppedWithWorkCount: 0 });
+  });
+
+  it('matches repeated lines in order', () => {
+    const previous = [work('No.', 1), work('No.', 9)];
+    const { lines } = extractDialogueLines(storyboard(say('No.'), say('No.')), series, { preserveFrom: previous });
+    expect(lines.map((l) => [l.offsetSec, l.audioFilename])).toEqual([[1, 'vo-1.wav'], [9, 'vo-9.wav']]);
   });
 
   it('first-name-wins for duplicate character names (no last-writer flip)', () => {
