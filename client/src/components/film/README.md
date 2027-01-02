@@ -36,6 +36,7 @@ The [Film page](../../pages/Film.jsx) hosts the script-driven Film suite.
 | `CutEffectOverlay.jsx`, `filmEffectOptions.js`, `FilmReleaseLink.jsx`, `FilmSaveError.jsx` | Cut effect preview, Film's options for the shared effect controls, release link and save error notice. |
 | `shotStudio/`, `musicVideo/shot/ShotTimeline*.jsx`, `videoEditor/` | Shared with Music Video: shot timing and preview, effect controls and the Timeline. See [shot and cut effects](../../../../docs/internal/film-implementation.md#shot-and-cut-effects) for where each effect is saved, previewed and rendered. |
 | `FilmTakeShortfall.jsx`, `filmTakes.js`, `useFilmTakeShortfalls.js` | Take counts short of a shot and take list helpers. |
+| `links/FilmShotSource.jsx` | The Code Animation shot a take was saved from, and its newer render. |
 | `FilmPrevizView.jsx`, `useFilmPreviz.js`, `useFilmPrevizCatalog.js` | 3D blocking view and its state and catalog. |
 | `useFilmFinishing.js`, `useFilmSoundtrack.js`, `useFilmPromptCast.js` | Finishing, soundtrack and prompt cast state. |
 | `useDraftSlotSave.js`, `draftSlotMerge.js`, `useFilmWorkSync.js` | Draft slot saves, an unsaved edit on top of what another page saved, and work change events. |

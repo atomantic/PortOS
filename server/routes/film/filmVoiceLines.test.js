@@ -12,6 +12,11 @@ const isolated = { dataRoot: ROOT };
 vi.mock('../../lib/paths.js', async importOriginal => makePathsProxy(await importOriginal(), isolated));
 vi.mock('../../lib/fileUtils.js', async importOriginal => makePathsProxy(await importOriginal(), isolated));
 vi.mock('../../services/catalog/catalogExtraction.js', () => ({ scanProseForIngredientRefs: async () => [] }));
+// The film's linked Catalog cast; the database stays out of this suite.
+const linked = vi.hoisted(() => []);
+vi.mock('../../services/catalog/catalogDB.js', async importOriginal => ({
+  ...await importOriginal(), listIngredientsForRef: async () => linked, listRefsForIngredient: async () => [], listMediaForIngredients: async () => new Map(),
+}));
 vi.mock('../../services/videoGen/history.js', async importOriginal => ({ ...await importOriginal(), loadHistory: async () => [] }));
 // The stubbed voice renderer: every line speaks for exactly one second.
 const synthesize = vi.fn(async () => ({ wav: pcmToWavBuffer(new Float32Array(24000), { sampleRate: 24000 }) }));
@@ -147,6 +152,66 @@ it('keeps a recorded dialogue take beside the rendered one, and speaks a single 
   const failed = await request(app).post(`${base}/film/voice-read`).send({ text: 'Another line.', voice: 'piper:alpha' });
   expect(failed.status).toBe(422);
   expect((await request(app).post(`${base}/film/voice-read`).send({ text: 'Hi.', voice: '../escape' })).status).toBe(400);
+});
+
+it('speaks one line again as a new read that later renders keep, leaving other films alone (#28659)', async () => {
+  const film = async (title) => {
+    const work = (await request(app).post('/api/writers-room/works').send({ title, kind: 'screenplay' })).body;
+    const base = `/api/writers-room/works/${work.id}`;
+    const saved = (await request(app).put(`${base}/draft`).send({ body: script('Only once.') })).body;
+    const draft = saved.drafts.find(entry => entry.id === saved.activeDraftVersionId);
+    const url = `${base}/versions/${draft.id}/soundtrack`;
+    const bound = (await request(app).put(url).send({ tracks: [], voices: { ADA: 'piper:alpha', BEN: 'piper:beta' }, baseRevision: null })).body;
+    let revision = bound.revision;
+    const render = async (extra = {}) => {
+      const response = await request(app).post(`${url}/voice-lines`).send({ contentHash: draft.contentHash, baseRevision: revision, ...extra });
+      revision = response.body.soundtrack?.revision ?? revision;
+      return response;
+    };
+    return { base, render };
+  };
+  const first = await film('Redo');
+  const other = await film('Neighbour');
+  const original = (await first.render()).body;
+  const neighbour = (await other.render()).body;
+  synthesize.mockClear();
+
+  // A silent read of another length, so the new stem is told apart by what it holds.
+  synthesize.mockResolvedValueOnce({ wav: pcmToWavBuffer(new Float32Array(12000), { sampleRate: 24000 }) });
+  const again = await first.render({ respeak: 2 });
+  expect(again.status, JSON.stringify(again.body)).toBe(200);
+  expect(synthesize.mock.calls.map(([text]) => text)).toEqual(['Only once.']);
+  expect(again.body.filename).not.toBe(original.filename);
+  expect(again.body.soundtrack.tracks[0].lines.map(line => [line.take, line.durationSec])).toEqual([[undefined, 1], [undefined, 1], [1, 0.5]]);
+
+  expect((await first.render()).body.filename).toBe(again.body.filename);
+  expect((await other.render()).body.filename).toBe(neighbour.filename);
+  // The other film's redo does not take over the read this one chose.
+  const second = (await other.render({ respeak: 2 })).body;
+  expect(second.soundtrack.tracks[0].lines[2].take).toBe(2);
+  expect(synthesize).toHaveBeenCalledTimes(2);
+
+  // A single read is redone the same way.
+  const read = payload => request(app).post(`${first.base}/film/voice-read`).send({ text: 'Only once.', voice: 'piper:alpha', ...payload });
+  const plain = (await read()).body;
+  const redone = await read({ again: true });
+  expect(redone.status, JSON.stringify(redone.body)).toBe(201);
+  expect(redone.body.filename).not.toBe(plain.filename);
+  expect(synthesize).toHaveBeenCalledTimes(3);
+});
+
+it('renders with the linked cast voices and no choice in the film (#28662)', async () => {
+  const member = (id, name, payload) => ({ ingredient: { id, type: 'character', name, payload } });
+  linked.push(member('cat-a', 'Ada', { voiceId: 'piper:alpha' }), member('cat-b', 'Benjamin', { aliases: ['Ben'], voiceId: 'piper:beta' }));
+  const work = (await request(app).post('/api/writers-room/works').send({ title: 'Cast voices', kind: 'screenplay' })).body;
+  const base = `/api/writers-room/works/${work.id}`;
+  const saved = (await request(app).put(`${base}/draft`).send({ body: script('From the cast.') })).body;
+  const draft = saved.drafts.find(entry => entry.id === saved.activeDraftVersionId);
+  const response = await request(app).post(`${base}/versions/${draft.id}/soundtrack/voice-lines`).send({ contentHash: draft.contentHash, baseRevision: null });
+  expect(response.status, JSON.stringify(response.body)).toBe(200);
+  expect(response.body.soundtrack.tracks[0].lines.map(line => line.speaker)).toEqual(['ADA', 'BEN', 'ADA']);
+  expect(response.body.soundtrack).not.toHaveProperty('voices');
+  linked.length = 0;
 });
 
 it('refuses voices that are not catalog voice ids', async () => {

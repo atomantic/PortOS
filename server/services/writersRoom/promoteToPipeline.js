@@ -44,16 +44,25 @@ export const ERR_ATTACHED_UNIVERSE_MISSING = 'WR_PROMOTE_UNIVERSE_MISSING';
  * Returns the canonical scene shape (visualPrompt + the rich fields) — we
  * apply the `visualPrompt → description` UI-shape alias at the issue-write
  * step below, matching the pipeline storyboards extractor route.
+ *
+ * A storyboard made from a different text than the one being promoted is left
+ * behind (`skipped`): Pipeline voices its dialogue. Same staleness rule as the
+ * Boards tab, so a snapshot with no stored hash counts as current.
  */
-async function loadScriptScenes(workId) {
+async function loadScriptScenes(workId, activeHash) {
   const analysis = await getAnalysis(workId, 'script').catch((err) => {
     // No analysis yet → treat as "no scenes to transfer," not an error.
     if (err?.status === 404 || err?.code === 'NOT_FOUND') return null;
     throw err;
   });
-  if (!analysis || analysis.status !== 'succeeded') return [];
-  const scenes = analysis?.result?.scenes;
-  return Array.isArray(scenes) ? scenes : [];
+  const scenes = analysis?.status === 'succeeded' && Array.isArray(analysis.result?.scenes)
+    ? analysis.result.scenes
+    : [];
+  const skipped = scenes.length > 0
+    && !!analysis.sourceContentHash
+    && !!activeHash
+    && analysis.sourceContentHash !== activeHash;
+  return { scenes: skipped ? [] : scenes, skipped };
 }
 
 function buildStoryboardScenes(canonicalScenes) {
@@ -149,11 +158,12 @@ export async function promoteWorkToPipeline(workId, { force = false } = {}) {
     await wrLocal.linkToPipeline(workId, { seriesId: null, issueId: null });
   }
 
-  const [characters, places, objects, scriptScenes] = await Promise.all([
+  const activeDraft = (manifest.drafts || []).find((d) => d.id === manifest.activeDraftVersionId);
+  const [characters, places, objects, script] = await Promise.all([
     listCharacters(workId),
     listPlaces(workId),
     listObjects(workId),
-    loadScriptScenes(workId),
+    loadScriptScenes(workId, activeDraft?.contentHash),
   ]);
 
   // Phase B.4: canon lives on the universe, never on the series. When the work
@@ -213,7 +223,7 @@ export async function promoteWorkToPipeline(workId, { force = false } = {}) {
       writersRoomWorkId: workId,
     });
 
-    const storyboards = buildStoryboardScenes(scriptScenes);
+    const storyboards = buildStoryboardScenes(script.scenes);
     issue = await issuesSvc.createIssue({
       seriesId: series.id,
       title: manifest.title,
@@ -244,5 +254,5 @@ export async function promoteWorkToPipeline(workId, { force = false } = {}) {
     throw err;
   }
 
-  return { series, issue, reused: false };
+  return { series, issue, reused: false, ...(script.skipped && { storyboardSkipped: true }) };
 }

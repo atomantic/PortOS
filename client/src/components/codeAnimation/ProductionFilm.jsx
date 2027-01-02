@@ -15,6 +15,7 @@ import {
   promoteFilm,
   attachAudio,
   patchFilm,
+  publishFilmShot,
   trustImportedFilmSource,
   listProductionFilmHistory,
 } from '../../services/apiCodeAnimation.js';
@@ -38,7 +39,9 @@ import CreativeRating from '../media/CreativeRating';
 
 const PRODUCTION_RATING_KINDS = [CREATIVE_ANNOTATION_KINDS.production];
 
-const api = { ...codeAnimationFilmApi, promoteFilm, attachAudio, patchFilm };
+const api = { ...codeAnimationFilmApi, promoteFilm, attachAudio, patchFilm, publishFilmShot };
+
+const historyPath = videoId => `/media/history?preview=${encodeURIComponent(`video:${videoId}`)}`;
 
 const EVENTS = ['code-animation:changed'];
 const NO_CATALOG_EVENTS = [];
@@ -172,7 +175,7 @@ export default function ProductionFilm() {
     <BlenderFilmPanel api={api} standalone tab={BLENDER_TAB_IDS.includes(tab) ? tab : 'shots'} onTabChange={onTabChange} shotId={shotId || ''}
       onShotChange={id => navigate(`${base}/shots/${id}`)} board={{ project: { ...project, audioAnalysis: project.film.analysis }, blender, audioUrl, openPreview }} />
     {blender.state?.finalStale && <p className="text-xs text-port-warning">The accepted output is behind the current film. Render current finals and assemble again to replace it.</p>}
-    {blender.state?.acceptedOutput && <p className="text-sm"><a href={blender.state.acceptedOutput.path} className="text-port-accent">Open accepted final in Media History output</a></p>}
+    {blender.state?.acceptedOutput && <p className="text-sm"><Link to={historyPath(blender.state.acceptedOutput.videoId)} className="text-port-accent">Open the final in Media History</Link></p>}
     <div className="grid min-w-0 grid-cols-1 gap-3 md:grid-cols-2">
       <details className="min-w-0 rounded border border-port-border p-3 text-sm">
         <summary className="cursor-pointer">Linked Catalog items{catalogCount != null ? ` (${formatCount(catalogCount)})` : ''}</summary>
@@ -187,7 +190,7 @@ export default function ProductionFilm() {
         <summary className="cursor-pointer">Film video history{historyCount != null ? ` (${formatCount(historyCount)})` : ''}</summary>
         {history.error && <p role="alert">Could not load Film video history.</p>}
         {historyCount === 0 && <p className="mt-2 text-port-text-muted">No published Film videos.</p>}
-        <ul className="mt-2 space-y-1">{(history.data || []).map(item => <li key={item.id}><a className="text-port-accent" href={item.path}>{item.prompt || 'Film video'}</a> · {item.createdAt ? timeAgo(item.createdAt) : 'Date unknown'}</li>)}</ul>
+        <ul className="mt-2 space-y-1">{(history.data || []).map(item => <li key={item.id}><Link className="text-port-accent" to={historyPath(item.id)}>{item.prompt || 'Film video'}</Link> · {item.createdAt ? timeAgo(item.createdAt) : 'Date unknown'}</li>)}</ul>
       </details>
     </div>
     <MediaPreview preview={preview} setPreview={setPreview} items={previewItems} />

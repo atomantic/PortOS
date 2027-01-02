@@ -270,7 +270,7 @@ const PIPELINE_AUDIO_MUXERS = {
   'uploaded-track': muxUploadedTrackMode,
 };
 
-// Returns null, or the reason the final cut was kept without its audio pass.
+// Returns null, or what the final cut's audio pass has to warn about.
 // A failed read is not a deleted issue: mixing on would pass off a cut without
 // the issue's dialogue as complete, and failing the stitch would lose the video.
 async function maybeMuxPipelineAudio(project, finalEntry, projectLines) {
@@ -300,5 +300,6 @@ async function maybeMuxPipelineAudio(project, finalEntry, projectLines) {
   const voLines = [...selectPlacedVoLines(audioStage?.lines), ...projectLines];
   const mux = PIPELINE_AUDIO_MUXERS[audioMode] ?? muxUploadedTrackMode;
   await mux({ audioStage, videoPath, filename: finalEntry.filename, voLines, timing });
-  return null;
+  const { outdatedVoiceLineWarning } = await import('../pipeline/voiceLineFreshness.js');
+  return outdatedVoiceLineWarning(issue);
 }

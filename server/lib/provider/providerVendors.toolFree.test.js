@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { buildCliArgs } from '../cliProviderArgs.js';
 import { isAuthoringOneShotProvider, isToolFreeOneShotProvider, toolFreeOneShotArgs, toolFreeOneShotRefusal } from './providerVendors.js';
+import { ANTIGRAVITY_IMAGE_READ_SETTINGS } from './providerOneShotRecipes.js';
 import { GROK_BUILTIN_TOOLS } from '../grok.js';
 
 const SHIPPED_PROVIDERS = Object.values(
@@ -66,9 +67,13 @@ describe('toolFreeOneShotArgs', () => {
     expect(result.args).not.toContain('-y');
   });
 
-  it('keeps agy\'s --print marker last so the prompt stays its value', () => {
-    expect(toolFreeOneShotArgs(cli('agy'), ['--model', 'm', '--dangerously-skip-permissions', '-dangerously-skip-permissions', '--print']).args)
-      .toEqual(['--model', 'm', '--print']);
+  it('confines agy to read-only session settings and keeps --print last so the prompt stays its value', () => {
+    const result = toolFreeOneShotArgs(cli('agy'), ['--model', 'm', '--dangerously-skip-permissions', '-dangerously-skip-permissions', '--print']);
+    expect(result).toEqual({
+      args: ['--model', 'm', '--disable-slash-commands', '--settings', ANTIGRAVITY_IMAGE_READ_SETTINGS, '--print'],
+      toolFree: false,
+      readOnlySandbox: true,
+    });
   });
 
   it('swaps cursor\'s --force for the trust-only flag so the headless run still starts', () => {
@@ -95,11 +100,14 @@ describe('codex read-only sandbox one-shot', () => {
     });
   });
 
-  it('admits codex for authoring only, not for the host-control guard', () => {
+  it('admits read-only sandboxed CLIs (codex, agy) for authoring only, not for the host-control guard or TUIs', () => {
     expect(isAuthoringOneShotProvider(cli('codex'))).toBe(true);
     expect(isToolFreeOneShotProvider(cli('codex'))).toBe(false);
-    expect(isAuthoringOneShotProvider(cli('agy'))).toBe(false);
+    expect(isAuthoringOneShotProvider(cli('agy'))).toBe(true);
+    expect(isToolFreeOneShotProvider(cli('agy'))).toBe(false);
+    expect(isAuthoringOneShotProvider(cli('opencode'))).toBe(false);
     expect(isAuthoringOneShotProvider({ type: 'tui', command: 'codex' })).toBe(false);
+    expect(isAuthoringOneShotProvider({ type: 'tui', command: 'agy' })).toBe(false);
   });
 });
 

@@ -886,7 +886,7 @@ describe('Film', () => {
     fireEvent.change(input, { target: { value: 'Slow push in.' } });
     fireEvent.click(screen.getByRole('button', { name: 'Open Video Gen' }));
     // The shot has no still, so Video Gen gets only the shot to file the clip under.
-    expect(await screen.findByText(/^\/media\/video\?width=1920&height=1080&shotSec=[\d.]+&film=example&filmDraft=one&filmShot=cabin • A Journey\. Slow push in\.$/)).toBeInTheDocument();
+    expect(await screen.findByText(/^\/media\/video\?width=1920&height=1080&shotSec=[\d.]+&film=example&filmDraft=one&filmShot=cabin • A Journey\. Featuring — Captain: A long white beard\. Slow push in\.$/)).toBeInTheDocument();
   });
 
   it('opens a bookmarked shot and steps back to a frame prompt without narration', async () => {

@@ -236,6 +236,19 @@ describe('pipeline issues service', () => {
         expect((await svc.getIssue(local.id)).stages.prose).toMatchObject({ status: 'generating', generation: null });
       });
 
+      it.each([null, { pipelineIssues: 7 }])('keeps what a recording was made from when a pre-v8 peer sends it back %j', async (senderSchemaVersions) => {
+        const created = await svc.createIssue({ seriesId: 'ser-1', title: 'Voices' });
+        const renderedFrom = { text: 'Hello.', voiceId: 'kokoro:af_heart' };
+        const { issue: local } = await svc.updateStage(created.id, 'audio', {
+          lines: [{ id: 'line-001', text: 'Hello.', audioFilename: 'vo-one.wav', renderedFrom }],
+        });
+        const stripped = { ...local.stages.audio.lines[0], renderedFrom: undefined, text: 'Hello again.' };
+        await svc.mergeIssuesFromSync([{ ...local, updatedAt: '2099-01-01T00:00:00.000Z',
+          stages: { ...local.stages, audio: { ...local.stages.audio, lines: [stripped] } },
+        }], { senderSchemaVersions });
+        expect((await svc.getIssue(local.id)).stages.audio.lines[0]).toMatchObject({ text: 'Hello again.', renderedFrom });
+      });
+
       it('allows a v3 sender to intentionally replace climax', async () => {
         const local = await svc.createIssue({ seriesId: 'ser-1', title: 'Decisive Choice' });
         const withClimax = await svc.updateIssue(local.id, { arcRole: 'climax' });

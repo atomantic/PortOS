@@ -63,8 +63,43 @@ describe('Film audio sources (#25167)', () => {
     expect(params.get('audioFilename')).toBe('test voice.wav');
     expect(params.get('mode')).toBe('a2v');
     expect(params.get('sourceImageFile')).toBe('pier.png');
-    expect(params.get('shotSec')).toBe('3.5');
+    // The whole shot, filed on it, with silence until the cue starts.
+    expect(Object.fromEntries(params)).toMatchObject({ film: 'example', filmDraft: 'one', filmShot: 'pier', shotSec: '4', audioLeadSec: '0.5' });
+    expect(Number(params.get('width'))).toBeGreaterThan(0);
+    expect(Number(params.get('height'))).toBeGreaterThan(0);
     expect(saveWritersRoomSoundtrack).not.toHaveBeenCalled();
+  });
+
+  const voiceLink = () => screen.queryByRole('link', { name: 'Animate from voice' });
+  const dialogue = { role: 'dialogue', filename: 'lines.wav', label: 'Voice lines', offsetSec: 0, gain: 1, muted: false };
+
+  it('offers the Dialogue track only for a selected shot, and sends that shot\'s part of it', async () => {
+    stored = { revision: 'r0', tracks: [dialogue] };
+    getWritersRoomWork.mockImplementation(async () => savedWork({ contentHash: 'hash', soundtrack: structuredClone(stored) }));
+    await openSoundtrack();
+    expect(screen.getByLabelText('Dialogue level')).toBeInTheDocument();
+    expect(voiceLink()).toBeNull();
+
+    // A shot later in the film gets its own seconds of the track.
+    cleanup();
+    await openSoundtrack(savedWork({ contentHash: 'hash', soundtrack: structuredClone(stored) },
+      { activeDraftBody: '[[SHOT intro 2s]]\nRain.\n\n[[SHOT pier 4s]]\nA boat drifts.\n\nME\nHello.' }), '/film/example/shot/pier');
+    expect(Object.fromEntries(new URL(voiceLink().href).searchParams)).toMatchObject({
+      filmShot: 'pier', shotSec: '4', audioLeadSec: '0', audioStartSec: '2', audioLengthSec: '4' });
+  });
+
+  it('gives no button to a cue that starts after its shot ends', async () => {
+    await load([{ ...scratch, offsetSec: 4 }]);
+    expect(screen.getByLabelText('Voiceover cue Scratch level')).toBeInTheDocument();
+    expect(voiceLink()).toBeNull();
+  });
+
+  it('says to name a provisional shot before animating it', async () => {
+    stored = { revision: 'r0', tracks: [{ ...scratch, anchorShotId: 'auto-1' }] };
+    await openSoundtrack(savedWork({ contentHash: 'hash', soundtrack: structuredClone(stored) }, { activeDraftBody: 'A boat drifts.\n\nME\nHello.' }));
+    expect(screen.getByRole('button', { name: 'Animate from voice' })).toBeDisabled();
+    expect(screen.getByText('Name this shot first')).toBeInTheDocument();
+    expect(voiceLink()).toBeNull();
   });
 
   it('boosts a voiceover from its timeline row, compares edits before saving and keeps the original on the cue', async () => {
@@ -155,13 +190,15 @@ describe('Film audio sources (#25167)', () => {
     fireEvent.click(takeUseButton(view));
     await waitFor(() => expect(stored.tracks[1].filename).toBe('read.wav'));
     const { label, filename, origin, durationSec, ...place } = scratch;
-    expect(stored.tracks).toEqual([score, { ...place, ...read, endSec: 1.25, fullEndSec: 2.5, takes: [{ label, filename, origin, durationSec }] }]);
+    // The read says a script line of the shot, so the take keeps that line (#28664).
+    const lines = [{ shotId: 'pier', speaker: expect.any(String), text: 'My return.', startSec: 0, durationSec: 1.25 }];
+    expect(stored.tracks).toEqual([score, { ...place, ...read, lines, endSec: 1.25, fullEndSec: 2.5, takes: [{ label, filename, origin, durationSec }] }]);
 
     cleanup();
     await load();
     fireEvent.click(await screen.findByRole('button', { name: 'Use this take: Scratch' }));
     await waitFor(() => expect(stored.tracks[1].filename).toBe('scratch.wav'));
-    expect(stored.tracks).toEqual([score, { ...scratch, takes: [read] }]);
+    expect(stored.tracks).toEqual([score, { ...scratch, takes: [{ ...read, lines }] }]);
   });
 
   it('keeps the current audio when a voice fails or its result arrives after another source was opened', async () => {

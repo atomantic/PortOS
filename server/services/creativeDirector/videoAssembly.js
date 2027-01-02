@@ -106,6 +106,16 @@ async function loadIssueDialogueLines(project) {
   return selectPlacedVoLines(issue?.stages?.audio?.lines);
 }
 
+// A warning on the finished cut, read last so a line re-rendered meanwhile is not named.
+async function issueDialogueWarning(project) {
+  if (!project.sourceIssueId || project.videoExecution.choices.audio.mode === 'silent') return null;
+  const { getIssue, ERR_NOT_FOUND } = await import('../pipeline/issues.js');
+  const issue = await getIssue(project.sourceIssueId).catch(nullIfMissing(ERR_NOT_FOUND));
+  if (!issue) return null;
+  const { outdatedVoiceLineWarning } = await import('../pipeline/voiceLineFreshness.js');
+  return outdatedVoiceLineWarning(issue);
+}
+
 function computeAssemblyContentRevision(project, segments, issueLines) {
   return canonicalSnapshotChecksum({
     segments,
@@ -255,7 +265,7 @@ async function deliverVideoAssemblyCut(projectId, project, entry, contentRevisio
       logPrefix: 'CD video assembly addItem failed',
     });
   }
-  await session.save({ finalVideoId: entry.id, status: 'complete', failureReason: null });
+  await session.save({ finalVideoId: entry.id, status: 'complete', failureReason: await issueDialogueWarning(project) });
 }
 
 async function pauseFailedAssembly(session, error) {

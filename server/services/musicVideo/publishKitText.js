@@ -9,6 +9,7 @@ import { fenceBlock, fenceBlockReport } from '../../lib/promptFencing.js';
 import { promptAddition, shortenedAddition } from '../../lib/modelInput.js';
 import { PUBLISH_COPY_CHAPTERS_MAX, PUBLISH_COPY_LESSONS_MAX, PUBLISH_COPY_LYRICS_MAX, PUBLISH_COPY_NOTES_MAX, PUBLISH_X_POST_MAX } from '../../lib/musicVideo/publishCopyLimits.js';
 import { round3 } from '../../lib/primitives/roundNumber.js';
+import { writeSrt } from '../../lib/srt.js';
 import { MIN_CHAPTER_SEC, MIN_CHAPTERS, chaptersText } from '../../lib/primitives/chapterTimes.js';
 import { timedSongScenes } from '../../lib/musicVideo/musicVideoColdOpen.js';
 import { ENDING_PART_LABELS, endingParts } from '../../lib/musicVideo/musicVideoEnding.js';
@@ -96,12 +97,6 @@ export function buildChapters(project, { leadSec = 0, songSec = null } = {}) {
 }
 
 
-const srtTime = (sec) => {
-  const ms = Math.max(0, Math.round(sec * 1000));
-  const pad = (n, w = 2) => String(n).padStart(w, '0');
-  return `${pad(Math.floor(ms / 3600000))}:${pad(Math.floor(ms / 60000) % 60)}:${pad(Math.floor(ms / 1000) % 60)},${pad(ms % 1000, 3)}`;
-};
-
 // A cue stays up long enough to read, but never over the next line.
 const MIN_CUE_SEC = 0.9;
 const CUE_GAP_SEC = 0.02;
@@ -117,7 +112,7 @@ export function buildSrt(project, { leadSec = 0 } = {}) {
     if (next && next.startSec > line.startSec + 0.3) end = Math.min(end, next.startSec - CUE_GAP_SEC);
     return { ...line, endSec: Math.max(end, line.startSec + 0.3) };
   });
-  return `${cues.map((c, i) => `${i + 1}\n${srtTime(c.startSec + lead)} --> ${srtTime(c.endSec + lead)}\n${c.text}\n`).join('\n')}`;
+  return writeSrt(cues.map((c) => ({ startSec: c.startSec + lead, endSec: c.endSec + lead, text: c.text })));
 }
 
 // ---- per-platform copy (one user-triggered LLM call) ----

@@ -232,6 +232,8 @@ const dialogueLine = z.object({
   text: z.string().min(1).max(2000),
   startSec: z.number().min(0).max(36_000),
   durationSec: z.number().min(0).max(36_000),
+  // Which read of this line was chosen with Speak again; absent is the first.
+  take: z.number().int().min(1).optional(),
 }).strict();
 
 // The part of a full-length sound one shot keeps (followShots.js). `inSec` is below 0 when the source starts inside the shot.
@@ -332,6 +334,8 @@ const filmFrameSchema = z.object({
 export const filmVoiceLinesRenderSchema = z.object({
   contentHash: z.string().regex(/^[a-f0-9]{64}$/),
   baseRevision: z.string().max(128).nullable(),
+  // The index of one stored line to speak again as a new take.
+  respeak: z.number().int().min(0).max(599).optional(),
 }).strict();
 
 // Film finishing state (project-wide film look + per-shot looks, cut transitions,

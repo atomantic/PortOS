@@ -82,7 +82,7 @@ describe('hosted video retry admission', () => {
     const r = await retry('j-hosted');
     expect(r.status).toBe(200);
     expect(enqueueJob).toHaveBeenCalledTimes(1);
-    expect(enqueueJob.mock.calls[0][0].params).toEqual(HOSTED_JOB_PARAMS[mode]);
+    expect(enqueueJob.mock.calls[0][0].params).toEqual({ ...HOSTED_JOB_PARAMS[mode], retryOf: ['j-hosted'] });
     expect(listVideoModels).not.toHaveBeenCalled();
   });
 
@@ -98,7 +98,7 @@ describe('hosted video retry admission', () => {
     seedJob('j-fal', HOSTED_JOB_PARAMS.fal);
     const r = await retry('j-fal', { params: { prompt: 'a wolf', mode: 'local', pythonPath: '/evil', sourceImagePath: '/etc/passwd' } });
     expect(r.status).toBe(200);
-    expect(enqueueJob.mock.calls[0][0].params).toEqual({ ...HOSTED_JOB_PARAMS.fal, prompt: 'a wolf' });
+    expect(enqueueJob.mock.calls[0][0].params).toEqual({ ...HOSTED_JOB_PARAMS.fal, prompt: 'a wolf', retryOf: ['j-fal'] });
   });
 
   it('previews and retries a directional extension on its original fal model', async () => {
@@ -139,7 +139,7 @@ describe('hosted video retry admission', () => {
     const result = await retry('j-reactor', body);
     expect(result.status).toBe(200);
     expect(enqueueJob).toHaveBeenCalledTimes(1);
-    expect(enqueueJob.mock.calls[0][0].params).toEqual({ ...HOSTED_JOB_PARAMS.reactor, promptAdditions: [positive] });
+    expect(enqueueJob.mock.calls[0][0].params).toEqual({ ...HOSTED_JOB_PARAMS.reactor, promptAdditions: [positive], retryOf: ['j-reactor'] });
     expect(original.negativePrompt).toBe('fog');
   });
 

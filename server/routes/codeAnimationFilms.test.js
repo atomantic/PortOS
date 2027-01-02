@@ -1,5 +1,5 @@
 /** HTTP workflows through the real film engine; only storage and native processes are doubled. */
-import { afterAll, beforeEach, expect, it, vi } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import express from '../lib/http/index.js';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync, symlinkSync, unlinkSync } from 'node:fs';
 import { basename, join } from 'node:path';
@@ -58,6 +58,7 @@ import { authGate, hostControlRouteGate } from '../services/authGate.js';
 import { listBlenderJobs, __resetBlenderJobsForTests } from '../services/film/jobs.js';
 import { runPromptThroughProvider } from '../services/promptRunner.js';
 import { analyzeAudioFile } from '../lib/audioAnalysis.js';
+import { generateThumbnail } from '../lib/ffmpeg.js';
 import { BLENDER_NEEDS_TRUSTED_LOCAL } from '../services/film/state.js';
 import { resumeInterruptedFilmBatches } from '../services/film/bootResume.js';
 
@@ -201,6 +202,59 @@ it('creates without work, syncs a silent film, renders stills and cuts, and acce
   expect(runPromptThroughProvider).not.toHaveBeenCalled();
 });
 
+describe('one shot in Media History', () => {
+  const publish = shotId => post(`${base()}/shots/${shotId}/publish`);
+  const renderShot = async (quality, shotId) => settled((await post(api('/render'), { quality, shotIds: [shotId] })).body.jobs);
+  const savedVideos = () => (existsSync(join(ROOT(), 'videos')) ? readdirSync(join(ROOT(), 'videos')) : []);
+
+  it('saves the current final of one shot while the other shots have none, once for each render', async () => {
+    await create(); await scaffoldAndSync(); await renderShot('final', 's020');
+    const [first, again] = await Promise.all([publish('s020'), publish('s020')]);
+    expect(first.status, JSON.stringify(first.body)).toBe(200);
+    expect(first.body).toMatchObject({ filename: `${first.body.id}.mp4`, thumbnail: `${first.body.id}.jpg`, prompt: 'Silent film · Verse',
+      fps: 24, numFrames: 48, durationSec: 2, codeAnimation: { projectId: id, kind: 'shot', shotId: 's020', finishedAt: expect.any(String) } });
+    expect(again.body).toEqual(first.body);
+    expect((await publish('s020')).body.id).toBe(first.body.id);
+    expect(state.history).toEqual([first.body]);
+    expect(savedVideos()).toEqual([first.body.filename]);
+
+    expect((await request(app).put(api('/file')).send({ path: 'shots/s020.py', content: '# another take' })).status).toBe(200);
+    await settled([(await post(api('/sync'))).body.job]); await renderShot('final', 's020');
+    const rendered = await publish('s020');
+    expect(rendered.body.codeAnimation.finishedAt).not.toBe(first.body.codeAnimation.finishedAt);
+    expect(state.history.map(row => row.id)).toEqual([rendered.body.id, first.body.id]);
+    expect(savedVideos()).toHaveLength(2);
+    // A shot is not a version of the film.
+    expect((await request(app).get(`${base()}/video-history`)).body).toEqual([]);
+  });
+
+  it('refuses a shot without a current final and says why', async () => {
+    await create(); await scaffoldAndSync(); await renderShot('preview', 's010'); await renderShot('final', 's020');
+    expect((await request(app).put(api('/file')).send({ path: 'shots/s020.py', content: '# changed' })).status).toBe(200);
+    for (const [shotId, reason] of [['s010', 'Shot s010 has no final render.'], ['s020', 'Shot s020 changed since its final render.'], ['s030', 'Shot s030 has no final render.']]) {
+      const refused = await publish(shotId);
+      expect([refused.status, refused.body.code]).toEqual([409, 'FILM_SHOT_FINAL_NEEDED']);
+      expect(refused.body.error).toContain(reason);
+    }
+    expect((await publish('s099')).status).toBe(404);
+    expect(state.history).toEqual([]);
+    expect(savedVideos()).toEqual([]);
+  });
+
+  it('leaves no file and no row when the thumbnail fails or the shot changes during the copy', async () => {
+    await create(); await scaffoldAndSync(); await renderShot('final', 's020');
+    generateThumbnail.mockResolvedValueOnce(null);
+    expect((await publish('s020')).status).toBe(500);
+    generateThumbnail.mockImplementationOnce(async (_path, videoId) => {
+      expect((await request(app).put(api('/file')).send({ path: 'shots/s020.py', content: '# changed' })).status).toBe(200);
+      return `${videoId}.jpg`;
+    });
+    expect((await publish('s020')).body.code).toBe('FILM_SHOT_FINAL_NEEDED');
+    expect(state.history).toEqual([]);
+    expect(savedVideos()).toEqual([]);
+  });
+});
+
 it('deletes the selected film source and keeps other authored files', async () => {
   await create();
   const file = api('/file');
@@ -271,6 +325,8 @@ it('preserves host-control refusal and the same contained-Blender explanation', 
   expect(state.blender.control.jobs).toEqual([]);
   const remoteTrust = await request(appFor('192.0.2.10')).post(`${base()}/trust-imported-source`).send({ acknowledgeLocalExecution: true });
   expect([remoteTrust.status, remoteTrust.body.code]).toEqual([403, 'HOST_CONTROL_FORBIDDEN']);
+  const remoteShot = await request(appFor('192.0.2.10')).post(`${base()}/shots/s010/publish`).send({});
+  expect([remoteShot.status, remoteShot.body.code]).toEqual([403, 'HOST_CONTROL_FORBIDDEN']);
   const remoteBundle = await request(appFor('192.0.2.10')).get(`${base()}/bundle-stream`);
   expect([remoteBundle.status, remoteBundle.body.code]).toEqual([403, 'HOST_CONTROL_FORBIDDEN']);
   state.blender.control.executionMode = 'contained';

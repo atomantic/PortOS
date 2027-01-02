@@ -52,11 +52,14 @@ export default function AudioDialogueLines({ issue, stage, onStageUpdate, childr
     onStageUpdate?.('audio', result.stage, result.issue);
     setExtractionRevision((value) => value + 1);
     const preserved = result.preservedCount || 0;
-    if (preserved > 0) {
-      toast.success(`Extracted ${result.lineCount} line${result.lineCount === 1 ? '' : 's'} · preserved ${preserved} rendered`);
-    } else {
-      toast.success(`Extracted ${result.lineCount} line${result.lineCount === 1 ? '' : 's'}`);
+    const dropped = result.droppedCount || 0;
+    const parts = [`Extracted ${result.lineCount} line${result.lineCount === 1 ? '' : 's'}`];
+    if (preserved > 0) parts.push(`preserved ${preserved} rendered`);
+    if (dropped > 0) {
+      const withWork = result.droppedWithWorkCount || 0;
+      parts.push(`dropped ${dropped} earlier line${dropped === 1 ? '' : 's'}${withWork > 0 ? ` (${withWork} with a recording or start time)` : ''}`);
     }
+    toast.success(parts.join(' · '));
   };
 
   return (
@@ -90,7 +93,7 @@ export default function AudioDialogueLines({ issue, stage, onStageUpdate, childr
             disabled={extracting || !canExtract}
             title={canExtract
               ? (lines.length > 0
-                ? 'Replace lines with a fresh extraction from storyboards (rendered audio carried forward for unchanged lines)'
+                ? 'Replace lines with a fresh extraction from storyboards (unchanged lines keep their voice, recording and start time)'
                 : 'Walk storyboards dialogue and create one VO line per spoken line')
               : 'Generate Storyboards first — audio lines come from the dialogue extracted there'}
             className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-port-card border border-port-border text-white text-sm hover:border-port-accent/50 disabled:opacity-40"
@@ -104,7 +107,7 @@ export default function AudioDialogueLines({ issue, stage, onStageUpdate, childr
       {confirmingExtract && (
         <InlineConfirmRow
           tone="warning"
-          question={`Replace ${lines.length} existing line${lines.length === 1 ? '' : 's'} with a fresh extract? Rendered audio is preserved for unchanged lines.`}
+          question={`Replace ${lines.length} line${lines.length === 1 ? '' : 's'} with a fresh extract? Unchanged lines keep their voice, recording and start time. Lines you edited here are replaced.`}
           confirmText="Replace"
           onConfirm={() => void runExtract()}
           onCancel={() => setConfirmingExtract(false)}
@@ -210,6 +213,8 @@ function AudioDialogueLine({ issueId, line, index, onStageUpdate }) {
     }
   };
 
+  let outdated = null;
+  if (line.outdated) outdated = line.renderedFrom?.text === line.text ? 'voice' : 'text';
   const textValue = drafts.text?.value ?? line.text ?? '';
   const offsetValue = drafts.offsetSec?.value ?? (Number.isFinite(line.offsetSec) ? line.offsetSec : '');
 
@@ -256,6 +261,7 @@ function AudioDialogueLine({ issueId, line, index, onStageUpdate }) {
             <div className="mt-2">
               <SpokenCheckChip
                 verification={line.verification}
+                outdated={outdated}
                 busy={rendering}
                 onRerender={handleRender}
                 onAccept={handleAcceptSpoken}

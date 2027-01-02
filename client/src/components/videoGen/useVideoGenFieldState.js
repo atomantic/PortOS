@@ -16,6 +16,13 @@ import {
 } from '../../lib/videoGenParams.js';
 import { DEFAULT_VIDEO_STREAMING_MODE } from '../../lib/videoStreamingMode.js';
 
+// A restored draft reopens the image modes only; other modes need inputs the draft does not keep.
+function restoredMode(restored) {
+  if (restored?.mode === 'image' || restored?.mode === 'fflf') return restored.mode;
+  if (restored?.lastImage) return 'fflf';
+  return restored?.sourceImage ? 'image' : 'text';
+}
+
 /**
  * Owns the mutable fields and lifecycle refs for the VideoGen form.
  * URL-derived values are sampled on mount; reconciliation effects stay in the
@@ -26,10 +33,10 @@ export function useVideoGenFieldState({
   incomingNegativePrompt,
   incomingPrompt,
   incomingSourceImage,
-}) {
-  const [mode, setMode] = useState(incomingAudioFilename ? 'a2v' : (incomingSourceImage ? 'image' : 'text'));
-  const [prompt, setPrompt] = useState(incomingPrompt || '');
-  const [negativePrompt, setNegativePrompt] = useState(incomingNegativePrompt || '');
+}, restored = null) {
+  const [mode, setMode] = useState(incomingAudioFilename ? 'a2v' : (incomingSourceImage ? 'image' : restoredMode(restored)));
+  const [prompt, setPrompt] = useState(incomingPrompt || restored?.prompt || '');
+  const [negativePrompt, setNegativePrompt] = useState(incomingNegativePrompt || restored?.negativePrompt || '');
   const [stylePreset, setStylePreset] = useState(null);
   const [selectedUniverse, setSelectedUniverse] = useState(null);
   const [videoCues, setVideoCues] = useState(NO_VIDEO_CUES);
@@ -59,9 +66,9 @@ export function useVideoGenFieldState({
   const [selectedLoras, setSelectedLoras] = useState([]);
   const [a2vLoraStageStrengths, setA2vLoraStageStrengths] = useState([1, 1]);
   const [noMusic, setNoMusic] = useState(false);
-  const [sourceImageFile, setSourceImageFile] = useState(incomingSourceImage || null);
+  const [sourceImageFile, setSourceImageFile] = useState(incomingSourceImage || restored?.sourceImage || null);
   const [sourceImageUpload, setSourceImageUpload] = useState(null);
-  const [lastImageFile, setLastImageFile] = useState(null);
+  const [lastImageFile, setLastImageFile] = useState(restored?.lastImage || null);
   const [lastImageUpload, setLastImageUpload] = useState(null);
   const [keyframesMode, setKeyframesMode] = useState(false);
   const [keyframes, setKeyframes] = useState([]);
@@ -75,7 +82,7 @@ export function useVideoGenFieldState({
   const [icReferenceFile, setIcReferenceFile] = useState(null);
   const [icReferenceVideoId, setIcReferenceVideoId] = useState('');
   const [icReferenceImageFiles, setIcReferenceImageFiles] = useState([]);
-  const [referenceImageFiles, setReferenceImageFiles] = useState([]);
+  const [referenceImageFiles, setReferenceImageFiles] = useState(() => restored?.referenceImages ?? []);
   const [referenceVideoIds, setReferenceVideoIds] = useState([]);
   const [referenceAudioFiles, setReferenceAudioFiles] = useState([]);
   const [icStrength, setIcStrength] = useState(1.0);

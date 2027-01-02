@@ -31,6 +31,7 @@ import { GOOGLE_DEFAULT_VIDEO_MODEL, getGoogleVideoModel } from './googleVideoMo
 import { VIVIX_DEFAULT_VIDEO_MODEL, getVivixVideoModel, isVivixAvatarModel } from './vivixVideoModels.js';
 import { GEMINI_WEB_CLIP_REFERENCE_LIMIT } from '../../../server/lib/geminiWebVideo.js';
 import { GROK_CLIP_REFERENCE_LIMIT } from './grokVideoClip.js';
+import { RUNWAY_DEFAULT_IMAGE_VIDEO_MODEL, getRunwayVideoModel } from './runwayVideoModels.js';
 import { hostedClipBodyFields, hostedClipSetFields } from './hostedVideoClipFields.js';
 
 // Universe, then the legacy style preset, then the opt-in Look/Motion cues (#25115) that apply to `mode`.
@@ -272,7 +273,10 @@ function runwayVideoSubmission({
     ...(mode === 'character-performance' ? { runwayBodyControl: runwayInputs.bodyControl ?? true, runwayExpressionIntensity: runwayInputs.expressionIntensity ?? 3 } : {}),
     ...hostedClipSetFields('runway', { seed: runwayInputs.seed == null || runwayInputs.seed === '' ? undefined : Number(runwayInputs.seed) }),
   };
-  const refs = mode === 'image' ? splitReferenceImages(referenceImageFiles) : null;
+  // The limit counts the start frame. A model without references never gets the
+  // rows a previous pick left behind (its panel is hidden).
+  const maxImages = getRunwayVideoModel(clip.modelId || RUNWAY_DEFAULT_IMAGE_VIDEO_MODEL)?.referenceImages?.max || 0;
+  const refs = mode === 'image' && maxImages ? splitReferenceImages(referenceImageFiles, maxImages - 1) : null;
   return {
     backend: 'runway',
     prompt: composed.prompt,

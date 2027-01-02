@@ -60,12 +60,16 @@ export const removeStoryboardPanelTake = (id, panelId, takeId, options) =>
 // Panel maker. `recipe: null` restores the board's default recipe.
 export const updateStoryboardRecipe = (id, recipe, options) =>
   request(`/storyboards/${enc(id)}/recipe`, { ...json('PUT', { recipe }), ...options });
-// → { linkedRefs: [{ refId, image, label }] } — the panel's catalog images.
+// → { linkedRefs: [{ refId, image, label }], setCameraFallback: 'general' | 'none' | null } — the panel's
+// catalog images, and what is sent when its set camera has no picture.
 export const getStoryboardPanelMake = (id, panelId, options) =>
   request(`/storyboards/${enc(id)}/panels/${enc(panelId)}/make`, options);
 // patch: `{ text }` (an LLM node's output), `{ excludedRefs }` or `{ extraRefs }`.
 export const updateStoryboardPanelNode = (id, panelId, nodeId, patch, options) =>
   request(`/storyboards/${enc(id)}/panels/${enc(panelId)}/make/${enc(nodeId)}`, { ...json('PATCH', patch), ...options });
+// What an image node's next run would send → { sentPrompt, promptAdditions, sentRefs, skippedRefs }; nothing is queued.
+export const previewStoryboardPanelNode = (id, panelId, nodeId, options) =>
+  request(`/storyboards/${enc(id)}/panels/${enc(panelId)}/make/${enc(nodeId)}/preview`, options);
 export const runStoryboardPanelNode = (id, panelId, nodeId, options) =>
   request(`/storyboards/${enc(id)}/panels/${enc(panelId)}/make/${enc(nodeId)}/run`, { method: 'POST', ...options });
 // body: `{ takeId, note }` → the board once the corrected frames are queued.

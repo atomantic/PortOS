@@ -19,11 +19,13 @@ import { join } from 'node:path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { viewImages } from '../../lib/catalog/catalogSurfaceMaps.js';
 import {
-  DEFAULT_CAMERA, DEFAULT_ROOM, WORLD_SCENE_FPS, WORLD_SCENE_SCHEMA, WORLD_SCENE_SECONDS, anchorsSchema, autoPlace, catalogSize, checkAnchors, checkSceneLayout, worldSceneSchema,
+  DEFAULT_CAMERA, DEFAULT_ROOM, WORLD_SCENE_FPS, WORLD_SCENE_SCHEMA, WORLD_SCENE_SECONDS, anchorsSchema, autoPlace, catalogSize, checkAnchors, checkSceneLayout,
+  heldByHand, placeByHand, samePlace, upright, worldSceneSchema,
 } from '../../lib/worldBuilder/sceneLayout.js';
 import { beatsSchema, hurriedBeats, planBeats } from '../../lib/worldBuilder/sceneBeats.js';
 import { sceneShots } from '../../lib/worldBuilder/sceneCut.js';
 import { checkDirection, directionSchema } from '../../lib/worldBuilder/sceneDirection.js';
+import { shotsSeconds } from '../../lib/worldBuilder/sceneLength.js';
 import { createRecordWriteQueue } from '../../lib/fileWriteQueue.js';
 import { getIngredient } from '../catalogDB/ingredients.js';
 import { listMediaForIngredient } from '../catalogDB/media.js';
@@ -134,6 +136,9 @@ function reconcileRoom(previous, assets) {
   return { ...previous.room, shell, ...(size ? { widthM: size.x, depthM: size.y, heightM: size.z, outdoors: undefined } : {}) };
 }
 
+/** world.json's `takenOut` with these last places, and no such field when nothing is out. */
+const stillOut = (places) => ({ takenOut: places.length ? places : undefined });
+
 /** world.json for these assets, keeping the room, placements and anchors of `previous`. */
 async function worldData(project, copies, previous, { dropRemoved = false } = {}) {
   const assets = copies.map(({ built, slug, current }) => {
@@ -155,13 +160,16 @@ async function worldData(project, copies, previous, { dropRemoved = false } = {}
   const kept = [...earlier, ...assets];
   const room = previous ? reconcileRoom(previous, kept) : await roomFor(copies.map((c) => c.built), project, shell);
   const anchors = previous?.anchors || [];
+  // What a person took out of the scene stays out, unless it is the room itself now.
+  const takenOut = ({ slug }) => slug !== room.shell && previous?.assets.some((a) => a.slug === slug) && !previous.placements.some((p) => p.slug === slug);
   return {
     schema: WORLD_SCENE_SCHEMA,
     title: `${project.name} scene`.slice(0, 200),
     room,
     assets: kept,
     // A newly chosen shell stands at the center, wherever it stood as an ordinary asset.
-    placements: autoPlace(room, kept, (previous?.placements || []).filter((p) => p.slug !== room.shell || room.shell === previous.room.shell)),
+    placements: autoPlace(room, kept.filter((a) => !takenOut(a)), (previous?.placements || []).filter((p) => p.slug !== room.shell || room.shell === previous.room.shell)),
+    ...stillOut((previous?.takenOut || []).filter((p) => kept.some((a) => a.slug === p.slug && takenOut(a)))),
     anchors,
     // What the cast does and how the scene is shot and lit stay through model changes; the checks flag what they lose.
     ...(previous?.beats ? { beats: previous.beats } : {}),
@@ -316,6 +324,30 @@ const notHeld = (code, noun, { issues: [{ path: [at, ...field], message }] }, be
 });
 
 /**
+ * Fit the scene film's timeline to what a save writes. A soundtrack fixes the length: `soundtrackSec`,
+ * else null, which the caller must not write past. `grow()`, called after the write, makes an unfixed
+ * timeline `neededSec` long, never shorter.
+ */
+async function fitSceneTimeline(project, neededSec) {
+  const { timeline, audio } = await sceneFilmTiming(project);
+  const soundtrackSec = audio?.filename ? timeline.durationSec : null;
+  return {
+    soundtrackSec,
+    grow: async () => {
+      if (!timeline || soundtrackSec !== null || neededSec <= timeline.durationSec) return;
+      const { patchFilmProject } = await film();
+      await patchFilmProject(project.scene.filmId, { timeline: { ...timeline, durationSec: neededSec } });
+    },
+  };
+}
+
+/** The finding that the last beat ends after the soundtrack (`soundtrackSec`, null without one), as a list. */
+const beatsPastSoundtrack = (end, soundtrackSec, severity) => (soundtrackSec === null || end <= soundtrackSec ? [] : [{
+  severity, code: 'BEATS_PAST_SOUNDTRACK', target: 'beats',
+  message: `The beats end at ${Number(end.toFixed(2))} s, after the scene's soundtrack ends (${Number(soundtrackSec.toFixed(2))} s).`,
+}]);
+
+/**
  * Save the scene's beats (#25622; the Animator writes them, the person edits them) when they parse and play: every actor and
  * prop placed and rigged with the actions its beats need, anchors present,
  * no beat starting before the same actor's last one ends. The film's timeline
@@ -348,19 +380,12 @@ export const saveWorldBeats = (projectId, beats, { signal, expectedRevision, anc
   const plan = planBeats(next);
   const findings = [...checkAnchors(next).filter((finding) => given.has(finding.target)), ...hurriedBeats(parsed.data), ...plan.findings];
   if (findings.some((f) => f.severity === 'error')) return refused(findings, plan.end);
-  const { requireFilmProject, patchFilmProject } = await film();
-  const { timeline, audio } = (await requireFilmProject(project.scene.filmId)).film ?? {};
-  // A soundtrack sets the timeline's length, so the beats have to fit it.
-  if (audio?.filename && plan.end > timeline.durationSec) {
-    return refused([{ severity: 'error', code: 'BEATS_PAST_SOUNDTRACK', target: 'beats',
-      message: `The beats end at ${Number(plan.end.toFixed(2))} s, after the scene's soundtrack ends (${Number(timeline.durationSec.toFixed(2))} s).` }], plan.end);
-  }
+  const { soundtrackSec, grow } = await fitSceneTimeline(project, Math.ceil(plan.end + 1));
+  const past = beatsPastSoundtrack(plan.end, soundtrackSec, 'error');
+  if (past.length) return refused(past, plan.end);
   signal?.throwIfAborted();
   const revision = await writeWorldData(owner, next);
-  const needed = Math.ceil(plan.end + 1);
-  if (timeline && !audio?.filename && needed > timeline.durationSec) {
-    await patchFilmProject(project.scene.filmId, { timeline: { ...timeline, durationSec: needed } });
-  }
+  await grow();
   return { saved: true, changed: false, findings, end: plan.end, revision };
 });
 
@@ -370,28 +395,14 @@ export const saveWorldBeats = (projectId, beats, { signal, expectedRevision, anc
  * `stale` when the scene has changed since).
  */
 async function sceneStills(owner) {
-  const [{ readBlenderManifest }, { blenderMediaPath, blenderShotDir }, { blenderStillsFile }, hashing] = await Promise.all([
-    import('../film/manifest.js'), import('../film/workspace.js'), import('../film/renderIndex.js'), import('../film/hashing.js'),
+  const [{ readBlenderManifest }, { readNewestBlenderStills }, { normalizeBlenderRecord }] = await Promise.all([
+    import('../film/manifest.js'), import('../film/renderIndex.js'), import('../../lib/musicVideo/musicVideoBlender.js'),
   ]);
   const manifest = await readBlenderManifest(owner).catch(() => null);
   if (!manifest) return [];
-  const [{ files }, closures] = await Promise.all([hashing.hashBlenderSources(owner), hashing.codeModuleClosures(owner, manifest.shots)]);
-  const stills = [];
-  for (const shot of manifest.shots) {
-    let listed;
-    try {
-      listed = JSON.parse(await readFile(blenderStillsFile(owner, shot.id), 'utf8'));
-    } catch {
-      continue;
-    }
-    // The newest still is first.
-    const newest = Array.isArray(listed) ? listed[0] : null;
-    if (typeof newest?.file !== 'string' || !/^t(?:m\d{9,}|\d{9,})\.png$/.test(newest.file)) continue;
-    const path = blenderMediaPath(owner, join(blenderShotDir(owner, shot.id, 'stills'), newest.file));
-    const stale = newest.srcHash !== hashing.blenderShotHash(shot, files, { closures }) || hashing.blenderImportsChanged(newest.imports, files);
-    stills.push({ shotId: shot.id, label: shot.label || shot.id, path, stale });
-  }
-  return stills;
+  const { settings, importedCodeInert } = normalizeBlenderRecord(await owner.readRecord());
+  const newest = await readNewestBlenderStills(owner, manifest, { settings, skipCodeClosures: importedCodeInert === true });
+  return newest.map(({ shot, still }) => ({ shotId: shot.id, label: shot.label || shot.id, path: still.file, stale: still.stale }));
 }
 
 /**
@@ -410,7 +421,8 @@ async function requirePlayingStarter(owner) {
 /**
  * Set how the scene is shot and lit (#25623): world.json's `direction`, or none (null), which gives the
  * scene back the film's own shots and its first lights. Nothing else in the file changes, so no
- * model is rebuilt. Returns `{ saved, changed, findings, revision }`: nothing is written when the
+ * model is rebuilt. The film's timeline grows to show the last shot, never shrinks; with a soundtrack
+ * a shot that starts after its end is refused. Returns `{ saved, changed, findings, revision }`: nothing is written when the
  * direction is not in its shape or a finding about it is an error, when `signal` (a stopped run) aborted,
  * or when world.json is no longer at `expectedRevision` (`changed`: an edit made meanwhile is never replaced unseen).
  */
@@ -438,9 +450,19 @@ export const applyWorldDirection = (projectId, direction, { expectedRevision, si
   const { direction: _previous, ...rest } = data;
   const next = parsed ? { ...rest, direction: parsed } : rest;
   const findings = checkDirection(next);
+  const shots = parsed?.shots ?? [];
+  const { soundtrackSec, grow } = await fitSceneTimeline(project, shotsSeconds(shots));
+  // The film leaves out a shot that starts at or after its end.
+  shots.forEach((shot, i) => {
+    if (soundtrackSec === null || shot.start < soundtrackSec) return;
+    findings.push({ severity: 'error', code: 'DIRECTION_PAST_SOUNDTRACK', target: `shot ${shot.label || i + 1}`,
+      message: `Shot ${i + 1} starts at ${Number(shot.start.toFixed(2))} s, after the soundtrack ends (${Number(soundtrackSec.toFixed(2))} s).` });
+  });
   if (findings.some((f) => f.severity === 'error')) return { saved: false, changed: false, findings, revision: null };
   signal?.throwIfAborted();
-  return { saved: true, changed: false, findings, revision: await writeWorldData(owner, next) };
+  const written = await writeWorldData(owner, next);
+  await grow();
+  return { saved: true, changed: false, findings, revision: written };
 });
 
 /** The answer to a person's own edit of the scene: `{ saved, findings, scene }`, or a refusal when they made it on an older one. */
@@ -460,6 +482,15 @@ export async function editWorldBeats(projectId, beats, { expectedRevision } = {}
   // An unedited starter from an earlier PortOS may not play every beat yet.
   await readySceneStarter(projectId);
   return answerEdit(projectId, await saveWorldBeats(projectId, beats, { expectedRevision }));
+}
+
+/**
+ * The person's edit of where things stand (#28677), saved onto the world.json `expectedRevision` they read. An asset
+ * that `placements` leaves out is not placed. What is wrong with a place they chose is a finding, not a refusal.
+ */
+export async function editWorldPlacements(projectId, placements, { expectedRevision } = {}) {
+  const { data, revision } = await readWorldScene(projectId);
+  return answerEdit(projectId, await applyWorldLayout(projectId, placeByHand(data, placements), { expectedRevision: expectedRevision ?? revision, byHand: true }));
 }
 
 /** Set whether the scene is outdoors (world.json's `room.outdoors`); answers the scene. */
@@ -507,15 +538,23 @@ async function sceneOf(project, owner) {
   const copies = new Map((await listFilmModels(owner)).models.map((m) => [m.slug, m]));
   if (!data) return { filmId: project.scene.filmId, assets: [], anchors: [], room: null, findings: [], renders: [], dataValid: false };
   const placed = new Map(data.placements.map((p) => [p.slug, p]));
+  const out = new Map((data.takenOut || []).map((p) => [p.slug, p]));
+  const plan = data.beats ? planBeats(data) : { beats: [], end: 0 };
+  const { timeline, audio } = await sceneFilmTiming(project);
+  const durationSec = timeline?.durationSec ?? 0;
   return {
     filmId: project.scene.filmId,
     dataValid: true,
+    // How long the film is, and whether a soundtrack fixes that length.
+    durationSec,
+    soundtrack: Boolean(audio?.filename),
     room: data.room,
     assets: data.assets.map((asset) => {
       const concept = project.concepts.find((c) => c.catalogId === asset.catalogId);
       return {
         ...asset,
         placement: placed.get(asset.slug) || null,
+        lastPlacement: out.get(asset.slug) || null,
         inWorld: Boolean(concept),
         copied: copies.has(asset.slug),
         // An item that left the world is offered no update: its model is not used until it is added again.
@@ -525,22 +564,27 @@ async function sceneOf(project, owner) {
       };
     }),
     anchors: data.anchors,
-    beats: data.beats ? planBeats(data).beats : [],
+    beats: plan.beats,
     direction: data.direction ?? null,
     // The world.json this answer read, for an edit to be saved onto.
     revision,
-    findings: checkSceneLayout(data),
-    shots: sceneShots(data, await sceneSeconds(project)).map(({ label, framing, subject, start, end }) => ({ label, framing, subject, start, end })),
+    findings: [...checkSceneLayout(data), ...beatsPastSoundtrack(plan.end, audio?.filename ? durationSec : null, 'warning')],
+    shots: sceneShots(data, durationSec).map(({ label, framing, subject, start, end }) => ({ label, framing, subject, start, end })),
     renders: await sceneStills(owner),
     // Starter files someone edited, so the film may not build all of world.json.
     starter: { edited: await editedWorldStarterFiles(owner) },
   };
 }
 
+/** The scene film's `{ timeline, audio }`. */
+async function sceneFilmTiming(project) {
+  const { requireFilmProject } = await film();
+  return (await requireFilmProject(project.scene.filmId)).film ?? {};
+}
+
 /** How long the scene's film is. */
 export async function sceneSeconds(project) {
-  const { requireFilmProject } = await film();
-  return (await requireFilmProject(project.scene.filmId)).film?.timeline?.durationSec ?? 0;
+  return (await sceneFilmTiming(project)).timeline?.durationSec ?? 0;
 }
 
 /** The scene's film owner, its checked world.json and that file's revision, for the assembler. */
@@ -554,39 +598,89 @@ export async function readWorldScene(projectId) {
   return { project, owner, data, revision };
 }
 
+// What no film can be made from. Any other place is a person's to choose, and the Scene page says what is wrong with it.
+const UNBUILDABLE = new Set(['UNKNOWN_ASSET', 'PLACED_TWICE', 'SHELL_MOVED']);
+const unbuildable = ({ shell }) => ({ code, target }) => UNBUILDABLE.has(code) || (code === 'NOT_PLACED' && target === shell);
+
+/**
+ * Whether a finding was in the scene before it is arranged again and is not the assembler's to fix: it is only about what
+ * a person `held` there by hand or its anchors, or about the beats or the shots. Of two things in each other's way the
+ * assembler can move the one that is not held.
+ */
+function leftAsItWas(data, held) {
+  const partsOf = ({ target }) => target.split('+').sort();
+  const nameOf = (finding) => `${finding.code} ${partsOf(finding).join('+')}`;
+  const before = new Set(checkSceneLayout(data).map(nameOf));
+  const isHeld = (name) => held.has(name) || held.has(data.anchors.find(({ id }) => id === name)?.slug);
+  return (finding) => before.has(nameOf(finding)) && (/^(BEAT|DIRECTION)_/.test(finding.code) || partsOf(finding).every(isHeld));
+}
+
+// The assembler reads places to the centimeter, so an answer may repeat one that far off.
+const REPEATED_OFF = 0.01;
+/** What an answer does to things a person placed or took out (`held`) without saying so, as findings. */
+const movedUnsaid = (data, held, placements) => placements.flatMap((place) => {
+  const was = data.placements.find(({ slug }) => slug === place.slug);
+  if (!held.has(place.slug) || (was && samePlace(was, place, REPEATED_OFF))) return [];
+  const { name } = data.assets.find(({ slug }) => slug === place.slug);
+  return [{ severity: 'error', code: 'PLACED_BY_HAND', target: place.slug, message: was
+    ? `The answer moves ${name}, which the person placed by hand, without naming it in "moved".`
+    : `The answer places ${name}, which the person took out of the scene, without naming it in "moved".` }];
+});
+
 /**
  * Lay the scene out as the assembler answered: its placements and anchors, and
  * the wide camera, whether it is outdoors, and the doors, windows and ceiling
- * when it gave them. The room's size, shell and assets stay.
+ * when it gave them. The room's size, shell and assets stay, and so does what a
+ * person placed or took out by hand. Their brief may change it: `layout.moved`
+ * then holds the slugs it changes, which stay theirs, and moving another one is
+ * a finding. Without `moved` the answer cannot.
+ * `byHand` is such a person's own layout: saved as they gave it, whatever the
+ * checks find, unless no film could be made from it.
  * Saved only when world.json is still at `expectedRevision` (the one the
  * answer was made from) and the layout passes every check. Returns
  * `{ saved, changed, findings, revision }`: `changed` when the file moved on
  * (an edit, or models added) and nothing was written. A stopped run (`signal`)
- * writes nothing, even after waiting behind another scene change.
+ * writes nothing, even after waiting behind another scene change. The film gets
+ * longer when somebody has farther to walk than before.
  */
-export const applyWorldLayout = (projectId, layout, { expectedRevision, signal }) => queueSceneWrite(projectId, async () => {
+export const applyWorldLayout = (projectId, layout, { expectedRevision, signal, byHand = false }) => queueSceneWrite(projectId, async () => {
   signal?.throwIfAborted();
-  const { owner, data, revision } = await readWorldScene(projectId);
+  const { project, owner, data, revision } = await readWorldScene(projectId);
   if (revision !== expectedRevision) return { saved: false, changed: true, findings: [], revision };
+  const held = byHand ? new Set() : heldByHand(data);
+  const moved = new Set((layout.moved || []).filter((slug) => held.delete(slug)));
+  const placements = [
+    ...layout.placements.filter((p) => !held.has(p.slug)).map((p) => ({ ...upright(p), ...(moved.has(p.slug) ? { byHand: true } : {}) })),
+    ...data.placements.filter((p) => held.has(p.slug)),
+  ];
   const parsed = worldSceneSchema.safeParse({
     ...data,
     room: {
       ...data.room, ...(layout.camera || {}), ...(layout.outdoors !== undefined ? { outdoors: layout.outdoors } : {}),
       ...(layout.openings ? { openings: layout.openings } : {}), ...(layout.ceiling !== undefined ? { ceiling: layout.ceiling } : {}),
     },
-    // What stands upright has no tip, however the answer says so.
-    placements: layout.placements.map(({ tip, ...placement }) => (tip?.deg ? { ...placement, tip } : placement)),
+    placements,
+    ...stillOut([...(data.takenOut || []), ...data.placements].filter(({ slug }) => !placements.some((p) => p.slug === slug))),
     anchors: layout.anchors,
   });
   if (!parsed.success) {
     return { saved: false, changed: false, revision, findings: [{ severity: 'error', code: 'LAYOUT_INVALID', target: 'layout', message: 'The layout is not in world.json\'s shape.' }] };
   }
-  const findings = checkSceneLayout(parsed.data);
-  if (findings.some((f) => f.severity === 'error')) return { saved: false, changed: false, findings, revision };
+  const left = byHand ? () => false : leftAsItWas(data, held);
+  const { end } = planBeats(parsed.data);
+  const { soundtrackSec, grow } = await fitSceneTimeline(project, Math.ceil(end + 1));
+  const findings = [
+    ...(layout.moved ? movedUnsaid(data, held, layout.placements) : []),
+    ...checkSceneLayout(parsed.data).filter((f) => !left(f)),
+    ...beatsPastSoundtrack(end, soundtrackSec, 'warning'),
+  ];
+  if (findings.some(byHand ? unbuildable(data.room) : (f) => f.severity === 'error')) return { saved: false, changed: false, findings, revision };
   signal?.throwIfAborted();
   // Nothing but the write itself lies between the revision read above and the new file. A film
   // Files-tab edit is not queued here, so it can only race those few milliseconds.
-  return { saved: true, changed: false, findings, revision: await writeWorldData(owner, parsed.data) };
+  const written = await writeWorldData(owner, parsed.data);
+  if (end > planBeats(data).end) await grow();
+  return { saved: true, changed: false, findings, revision: written };
 });
 
 /**

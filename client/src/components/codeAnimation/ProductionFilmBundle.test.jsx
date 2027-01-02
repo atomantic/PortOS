@@ -20,7 +20,7 @@ vi.mock('../../hooks/useSocketResource', async () => {
   } };
 });
 vi.mock('../../services/apiCodeAnimation.js', () => ({ getCodeAnimationProject: vi.fn(), codeAnimationFilmApi: {}, promoteFilm: vi.fn(),
-  attachAudio: vi.fn(), patchFilm: vi.fn(), listProductionFilmHistory: vi.fn(), trustImportedFilmSource: mocks.trust }));
+  attachAudio: vi.fn(), patchFilm: vi.fn(), publishFilmShot: vi.fn(), listProductionFilmHistory: vi.fn(), trustImportedFilmSource: mocks.trust }));
 vi.mock('../../services/apiCatalog.js', () => ({ listCatalogIngredientsForRef: vi.fn() }));
 vi.mock('../../services/apiTracks.js', () => ({ listTrackSummaries: vi.fn() }));
 vi.mock('../../services/apiMedia.js', () => ({ uploadFile: vi.fn() }));
@@ -43,7 +43,7 @@ it('shows the bundle download and linked Catalog match, and requires explicit tr
   await user.keyboard('{Escape}');
   expect(screen.getByRole('link', { name: 'Renamed cast member', hidden: true })).toHaveAttribute('href', '/casting/cat-new');
   expect(screen.getByText(/reference images differ/)).toBeInTheDocument();
-  expect(screen.getByRole('link', { name: 'Earlier take', hidden: true })).toHaveAttribute('href', '/data/videos/old-take.mp4');
+  expect(screen.getByRole('link', { name: 'Earlier take', hidden: true })).toHaveAttribute('href', '/media/history?preview=video%3Aold-take');
   const button = screen.getByRole('button', { name: 'Trust imported source' });
   expect(button).toBeDisabled();
   await user.click(screen.getByRole('checkbox', { name: /reviewed this source/ }));

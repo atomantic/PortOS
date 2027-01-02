@@ -41,6 +41,17 @@ field for the next try. **Change times or remove parts** edits what happens by
 hand and at once, to put a movement on a beat of the music. A script does the
 same with `PUT /api/world-builder/projects/:id/scene/beats`.
 
+**Move things by hand** changes where the models stand without any AI: drag them
+on a map seen from above, step them with the arrow keys, or type the numbers. A
+spot that belongs to a model, such as the seat of a chair, moves with it. What
+is wrong with a place, such as two things passing through each other, shows
+beside the model and does not stop you from saving it. A model you take out is
+put back where it stood last. What you placed or took out by hand stays that way
+when PortOS arranges the scene again or brings new models in, unless your words
+ask to change it or what it stands on. A script sends every placed model
+(`slug`, `position`, `rotationDeg` and an optional `tip`) to
+`PUT /api/world-builder/projects/:id/scene/placements`; one left out is not placed.
+
 A scene is a room, or it is **Outdoors**: open sky, and land that carries on the
 edge of the place model out to the horizon. The first arrangement decides from
 your pictures, and you can switch it. In both, everything stands on the floor
@@ -53,10 +64,13 @@ something and closes in on whoever talks. **Camera and light** lists those shots
 to change, takes a description too, and has the light and lamps. A shot of
 someone or something finds a side with a clear view, stays on it while they
 move, and fills the frame whatever their size. Outdoors, a shot from afar shows
-the whole place up to the horizon. **Make a preview** renders the film and
+the whole place up to the horizon. The film gets longer when you save a shot
+near or past its end, and never shorter. With a soundtrack its length is fixed,
+and a shot that starts after the soundtrack ends is not saved. **Make a preview** renders the film and
 plays it on the Scene page. **Make the final video** renders it in full size as
 one video to download. Media History keeps it too, so a shot of a music video
-can use it. The film's own page adds sound. Share an asset pack ZIP
+can use it. The film's own page adds sound, and saves
+[one finished shot for Film](film.md#review-and-generate). Share an asset pack ZIP
 (`world-manifest.json` and GLBs), a film bundle or a Music Video.
 
 ## Settings

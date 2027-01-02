@@ -70,7 +70,11 @@ export default function WorkEditorToolbar({
     // Merge just the link fields into the original owner before navigating.
     const updated = { ...work, pipelineSeriesId: result.series.id, pipelineIssueId: result.issue.id };
     if (!publishMetadata(updated, ['pipelineSeriesId', 'pipelineIssueId'], startOwner)) return;
-    toast.success(result.reused ? 'Opening existing pipeline issue' : 'Pipeline series + issue created');
+    if (result.storyboardSkipped) {
+      toast('Created in Pipeline without the storyboard, because it was made from an older text. Use From prose in its Storyboards stage to make one.', { icon: '⚠️', duration: 10000 });
+    } else {
+      toast.success(result.reused ? 'Opening existing pipeline issue' : 'Pipeline series + issue created');
+    }
     navigate(`/pipeline/issues/${encodeURIComponent(result.issue.id)}/prose`);
   };
 

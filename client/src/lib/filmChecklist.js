@@ -2,7 +2,7 @@
 //
 // Items feed the shared StageChecklist: `{ id, label, done, detail?, shots?: [{ sceneId, label, text }], action? }`.
 
-import { filmShotStatus, hasUsableFilmClip } from './filmScript.js';
+import { filmChangedLines, filmShotStatus, hasUsableFilmClip } from './filmScript.js';
 import { coversWholeFilm, currentFilmCut } from '../../../server/lib/film/filmCutStatus.js';
 export { filmCutFrameDiffers, filmCutChanges, filmCutIsStale } from '../../../server/lib/film/filmCutStatus.js';
 import { filmShotSourceWindow } from '../../../server/lib/film/retime/shotSourceWindow.js';
@@ -26,11 +26,11 @@ const shortClipText = (shot, shortfalls, entry) => {
 
 /**
  * @param {{ scenes: object[] }} plan the parsed script
- * @param {{ voiceStatus?: string, cuts?: object[]|null, shortfalls?: Map, failed?: { stills?: Map, clips?: Map }, revision?: object|null }} inputs
+ * @param {{ voiceStatus?: string, tracks?: object[], cuts?: object[]|null, shortfalls?: Map, failed?: { stills?: Map, clips?: Map }, revision?: object|null }} inputs
  *   `cuts` is null until the list has loaded and `voiceStatus` is `'stale'` only when the voice lines no longer match the script;
  *   an unknown answer never counts as a finished or an open item.
  */
-export function filmChecklist(plan, { voiceStatus, cuts = null, shortfalls, failed, revision = null } = {}) {
+export function filmChecklist(plan, { voiceStatus, tracks, cuts = null, shortfalls, failed, revision = null } = {}) {
   const scenes = plan?.scenes ?? [];
   const items = [];
   const item = (id, label, shots, extra = {}) => items.push({ id, label, done: !shots.length, shots, ...extra });
@@ -55,9 +55,15 @@ export function filmChecklist(plan, { voiceStatus, cuts = null, shortfalls, fail
   item('failed', 'No failed renders', failures);
   item('short', 'No clip is shorter than its shot',
     scenes.flatMap((shot) => { const text = shortClipText(shot, shortfalls, revision?.finishing?.shots?.[shot.sceneId]); return text ? [shotRef(shot, text)] : []; }));
+  const changed = filmChangedLines(scenes, tracks);
+  // One row per shot; a cue whose shot and speaker are both gone is still counted in the detail.
+  const changedShots = new Map(changed.filter(({ shot }) => shot).map(({ shot, speaker }) => [shot.sceneId, shotRef(shot, `${speaker}'s line changed since it was spoken`)]));
   items.push({
-    id: 'dialogue', label: 'Dialogue is current', done: voiceStatus !== 'stale', shots: [],
-    detail: 'The script changed since the voice lines were made. Render them again.',
+    id: 'dialogue', label: 'Dialogue is current', done: voiceStatus !== 'stale' && !changed.length, shots: [...changedShots.values()],
+    detail: [
+      voiceStatus === 'stale' && 'The script changed since the voice lines were made. Render them again.',
+      changed.length && `${changed.length === 1 ? '1 spoken take says' : `${changed.length} spoken takes say`} an old script line. Speak the new line in Soundtrack.`,
+    ].filter(Boolean).join(' '),
     action: { label: 'Open Soundtrack', anchor: 'soundtrack' },
   });
   if (Array.isArray(cuts) && revision) {

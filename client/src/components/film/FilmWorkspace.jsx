@@ -58,7 +58,7 @@ import { isFilmInspectorSection } from './filmDockLayout.js';
 import { filmShotActions } from './filmShotActions.js';
 import { FilmGuidePanel, FilmStagePanel } from './FilmStagePanel.jsx';
 import { shotChoices, shotPosters } from './filmTakes.js';
-import { filmDefaultTake, followShotsTrack, stableFilmShotIds, filmScript, filmSpeakers, filmSrt, filmVoiceLinesStatus, filmVoiceSource, resolveSoundtrackCues, selectTrackTake, soundtrackTrackKey } from '../../lib/filmScript.js';
+import { filmCastVoices, filmDefaultTake, followShotsTrack, stableFilmShotIds, filmScript, filmSpeakers, filmSubtitles, filmVoiceLinesStatus, filmVoiceMap, filmVoiceSource, resolveSoundtrackCues, selectTrackTake, soundtrackTrackKey } from '../../lib/filmScript.js';
 import useFilmRecovery from './edits/useFilmRecovery.js';
 import useFilmShotEdits from './edits/useFilmShotEdits.js';
 import useFilmTakeActions from './edits/useFilmTakeActions.js';
@@ -379,7 +379,7 @@ export default function FilmWorkspace({
     ? filmProject.scenes[shotIndex + 1] ?? null : null;
   const nextTake = nextShot ? shotChoices(nextShot, previewTakes)[0] : null;
   const take = choices[0] ?? null;
-  const { shortfalls, models: takeModels } = useFilmTakeFacts(choices);
+  const { shortfalls, models: takeModels, sources: takeSources } = useFilmTakeFacts(choices);
   const screenTravel = shot ? finishing.shots?.[shot.sceneId]?.screenTravel ?? null : null;
   const mirrored = shot ? finishing.shots?.[shot.sceneId]?.mirror === true : false;
   const travel = useClipTravelAdvice(filmTakeTravelEntries(choices), { screenTravel, mirrored });
@@ -436,7 +436,7 @@ export default function FilmWorkspace({
   });
   const shotCompare = versionCompare && versionCompare.shotId === shot?.sceneId ? versionCompare : null;
   const {
-    keeping, handingOff, changeTakes, choose, onTryFiles, setStartFrame, keepTake, trimTake, addGalleryTake, startFromPrevious,
+    keeping, handingOff, changeTakes, choose, onTryFiles, setStartFrame, keepTake, trimTake, takeNewRender, addGalleryTake, startFromPrevious,
     reviewTake, placeIngredient, noteTake, rejectTakes, addNote, doneNote, removeTake, deleteTake,
   } = useFilmTakeActions({
     workId, activeDraftId, body, bodyRef, shot, choices, disabled, dirty, autosaving, finishing, playback, setTakes, setStage3d,
@@ -449,14 +449,28 @@ export default function FilmWorkspace({
     syncSec: shot.startSec - (clipStarts[shot.sceneId] ?? 0), startSec: shot.startSec, endSec: shot.endSec,
   }))) : []), [ready, plan, clipStarts, finishing.shots]);
   const speakers = useMemo(() => (ready ? filmSpeakers(plan.scenes) : []), [ready, plan]);
-  const voiceSource = useMemo(() => (ready ? filmVoiceSource(plan.scenes, soundtrack.voices) : null), [ready, plan, soundtrack.voices]);
+  // The work's cast is read when a shot's prompt panel opens, or when a script has speakers who may take its voices.
+  const [promptOpened, setPromptOpened] = useState(false);
+  const [castRevision, setCastRevision] = useState(0);
+  const bumpCastRevision = useCallback(() => setCastRevision((n) => n + 1), []);
+  // The shot editor reads it too, so its repair pin can compare the request the shot's next render would send.
+  const promptCast = useFilmPromptCast(workId, ready && (promptOpened || reviewing || speakers.length > 0), castRevision);
+  const castVoices = useMemo(() => filmCastVoices(speakers, soundtrack.voices, promptCast.characters), [speakers, soundtrack.voices, promptCast.characters]);
+  // Until the cast is read, a speaker without the film's own voice has an unknown one, so nothing is called out of date.
+  const voicesKnown = promptCast.status === 'ready' || speakers.every((speaker) => soundtrack.voices[speaker]);
+  const voiceSource = useMemo(() => (ready && voicesKnown ? filmVoiceSource(plan.scenes, filmVoiceMap(castVoices)) : null), [ready, voicesKnown, plan, castVoices]);
   const dialogue = soundtrack.tracks.find((track) => track.role === 'dialogue');
   const voiceStatus = filmVoiceLinesStatus(dialogue, voiceSource);
-  const subtitles = useMemo(() => ({
-    text: dialogue?.lines?.length ? filmSrt(dialogue.lines.map((line) => ({ ...line, startSec: line.startSec + dialogue.offsetSec }))) : '',
-    blocked: !dialogue?.lines?.length ? 'Render voice lines to make subtitles.'
-      : voiceStatus === 'stale' ? 'Voice lines are out of date. Render them again.' : '',
-  }), [dialogue, voiceStatus]);
+  const subtitles = useMemo(() => {
+    const { text, estimated } = ready
+      ? filmSubtitles(plan.scenes, { tracks: soundtrack.tracks, voices: soundtrack.voices, current: voiceStatus === 'current' })
+      : { text: '', estimated: 0 };
+    return {
+      text, name: `${title || 'Subtitles'}.srt`,
+      blocked: text ? '' : 'Put a speaker in capitals above their lines to make subtitles.',
+      note: estimated ? `${estimated === 1 ? '1 line is' : `${estimated} lines are`} timed from ${estimated === 1 ? 'its' : 'their'} shot` : '',
+    };
+  }, [ready, plan, soundtrack.tracks, soundtrack.voices, voiceStatus, title]);
   // Plan coverage (#25122) is bound to this exact script text: any edit since makes a plan stale.
   const coverageRevision = (text) => `film:${activeDraftId || 'draft'}:${text.length}:${hashString(text)}`;
   const coverageInput = (text, { window, marks, preferences, locks, transcript }) => filmCoverageInput(text === body ? plan : filmScript(text), window, {
@@ -521,13 +535,6 @@ export default function FilmWorkspace({
     revision: `${shot?.sceneId || ''}:${src || ''}:${stage3d ? '3d' : '2d'}:${orbit ? 'orbit' : 'cam'}`,
   });
 
-  // 3D blocking: the linked Catalog cast is read only once the 3D view or the Blocking panel opens.
-  // The work's cast is read the first time a shot's prompt panel is opened, not on every visit.
-  const [promptOpened, setPromptOpened] = useState(false);
-  const [castRevision, setCastRevision] = useState(0);
-  const bumpCastRevision = useCallback(() => setCastRevision((n) => n + 1), []);
-  // The shot editor reads it too, so its repair pin can compare the request the shot's next render would send.
-  const promptCast = useFilmPromptCast(workId, ready && (promptOpened || reviewing), castRevision);
   const repairOwner = useMemo(() => {
     if (!shot || !reviewing) return null;
     // The same composer as the shot's prompt panel and both batches. Until the cast is read the
@@ -549,6 +556,7 @@ export default function FilmWorkspace({
       },
     };
   }, [shot, reviewing, promptCast, title, finishing.shots, worldStyle, screenTravel, mirrored, shotCamera, workId, activeDraftId]);
+  // 3D blocking: the linked Catalog cast is read only once the 3D view or the Blocking panel opens.
   const catalog = useFilmPrevizCatalog(workId, ready && (stage3d || blockingVisible), castRevision);
   const previzScenes = ready ? plan.scenes : NO_SCENES;
   const previzModel = useMemo(() => filmPrevizProject(previz.previz, previzScenes, catalog), [previz.previz, previzScenes, catalog]);
@@ -652,8 +660,8 @@ export default function FilmWorkspace({
     { label: 'Whole film', startSec: 0, endSec: plan.duration },
   ], [shot, plan.duration]);
   const shotsChecklist = useMemo(
-    () => ({ voiceStatus, cuts, shortfalls: clipShortfalls, revision: stillsRevision, onOpenPanel: showPanel }),
-    [voiceStatus, cuts, clipShortfalls, stillsRevision, showPanel],
+    () => ({ voiceStatus, tracks: soundtrack.tracks, cuts, shortfalls: clipShortfalls, revision: stillsRevision, onOpenPanel: showPanel }),
+    [voiceStatus, soundtrack.tracks, cuts, clipShortfalls, stillsRevision, showPanel],
   );
   const startCheckFinishing = useMemo(
     () => ({ shots: finishing.shots, frame: finishing.frame }),
@@ -715,6 +723,7 @@ export default function FilmWorkspace({
           onEndFrame={inlineRender.stable && inlineRender.onPatch ? (endFrame) => inlineRender.onPatch({ endFrame }) : null}
           onKeep={disabled || keeping ? null : keepTake}
           onTrimTake={disabled || keeping || !stableIds.has(shot.sceneId) ? null : trimTake}
+          takeSources={takeSources} onUseNewRender={disabled || keeping || !stableIds.has(shot.sceneId) ? null : takeNewRender}
           shotLength={shotLength}
           onStoryboardTake={disabled || !stableIds.has(shot.sceneId) ? null : addGalleryTake}
           moodBoardId={moodBoardId}
@@ -1052,7 +1061,7 @@ export default function FilmWorkspace({
       title: 'Soundtrack',
       icon: Music,
       badge: soundtrack.tracks.length || null,
-      content: <FilmSoundtrackPanel soundtrack={soundtrack} follow={follow} missing={missingTracks} shots={plan.scenes} shotId={shotId} generationShotId={currentShotId ?? shotId} speakers={speakers} scriptDirty={dirty} cueScriptDirty={dirty || saving || disabled} workId={workId} title={title} draft={drafts.find(item => item.id === activeDraftId)} finishing={finishing} auditioning={!!activeAudition?.candidateId} auditioningFile={activeAudition?.file ?? null} brokenFiles={playback.trackErrors} onAuditionTake={auditionTake} auditionError={!!playback.trackErrors[candidate?.filename]} onAudition={startAudition} onStopAudition={stopAudition} voiceStale={voiceStatus === 'stale'} onLengthenShot={lengthenShot} />,
+      content: <FilmSoundtrackPanel soundtrack={soundtrack} follow={follow} missing={missingTracks} shots={plan.scenes} shotId={shotId} generationShotId={currentShotId ?? shotId} speakers={speakers} castVoices={castVoices} castStatus={promptCast.status} scriptDirty={dirty} cueScriptDirty={dirty || saving || disabled} workId={workId} title={title} draft={drafts.find(item => item.id === activeDraftId)} finishing={finishing} auditioning={!!activeAudition?.candidateId} auditioningFile={activeAudition?.file ?? null} brokenFiles={playback.trackErrors} onAuditionTake={auditionTake} auditionError={!!playback.trackErrors[candidate?.filename]} onAudition={startAudition} onStopAudition={stopAudition} voiceStale={voiceStatus === 'stale'} onLengthenShot={lengthenShot} />,
     },
     {
       id: 'guide',
@@ -1143,6 +1152,7 @@ export default function FilmWorkspace({
           onSettleFinishing={finishing.settleShot}
           onApplySettings={applySettingsFrom}
           onTrimTake={disabled || !stableIds.has(shot.sceneId) ? null : trimTake}
+          takeSources={takeSources} onUseNewRender={disabled || keeping || !stableIds.has(shot.sceneId) ? null : takeNewRender}
           shotLength={shotLength}
           onStoryboardTake={disabled || !stableIds.has(shot.sceneId) ? null : addGalleryTake}
           moodBoardId={moodBoardId}

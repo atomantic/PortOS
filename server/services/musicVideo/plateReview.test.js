@@ -140,12 +140,16 @@ describe('plate evidence admission', () => {
     runner.resolveProviderAndModel.mockResolvedValue({ provider: localCodex, selectedModel: 'local-model' });
     await expect(resolvePlateReviewer({ providerId: 'codex-ollama' })).rejects.toThrow(/No enabled vision reviewer/);
     runner.resolveProviderAndModel.mockResolvedValue({ provider: { id: 'claude', type: 'cli', command: 'claude', enabled: true }, selectedModel: 'm' });
-    // Claude Code and Grok open the staged image with their one read tool (#15576).
+    // Claude Code, Grok, and Antigravity CLI open the staged image under their read-only posture (#15576).
     expect(await resolvePlateReviewer({ providerId: 'claude' })).toMatchObject({ provider: { id: 'claude' }, model: 'm' });
     runner.resolveProviderAndModel.mockResolvedValue({ provider: { id: 'grok-cli', type: 'cli', command: 'grok', enabled: true }, selectedModel: 'grok-4.7' });
     expect(await resolvePlateReviewer({ providerId: 'grok-cli' })).toMatchObject({ provider: { id: 'grok-cli' } });
-    runner.resolveProviderAndModel.mockResolvedValue({ provider: { id: 'agy', type: 'cli', command: 'agy', enabled: true }, selectedModel: 'm' });
-    await expect(resolvePlateReviewer({ providerId: 'agy' })).rejects.toThrow(/No enabled vision reviewer/);
+    runner.resolveProviderAndModel.mockResolvedValue({ provider: { id: 'antigravity-cli', type: 'cli', command: 'agy', enabled: true }, selectedModel: 'm' });
+    expect(await resolvePlateReviewer({ providerId: 'antigravity-cli' })).toMatchObject({ provider: { id: 'antigravity-cli' }, model: 'm' });
+    runner.resolveProviderAndModel.mockResolvedValue({ provider: { id: 'opencode', type: 'cli', command: 'opencode', enabled: true }, selectedModel: 'm' });
+    await expect(resolvePlateReviewer({ providerId: 'opencode' })).rejects.toThrow(/No enabled vision reviewer/);
+    runner.resolveProviderAndModel.mockResolvedValue({ provider: { id: 'antigravity-tui', type: 'tui', command: 'agy', enabled: true }, selectedModel: 'm' });
+    await expect(resolvePlateReviewer({ providerId: 'antigravity-tui' })).rejects.toThrow(/No enabled vision reviewer/);
   });
 
   it('uses a verified local vision model for an unpinned text-only default and refuses a pinned text-only reviewer', async () => {

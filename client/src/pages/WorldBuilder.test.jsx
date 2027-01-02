@@ -19,7 +19,7 @@ vi.mock('../services/apiWorldBuilder.js', () => ({
   editWorldItem: vi.fn(), addWorldConcept: vi.fn(), updateWorldConcept: vi.fn(), removeWorldConcept: vi.fn(),
   setWorldRoles: vi.fn(), composeWorldRun: vi.fn(), startWorldRun: vi.fn(), cancelWorldRun: vi.fn(), followUpWorldRun: vi.fn(), buildAllWorldConcepts: vi.fn(),
   saveWorldProposal: vi.fn(), getWorldScene: vi.fn(), createWorldScene: vi.fn(), refreshWorldSceneStarter: vi.fn(), addNewWorldSceneModels: vi.fn(), updateWorldSceneModel: vi.fn(), setWorldSceneOutdoors: vi.fn(),
-  saveWorldBeats: vi.fn(), saveWorldDirection: vi.fn(), setWorldConceptModel: vi.fn(),
+  saveWorldPlacements: vi.fn(), saveWorldBeats: vi.fn(), saveWorldDirection: vi.fn(), setWorldConceptModel: vi.fn(),
 }));
 vi.mock('../services/apiProviders.js', async (original) => ({ ...await original(), getProviderCatalog: vi.fn() }));
 vi.mock('../services/apiBlenderModels.js', () => ({ listBlenderModelSummaries: vi.fn(async () => ({ models: [
@@ -330,6 +330,177 @@ describe('World Project workspace', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'song Night drive' }));
     expect(promoteFilm).toHaveBeenCalledWith('film-9', { trackId: 'track-1' }, { silent: true });
     expect(await screen.findByRole('link', { name: 'Open Reading room in Music Video' })).toHaveAttribute('href', '/music-video/mv-1');
+  });
+
+  describe('moving things by hand', () => {
+    const asset = (slug, name, sizeMeters, placement) => ({ slug, catalogId: slug, name, type: 'object', sizeMeters, copied: true, updateAvailable: false, placement });
+    const desk = { slug: 'desk', position: [0, 1, 0], rotationDeg: 0 };
+    const lamp = { slug: 'lamp', position: [1.2, 0, 0.4], rotationDeg: 0 };
+    const floats = { severity: 'error', code: 'FLOATING', target: 'lamp', message: 'Lamp floats 0.40 m above the floor with nothing under it.' };
+    const read = (revision, places = { desk, lamp }, extra = {}) => ({
+      filmId: 'film-9', dataValid: true, revision, renders: [], beats: [], anchors: [], findings: [floats],
+      room: { widthM: 4, depthM: 3, heightM: 2.6, cameraHeightM: 1.2, fovDeg: 60, shell: null },
+      assets: [asset('desk', 'Desk', { x: 1.2, y: 0.6, z: 0.75 }, places.desk), asset('lamp', 'Lamp', { x: 0.2, y: 0.2, z: 0.5 }, places.lamp)], ...extra,
+    });
+    const openButton = () => screen.getByRole('button', { name: 'Move things by hand' });
+    const onMap = (name) => within(screen.getByRole('group', { name: 'The scene from above' })).getByRole('button', { name });
+    const row = (name) => screen.getByRole('group', { name });
+    const save = () => userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    beforeEach(async () => {
+      api.getWorldProject.mockResolvedValue(project({ concepts: [], conceptItems: [], runs: [], scene: { filmId: 'film-9', createdAt: '2026-01-01T00:00:00.000Z' } }));
+      api.getWorldScene.mockResolvedValue(read('rev-1'));
+      renderAt(`/world-builder/${ID}/scene`);
+      expect(within(await screen.findByRole('list', { name: 'Layout problems' })).getByText(floats.message)).toBeInTheDocument();
+      expect(screen.getByText('Move it here, or arrange the scene.')).toBeInTheDocument();
+      act(() => openButton().focus());
+      await userEvent.keyboard('{Enter}');
+    });
+
+    it('moves a model with the arrow keys alone, says what is wrong beside it, and saves only the places', async () => {
+      expect(screen.getByRole('group', { name: 'Move things by hand' })).toHaveFocus();
+      expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+      // The problem is beside the model it names.
+      expect(within(row('Lamp')).getByText(floats.message)).toBeInTheDocument();
+      expect(within(row('Desk')).queryByRole('list')).toBeNull();
+      await userEvent.tab();
+      expect(onMap('Desk: 0 m right, 1 m back')).toHaveFocus();
+      await userEvent.keyboard('{ArrowRight}{Shift>}{ArrowDown}{/Shift}{ArrowDown}');
+      expect(onMap('Desk: 0.05 m right, 0.45 m back')).toHaveFocus();
+      expect(within(row('Desk')).getByRole('spinbutton', { name: 'Back (m)' })).toHaveValue(0.45);
+      await userEvent.keyboard('{Shift>}{ArrowRight}{ArrowRight}{/Shift}');
+      // Into the lamp: both rows say so at once, and the move can be saved all the same.
+      for (const name of ['Desk', 'Lamp']) expect(within(row(name)).queryByText(/pass through each other/)).toBeNull();
+      await userEvent.keyboard('{Shift>}{ArrowDown}{/Shift}');
+      for (const name of ['Desk', 'Lamp']) expect(within(row(name)).getByText('Desk and Lamp pass through each other.')).toBeInTheDocument();
+
+      // On the floor the button has nothing left to do, and the keyboard stays at the lamp.
+      act(() => within(row('Lamp')).getByRole('button', { name: 'Stand on the floor' }).focus());
+      await userEvent.keyboard('{Enter}');
+      expect(row('Lamp')).toHaveFocus();
+      expect(within(row('Lamp')).queryByText(floats.message)).toBeNull();
+      expect(screen.getByText(/Save or cancel your changes above first/)).toBeInTheDocument();
+
+      const places = { desk: { ...desk, position: [1.05, -0.05, 0] }, lamp: { ...lamp, position: [1.2, 0, 0] } };
+      const overlap = { severity: 'error', code: 'OVERLAP', target: 'desk+lamp', message: 'Desk and Lamp pass through each other.' };
+      const byHand = Object.fromEntries(Object.entries(places).map(([slug, place]) => [slug, { ...place, byHand: true }]));
+      api.saveWorldPlacements.mockResolvedValueOnce({ saved: true, findings: [overlap], scene: read('rev-2', byHand, { findings: [overlap] }) });
+      await save();
+      expect(api.saveWorldPlacements).toHaveBeenCalledWith(ID, [places.desk, places.lamp], 'rev-1', { silent: true });
+      expect(api.startWorldRun).not.toHaveBeenCalled();
+      expect(within(await screen.findByRole('list', { name: 'Layout problems' })).getByText(overlap.message)).toBeInTheDocument();
+      expect(screen.queryByText(/Not saved yet/)).toBeNull();
+      expect(screen.getByText(/What you placed or took out by hand stays that way/)).toBeInTheDocument();
+    });
+
+    it('drags a model on the map, turns it by number and takes another out of the scene', async () => {
+      const map = screen.getByRole('group', { name: 'The scene from above' });
+      // 100 pixels to the meter: the room of 4 by 3 m and the space around it.
+      vi.spyOn(map, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: 448, height: 348 });
+      const box = onMap(/^Desk/);
+      fireEvent.pointerDown(box, { pointerId: 1, button: 0, clientX: 200, clientY: 100 });
+      fireEvent.pointerMove(box, { pointerId: 1, clientX: 170, clientY: 150 });
+      // Nothing but the box moves until it is let go.
+      expect(within(row('Desk')).getByRole('spinbutton', { name: 'Right (m)' })).toHaveValue(0);
+      fireEvent.pointerUp(box, { pointerId: 1, clientX: 170, clientY: 150 });
+      expect(within(row('Desk')).getByRole('spinbutton', { name: 'Right (m)' })).toHaveValue(-0.3);
+      expect(screen.getByText('Desk: 0.3 m left, 0.5 m back')).toBeInTheDocument();
+      const turn = within(row('Desk')).getByRole('spinbutton', { name: 'Turn (°)' });
+      await userEvent.clear(turn);
+      await userEvent.type(turn, '90');
+
+      await userEvent.click(within(row('Lamp')).getByRole('checkbox', { name: 'Not placed' }));
+      expect(screen.queryByRole('button', { name: /^Lamp/ })).toBeNull();
+      expect(within(row('Lamp')).queryByRole('spinbutton')).toBeNull();
+      // Put back, it stands where it stood.
+      await userEvent.click(within(row('Lamp')).getByRole('checkbox', { name: 'Not placed' }));
+      expect(onMap('Lamp: 1.2 m right, 0 m back')).toBeInTheDocument();
+      await userEvent.click(within(row('Lamp')).getByRole('checkbox', { name: 'Not placed' }));
+      api.saveWorldPlacements.mockResolvedValueOnce({ saved: false, findings: [{ severity: 'error', code: 'LAYOUT_INVALID', target: 'layout', message: 'The layout cannot be read.' }], scene: read('rev-1') });
+      await save();
+      expect(api.saveWorldPlacements).toHaveBeenCalledWith(ID, [{ slug: 'desk', position: [-0.3, 0.5, 0], rotationDeg: 90 }], 'rev-1', { silent: true });
+      // Refused, the edits stay.
+      expect(within(await screen.findByRole('list', { name: 'Problems' })).getByText('The layout cannot be read.')).toBeInTheDocument();
+      expect(onMap('Desk: 0.3 m left, 0.5 m back')).toBeInTheDocument();
+      await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(api.saveWorldPlacements).toHaveBeenCalledTimes(1);
+      expect(openButton()).toBeInTheDocument();
+    });
+
+    it('asks which version to keep when things were moved somewhere else, and before leaving the world', async () => {
+      const refusal = Object.assign(new Error('The scene changed'), { code: 'WORLD_SCENE_CHANGED', status: 409 });
+      act(() => onMap(/^Desk/).focus());
+      await userEvent.keyboard('{ArrowLeft}');
+      await userEvent.click(screen.getByRole('link', { name: 'All worlds' }));
+      const leave = await screen.findByRole('group', { name: 'Discard unsaved changes to Reading room' });
+      expect(within(leave).getByText(/unsaved places\?/)).toBeInTheDocument();
+      await userEvent.click(within(leave).getByRole('button', { name: 'Keep editing' }));
+
+      const theirs = { ...desk, position: [-1, -1, 0] };
+      api.saveWorldPlacements.mockRejectedValueOnce(refusal);
+      api.getWorldScene.mockResolvedValue(read('rev-2', { desk: theirs, lamp }));
+      await save();
+      expect(await screen.findByText(/changed somewhere else while you were editing/)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+      await userEvent.click(screen.getByRole('button', { name: 'Keep my changes' }));
+      const mine = { ...desk, position: [-0.05, 1, 0] };
+      api.saveWorldPlacements.mockResolvedValueOnce({ saved: true, findings: [], scene: read('rev-3', { desk: mine, lamp }, { findings: [] }) });
+      await save();
+      expect(api.saveWorldPlacements).toHaveBeenLastCalledWith(ID, [mine, lamp], 'rev-2', { silent: true });
+      await waitFor(() => expect(openButton()).toBeEnabled());
+    });
+
+    it('saves the other moves when a moved model has left the scene', async () => {
+      for (const name of [/^Desk/, /^Lamp/]) {
+        act(() => onMap(name).focus());
+        await userEvent.keyboard('{ArrowLeft}');
+      }
+      const without = (scene) => ({ ...scene, assets: scene.assets.filter(({ slug }) => slug !== 'lamp'), findings: [] });
+      api.getWorldScene.mockResolvedValue(without(read('rev-2')));
+      await changed();
+      await userEvent.click(await screen.findByRole('button', { name: 'Keep my changes' }));
+      const mine = { ...desk, position: [-0.05, 1, 0] };
+      api.saveWorldPlacements.mockResolvedValueOnce({ saved: true, findings: [], scene: without(read('rev-3', { desk: mine })) });
+      await save();
+      expect(api.saveWorldPlacements).toHaveBeenCalledWith(ID, [mine], 'rev-2', { silent: true });
+    });
+  });
+
+  it.each([
+    ['the whole of a place of 20 by 10 m', 20, 10, (20 + 2.4) / (10 + 2.4)], ['what is around the things on a place of 60 by 40 m', 60, 40, 1],
+  ])('puts a model back where it stood before it was taken out, on a map that holds still while things move and shows %s', async (_shows, widthM, depthM, shape) => {
+    const thing = (slug, name, placement, extra) => ({ slug, catalogId: slug, name, type: 'object', sizeMeters: { x: 1, y: 1, z: 1 }, copied: true, placement, ...extra });
+    const last = { slug: 'boat', position: [3, -2, 0], rotationDeg: 45 };
+    api.getWorldProject.mockResolvedValue(project({ concepts: [], conceptItems: [], runs: [], scene: { filmId: 'film-9', createdAt: '2026-01-01T00:00:00.000Z' } }));
+    api.getWorldScene.mockResolvedValue({
+      filmId: 'film-9', dataValid: true, revision: 'rev-1', renders: [], beats: [], anchors: [], findings: [],
+      room: { widthM, depthM, heightM: 4, cameraHeightM: 1.2, fovDeg: 60, shell: 'shore', outdoors: true },
+      assets: [{ ...thing('shore', 'Shore', { slug: 'shore', position: [0, 0, 0], rotationDeg: 0 }), type: 'place', sizeMeters: { x: widthM, y: depthM, z: 4 } },
+        thing('fish', 'Fish', { slug: 'fish', position: [0, 0, 0], rotationDeg: 0 }), thing('boat', 'Boat', null, { lastPlacement: last })],
+    });
+    renderAt(`/world-builder/${ID}/scene`);
+    await userEvent.click(await screen.findByRole('button', { name: 'Move things by hand' }));
+    const map = screen.getByRole('group', { name: 'The scene from above' });
+    const fish = within(map).getByRole('button', { name: /^Fish/ });
+    const view = map.getAttribute('viewBox');
+    const [, , width, height] = view.split(' ').map(Number);
+    expect(width / height).toBeCloseTo(shape, 3);
+    const at = fish.getAttribute('transform');
+    act(() => fish.focus());
+    await userEvent.keyboard('{Shift>}{ArrowRight}{/Shift}');
+    expect(map.getAttribute('viewBox')).toBe(view);
+    expect(fish.getAttribute('transform')).not.toBe(at);
+
+    await userEvent.click(within(screen.getByRole('group', { name: 'Boat' })).getByRole('checkbox', { name: 'Not placed' }));
+    expect(within(map).getByRole('button', { name: 'Boat: 3 m right, 2 m front' })).toBeInTheDocument();
+    // Past the edge the map widens, and stays so when it comes back.
+    const back = within(screen.getByRole('group', { name: 'Fish' })).getByRole('spinbutton', { name: 'Back (m)' });
+    const move = async (to) => { await userEvent.clear(back); await userEvent.type(back, `${to}{Enter}`); return map.getAttribute('viewBox'); };
+    const wider = await move(12);
+    expect(wider).not.toBe(view);
+    expect(await move(0)).toBe(wider);
+    api.saveWorldPlacements.mockResolvedValueOnce({ saved: false, findings: [], scene: await api.getWorldScene() });
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(api.saveWorldPlacements.mock.calls[0][1]).toContainEqual(last);
   });
 
   it('changes the times of what happens or removes a part by hand, onto the scene the person read', async () => {
@@ -718,6 +889,25 @@ describe('World Project workspace', () => {
     api.saveWorldDirection.mockResolvedValueOnce({ saved: true, findings: [], scene: { ...read, revision: 'rev-3' } });
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(api.saveWorldDirection).toHaveBeenLastCalledWith(ID, null, 'rev-2', { silent: true });
+  });
+
+  it('says how long the film is, warns of saved shots it leaves out, and how much longer saving makes it', async () => {
+    api.getWorldProject.mockResolvedValue(project({ concepts: [], conceptItems: [], runs: [], scene: { filmId: 'film-9', createdAt: '2026-01-01T00:00:00.000Z' } }));
+    const shots = [0, 10, 12].map((start, i) => ({ id: `shot-${i + 1}`, label: `Shot ${i + 1}`, start, framing: 'wide' }));
+    const read = (revision, durationSec) => ({ filmId: 'film-9', dataValid: true, revision, durationSec, soundtrack: false, direction: { shots },
+      findings: [], renders: [], beats: [], anchors: [], shots: [], assets: [], room: null });
+    api.getWorldScene.mockResolvedValue(read('rev-1', 9));
+    api.saveWorldDirection.mockResolvedValueOnce({ saved: true, findings: [], scene: read('rev-2', 14) });
+    renderAt(`/world-builder/${ID}/direct`);
+
+    expect(await screen.findByText('The film is 9 s long.')).toBeInTheDocument();
+    expect(screen.getByText('Shots 2 and 3 start after the end (9 s). Save to make the film longer.')).toBeInTheDocument();
+    expect(screen.getByText('The film gets 5 s longer.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(api.saveWorldDirection).toHaveBeenCalledWith(ID, { shots }, 'rev-1', { silent: true });
+    expect(await screen.findByText('The film is 14 s long.')).toBeInTheDocument();
+    expect(screen.queryByText(/start after the end|longer/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
   });
 
   describe('while the scene moves on under the Camera and light tab', () => {

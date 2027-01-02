@@ -1,5 +1,6 @@
 // Mood Boards source for GalleryImagePicker: choose a board, then pick one of its gallery-backed
 // still pins or its poster. Video, text and external-URL pins have no gallery filename and are skipped.
+// A picked row carries the full `caption` and the `moodBoardId` it came from.
 
 import { useCallback, useState } from 'react';
 import { getMoodBoard, listMoodBoardNames } from '../../services/apiMoodBoard';
@@ -14,12 +15,16 @@ const fetchBoardNames = () => listMoodBoardNames({ silent: true });
 function moodBoardPickerImages(board) {
   const images = new Map();
   const poster = typeof board?.posterImageRef === 'string' ? board.posterImageRef.trim() : '';
-  if (poster && !poster.includes('/') && !poster.includes('\\')) images.set(poster, { filename: poster, label: 'Board poster' });
+  const moodBoardId = board?.id;
+  if (poster && !poster.includes('/') && !poster.includes('\\')) images.set(poster, { filename: poster, label: 'Board poster', caption: '', moodBoardId });
   (Array.isArray(board?.items) ? board.items : []).forEach((item, index) => {
     const filename = moodBoardItemAnalysisSource(item)?.filename;
-    if (item?.type !== 'image' || !filename || images.has(filename)) return;
+    if (item?.type !== 'image' || !filename) return;
+    // A file already listed (the poster is often a pin too) keeps one tile but takes the pin's caption.
+    const held = images.get(filename);
+    if (held) { held.caption ||= item.caption || ''; return; }
     const caption = typeof item.caption === 'string' ? item.caption.trim().replace(/\s+/g, ' ') : '';
-    images.set(filename, { filename, label: caption ? (caption.length > 60 ? `${caption.slice(0, 59)}…` : caption) : `Pin ${index + 1}` });
+    images.set(filename, { filename, caption: item.caption || '', moodBoardId, label: caption ? (caption.length > 60 ? `${caption.slice(0, 59)}…` : caption) : `Pin ${index + 1}` });
   });
   return [...images.values()];
 }

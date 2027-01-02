@@ -8,8 +8,8 @@
 export const STORY_CANON_SCHEMA_VERSIONS = Object.freeze({
   // Universe canon layout (characters, places, objects, styles, mood-board link); v23 = CRT presets, tube aperture and scanline pitch in the visual profile.
   universes: 23,
-  // Pipeline issues; v7 omits stage run history, which older receivers would erase on overwrite.
-  pipelineIssues: 7,
+  // Pipeline issues; v7 omits stage run history, which older receivers would erase on overwrite; v8 = voice line `renderedFrom`.
+  pipelineIssues: 8,
   // Pipeline series record (arc, styleGuide, characterArcs, exportSettings); v14 = author-owned `arc.seriesDesign`.
   pipelineSeries: 14,
   // Author personas (per-record push).
@@ -21,8 +21,8 @@ export const STORY_CANON_SCHEMA_VERSIONS = Object.freeze({
   // v14 = tunable signal effects, including whole-shot treatments. v15 = a shot's kept start still. v16 = a shot's picked references and end frame. v17 = a shot's start frame used for layout only.
   // v18 = hidden shot text and placement of designed titles.
   // v19 = tape damage controls, effect placement and horizontal slit wipes.
-  // v20 = zoom of a shot's crop and its move during the shot.
-  writersRoomWorks: 20,
+  // v20 = zoom of a shot's crop and its move during the shot. v21 = the take number of a Dialogue line spoken again.
+  writersRoomWorks: 21,
   // Writers Room folders (body-less, tombstoned).
   writersRoomFolders: 1,
   // Writers Room exercises (body-less).

@@ -23,7 +23,7 @@
  */
 
 import { act, render } from '@testing-library/react';
-import { MemoryRouter, useNavigate } from '../lib/router/index.js';
+import { MemoryRouter, useLocation, useNavigate } from '../lib/router/index.js';
 import { vi } from 'vitest';
 import { MockEventSource } from './mockEventSource';
 
@@ -103,6 +103,8 @@ export const state = {
    * which is a different code path from a fresh mount on that URL.
    */
   navigate: null,
+  /** The mounted router's current query string. */
+  locationSearch: '',
   /** `getVideoGenRuntimeStatus` answer for a BYOV runtime probe. */
   runtimeStatus: { installed: true, ready: true, current: true },
 };
@@ -135,6 +137,7 @@ export function resetVideoGenMockState() {
   state.completionRefresh = null;
   state.availableLoras = [];
   state.navigate = null;
+  state.locationSearch = '';
   state.runtimeStatus = { installed: true, ready: true, current: true };
   for (const key of SPIES) state[key].mockReset();
   state.listVideoHistory.mockResolvedValue([]);
@@ -340,9 +343,10 @@ vi.mock('../components/media/ResolutionField', () => ({ default: () => null }));
 
 let VideoGen = null;
 
-/** Publishes the router's `navigate` on `state`. Renders nothing. */
+/** Publishes the router's `navigate` and query string on `state`. Renders nothing. */
 function NavigateProbe() {
   state.navigate = useNavigate();
+  state.locationSearch = useLocation().search;
   return null;
 }
 

@@ -18,12 +18,18 @@ vi.mock('./local.js', () => ({
   getWorkWithBody: vi.fn(async () => ({ manifest: { activeDraftVersionId: 'd1', drafts: [draft.value] }, body })),
   saveDraftSoundtrack: vi.fn(async (_w, _d, payload) => { saved.call = payload; return { revision: 'next', tracks: payload.tracks }; }),
 }));
+const loadWorkCast = vi.hoisted(() => vi.fn(async () => ({ characters: [] })));
+vi.mock('./workCast.js', () => ({ loadWorkCast }));
 vi.mock('../pipeline/audio.js', () => ({ listAllVoices: vi.fn(async () => [{ id: 'piper:alpha' }, { id: 'piper:beta' }]) }));
 vi.mock('../pipeline/projectVoiceOver.js', () => ({
   renderProjectVoices: vi.fn(async (lines) => lines.map((line) => ({ filename: `${line.id}.wav`, durationSec: 1.5 }))),
+  unusedVoiceTake: vi.fn(),
 }));
 
 const { renderFilmVoiceLines } = await import('./filmVoiceLines.js');
+const { filmScript } = await import('../../lib/film/filmScript.js');
+const { filmSubtitles } = await import('../../lib/film/filmSubtitles.js');
+const { FILM_VOICE_RECORDED, filmVoiceSource } = await import('../../lib/film/filmVoiceLines.js');
 const contentHash = createHash('sha256').update(body).digest('hex');
 
 describe('renderFilmVoiceLines', () => {
@@ -55,6 +61,66 @@ describe('renderFilmVoiceLines', () => {
     renderProjectVoices.mockImplementationOnce(async (lines) => lines.map((line) => ({ filename: `${line.id}.wav`, durationSec: line.id === 'line-2' ? 2.49 : 1.5 })));
     const result = await renderFilmVoiceLines('w1', 'd1', { contentHash, baseRevision: 'r1' });
     expect(result.overruns).toEqual([{ sceneId: 'A1', overSec: 0.3 }]);
+  });
+
+  const cast = (extra) => [{ id: 'c1', name: 'Captain Reyes', aliases: ['captain'], voiceId: 'piper:beta', ...extra }];
+  const spokenVoices = async () => {
+    const { renderProjectVoices } = await import('../pipeline/projectVoiceOver.js');
+    return renderProjectVoices.mock.calls.at(-1)[0].map((line) => line.voice);
+  };
+
+  it('speaks a speaker without a film choice with the cast voice, found by alias (#28662)', async () => {
+    draft.value.soundtrack.voices = { ME: 'piper:alpha' };
+    loadWorkCast.mockResolvedValueOnce({ characters: cast() });
+    await renderFilmVoiceLines('w1', 'd1', { contentHash, baseRevision: 'r1' });
+    expect(await spokenVoices()).toEqual(['piper:alpha', 'piper:alpha', 'piper:beta']);
+  });
+
+  it('names the speaker when the cast voice is not installed (#28662)', async () => {
+    draft.value.soundtrack.voices = { ME: 'piper:alpha' };
+    loadWorkCast.mockResolvedValueOnce({ characters: cast({ voiceId: 'piper:gone' }) });
+    await expect(renderFilmVoiceLines('w1', 'd1', { contentHash, baseRevision: 'r1' }))
+      .rejects.toMatchObject({ code: 'FILM_VOICE_UNAVAILABLE', context: { speakers: ['CAPTAIN'] } });
+  });
+
+  it('speaks a Studio voice, and the catalog voice with a warning when it cannot speak (#28662)', async () => {
+    const { renderProjectVoices } = await import('../pipeline/projectVoiceOver.js');
+    draft.value.soundtrack.voices = { ME: 'piper:alpha' };
+    const studio = { studioVoice: { profileId: 'voice-a', profileRevision: 2, voiceId: 'piper:beta' } };
+    loadWorkCast.mockResolvedValueOnce({ characters: cast(studio) });
+    let first;
+    renderProjectVoices.mockImplementationOnce(async (lines) => {
+      first = lines.map((line) => line.voice);
+      return lines.map((line) => (line.voice.startsWith('studio:') ? { id: line.id, error: 'not here' } : { filename: `${line.id}.wav`, durationSec: 1 }));
+    });
+    const result = await renderFilmVoiceLines('w1', 'd1', { contentHash, baseRevision: 'r1' });
+    expect(first.at(-1)).toBe('studio:2.voice-a');
+    expect(await spokenVoices()).toEqual(['piper:beta']);
+    expect(result.warnings).toEqual([expect.stringContaining('CAPTAIN')]);
+  });
+
+  it("speaks only the speakers that are not set to Recorded, and subtitles hold both (#28663)", async () => {
+    draft.value.soundtrack.voices = { ME: FILM_VOICE_RECORDED, CAPTAIN: 'piper:beta' };
+    const result = await renderFilmVoiceLines('w1', 'd1', { contentHash, baseRevision: 'r1' });
+    expect(await spokenVoices()).toEqual(['piper:beta']);
+    expect(result.lineCount).toBe(1);
+    const [track] = saved.call.tracks;
+    expect(track.lines).toEqual([{ shotId: 'A2', speaker: 'CAPTAIN', text: 'Ready.', startSec: 4, durationSec: 1.5 }]);
+    const scenes = filmScript(body).scenes;
+    const voices = draft.value.soundtrack.voices;
+    expect(track.source).toBe(filmVoiceSource(scenes, voices));
+    const { text, estimated } = filmSubtitles(scenes, { tracks: saved.call.tracks, voices, current: true });
+    expect(text).toContain('Hello there.');
+    expect(text).toContain('Second line.');
+    expect(text).toContain('00:00:04,000 --> 00:00:05,500\nReady.');
+    expect(estimated).toBe(2);
+  });
+
+  it('refuses a render when every speaker is set to Recorded (#28663)', async () => {
+    draft.value.soundtrack.voices = { ME: FILM_VOICE_RECORDED, CAPTAIN: FILM_VOICE_RECORDED };
+    await expect(renderFilmVoiceLines('w1', 'd1', { contentHash, baseRevision: 'r1' }))
+      .rejects.toMatchObject({ code: 'FILM_VOICE_LINES_EMPTY' });
+    expect(saved.call).toBeNull();
   });
 
   it('binds an unmuted track when none was bound before', async () => {

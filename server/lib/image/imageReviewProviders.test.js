@@ -104,14 +104,16 @@ describe('imageReadOneShotArgs', () => {
 });
 
 describe('canReviewImages', () => {
-  it('accepts Claude Code and Grok Build CLIs', () => {
+  it('accepts Claude Code, Grok Build, and Antigravity CLIs', () => {
     expect(canReviewImages(cli('claude-code', 'claude'))).toBe(true);
     expect(canReviewImages(cli('grok-cli', '/Users/me/.grok/bin/grok'))).toBe(true);
+    expect(canReviewImages(cli('antigravity-cli', 'agy'))).toBe(true);
   });
 
   it('refuses CLIs that cannot see an image or cannot drop their tools, and TUIs', () => {
-    expect(canReviewImages(cli('agy', 'agy'))).toBe(false);
+    expect(canReviewImages(cli('opencode', 'opencode'))).toBe(false);
     expect(canReviewImages(cli('kimi', 'kimi'))).toBe(false);
     expect(canReviewImages({ id: 'claude-code-tui', type: 'tui', command: 'claude', enabled: true })).toBe(false);
+    expect(canReviewImages({ id: 'antigravity-tui', type: 'tui', command: 'agy', enabled: true })).toBe(false);
   });
 });

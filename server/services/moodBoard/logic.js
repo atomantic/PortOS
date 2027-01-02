@@ -21,6 +21,7 @@ import { isVideoItemMediaKey, MAX_ITEMS_PER_BOARD } from '../../lib/moodBoardVal
 import { isStr } from '../../lib/textUtils.js';
 import { nowIso } from '../../lib/primitives/nowIso.js';
 import { hasItemDisplaySource } from '../../lib/mediaItemKey.js';
+import { isJobOrItsRetry } from '../mediaJobQueue/jobOrigin.js';
 
 // Build a fresh board record from a validated create input. `id`/`now` are
 // injected by the caller (db.js) so this stays pure and testable.
@@ -388,13 +389,19 @@ export function claimItemRender(board, itemId, { isLive = () => false, now = now
   return { board: replaceItem(board, items, idx, item), item };
 }
 
+// A note follows its job and that job's retries (`retryOf`). A claim still
+// waiting for its job id is newer than any retried job.
+const ownedByAnotherRender = (render, jobId, retryOf) => (render.jobId
+  ? !isJobOrItsRetry({ id: jobId, params: { retryOf } }, render.jobId)
+  : render.status === 'queued' && Boolean(retryOf?.length));
+
 // An enqueue response may attach its id only to the original pending claim.
 // The job's terminal hook may already have settled that claim.
-export function settleItemRender(board, itemId, { jobId, status, error = null, queuedAt }) {
+export function settleItemRender(board, itemId, { jobId, status, error = null, queuedAt, retryOf }) {
   const { items, idx } = findItemIndex(board, itemId);
   const current = items[idx];
   const render = current.render;
-  if (current.type !== 'text' || !render || (render.jobId && render.jobId !== jobId)) {
+  if (current.type !== 'text' || !render || ownedByAnotherRender(render, jobId, retryOf)) {
     return { board, item: current, changed: false };
   }
   if ((queuedAt !== undefined && render.queuedAt !== queuedAt)
@@ -405,13 +412,14 @@ export function settleItemRender(board, itemId, { jobId, status, error = null, q
   return { board: replaceItem(board, items, idx, item), item, changed: true };
 }
 
-// Keep the original note as the image caption and the submitted render input
-// as the item prompt. Skip stale jobs, as settleItemRender does.
-export function applyRenderedItem(board, itemId, { jobId, filename, prompt }) {
+// Keep the original note as the image caption and no item prompt: the render
+// input carries PortOS's own wording, which the send links would pass on as the
+// user's. Media History keeps it. Skip stale jobs, as settleItemRender does.
+export function applyRenderedItem(board, itemId, { jobId, filename, retryOf }) {
   const { items, idx } = findItemIndex(board, itemId);
   const current = items[idx];
   const render = current.render;
-  if (current.type !== 'text' || !render || (render.jobId && render.jobId !== jobId)) {
+  if (current.type !== 'text' || !render || ownedByAnotherRender(render, jobId, retryOf)) {
     return { board, item: current, changed: false };
   }
   const item = {
@@ -420,7 +428,7 @@ export function applyRenderedItem(board, itemId, { jobId, filename, prompt }) {
     mediaKey: `image:${filename}`,
     imageUrl: null,
     text: null,
-    prompt: isStr(prompt) && prompt.trim() ? prompt : null,
+    prompt: null,
     caption: current.text,
     source: current.source ?? null,
     createdAt: current.createdAt,

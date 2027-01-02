@@ -25,6 +25,7 @@ const api = vi.hoisted(() => ({
   updateStoryboardRecipe: vi.fn(),
   getStoryboardMakeEmpty: vi.fn(),
   getStoryboardPanelMake: vi.fn(),
+  previewStoryboardPanelNode: vi.fn(),
   startStoryboardMakeEmpty: vi.fn(),
   cancelMakeEmptyPanels: vi.fn(),
   listStoryboardRecipes: vi.fn(),
@@ -53,6 +54,7 @@ vi.mock('../services/apiStoryboards.js', () => {
     updateStoryboardRecipe: api.updateStoryboardRecipe,
     getStoryboardMakeEmpty: api.getStoryboardMakeEmpty,
     getStoryboardPanelMake: api.getStoryboardPanelMake,
+    previewStoryboardPanelNode: api.previewStoryboardPanelNode,
     startStoryboardMakeEmpty: api.startStoryboardMakeEmpty,
     cancelMakeEmptyPanels: api.cancelMakeEmptyPanels,
     listStoryboardRecipes: api.listStoryboardRecipes,
@@ -126,6 +128,7 @@ beforeEach(() => {
   api.listMoodBoardNames.mockResolvedValue([]);
   api.getStoryboardMakeEmpty.mockResolvedValue({ batch: null, panelCount: 0, steps: [] });
   api.getStoryboardPanelMake.mockResolvedValue({ linkedRefs: [] });
+  api.previewStoryboardPanelNode.mockResolvedValue({ sentPrompt: 'The next prompt', promptAdditions: [], sentRefs: [], skippedRefs: [] });
 });
 
 describe('StoryboardDetail', () => {

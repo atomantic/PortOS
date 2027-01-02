@@ -5,11 +5,12 @@ import { approveFilmTake, filmScript, hasUsableFilmClip, insertFilmNote, insertF
 import useMounted from '../../../hooks/useMounted.js';
 import { trimVideo, uploadGalleryImage, uploadGalleryVideo } from '../../../services/apiImageVideo.js';
 import { createFilmHandoffFrame } from '../../../services/apiFilm.js';
+import { publishFilmShot } from '../../../services/apiCodeAnimation.js';
 import toast from '../../ui/Toast';
 import useFilmTakeDelete from '../useFilmTakeDelete.js';
 
 /**
- * The take actions of the open `shot`, with `keeping` while a take is uploaded or trimmed and `handingOff` while the previous
+ * The take actions of the open `shot`, with `keeping` while a take is uploaded, trimmed or saved from its 3D shot and `handingOff` while the previous
  * shot's last frame is made. `choices` are the takes the Stage offers now, and `setTakes` changes the ones tried but not saved.
  */
 export default function useFilmTakeActions({
@@ -116,6 +117,34 @@ export default function useFilmTakeActions({
     clearTriedTakes(sceneId, trimmed);
     toast.success('Trimmed clip is now in the cut.');
     return trimmed;
+  };
+  // The 3D shot of a clip has a newer final: that render joins the takes and plays in the cut. The old take and the shot's settings stay.
+  const takeNewRender = async (source) => {
+    if (!shot || keeping || disabled) return;
+    const { sceneId } = shot;
+    const startFence = { expectedBody: bodyRef.current, expectedWorkId: workId, expectedDraftId: activeDraftId };
+    setKeeping(true);
+    const saved = await publishFilmShot(source.projectId, source.shotId, { silent: true })
+      .catch((err) => { if (mounted.current) toast.error(`Could not use the new render: ${err.message}`); return null; });
+    if (!mounted.current) return;
+    setKeeping(false);
+    if (!saved) return;
+    const live = liveRef.current;
+    const takeIn = (text) => filmScript(text).scenes.find((scene) => scene.sceneId === sceneId)?.takes.find((item) => item.filename === saved.filename);
+    let next = live.workId === workId && live.activeDraftId === activeDraftId ? insertFilmTake(bodyRef.current, sceneId, saved.filename, 'New 3D render') : '';
+    const listed = takeIn(next);
+    if (!listed) {
+      showRecoveryError(
+        `The new render is saved in Media History, but shot ${sceneId} changed before it could be attached.`,
+        recoveryActionFor(sceneId, startFence),
+      );
+      return;
+    }
+    if (listed.review === 'rejected') next = setFilmTakeReview(next, listed, null) ?? next;
+    next = moveFilmTakeFirst(next, sceneId, saved.filename);
+    if (next !== bodyRef.current) onChange(next, 'Use the new render');
+    clearTriedTakes(sceneId, takeIn(next));
+    toast.success('The new render is now in the cut.');
   };
   // A storyboard picture, or a gallery picture or clip, becomes a take of the open shot.
   const addGalleryTake = (filename, label = 'Storyboard') => {
@@ -229,7 +258,7 @@ export default function useFilmTakeActions({
   };
   const deleteTake = useFilmTakeDelete({ body, onDropDeleted, setTakes, posterFile, onSetPoster });
   return {
-    keeping, handingOff, changeTakes, choose, onTryFiles, setStartFrame, keepTake, trimTake, addGalleryTake, startFromPrevious,
+    keeping, handingOff, changeTakes, choose, onTryFiles, setStartFrame, keepTake, trimTake, takeNewRender, addGalleryTake, startFromPrevious,
     reviewTake, placeIngredient, noteTake, rejectTakes, addNote, doneNote, removeTake, deleteTake,
   };
 }

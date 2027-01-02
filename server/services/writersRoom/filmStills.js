@@ -23,11 +23,10 @@ import { shotEndFrame } from '../../lib/film/shotFrames.js';
 import { composeShotPrompt, scriptShotPrompt, shotMotionText } from '../../lib/film/filmShotPrompt.js';
 import { filmShotCamera } from '../../lib/film/camera/filmCameraSetups.js';
 import { IMAGE_GEN_MODE } from '../../lib/generationModes.js';
-import { isEditCapableMode, maxInputImages } from '../../lib/image/imageGenCapabilities.js';
-import { fitLocalImageSize, localImageInputLimits } from '../../lib/localImageInputRules.js';
+import { referenceCapacity } from '../../lib/image/referenceCapacity.js';
+import { fitLocalImageSize } from '../../lib/localImageInputRules.js';
 import { promptAddition } from '../../lib/modelInput.js';
 import { resolveGalleryImage, resolveImageInputPath } from '../../lib/pathSafety.js';
-import { IMAGE_REFERENCE_REQUEST_LIMIT } from '../../lib/referenceLimits.js';
 import { estimateAgyImageCost, estimateGrokImagineCost } from '../../lib/modelPricing.js';
 import { buildFalImageRequest } from '../../lib/falImageModels.js';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
@@ -200,13 +199,6 @@ async function loadStillsInput(workId, input) {
     throw fail('This renderer takes no input image, so it cannot edit a still. Choose another renderer.', 422, 'FILM_REFINE_UNSUPPORTED');
   }
   return { plan, target, settings };
-}
-
-/** How many reference images one still takes on this renderer; 0 for one that takes none. */
-function referenceCapacity({ mode, local, cloud }) {
-  if (!isEditCapableMode(mode)) return 0;
-  if (mode === IMAGE_GEN_MODE.LOCAL) return localImageInputLimits(local).maxReferences;
-  return Math.min(maxInputImages(mode, cloud?.modelId) ?? IMAGE_REFERENCE_REQUEST_LIMIT, IMAGE_REFERENCE_REQUEST_LIMIT);
 }
 
 /**

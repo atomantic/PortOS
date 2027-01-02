@@ -186,8 +186,10 @@ export const storyboardBeatsAddSchema = z.object({
 
 // Start a Video from a storyboard: the Video draft drawer's choices plus the
 // board revision the shot preview was drawn from. The draft is always a Video.
+// `useDrawings` starts each shot from its panel's picture.
 export const storyboardVideoStartSchema = z.object({
   boardUpdatedAt: z.string().min(1).max(64),
+  useDrawings: z.boolean().optional(),
   project: z.preprocess((value) => (value && typeof value === 'object' ? { ...value, workspace: 'video' } : value), creativeDirectorProjectCreateSchema),
 }).strict();
 

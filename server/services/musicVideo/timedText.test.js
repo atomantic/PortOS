@@ -156,6 +156,12 @@ describe('timed lyric serializers (#23603)', () => {
     expect(formatVtt(cues).startsWith('WEBVTT\n\n00:00:01.250 --> 00:00:03.500\nFirst line')).toBe(true);
   });
 
+  it('writes the same SRT bytes for hours and rounding (#28663)', () => {
+    const long = 'a long lyric line that is never split into parts however long a subtitle of it gets to be here';
+    expect(formatSrt([{ text: long, startSec: 59.9996, endSec: 62 }, { text: 'last', startSec: 3661.0005, endSec: 3663.25 }]))
+      .toBe(`1\n00:01:00,000 --> 00:01:02,000\n${long}\n\n2\n01:01:01,001 --> 01:01:03,250\nlast\n`);
+  });
+
   it('returns an empty document for no timed cues', () => {
     const untimed = [{ text: 'No time', startSec: null, endSec: null }];
     expect(formatLrc([])).toBe('');

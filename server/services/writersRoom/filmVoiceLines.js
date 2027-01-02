@@ -15,7 +15,7 @@ import { runFfmpegProcess } from '../../lib/ffmpeg.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { filmScript, filmSpokenLines } from '../../lib/film/filmScript.js';
 import { removeTrackTake, selectTrackTake, takeLimitReason } from '../../lib/film/soundtrack/takes.js';
-import { FILM_DIALOGUE_LINES_MAX, filmVoiceSource } from '../../lib/film/filmVoiceLines.js';
+import { FILM_DIALOGUE_LINES_MAX, FILM_VOICE_RECORDED, filmCastVoices, filmVoiceMap, filmVoiceSource, filmVoiceTakes } from '../../lib/film/filmVoiceLines.js';
 import { FILM_DIALOGUE_FILE_PREFIX } from '../../lib/musicFilename.js';
 import { ffmpegMissingError } from '../../lib/ffmpeg/missing.js';
 
@@ -56,20 +56,21 @@ async function mixStem(lines, out, samples, dir) {
 /**
  * Render the active draft's spoken lines and bind the stem as its Dialogue track.
  * `contentHash` and `baseRevision` name the saved script and soundtrack the user saw.
+ * `respeak` is the index of one stored line to speak again as a new take.
  */
-export async function renderFilmVoiceLines(workId, draftId, { contentHash, baseRevision }) {
+export async function renderFilmVoiceLines(workId, draftId, { contentHash, baseRevision, respeak }) {
   const key = `${workId}\u0000${draftId}`;
   if (rendering.has(key)) throw refuse('Voice lines are already rendering for this draft.', 'FILM_VOICE_LINES_BUSY', 409);
   rendering.add(key);
   try {
-    return await renderLines(workId, draftId, { contentHash, baseRevision });
+    return await renderLines(workId, draftId, { contentHash, baseRevision, respeak });
   } finally {
     rendering.delete(key);
   }
 }
 
-async function renderLines(workId, draftId, { contentHash, baseRevision }) {
-  const [{ getWorkWithBody, saveDraftSoundtrack }, { listAllVoices }, { renderProjectVoices }] = await Promise.all([
+async function renderLines(workId, draftId, { contentHash, baseRevision, respeak }) {
+  const [{ getWorkWithBody, saveDraftSoundtrack }, { listAllVoices }, { renderProjectVoices, unusedVoiceTake }] = await Promise.all([
     import('./local.js'), import('../pipeline/audio.js'), import('../pipeline/projectVoiceOver.js'),
   ]);
   const { manifest, body } = await getWorkWithBody(workId);
@@ -89,8 +90,14 @@ async function renderLines(workId, draftId, { contentHash, baseRevision }) {
   if (full) throw refuse(full, 'FILM_VOICE_LINES_TAKES');
   const plan = filmScript(body);
   if (plan.issues.length) throw refuse(plan.issues[0], 'FILM_VOICE_LINES_SCRIPT');
-  const spoken = filmSpokenLines(plan.scenes);
-  if (!spoken.length) throw refuse('Write spoken lines under a speaker name before rendering voice lines.', 'FILM_VOICE_LINES_EMPTY');
+  const scripted = filmSpokenLines(plan.scenes);
+  if (!scripted.length) throw refuse('Write spoken lines under a speaker name before rendering voice lines.', 'FILM_VOICE_LINES_EMPTY');
+  const own = draft.soundtrack?.voices ?? {};
+  // Lines of a speaker set to "Recorded, don't speak" are left to the user's own audio.
+  const spoken = scripted.filter(line => own[line.speaker] !== FILM_VOICE_RECORDED);
+  if (!spoken.length) {
+    throw refuse("Every speaker is set to Recorded, don't speak, so there is nothing to speak.", 'FILM_VOICE_LINES_EMPTY');
+  }
   if (spoken.length > FILM_DIALOGUE_LINES_MAX) {
     throw refuse(`Voice lines render up to ${FILM_DIALOGUE_LINES_MAX} spoken lines; this draft has ${spoken.length}.`, 'FILM_VOICE_LINES_LIMIT');
   }
@@ -98,22 +105,62 @@ async function renderLines(workId, draftId, { contentHash, baseRevision }) {
   if (long) throw refuse(`Shot ${long.shot.sceneId}: a line by ${long.speaker} is longer than 2000 characters. Split it to render it.`, 'FILM_VOICE_LINES_TEXT');
 
   // Check every speaker before rendering anything, so a missing voice binds nothing.
-  const voices = draft.soundtrack?.voices ?? {};
   const speakers = [...new Set(spoken.map(line => line.speaker))];
+  // A speaker without the film's own choice takes the cast member's voice.
+  let characters = [];
+  if (speakers.some(speaker => !own[speaker])) {
+    const { loadWorkCast } = await import('./workCast.js');
+    ({ characters } = await loadWorkCast(workId, { studioVoices: true }));
+  }
+  const allSpeakers = [...new Set(scripted.map(line => line.speaker))];
+  const resolved = filmCastVoices(allSpeakers, own, characters);
+  // The signature takes the whole map, so it knows which speakers are recorded.
+  const voices = filmVoiceMap(resolved);
   const unvoiced = speakers.filter(speaker => !voices[speaker]);
   if (unvoiced.length) {
     throw refuse(`Choose a voice for ${unvoiced.join(', ')} in Voice lines.`, 'FILM_VOICE_MISSING', 422, { speakers: unvoiced });
   }
   const catalog = await listAllVoices();
-  const unavailable = speakers.filter(speaker => !catalog.some(entry => entry.id === voices[speaker] && entry.downloaded !== false));
+  const isStudio = speaker => resolved[speaker].fromCast && resolved[speaker].cast.studio;
+  const unavailable = speakers.filter(speaker => !isStudio(speaker) && !catalog.some(entry => entry.id === voices[speaker] && entry.downloaded !== false));
   if (unavailable.length) {
     throw refuse(`The voice for ${unavailable.join(', ')} is not installed. Install it in Settings → Voice or choose another voice.`,
       'FILM_VOICE_UNAVAILABLE', 422, { speakers: unavailable });
   }
 
   const lines = spoken.map((line, index) => ({ id: `line-${index + 1}`, text: line.text, voice: voices[line.speaker], startSec: 0 }));
-  const rendered = [];
-  for (let index = 0; index < lines.length; index += RENDER_BATCH) rendered.push(...await renderProjectVoices(lines.slice(index, index + RENDER_BATCH)));
+  // The render's lines stay with it when a recording plays instead and holds the render as a take.
+  const priorLines = [prior, ...prior?.takes ?? []].find(audio => audio?.source && audio.lines)?.lines;
+  const chosen = filmVoiceTakes(spoken.map(({ shot, speaker, text }) => ({ shotId: shot.sceneId, speaker, text })), priorLines);
+  if (respeak !== undefined) {
+    if (prior?.source !== filmVoiceSource(plan.scenes, voices) || !lines[respeak]) {
+      throw refuse('Render voice lines first, then speak one line again.', 'FILM_VOICE_LINES_STALE', 409);
+    }
+    chosen[respeak] = unusedVoiceTake(lines[respeak], chosen[respeak]);
+  }
+  const speak = async (batch) => {
+    const takes = Object.fromEntries(lines.map((line, index) => [line.id, chosen[index]]));
+    const results = [];
+    for (let index = 0; index < batch.length; index += RENDER_BATCH) results.push(...await renderProjectVoices(batch.slice(index, index + RENDER_BATCH), { takes }));
+    return results;
+  };
+  const rendered = await speak(lines);
+  // A Studio voice that cannot speak here gives way to the character's catalog voice, for all that speaker's lines.
+  const silent = [...new Set(spoken.filter((line, index) => !rendered[index].filename).map(line => line.speaker))]
+    .filter(speaker => isStudio(speaker) && resolved[speaker].cast.catalogVoice);
+  const warnings = [];
+  if (silent.length) {
+    const again = lines.flatMap((line, index) => {
+      const { speaker } = spoken[index];
+      if (!silent.includes(speaker)) return [];
+      line.voice = resolved[speaker].cast.catalogVoice;
+      if (index === respeak) chosen[index] = unusedVoiceTake(line, chosen[index] - 1);
+      return [{ line, index }];
+    });
+    const results = await speak(again.map(entry => entry.line));
+    again.forEach((entry, at) => { rendered[entry.index] = results[at]; });
+    warnings.push(...silent.map(speaker => `The Voice Studio voice for ${speaker} cannot speak here, so the catalog voice was used.`));
+  }
   const failed = rendered.findIndex(result => !result.filename);
   if (failed !== -1) {
     const { speaker, shot } = spoken[failed];
@@ -129,7 +176,8 @@ async function renderLines(workId, draftId, { contentHash, baseRevision }) {
     cursor = spoken[index - 1]?.shot === shot ? cursor + LINE_GAP_SEC : shot.startSec;
     placed.push({ filename: rendered[index].filename, path: join(PATHS.audio, rendered[index].filename), offsetSec: rounded(cursor) });
     const { shot: lineShot, speaker, text } = spoken[index];
-    stored.push({ shotId: lineShot.sceneId, speaker, text, startSec: rounded(cursor), durationSec: rounded(rendered[index].durationSec) });
+    stored.push({ shotId: lineShot.sceneId, speaker, text, startSec: rounded(cursor), durationSec: rounded(rendered[index].durationSec),
+      ...(chosen[index] ? { take: chosen[index] } : {}) });
     cursor += rendered[index].durationSec;
     overBy.set(shot.sceneId, Math.max(overBy.get(shot.sceneId) ?? 0, cursor - shot.endSec));
   }
@@ -160,5 +208,5 @@ async function renderLines(workId, draftId, { contentHash, baseRevision }) {
   const dialogue = keepsPrior ? selectTrackTake(base, stem) : { ...removeTrackTake(base, filename), ...stem };
   const soundtrack = await saveDraftSoundtrack(workId, draftId, { baseRevision, tracks: [...tracks.filter(track => track.role !== 'dialogue'), dialogue] });
   console.log(`🗣️ Film voice lines: ${spoken.length} lines for ${speakers.length} speakers bound as Dialogue on ${workId}`);
-  return { soundtrack, filename, lineCount: spoken.length, overruns };
+  return { soundtrack, filename, lineCount: spoken.length, overruns, warnings };
 }

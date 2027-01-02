@@ -49,4 +49,4 @@ export const filmTakeGenerationSchema = z.object({
   provider: z.string().trim().min(1).max(200), model: z.string().trim().min(1).max(200), input: z.string().min(1).max(8000),
 }).strict();
 /** One line spoken by a local voice into the audio library. */
-export const filmVoiceReadSchema = z.union([voiceOverLineSchema.pick({ text: true, voice: true }).strict(), performanceSchema]);
+export const filmVoiceReadSchema = z.union([voiceOverLineSchema.pick({ text: true, voice: true }).extend({ again: z.boolean().optional() }).strict(), performanceSchema]);

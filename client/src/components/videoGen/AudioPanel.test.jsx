@@ -35,7 +35,7 @@ describe('AudioPanel', () => {
 
   it('shows the picked file name + size and fires onClear', () => {
     const onClear = vi.fn();
-    const file = new File(['x'.repeat(2 * 1024 * 1024)], 'track.wav', { type: 'audio/wav' });
+    const file = Object.assign(new File(['x'.repeat(2 * 1024 * 1024)], 'track.wav', { type: 'audio/wav' }), { note: '2 s of silence added in front' });
     render(
       <AudioPanel
         audioFile={file}
@@ -47,6 +47,7 @@ describe('AudioPanel', () => {
       />,
     );
     expect(screen.getByText('track.wav')).toBeTruthy();
+    expect(screen.getByText('2 s of silence added in front')).toBeTruthy();
     expect(screen.getByText(/2 MB/)).toBeTruthy();
     expect(screen.getByLabelText('Preview selected audio')).toHaveAttribute('src', 'blob:audio-preview');
     fireEvent.click(screen.getByText('Clear'));

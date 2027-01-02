@@ -739,6 +739,13 @@ brings back a take you approved earlier.
 gallery** a clip from Media History. Nothing is uploaded or copied: the take uses
 the same file.
 
+One shot of a 3D or code-made film can be a take too. On the film's page in Code
+Animation, open the shot, render its final and choose **Save to Media History**
+under **Use this shot**. The film's other shots need no render. Then add the clip
+with **Clip from gallery**. The take has **Open the 3D shot**. If you render that
+shot again, the take says so, and **Use the new render** puts the new file in the
+cut. The old take and the shot's settings stay.
+
 Choices about takes save by themselves, and **Undo** reverses the last one. If you
 have typed script changes that are not saved, your choices and splits wait with
 them for **Save script**. If you discard those changes instead, the effects a
@@ -829,11 +836,65 @@ stays intact. If a shot still uses a file on the floor, the panel flags it.
 Ratings belong to this film across its versions. A shot’s own take review
 and other films using the same file keep their separate decisions.
 
+## Casting voices
+
+In **Soundtrack → Voice lines**, a speaker whose name or alias matches a cast
+member takes that character's voice, shown with **From Casting** under it. An
+approved Voice Studio voice is used when the cast member belongs to a universe.
+If it cannot speak here, the character's catalog voice is used and the page says
+so. A voice chosen in the film always wins; **Use Casting voice** clears it.
+Changing the cast voice marks the voice lines of speakers who use it out of date.
+
+## Recorded voices and subtitles
+
+Tick **Recorded, don't speak** under a speaker you record yourself, or voice with
+ElevenLabs or a directed voice. **Render voice lines** leaves that speaker's lines
+out. Add the audio as voiceover cues at their shots. An older PortOS that reads
+the film cannot speak such a speaker and says the voice is not installed.
+
+**Subtitles (.srt)** in the Shots panel covers every spoken line in the script.
+A line is timed from the rendered Dialogue track, else from the take that speaks
+it, else from a voiceover cue on its shot, else from the shot itself, and the page
+says how many lines use the shot. A cue that names no line is matched one per line
+in order; any other number of cues is one span the lines share by length. A long line is split into subtitles of at most two rows.
+
+## Speak a line again
+
+Film and Pipeline speech does not follow the voice assistant's **Speech rate**.
+It is spoken at normal speed, unless an approved voice profile saves its own.
+A line made earlier at another speed keeps it until you speak it again.
+
+A catalog voice gives the same read for the same words. For a new read:
+
+- **Voice lines:** open **Lines** and choose **Speak again** on one line. Only
+  that line is spoken, and later renders keep the new read.
+- **Cues:** choose **Speak again** on a cue made with a catalog voice. The
+  earlier read stays in **Takes**.
+
+The new read is a new file, so other films that use the old one do not change.
+
+## When a spoken script line changes
+
+A take spoken from one of the shot's script lines remembers that line. If you
+later change it, the soundtrack track says **The script line changed since this
+was spoken**, shows the new line and offers **Speak the new line**. **Dialogue is
+current** in the Shots checklist stays open until the take matches again.
+
+Text you edited before speaking, recordings, uploads and takes made before
+PortOS kept the line never warn. Moving a line by splitting or merging shots does
+not warn either.
+
 ## Direct narration or dialogue
 
 In **Soundtrack → Cues**, choose **Direct voice** for narration or use a local voice for a dialogue cue. Select the performance engine, enter the spoken line and describe the delivery separately. Set up local models and save reference recordings in Voice Studio. Change the acting direction or seed to try another take. Audition it against the picture before using it. A directed take keeps its own audio file even if you repeat the line.
 
-**Animate from voice** opens Video Gen in audio-to-video mode with the dry recording and the shot still when available. Check the duration against the time remaining in the shot. Opening the editor does not submit a generation or change the cut.
+**Animate from voice** opens Video Gen in audio-to-video mode with the recording, the shot still when available, the film's source size and the whole shot's length. The finished clip returns to the shot as a take. A clip plays from the shot's first frame, so a voice that starts later gets that much silence in front, and Video Gen says so beside the file name. The recording is also padded with silence to the end of the shot.
+
+- On the **Dialogue** track, select a shot with spoken lines first. Only that shot's part of the track is sent.
+- A shot without its own SHOT note cannot receive a clip. Name it first.
+- A cue that starts after its shot ends has no button.
+
+Check the duration against the time remaining in the shot. Opening the editor does not submit a generation or change the cut.
 
 ## Balance a voiceover
 

@@ -103,6 +103,14 @@ const ORIGIN_LINKS = {
     label: (origin) => `Film · Shot ${origin.shotId}`,
     href: (origin) => filmShotPath(origin),
   },
+  storyboard: {
+    label: () => 'Storyboard panel',
+    href: (origin) => `/storyboards/${e(origin.storyboardId)}/panel/${e(origin.panelId)}`,
+  },
+  'mood-board': {
+    label: () => 'Mood board note',
+    href: (origin) => `/mood-boards/${e(origin.boardId)}`,
+  },
 };
 const originLabel = (origin) => ORIGIN_LINKS[origin?.app]?.label(origin) ?? null;
 const originHref = (origin) => ORIGIN_LINKS[origin.app].href(origin);

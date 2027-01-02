@@ -137,6 +137,8 @@ export const assemblerResponseSchema = z.object({
   // The plain room's doors and windows, and its ceiling; given, they replace the room's own.
   openings: z.array(openingSchema).max(MAX_ROOM_OPENINGS).optional(),
   ceiling: z.boolean().optional(),
+  // What a person placed or took out by hand and their brief asks to change; the rest of it stays as it is.
+  moved: z.array(z.string().max(40)).max(MAX_SCENE_PLACEMENTS).optional(),
   notes: z.string().trim().max(2000).optional(),
 });
 export const isAssemblerResponse = (value) => assemblerResponseSchema.safeParse(value).success;

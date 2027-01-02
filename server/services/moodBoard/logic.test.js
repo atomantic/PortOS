@@ -607,12 +607,11 @@ describe('text note render lifecycle (#10531)', () => {
   it('turns the claimed note into an image in place, keeping its words as the caption', () => {
     const claimed = claimItemRender(board(), 'n1').board;
     const queued = settleItemRender(claimed, 'n1', { jobId: 'job-1', status: 'queued' }).board;
-    const prompt = `Mood board reference image: ${note.text}`;
-    const { board: done, item, changed } = applyRenderedItem(queued, 'n1', { jobId: 'job-1', filename: 'job-1.png', prompt });
+    const { board: done, item, changed } = applyRenderedItem(queued, 'n1', { jobId: 'job-1', filename: 'job-1.png' });
     expect(changed).toBe(true);
     expect(done.items.map((it) => it.id)).toEqual(['i0', 'n1', 'n2']);
     expect(item).toMatchObject({
-      id: 'n1', type: 'image', mediaKey: 'image:job-1.png', text: null, prompt,
+      id: 'n1', type: 'image', mediaKey: 'image:job-1.png', text: null, prompt: null,
       caption: note.text, source: note.source, createdAt: note.createdAt,
     });
     expect(item.render).toBeUndefined();
@@ -622,6 +621,32 @@ describe('text note render lifecycle (#10531)', () => {
     const queued = settleItemRender(claimItemRender(board(), 'n1').board, 'n1', { jobId: 'job-2', status: 'queued' }).board;
     expect(applyRenderedItem(queued, 'n1', { jobId: 'job-1', filename: 'job-1.png' }).changed).toBe(false);
     expect(settleItemRender(queued, 'n1', { jobId: 'job-1', status: 'failed', error: 'x' }).changed).toBe(false);
+  });
+
+  it('turns the note into the picture of a retry, and of a retry after a failed retry', () => {
+    const queued = settleItemRender(claimItemRender(board(), 'n1').board, 'n1', { jobId: 'A', status: 'queued' }).board;
+    const failed = settleItemRender(queued, 'n1', { jobId: 'A', status: 'failed', error: 'x' }).board;
+
+    const direct = applyRenderedItem(failed, 'n1', { jobId: 'B', retryOf: ['A'], filename: 'B.png' });
+    expect(direct.item).toMatchObject({ type: 'image', mediaKey: 'image:B.png' });
+
+    const failedAgain = settleItemRender(failed, 'n1', { jobId: 'B', retryOf: ['A'], status: 'failed', error: 'y' });
+    expect(failedAgain.item.render).toMatchObject({ jobId: 'B', error: 'y' });
+    const third = applyRenderedItem(failedAgain.board, 'n1', { jobId: 'C', retryOf: ['A', 'B'], filename: 'C.png' });
+    expect(third.item).toMatchObject({ type: 'image', mediaKey: 'image:C.png' });
+  });
+
+  it('refuses a retry of an old job once a newer render claimed or owns the note', () => {
+    const queued = settleItemRender(claimItemRender(board(), 'n1').board, 'n1', { jobId: 'A', status: 'queued' }).board;
+    const failed = settleItemRender(queued, 'n1', { jobId: 'A', status: 'failed' }).board;
+    const claimed = claimItemRender(failed, 'n1').board;
+    const owned = settleItemRender(claimed, 'n1', { jobId: 'N', status: 'queued' }).board;
+    const old = { jobId: 'B', retryOf: ['A'], filename: 'B.png' };
+
+    for (const newer of [claimed, owned]) {
+      expect(applyRenderedItem(newer, 'n1', old).changed).toBe(false);
+      expect(settleItemRender(newer, 'n1', { ...old, status: 'failed' }).changed).toBe(false);
+    }
   });
 
   it('refuses a duplicate render while the job lives, and replaces a dead one', () => {

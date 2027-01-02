@@ -33,7 +33,7 @@ function Microphone({ target, track }) {
   );
 }
 
-function Review({ shot, target, track, take, disabled, auditioning, broken, onLength, onAudition, onStopAudition, onApply, onDiscard }) {
+function Review({ shot, filing, target, track, take, disabled, auditioning, broken, onLength, onAudition, onStopAudition, onApply, onDiscard }) {
   const playing = auditioning === take.filename;
   const lengthNote = track ? takeLengthNote(track, take) : '';
   const [unreadable, setUnreadable] = useState(false);
@@ -56,7 +56,7 @@ function Review({ shot, target, track, take, disabled, auditioning, broken, onLe
       {lengthNote && <p role="status" className="text-port-warning">{lengthNote}</p>}
       {(broken || unreadable) && <p role="alert" className="text-port-error">This take is missing or could not play. Check the audio library and try again.</p>}
       <div className="flex flex-wrap gap-1.5">
-        <AnimateVoice target={target} shot={shot} take={take} />
+        <AnimateVoice target={target} shot={shot} take={take} filing={filing} />
         {onAudition && <button type="button" className={button} disabled={disabled && !playing}
           onClick={() => (playing ? onStopAudition() : onAudition(target, take))}>{playing ? 'Stop audition' : 'Audition with picture and mix'}</button>}
         <button type="button" className={`${button} port-studio-btn-primary`} disabled={disabled || measuring} onClick={() => onApply(false)}>{track ? 'Use this take' : 'Add to soundtrack'}</button>
@@ -69,11 +69,12 @@ function Review({ shot, target, track, take, disabled, auditioning, broken, onLe
 
 /**
  * `target` names the cue: `{ key, role, label, startSec, lengthSec }` for a track that exists (`track`), or `{ role, cue, … }`
- * for a new one. Nothing changes on the soundtrack until a take is applied.
+ * for a new one. Nothing changes on the soundtrack until a take is applied. `start` (`{ source, line }`) opens that source with
+ * that line of the shot filled in.
  */
-export default function FilmAudioSources({ direct = false, target, track = null, workId, title = 'Film', shot = null, soundtrack, library, loadLibrary, auditioning, brokenFiles, onAudition, onStopAudition, onRunway, onClose, ref }) {
+export default function FilmAudioSources({ direct = false, start = null, target, track = null, workId, title = 'Film', shot = null, filing, soundtrack, library, loadLibrary, auditioning, brokenFiles, onAudition, onStopAudition, onRunway, onClose, ref }) {
   const sources = filmAudioSources(target.role);
-  const [picked, setPicked] = useState(direct ? 'voice' : sources[0].id);
+  const [picked, setPicked] = useState(start?.source ?? (direct ? 'voice' : sources[0].id));
   const source = sources.some((item) => item.id === picked) ? picked : sources[0].id;
   const [take, setTake] = useState(null);
   const [error, setError] = useState('');
@@ -188,8 +189,8 @@ export default function FilmAudioSources({ direct = false, target, track = null,
             </option>)}
         </select>
       )}
-      {source === 'voice' && <FilmVoiceRead direct={direct} key={shot?.sceneId} workId={workId} shot={shot} voices={soundtrack.voices} busy={busy} run={run} cancel={cancellable ? cancel : null} />}
-      {source === 'elevenlabs' && <FilmElevenLabsRead key={shot?.sceneId} workId={workId} shot={shot} busy={busy} run={run} />}
+      {source === 'voice' && <FilmVoiceRead direct={direct} key={shot?.sceneId} workId={workId} shot={shot} startLine={start?.line ?? undefined} voices={soundtrack.voices} busy={busy} run={run} cancel={cancellable ? cancel : null} />}
+      {source === 'elevenlabs' && <FilmElevenLabsRead key={shot?.sceneId} workId={workId} shot={shot} startLine={start?.line ?? undefined} busy={busy} run={run} />}
       {source === 'runway' && (
         <div className="space-y-1">
           <p className="text-port-text-muted">Spends Runway Creative workspace credits, not an ElevenLabs or Runway developer account. You see the exact prompt and Runway's estimate, if it gives one, before you generate.</p>
@@ -208,7 +209,7 @@ export default function FilmAudioSources({ direct = false, target, track = null,
       )}
       {error && <p role="alert" className="text-port-error">{error}</p>}
       {take && (
-        <Review shot={shot} key={take.filename} target={target} track={track} take={take} disabled={disabled} auditioning={auditioning} broken={!!brokenFiles[take.filename]}
+        <Review shot={shot} filing={filing} key={take.filename} target={target} track={track} take={take} disabled={disabled} auditioning={auditioning} broken={!!brokenFiles[take.filename]}
           onLength={(seconds) => setTake((current) => (current === take ? { ...take, durationSec: Math.round(seconds * 1000) / 1000 } : current))}
           onAudition={onAudition} onStopAudition={onStopAudition} onApply={apply} onDiscard={leave} />
       )}

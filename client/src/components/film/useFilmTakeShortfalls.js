@@ -10,7 +10,7 @@ import { historySourceDuration } from '../../../../server/lib/video/videoTimelin
 const NONE = Object.freeze(new Map());
 const stemOf = (filename) => filename.replace(/\.[^.]+$/, '');
 
-/** `{ shortfalls, models, durations }`, each a Map by file name, for the saved takes among `choices`. */
+/** `{ shortfalls, models, durations, sources }`, each a Map by file name, for the saved takes among `choices`. `sources` has the 3D shot a clip was saved from. */
 export function useFilmTakeFacts(choices) {
   const files = useMemo(() => {
     const saved = (choices || []).filter((item) => item?.filename && !item.file);
@@ -23,6 +23,7 @@ export function useFilmTakeFacts(choices) {
   const [found, setFound] = useState(NONE);
   const [models, setModels] = useState(NONE);
   const [durations, setDurations] = useState(NONE);
+  const [sources, setSources] = useState(NONE);
   const looked = useRef(new Set());
   useEffect(() => {
     const images = files.images.filter((name) => !looked.current.has(name));
@@ -38,6 +39,7 @@ export function useFilmTakeFacts(choices) {
       const entries = [];
       const rendererEntries = [];
       const durationEntries = [];
+      const sourceEntries = [];
       if (imageItems) {
         images.forEach((name) => looked.current.add(name));
         for (const item of imageItems) if (item?.filename && item.deliveryShortfall) entries.push([item.filename, item.deliveryShortfall]);
@@ -50,15 +52,17 @@ export function useFilmTakeFacts(choices) {
           if (name && item.deliveryShortfall) entries.push([name, item.deliveryShortfall]);
           const seconds = name ? historySourceDuration(item) : null;
           if (seconds) durationEntries.push([name, seconds]);
+          if (name && item.codeAnimation?.kind === 'shot') sourceEntries.push([name, item.codeAnimation]);
           if (videos.includes(item?.filename) && item.modelId && item.source !== 'upload') rendererEntries.push([item.filename, item.modelId]);
         }
       }
       if (durationEntries.length) setDurations((previous) => new Map([...previous, ...durationEntries]));
+      if (sourceEntries.length) setSources((previous) => new Map([...previous, ...sourceEntries]));
       if (rendererEntries.length) setModels(previous => new Map([...previous, ...rendererEntries]));
       if (entries.length) setFound((previous) => new Map([...previous, ...entries]));
     });
     return () => { cancelled = true; };
     // `key` stands in for `files`, which is rebuilt whenever the board rebuilds its choices.
   }, [key]);
-  return { shortfalls: found, models, durations };
+  return { shortfalls: found, models, durations, sources };
 }

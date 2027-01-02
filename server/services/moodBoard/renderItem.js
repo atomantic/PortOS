@@ -118,8 +118,8 @@ export async function renderBoardItem(boardId, itemId, route = {}) {
 }
 
 /** Completion: turn the note into the rendered image. Null when the job was stale. */
-export async function attachRenderedItem({ boardId, itemId, jobId, filename, prompt }) {
-  const item = await store.applyBoardItemRender(boardId, itemId, { jobId, filename, prompt });
+export async function attachRenderedItem({ boardId, itemId, jobId, retryOf, filename }) {
+  const item = await store.applyBoardItemRender(boardId, itemId, { jobId, retryOf, filename });
   if (item) {
     announce(boardId, itemId, 'done');
     await fileIntoBoardCollection(boardId, filename);
@@ -141,9 +141,9 @@ async function fileIntoBoardCollection(boardId, filename) {
 }
 
 /** A failed or canceled job puts the note back to text with the reason. */
-export async function failRenderedItem({ boardId, itemId, jobId }, status, error) {
+export async function failRenderedItem({ boardId, itemId, jobId, retryOf }, status, error) {
   const reason = noteRenderFailureReason(status, error);
-  const { item, changed } = await store.settleBoardItemRender(boardId, itemId, { jobId, status: 'failed', error: reason });
+  const { item, changed } = await store.settleBoardItemRender(boardId, itemId, { jobId, retryOf, status: 'failed', error: reason });
   if (changed) announce(boardId, itemId, 'failed', reason);
   return changed ? item : null;
 }

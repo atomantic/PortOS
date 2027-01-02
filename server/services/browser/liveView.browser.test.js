@@ -63,15 +63,22 @@ describe.skipIf(!canRun)('live browser view in real Chrome', () => {
       emit(event, payload) {
         viewer.out.push([event, event === 'browser-live:frame' ? { seq: payload.seq } : { ...payload }]);
         if (event !== 'browser-live:frame') return;
-        void decoder.evaluate(async (data) => {
-          const image = new Image();
-          image.src = `data:image/jpeg;base64,${data}`;
-          await image.decode();
-          const canvas = document.createElement('canvas');
-          const context = canvas.getContext('2d');
-          context.drawImage(image, 0, 0);
-          return [...context.getImageData(20, 20, 1, 1).data].slice(0, 3).map((value) => (value > 127 ? 1 : 0)).join('');
-        }, payload.data).then((color) => viewer.colors.push(color));
+        if (!decoder.isClosed()) {
+          void decoder.evaluate(async (data) => {
+            const image = new Image();
+            image.src = `data:image/jpeg;base64,${data}`;
+            await image.decode();
+            const canvas = document.createElement('canvas');
+            const context = canvas.getContext('2d');
+            context.drawImage(image, 0, 0);
+            return [...context.getImageData(20, 20, 1, 1).data].slice(0, 3).map((value) => (value > 127 ? 1 : 0)).join('');
+          }, payload.data)
+            .then((color) => viewer.colors.push(color))
+            .catch((err) => {
+              // Frames arriving as fixture.close() tears down the browser abort the in-flight decode.
+              if (!decoder.isClosed()) throw err;
+            });
+        }
         if (viewer.holding) viewer.unacknowledged.push(payload.seq);
         else viewer.receive('browser-live:ack', { viewId, seq: payload.seq });
       },

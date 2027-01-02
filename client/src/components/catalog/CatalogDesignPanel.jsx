@@ -19,7 +19,6 @@ import SentPromptPanel from '../media/SentPromptPanel';
 import MediaJobThumb from '../pipeline/MediaJobThumb';
 import IngredientPicker from '../IngredientPicker';
 import GalleryImagePicker from '../imageGen/GalleryImagePicker';
-import MoodBoardPinPicker from '../storyboards/MoodBoardPinPicker';
 import TabPills, { TabPanel } from '../ui/TabPills';
 import CatalogImagePreview from './CatalogImagePreview';
 import MediaImage from '../MediaImage';
@@ -392,8 +391,8 @@ function PickedActions({ ingredientId, take, isCanon, forms, images, disabled, o
         </div>
       </fieldset>
       <IngredientPicker open={pickingCast} onClose={() => setPickingCast(false)} onSelect={loadCast} type="character" />
-      <GalleryImagePicker open={pickingGallery} allowUpload onClose={() => setPickingGallery(false)} onSelect={(item) => addPick(item?.filename)} />
-      <MoodBoardPinPicker open={!!boardId} moodBoardId={boardId} onClose={() => setBoardId('')} onSelect={(pin) => addPick(pin.filename)} />
+      {pickingGallery || boardId ? <GalleryImagePicker open allowUpload moodBoardId={boardId || null} excluded={blendFiles}
+        onClose={() => { setPickingGallery(false); setBoardId(''); }} onSelect={(item) => addPick(item?.filename)} /> : null}
     </div>}
     {action === 'age' && <AgeSelect id={`${id}-age`} forms={forms} value={ageFormId} onChange={setAgeFormId} disabled={disabled} label="Age to carry to" includeCanonical={false} />}
     {(action === 'refine' || action === 'age') && <label htmlFor={`${id}-count`} className="block space-y-1 text-xs"><span>Takes</span>

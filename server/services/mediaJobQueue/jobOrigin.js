@@ -32,6 +32,24 @@ const ORIGIN_APPS = [
       return workId && shotId ? { workId, shotId } : null;
     },
   },
+  {
+    app: 'storyboard',
+    tagKey: 'storyboardPanelRender',
+    build: (tag) => {
+      const storyboardId = bounded(tag.storyboardId);
+      const panelId = bounded(tag.panelId);
+      return storyboardId && panelId ? { storyboardId, panelId } : null;
+    },
+  },
+  {
+    app: 'mood-board',
+    tagKey: 'moodBoardRender',
+    build: (tag) => {
+      const boardId = bounded(tag.boardId);
+      const itemId = bounded(tag.itemId);
+      return boardId && itemId ? { boardId, itemId } : null;
+    },
+  },
 ];
 
 export function jobOrigin(job) {
@@ -42,6 +60,12 @@ export function jobOrigin(job) {
     if (fields) return { app, ...fields };
   }
   return null;
+}
+
+// True when `jobId` is this job, or one that this job replaced through Retry.
+export function isJobOrItsRetry(job, jobId) {
+  if (!jobId) return false;
+  return job?.id === jobId || (Array.isArray(job?.params?.retryOf) && job.params.retryOf.includes(jobId));
 }
 
 // List/clear filter: a job matches when its origin carries every requested id.

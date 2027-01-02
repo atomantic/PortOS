@@ -22,6 +22,7 @@ describe('formatFilmClipRendererLabel', () => {
     expect(formatFilmClipRendererLabel('veo-3.1-fast-generate-001')).toBe('Veo 3.1 Fast');
     expect(formatFilmClipRendererLabel('gen4_turbo')).toBe('Runway Gen-4 Turbo');
     expect(formatFilmClipRendererLabel('vivix-w1.2-fast')).toBe('Vivix W1.2 Fast');
+    expect(formatFilmClipRendererLabel('code-animation-film')).toBe('Code Animation');
     expect(formatFilmClipRendererLabel('ltx25_mlx_q8')).toBe('ltx25_mlx_q8');
     expect(formatFilmClipRendererLabel('fal:archived/unknown-model')).toBe('fal:archived/unknown-model');
     expect(formatFilmClipRendererLabel('')).toBe('');

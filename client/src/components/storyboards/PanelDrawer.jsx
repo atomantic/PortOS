@@ -11,6 +11,7 @@ import GalleryImagePicker from '../imageGen/GalleryImagePicker';
 import IngredientPicker from '../IngredientPicker';
 import useDrawerTab from '../../hooks/useDrawerTab';
 import { listCatalogIngredientsMedia, listCatalogIngredientsByIds } from '../../services/apiCatalog.js';
+import { getStoryboardPanelMake } from '../../services/apiStoryboards.js';
 import { STORYBOARD_LIMITS } from '../../../../server/lib/storyboard/storyboardVocabulary.js';
 import {
   SHOT_ANGLES, SHOT_ANGLE_HINTS, SHOT_ANGLE_LABELS, SHOT_COMPOSITIONS, SHOT_COMPOSITION_HINTS, SHOT_COMPOSITION_LABELS,
@@ -22,7 +23,6 @@ import {
 import useBaselineDraft from '../../hooks/useBaselineDraft';
 import CommitField from './CommitField';
 import ShotDiagramPicker from './ShotDiagramPicker';
-import MoodBoardPinPicker from './MoodBoardPinPicker';
 import DrawPanelButton from './DrawPanelButton';
 import PanelCorrection from './PanelCorrection';
 import PanelMakeTab from './PanelMakeTab';
@@ -62,7 +62,7 @@ const iconButton = 'min-h-[44px] min-w-[44px] inline-flex items-center justify-c
 const labelClass = 'block text-[11px] text-gray-500 mb-0.5';
 
 function ArtSection({ panel, aspectRatio, sketchNonce, moodBoardId, busy, onAddTake, onSelectTake, onRemoveTake, onSketch, onSendToScene, sendLabel, onCorrect }) {
-  const [galleryOpen, setGalleryOpen] = useState(false);
+  const [pickFrom, setPickFrom] = useState(null); // 'gallery' | 'moodBoard'
   // `?correct=open` keeps the open correction across a reload or deep link.
   const [searchParams, setSearchParams] = useSearchParams();
   const correcting = searchParams.get('correct') === 'open';
@@ -73,7 +73,6 @@ function ArtSection({ panel, aspectRatio, sketchNonce, moodBoardId, busy, onAddT
     return next;
   }, { replace: true });
   const [sending, setSending] = useState(false);
-  const [pinsOpen, setPinsOpen] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const take = selectedTake(panel);
   const src = takeSrc(take, sketchNonce(take?.sketchKey));
@@ -115,7 +114,7 @@ function ArtSection({ panel, aspectRatio, sketchNonce, moodBoardId, busy, onAddT
         />
       ) : null}
       <div className="flex flex-wrap gap-2">
-        <button type="button" className={actionButton} onClick={() => setGalleryOpen(true)} disabled={busy}>
+        <button type="button" className={actionButton} onClick={() => setPickFrom('gallery')} disabled={busy}>
           <ImagePlus size={16} aria-hidden="true" /> Pick or upload
         </button>
         {canCorrect ? (
@@ -128,7 +127,7 @@ function ArtSection({ panel, aspectRatio, sketchNonce, moodBoardId, busy, onAddT
           </button>
         )}
         {moodBoardId ? (
-          <button type="button" className={actionButton} onClick={() => setPinsOpen(true)} disabled={busy}>
+          <button type="button" className={actionButton} onClick={() => setPickFrom('moodBoard')} disabled={busy}>
             <Palette size={16} aria-hidden="true" /> Mood board
           </button>
         ) : null}
@@ -144,18 +143,18 @@ function ArtSection({ panel, aspectRatio, sketchNonce, moodBoardId, busy, onAddT
           </button>
         ) : null}
       </div>
-      <GalleryImagePicker
-        open={galleryOpen}
-        allowUpload
-        onClose={() => setGalleryOpen(false)}
-        onSelect={(image) => { if (image?.filename) onAddTake({ source: 'gallery', image: image.filename }); }}
-      />
-      <MoodBoardPinPicker
-        open={pinsOpen}
-        moodBoardId={moodBoardId}
-        onClose={() => setPinsOpen(false)}
-        onSelect={(pin) => onAddTake({ source: 'moodBoard', image: pin.filename, refId: moodBoardId })}
-      />
+      {/* Mounted per opening, so it starts on the tab of the button that opened it. */}
+      {pickFrom ? (
+        <GalleryImagePicker
+          open
+          allowUpload
+          moodBoardId={pickFrom === 'moodBoard' ? moodBoardId : null}
+          onClose={() => setPickFrom(null)}
+          onSelect={({ filename, moodBoardId: refId }) => {
+            if (filename) onAddTake(refId ? { source: 'moodBoard', image: filename, refId } : { source: 'gallery', image: filename });
+          }}
+        />
+      ) : null}
     </div>
   );
 }
@@ -408,7 +407,19 @@ function LinkedImagePicker({ panel, names, onPatch }) {
 }
 
 /** Which saved camera of a linked place the panel is seen from; its shot sends that camera's photo of the set. */
-function SetCameraPicker({ panel, names, cameras, onPatch }) {
+function SetCameraPicker({ boardId, panel, names, cameras, onPatch }) {
+  // The server says whether the saved camera has a picture to send.
+  const [fallback, setFallback] = useState(null);
+  const cameraKey = panel.setShot ? `${panel.setShot.environmentId}|${panel.setShot.shotId}` : '';
+  useEffect(() => {
+    let active = true;
+    setFallback(null);
+    if (!cameraKey) return undefined;
+    getStoryboardPanelMake(boardId, panel.id, { silent: true })
+      .then((res) => { if (active) setFallback(res?.setCameraFallback || null); })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [boardId, panel.id, cameraKey]);
   const places = panel.environmentIds.filter((id) => cameras[id]?.length);
   const chosen = panel.setShot;
   const value = chosen ? `${chosen.environmentId}|${chosen.shotId}` : '';
@@ -431,12 +442,19 @@ function SetCameraPicker({ panel, names, cameras, onPatch }) {
           </optgroup>
         ))}
       </select>
-      <p className="mt-1 text-xs text-gray-500">The shot uses this view of the set in place of the generic set image.</p>
+      <p className="mt-1 text-xs text-gray-500">The shot uses this view of the set in place of the generic set image, and of an image chosen above for this place.</p>
+      {fallback && (
+        <p role="status" className="mt-1 text-xs text-port-warning">
+          {fallback === 'general'
+            ? 'The saved camera has no picture; the general set picture is sent'
+            : 'The saved camera has no picture, and this place has no general picture to send'}
+        </p>
+      )}
     </section>
   );
 }
 
-function CastTab({ panel, onPatch }) {
+function CastTab({ boardId, panel, onPatch }) {
   const [names, setNames] = useState({});
   // Saved greybox cameras of the linked places, by place id.
   const [cameras, setCameras] = useState({});
@@ -500,7 +518,7 @@ function CastTab({ panel, onPatch }) {
         </section>
       ))}
       <LinkedImagePicker panel={panel} names={names} onPatch={onPatch} />
-      <SetCameraPicker panel={panel} names={names} cameras={cameras} onPatch={onPatch} />
+      <SetCameraPicker boardId={boardId} panel={panel} names={names} cameras={cameras} onPatch={onPatch} />
       <IngredientPicker
         open={!!group}
         type={group?.type}
@@ -557,7 +575,7 @@ export default function PanelDrawer({ open, board, found, panelNumber, sketchNon
       ) : activeTab === 'make' ? (
         <PanelMakeTab key={found.panel.id} board={board} found={found} sketchNonce={sketchNonce} handlers={handlers} />
       ) : activeTab === 'cast' ? (
-        <CastTab key={found.panel.id} panel={found.panel} onPatch={handlers.onPatch} />
+        <CastTab key={found.panel.id} boardId={board.id} panel={found.panel} onPatch={handlers.onPatch} />
       ) : activeTab === 'notes' ? (
         <div>
           <label htmlFor={`panel-${found.panel.id}-notes`} className={labelClass}>Notes</label>

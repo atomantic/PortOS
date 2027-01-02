@@ -18,8 +18,10 @@ import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { copyFileGuarded, ensureDir, PATHS, resolveImageInputPath } from '../../lib/fileUtils.js';
-import { maxInputImages } from '../../lib/image/imageGenCapabilities.js';
+import { referenceCapacity } from '../../lib/image/referenceCapacity.js';
+import { fitLocalImageSize } from '../../lib/localImageInputRules.js';
 import { promptAddition } from '../../lib/modelInput.js';
+import { greyboxCameraImage } from '../../lib/musicVideo/musicVideoGreybox.js';
 import { CREATIVE_LATITUDE_ADDITION, withCreativeLatitude } from '../../lib/creative/creativeLatitude.js';
 import {
   effectiveRecipe, imageNodePrompt, nodeInputValue, panelNodeState, RECIPE_LIMITS, recipeRunOrder, sanitizeRecipe, STORYBOARD_RENDER_SIZES,
@@ -36,11 +38,6 @@ const deps = {
   resolveProvider: async (args) => (await import('../promptRunner.js')).resolveProviderAndModel(args),
   runPrompt: async (args) => (await import('../promptRunner.js')).runPromptThroughProvider(args),
   getSettings: async () => (await import('../settings.js')).getSettings(),
-  imageParams: async (settings, route, common) => {
-    const { queueableImageParams } = await import('../imageGen/queueableParams.js');
-    const refusal = { what: 'storyboard panels', code: 'STORYBOARD_RENDER_UNAVAILABLE' };
-    return (await queueableImageParams(settings, route, common, refusal)).params;
-  },
   jobStatus: async (jobId) => (await import('../mediaJobQueue/index.js')).getJob(jobId)?.status ?? null,
   enqueue: async (job) => (await import('../mediaJobQueue/index.js')).enqueueJob(job),
   markupPath: async (key) => (await import('../mediaSketches.js')).getSketchPngPath(key),
@@ -99,34 +96,46 @@ const isLinkedImage = (row) => !!row
  * else (no pick, a missing file, a non-image) keeps the newest portrait, else
  * the newest reference. A catalog that can't be read yields none (the run
  * still has its own refs).
+ *
+ * The place `panel.setShot` names sends that saved camera's picture instead,
+ * over any pick. When the camera has none, `setCameraFallback` says what goes
+ * in its place: the `'general'` set picture, or `'none'`. It stays null when
+ * the catalog could not be read, which says nothing about the camera.
  */
 async function resolveLinkedRefs(panel) {
   // Places and objects lead: a backend cap keeps the first refs, and the set is
   // the one reference no other link can stand in for (#14381).
   const ids = [...panel.environmentIds, ...panel.objectIds, ...panel.castIds];
-  if (!ids.length) return [];
+  let setCameraFallback = null;
+  if (!ids.length) return { linkedRefs: [], setCameraFallback };
   const media = await deps.linkedMedia(ids).catch((err) => {
     console.warn(`⚠️ Storyboard references unavailable: ${err.message}`);
     return new Map();
   });
   const picks = panel.linkMedia && typeof panel.linkMedia === 'object' && !Array.isArray(panel.linkMedia) ? panel.linkMedia : {};
-  const firsts = ids.map((id) => {
+  const refs = await Promise.all(ids.map(async (id) => {
     const rows = media.get(id) || [];
     const wanted = typeof picks[id] === 'string' ? picks[id] : '';
     const row = (wanted && rows.find((item) => item.mediaKey === wanted && isLinkedImage(item))) || rows.find(isLinkedImage);
-    return row ? { id, row } : null;
-  }).filter(Boolean);
-  return Promise.all(firsts.map(async ({ id, row }) => {
+    const shotId = panel.setShot?.environmentId === id && media.has(id) ? panel.setShot.shotId : null;
+    if (!row && !shotId) return null;
     const record = await deps.ingredient(id).catch(() => null);
-    return { refId: id, image: row.mediaKey, label: record?.name || '' };
+    const label = record?.name || '';
+    if (shotId && record) {
+      const { shot, capture } = greyboxCameraImage(record, rows, shotId);
+      if (capture) return { refId: id, image: capture.mediaKey, label: `${label} · ${shot.label}` };
+      setCameraFallback = row ? 'general' : 'none';
+    }
+    return row ? { refId: id, image: row.mediaKey, label } : null;
   }));
+  return { linkedRefs: refs.filter(Boolean), setCameraFallback };
 }
 
-/** What the Make tab shows beside the board record: the panel's linked reference images. */
+/** What the drawer shows beside the board record: the panel's linked reference images and set camera fallback. */
 export async function getPanelMake(storyboardId, panelId) {
   const board = await getStoryboard(storyboardId);
   const { panel } = locate(board, panelId);
-  return { linkedRefs: await resolveLinkedRefs(panel) };
+  return resolveLinkedRefs(panel);
 }
 
 /** Replace a board's recipe; null restores the default for its art style. */
@@ -227,49 +236,98 @@ async function runLlmNode(board, panelId, node, { correction = null, batch } = {
 }
 
 /**
- * Queue an image node's frames. The model reads the shot (its Prompt input)
- * as written, then a correction note when there is one, then the style (its
- * Style input); each block PortOS adds is listed with the sent prompt.
+ * The backend and model an image node renders on, and how many pictures one
+ * frame sends there (`capacity`): the model's own limit, within PortOS's.
  */
-async function runImageNode(board, panelId, node, { frameRef = null, count: frames = null, selectOnLand = false, note = '', batch } = {}) {
+async function resolveImageTarget(node, needsInputImages) {
+  const [settings, { resolveQueueableImage }, { selectLocalImageModelFromSettings }] = await Promise.all([
+    deps.getSettings(), import('../imageGen/queueableParams.js'), import('../imageGen/prepareParams.js'),
+  ]);
+  const { imageMode: mode, imageModelId: model } = node.settings;
+  const target = await resolveQueueableImage(settings, {
+    mode, model, needsInputImages, localModelId: model || undefined,
+    pickLocalModel: (inherited) => selectLocalImageModelFromSettings(settings, model || undefined, undefined, inherited),
+  }, { what: 'storyboard panels', code: 'STORYBOARD_RENDER_UNAVAILABLE' });
+  const limit = referenceCapacity({ mode: target.mode, local: target.localModel, cloud: target.cloud });
+  return { ...target, capacity: Math.min(limit, RECIPE_LIMITS.images) };
+}
+
+// The leading references that fit, and the rest with the reason each stays
+// behind. A reference whose file is gone takes no slot.
+function splitReferences(refs, pathOf, capacity) {
+  const sent = [];
+  const skipped = [];
+  for (const ref of refs) {
+    const path = pathOf(ref);
+    const shown = { image: ref.image, label: ref.label };
+    if (!path) skipped.push({ ...shown, reason: 'missing' });
+    else if (sent.length >= capacity) skipped.push({ ...shown, reason: 'limit' });
+    else sent.push({ ...shown, path });
+  }
+  return { sent, skipped };
+}
+
+/**
+ * What an image node sends for one panel, with nothing queued or saved: the
+ * job's params, the references in them and the ones left out, and `record`,
+ * the exact text the chosen backend's own prompt builder makes of those
+ * params. A run queues this and the Prompts tab previews it, so both read one
+ * preparation. The model reads the shot (the node's Prompt input) as written,
+ * then a correction note when there is one, then the style (its Style input).
+ */
+async function prepareImageRun(board, panelId, node, { frameRef = null, note = '', target: chosen = null } = {}) {
   const recipe = effectiveRecipe(board);
   const { panel } = locate(board, panelId);
-  const context = inputContext(board, panelId, await resolveLinkedRefs(panel));
+  const context = inputContext(board, panelId, (await resolveLinkedRefs(panel)).linkedRefs);
   const { shot, prompt, additions: promptAdditions } = imageNodePrompt(recipe, node.id, context, { note });
   if (!shot) throw refuse(`${node.title} has no prompt: write the shot in the panel, or wire a text node into its Prompt.`);
   if (prompt.length > RECIPE_LIMITS.imagePrompt) {
     throw refuse(`The prompt is ${prompt.length.toLocaleString()} characters; image models take at most ${RECIPE_LIMITS.imagePrompt.toLocaleString()}. Shorten it in the node it comes from.`, 'PROMPT_TOO_LONG');
   }
+  const wired = nodeInputValue(recipe, node.id, 'images', context);
+  const refs = frameRef ? [frameRef, ...wired.filter((ref) => ref.image !== frameRef.image)] : wired;
+  const pathOf = (ref) => ref.path || deps.resolveImage(ref.image);
+  const target = chosen || await resolveImageTarget(node, refs.some(pathOf));
+  const { sent, skipped } = splitReferences(refs, pathOf, target.capacity);
+  const [{ imageJob }, { previewPreparedImagePrompt }] = await Promise.all([
+    import('../imageGen/queueableParams.js'), import('../imageGen/promptPreview.js'),
+  ]);
+  const frame = STORYBOARD_RENDER_SIZES[board.aspectRatio];
+  const { mode, params } = await imageJob(target, {
+    prompt,
+    promptAdditions,
+    ...(target.localModel ? fitLocalImageSize(target.localModel, frame) : frame),
+    ...(sent.length ? { referenceImagePaths: sent.map((ref) => ref.path), referenceImageStrengths: sent.map(() => 1) } : {}),
+  });
+  const record = await previewPreparedImagePrompt({ params, mode, settings: target.settings });
+  return { params, record, sentRefs: sent.map(({ image, label }) => ({ image, label })), skippedRefs: skipped };
+}
+
+/** What an image node's next run would send for one panel: nothing is queued, saved or spent. */
+export async function previewPanelNode(storyboardId, panelId, nodeId) {
+  const board = await getStoryboard(storyboardId);
+  const { node } = recipeNode(board, nodeId);
+  if (node.type !== 'image') throw refuse(`A ${node.title} node makes no picture, so there is no image prompt to preview.`);
+  const { record, sentRefs, skippedRefs } = await prepareImageRun(board, panelId, node);
+  return { promptAdditions: [], ...record, sentRefs, skippedRefs };
+}
+
+/** Queue an image node's frames, and record on the panel exactly what they were sent. */
+async function runImageNode(board, panelId, node, { frameRef = null, count: frames = null, selectOnLand = false, note = '', target = null, batch } = {}) {
+  const { panel } = locate(board, panelId);
   const count = frames || node.settings.count;
   if (panel.takes.length + count > STORYBOARD_LIMITS.takes) {
     throw refuse(`This panel keeps at most ${STORYBOARD_LIMITS.takes} takes and has ${panel.takes.length}; remove some before making ${count} more.`, 'STORYBOARD_LIMIT', 409);
   }
-  const wired = nodeInputValue(recipe, node.id, 'images', context);
-  const pathOf = (ref) => (ref === frameRef && frameRef.path) || deps.resolveImage(ref.image);
-  // A ref whose file no longer resolves is never sent, so it takes no capped slot and is not recorded as sent.
-  const usable = (frameRef ? [frameRef, ...wired.filter((ref) => ref.image !== frameRef.image)] : wired).filter((ref) => pathOf(ref));
-  const refs = frameRef ? usable.slice(0, RECIPE_LIMITS.images) : usable;
-  const runId = randomUUID();
-  const settings = await deps.getSettings();
-  const common = {
-    prompt,
-    ...STORYBOARD_RENDER_SIZES[board.aspectRatio],
-    ...referencePayload(refs, pathOf),
-    [STORYBOARD_PANEL_RENDER_TAG]: { storyboardId: board.id, panelId, nodeId: node.id, runId },
-  };
-  const resolvedParams = await deps.imageParams(settings, { mode: node.settings.imageMode, model: node.settings.imageModelId }, common);
+  const { params: prepared, record, sentRefs, skippedRefs } = await prepareImageRun(board, panelId, node, { frameRef, note, target });
   if (batch?.status === 'canceling') return board;
-  // Keep the leading refs the resolved backend accepts, so the run records what
-  // was sent rather than relying on the queue's silent backstop trim (#14381).
-  const cap = maxInputImages(resolvedParams.mode, resolvedParams.modelId ?? resolvedParams.model ?? null);
-  const sentRefs = cap != null && refs.length > cap ? refs.slice(0, cap) : refs;
-  const { referenceImagePaths: _paths, referenceImageStrengths: _strengths, ...unreferenced } = resolvedParams;
-  const params = sentRefs === refs ? resolvedParams : { ...unreferenced, ...referencePayload(sentRefs, pathOf) };
+  const runId = randomUUID();
+  const params = { ...prepared, [STORYBOARD_PANEL_RENDER_TAG]: { storyboardId: board.id, panelId, nodeId: node.id, runId } };
   // The run id lands before any job is queued, so a frame that finishes or
   // fails at once is already counted against this run.
   await mutateStoryboard(board.id, (draft) => patchNodeState(draft, panelId, node.id, {
-    status: 'queued', error: '', runId, frameCount: count, jobIds: [], completedJobIds: [], failedJobIds: [], takeIds: [], sentPrompt: prompt,
-    sentRefs, promptAdditions, providerId: node.settings.imageMode || '', model: node.settings.imageModelId || '',
+    status: 'queued', error: '', runId, frameCount: count, jobIds: [], completedJobIds: [], failedJobIds: [], takeIds: [], sentPrompt: record.sentPrompt,
+    sentRefs, skippedRefs, promptAdditions: record.promptAdditions || [], providerId: node.settings.imageMode || '', model: node.settings.imageModelId || '',
     selectOnLand, runAt: new Date().toISOString(),
   }));
   const jobIds = [];
@@ -296,11 +354,6 @@ async function runImageNode(board, panelId, node, { frameRef = null, count: fram
   return next;
 }
 
-function referencePayload(refs, pathOf) {
-  const referenceImagePaths = refs.map(pathOf).filter(Boolean);
-  return referenceImagePaths.length ? { referenceImagePaths, referenceImageStrengths: referenceImagePaths.map(() => 1) } : {};
-}
-
 /**
  * The frame a correction starts from: the take's saved markup (the image with
  * the strokes drawn on it), else the take as it is. The markup is copied into
@@ -309,7 +362,10 @@ function referencePayload(refs, pathOf) {
  */
 async function correctionFrame(image) {
   const markup = await deps.markupPath(`image:${image}`);
-  if (!markup) return { image, label: 'Current frame' };
+  if (!markup) {
+    if (!deps.resolveImage(image)) throw refuse('This frame\'s picture is no longer in the gallery, so it cannot be redrawn.');
+    return { image, label: 'Current frame' };
+  }
   await ensureDir(PATHS.imageRefs);
   const staged = `ref-${randomUUID()}.png`;
   const path = join(PATHS.imageRefs, staged);
@@ -322,7 +378,9 @@ async function correctionFrame(image) {
  * marked-up frame as the first reference and the note after the shot; with a
  * prompt writer wired in, the writer rewrites its prompt with the note instead. New frames land as takes; the
  * selection is unchanged. Resolves to the board once the frames are queued; a
- * writer failure is refused (its node card keeps the reason).
+ * writer failure is refused (its node card keeps the reason). An image model
+ * that takes no picture is refused before the writer runs: it would draw a
+ * different frame without ever seeing this one.
  */
 export async function correctPanel(storyboardId, panelId, { takeId, note }) {
   const board = await getStoryboard(storyboardId);
@@ -333,10 +391,14 @@ export async function correctPanel(storyboardId, panelId, { takeId, note }) {
   if (!take.image) throw refuse('Only a frame image can be corrected; this take is a sketch you can draw on directly.');
   const imageNode = recipeRunOrder(recipe).find((n) => n.type === 'image');
   if (!imageNode) throw refuse('The recipe has no Image node, so there is nothing to redraw.');
+  const target = await resolveImageTarget(imageNode, true);
+  if (!target.capacity) {
+    throw refuse('This image model takes no input picture, so it cannot redraw a frame. Choose another model on the Prompts tab.', 'STORYBOARD_MODEL_TAKES_NO_PICTURE');
+  }
   const writer = upstreamNode(recipe, imageNode.id, 'prompt');
   const frameRef = await correctionFrame(take.image);
   if (writer?.type !== 'llm') {
-    const next = await runImageNode(board, panelId, imageNode, { frameRef, note });
+    const next = await runImageNode(board, panelId, imageNode, { frameRef, note, target });
     console.log(`✏️ Storyboard ${storyboardId.slice(0, 11)} panel ${panelId.slice(0, 12)} corrected from ${frameRef.label.toLowerCase()}`);
     return next;
   }
@@ -344,7 +406,7 @@ export async function correctPanel(storyboardId, panelId, { takeId, note }) {
   const written = await runLlmNode(board, panelId, writer, { correction: { current, note } });
   const writerState = panelNodeState(locate(written, panelId).panel, writer.id);
   if (writerState.status === 'failed') throw refuse(`${writer.title} could not rewrite the prompt: ${writerState.error}`, 'STORYBOARD_CORRECTION_FAILED', 502);
-  const next = await runImageNode(written, panelId, imageNode, { frameRef });
+  const next = await runImageNode(written, panelId, imageNode, { frameRef, target });
   console.log(`✏️ Storyboard ${storyboardId.slice(0, 11)} panel ${panelId.slice(0, 12)} corrected from ${frameRef.label.toLowerCase()}`);
   return next;
 }
@@ -355,8 +417,16 @@ const settledStatus = (state) => (settledImageFrameCount(state) >= state.frameCo
 
 const hasSettledJob = (state, jobId) => state.completedJobIds.includes(jobId) || state.failedJobIds.includes(jobId);
 
+// A retried frame takes the place of the failed job it replaced; the error goes with the last failure.
+function dropReplacedFailures(state, retryOf) {
+  const failedJobIds = state.failedJobIds.filter((id) => !retryOf?.includes(id));
+  if (failedJobIds.length === state.failedJobIds.length) return state;
+  return { ...state, failedJobIds, ...(failedJobIds.length ? {} : { error: '' }) };
+}
+
 /** Completion: the frame becomes a panel take. Null if it cannot add a take or has already settled. */
-export async function attachPanelFrame({ storyboardId, panelId, nodeId, runId, jobId, filename }) {
+export async function attachPanelFrame({ storyboardId, panelId, nodeId, runId, jobId, filename, job }) {
+  const retryOf = job?.params?.retryOf;
   let takeId = null;
   const { board, result } = await mutateStoryboard(storyboardId, (draft) => {
     const { panel } = locate(draft, panelId);
@@ -365,7 +435,7 @@ export async function attachPanelFrame({ storyboardId, panelId, nodeId, runId, j
     // A full panel (a manual take or another run filled it meanwhile) drops
     // the frame, counted as failed so the node still settles.
     if (panel.takes.length >= STORYBOARD_LIMITS.takes) {
-      patchNodeState(draft, panelId, nodeId, (current) => countFailed(current, runId, jobId, `The panel is full (${STORYBOARD_LIMITS.takes} takes); a frame was dropped`));
+      patchNodeState(draft, panelId, nodeId, (current) => countFailed(current, runId, jobId, `The panel is full (${STORYBOARD_LIMITS.takes} takes); a frame was dropped`, retryOf));
       return;
     }
     takeId = newStoryboardEntityId('take');
@@ -374,7 +444,7 @@ export async function attachPanelFrame({ storyboardId, panelId, nodeId, runId, j
       if (current.runId !== runId) return null;
       // A redraw-all run asked for its first frame to become the panel's art.
       if (current.selectOnLand && !current.takeIds.length) panel.selectedTakeId = takeId;
-      const next = { ...current, completedJobIds: [...current.completedJobIds, jobId], takeIds: [...current.takeIds, takeId] };
+      const next = { ...dropReplacedFailures(current, retryOf), completedJobIds: [...current.completedJobIds, jobId], takeIds: [...current.takeIds, takeId] };
       return { ...next, status: settledStatus(next) };
     });
   }).catch((err) => {
@@ -386,16 +456,17 @@ export async function attachPanelFrame({ storyboardId, panelId, nodeId, runId, j
   return takeId ? { takeId } : null;
 }
 
-function countFailed(current, runId, jobId, reason) {
+function countFailed(current, runId, jobId, reason, retryOf) {
   if (current.runId !== runId || hasSettledJob(current, jobId)) return null;
-  const next = { ...current, failedJobIds: [...current.failedJobIds, jobId], error: String(reason).slice(0, RECIPE_LIMITS.error) };
+  const kept = dropReplacedFailures(current, retryOf);
+  const next = { ...kept, failedJobIds: [...kept.failedJobIds, jobId], error: String(reason).slice(0, RECIPE_LIMITS.error) };
   return { ...next, status: settledStatus(next) };
 }
 
 /** A failed or canceled frame is counted, and the node settles when its last frame does. */
-export async function failPanelFrame({ storyboardId, panelId, nodeId, runId, jobId }, status, error) {
+export async function failPanelFrame({ storyboardId, panelId, nodeId, runId, jobId, job }, status, error) {
   const reason = status === 'canceled' ? 'A frame was canceled' : (error || 'A frame failed');
-  const outcome = await mutateStoryboard(storyboardId, (draft) => patchNodeState(draft, panelId, nodeId, (current) => countFailed(current, runId, jobId, reason)))
+  const outcome = await mutateStoryboard(storyboardId, (draft) => patchNodeState(draft, panelId, nodeId, (current) => countFailed(current, runId, jobId, reason, job?.params?.retryOf)))
     .catch((err) => {
       if (err?.code !== 'NOT_FOUND') throw err;
     });

@@ -273,6 +273,66 @@ describe('promoteWorkToPipeline', () => {
     expect(issue.stages.storyboards.scenes[0].dialogue[0]).toEqual({ character: 'ALICE', line: 'Quiet.' });
   });
 
+  // A finished storyboard run, hashed against the active draft like evaluator.runAnalysis does.
+  async function seedStoryboard(workId, { hashed = true } = {}) {
+    const manifest = await wrLocal.getWork(workId);
+    const active = manifest.drafts.find((d) => d.id === manifest.activeDraftVersionId);
+    const fs = await import('node:fs/promises');
+    const dir = join(tempRoot, 'writers-room', 'works', workId, 'analysis');
+    await fs.mkdir(dir, { recursive: true });
+    await fs.writeFile(join(dir, 'script.json'), JSON.stringify({
+      id: 'script', workId, kind: 'script', status: 'succeeded',
+      ...(hashed && { sourceContentHash: active.contentHash }),
+      result: { scenes: [{ id: 'scene-01', visualPrompt: 'a vault', dialogue: [{ character: 'ALICE', line: 'Old words.' }] }] },
+    }));
+  }
+
+  function expectStoryboardSkipped(result, prose) {
+    expect(result.storyboardSkipped).toBe(true);
+    expect(result.issue.stages.prose.output).toBe(prose);
+    expect(result.issue.stages.storyboards).toMatchObject({ status: 'empty', scenes: [] });
+  }
+
+  promotionTest('carries over a storyboard made from the promoted text', async () => {
+    const work = await seedWorkWithProse();
+    await seedStoryboard(work.id);
+
+    const result = await promoteWorkToPipeline(work.id);
+
+    expect(result).not.toHaveProperty('storyboardSkipped');
+    expect(result.issue.stages.storyboards.scenes).toHaveLength(1);
+  });
+
+  promotionTest('leaves the storyboard behind when the text changed after it', async () => {
+    const work = await seedWorkWithProse();
+    await seedStoryboard(work.id);
+    await wrLocal.saveDraftBody(work.id, 'A rewritten scene.');
+
+    expectStoryboardSkipped(await promoteWorkToPipeline(work.id), 'A rewritten scene.');
+  });
+
+  promotionTest('leaves the storyboard behind after switching to a version with other text', async () => {
+    const work = await seedWorkWithProse('The first version.');
+    const original = (await wrLocal.getWork(work.id)).activeDraftVersionId;
+    await wrLocal.snapshotDraft(work.id);
+    await wrLocal.saveDraftBody(work.id, 'The second version.');
+    await seedStoryboard(work.id);
+    await wrLocal.setActiveDraft(work.id, original);
+
+    expectStoryboardSkipped(await promoteWorkToPipeline(work.id), 'The first version.');
+  });
+
+  promotionTest('carries over a storyboard that has no stored source hash', async () => {
+    const work = await seedWorkWithProse();
+    await seedStoryboard(work.id, { hashed: false });
+    await wrLocal.saveDraftBody(work.id, 'A rewritten scene.');
+
+    const result = await promoteWorkToPipeline(work.id);
+
+    expect(result).not.toHaveProperty('storyboardSkipped');
+    expect(result.issue.stages.storyboards.scenes).toHaveLength(1);
+  });
+
   promotionTest('reuses an attached universeId on the work instead of creating a new universe', async () => {
     const existingUniverse = await universeSvc.createUniverse({ name: 'Existing Realm', description: 'Shared canon' });
     const work = await wrLocal.createWork({ title: 'Realm Chapter', kind: 'short-story', universeId: existingUniverse.id });

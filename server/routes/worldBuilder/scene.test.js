@@ -50,7 +50,8 @@ vi.mock('../../services/codeAnimation/films.js', () => ({
       const { ServerError: Refusal } = await import('../../lib/errorHandler.js');
       throw new Refusal('Film not found', { status: 404, code: 'NOT_FOUND' });
     }
-    return { kind: 'code-animation', id, workspaceDir: join(world.root, id), workspaceLabel: `films/${id}` };
+    return { kind: 'code-animation', id, workspaceDir: join(world.root, id), workspaceLabel: `films/${id}`,
+      readRecord: async () => ({}), song: async () => null, timeline: async () => world.films.find((f) => f.id === id).timeline ?? {} };
   }),
   requireFilmProject: vi.fn(async (id) => ({ id, film: { timeline: world.films.find((f) => f.id === id).timeline, audio: world.films.find((f) => f.id === id).audio } })),
   patchFilmProject: vi.fn(async (id, patch) => {
@@ -541,6 +542,168 @@ describe('World Builder scene', () => {
       .toEqual(SCENE_SHOTS.map((shot) => ({ shotId: shot.id, label: shot.label, path: `${shot.id}/stills/t000000002.png`, stale: false })));
   });
 
+  describe('moving things by hand (#28677)', () => {
+    const read = async () => (await request(app).get(`${BASE}/scene`)).body;
+    const put = (placements, revision) => request(app).put(`${BASE}/scene/placements`).send({ placements, ...(revision ? { revision } : {}) });
+    const save = async (data) => writeFile(join(world.root, 'film-1', 'src', 'world.json'), JSON.stringify(data));
+    const moved = (place, by) => ({ ...place, position: place.position.map((n, i) => Number((n + by[i]).toFixed(3))) });
+    const targets = (findings) => findings.map((f) => `${f.code}:${f.target}`);
+
+    beforeEach(async () => { await request(app).post(`${BASE}/scene`).send({}); });
+
+    it('moves one model and the spot that belongs to it, starts no run, and refuses a save made on an older scene', async () => {
+      const made = await worldJson();
+      const [desk, lamp] = made.placements;
+      const [x, y] = desk.position;
+      const door = { id: 'door', label: 'Door', position: [1.5, -1, 0], facingDeg: 0, slug: null };
+      const chair = { id: 'desk_chair', label: 'Desk chair', position: [x, y - 0.6, 0], facingDeg: 180, slug: 'writing-desk' };
+      await save({ ...made, anchors: [door, chair] });
+      const before = await worldJson();
+      const { revision } = await read();
+
+      const saved = await put([moved(desk, [0.3, 0, 0]), lamp], revision);
+      expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+      expect(saved.body).toMatchObject({ saved: true, findings: [], scene: { findings: [] } });
+      expect(await worldJson()).toEqual({
+        ...before, placements: [{ ...moved(desk, [0.3, 0, 0]), byHand: true }, lamp], anchors: [door, moved(chair, [0.3, 0, 0])],
+      });
+      expect(project().runs).toEqual([]);
+
+      const stale = await put([desk, lamp], revision);
+      expect(stale.status).toBe(409);
+      expect(stale.body.code).toBe('WORLD_SCENE_CHANGED');
+      expect((await worldJson()).placements[0].byHand).toBe(true);
+      // Whoever uses the desk still stands in front of it once it is turned.
+      await put([{ ...moved(desk, [0.3, 0, 0]), rotationDeg: 90 }, lamp]);
+      expect((await worldJson()).anchors).toEqual([door, { ...chair, position: [Number((x + 0.9).toFixed(3)), y, 0], facingDeg: 270 }]);
+    });
+
+    it('saves what a person chose with what is wrong about it, and refuses only what no film can be made from', async () => {
+      const [desk, lamp] = (await worldJson()).placements;
+      const inTheDesk = { ...lamp, position: [desk.position[0], desk.position[1], 0] };
+      const floating = { ...desk, position: [5, 0, 1] };
+      const bad = await put([desk, inTheDesk]);
+      expect(bad.body).toMatchObject({ saved: true, findings: [{ code: 'OVERLAP', target: 'writing-desk+desk-lamp' }] });
+      expect(bad.body.scene.findings).toEqual(bad.body.findings);
+      expect(targets((await put([floating, lamp])).body.findings)).toEqual(['OUT_OF_ROOM:writing-desk', 'FLOATING:writing-desk']);
+
+      const before = await worldJson();
+      for (const [placements, code] of [[[desk, lamp, { ...lamp, slug: 'ghost' }], 'UNKNOWN_ASSET'], [[desk, lamp, lamp], 'PLACED_TWICE']]) {
+        const refused = await put(placements);
+        expect(refused.status).toBe(200);
+        expect(refused.body, code).toMatchObject({ saved: false, findings: expect.arrayContaining([expect.objectContaining({ code })]) });
+      }
+      expect((await put([{ slug: 'writing-desk', position: [0, 0] }])).status).toBe(400);
+      expect((await request(app).put(`${BASE}/scene/placements`).send({ revision: 'any' })).status).toBe(400);
+
+      // The room's own model is the room.
+      const shelled = { ...before, room: { ...before.room, shell: 'writing-desk' }, placements: [{ ...desk, position: [0, 0, 0] }, lamp] };
+      await save(shelled);
+      expect((await put([{ ...desk, position: [0.3, 0, 0] }, lamp])).body).toMatchObject({ saved: false, findings: expect.arrayContaining([expect.objectContaining({ code: 'SHELL_MOVED' })]) });
+      expect((await put([lamp])).body.saved).toBe(false);
+      expect(await worldJson()).toEqual(shelled);
+    });
+
+    it('keeps out what a person took out of the scene when new models come in', async () => {
+      const [desk] = (await worldJson()).placements;
+      const out = (await put([desk])).body;
+      expect(out).toMatchObject({ saved: true, findings: [{ code: 'NOT_PLACED', target: 'desk-lamp' }] });
+      expect(out.scene.assets.find((a) => a.slug === 'desk-lamp').placement).toBeNull();
+      await addModel('bmodel-girl', 'Reader', 'girl-v1', { x: 0.45, y: 0.3, z: 1.6 });
+      project().concepts[3].blenderModelId = 'bmodel-girl';
+      await request(app).post(`${BASE}/scene/models`).send({});
+      expect((await worldJson()).placements.map((p) => p.slug)).toEqual(['writing-desk', 'reader']);
+    });
+
+    it('puts back what was taken out where it stood last, and its own spot goes along', async () => {
+      const made = await worldJson();
+      const [desk, lamp] = made.placements;
+      const chair = moved({ id: 'desk_chair', label: 'Desk chair', position: desk.position, facingDeg: 180, slug: 'writing-desk' }, [0, -0.6, 0]);
+      await save({ ...made, anchors: [chair] });
+      await put([lamp]);
+      // It is remembered through another change of the scene.
+      await request(app).post(`${BASE}/scene/models`).send({});
+      const { assets } = await read();
+      expect(assets.map((a) => [a.slug, a.placement?.position ?? null, a.lastPlacement?.position ?? null]))
+        .toEqual([['writing-desk', null, desk.position], ['desk-lamp', lamp.position, null]]);
+
+      await put([moved(desk, [1, 0, 0]), lamp]);
+      expect((await worldJson()).anchors).toEqual([moved(chair, [1, 0, 0])]);
+      await put([desk, lamp]);
+      expect((await worldJson()).anchors).toEqual([chair]);
+      expect((await worldJson()).takenOut).toBeUndefined();
+    });
+
+    describe('and arranging the scene again', () => {
+      const api = { providerId: 'api', model: null, effort: null };
+      const pass = { verdict: 'pass', findings: [] };
+      let prompts;
+      // Runs the Assembler with these answers → the run, and every place afterwards.
+      const arrange = async (body, ...answers) => {
+        prompts = [];
+        world.prompt = async ({ prompt }) => { prompts.push(prompt); return { text: JSON.stringify(answers.shift()) }; };
+        await request(app).post(`${BASE}/runs`).send({ kind: 'assemble', ...body });
+        await runsSettled();
+        const run = project().runs.at(-1);
+        expect(run, JSON.stringify(run)).toMatchObject({ status: 'complete', verdict: 'pass' });
+        return { run, places: Object.fromEntries((await worldJson()).placements.map((p) => [p.slug, p])) };
+      };
+      beforeEach(() => { project().roles = { assembler: api, reviewer: api }; });
+
+      it('leaves it as the person left it, unless their brief asks to change it', async () => {
+        const [desk, lamp] = (await worldJson()).placements;
+        // Through the wall: theirs to choose, and no reason to send the Assembler's answer back.
+        const mine = { ...desk, position: [1.904, 0, 0], byHand: true };
+        await put([mine, lamp]);
+        const theirs = { slug: 'writing-desk', position: [-1, 0, 0], rotationDeg: 0 };
+        const far = { slug: 'desk-lamp', position: [-1.5, -1, 0], rotationDeg: 0 };
+        const answer = { placements: [theirs, far], anchors: [], moved: ['writing-desk'] };
+
+        // With no brief nobody asked for it, whatever the answer says.
+        expect((await arrange({}, answer, pass)).places).toEqual({ 'writing-desk': mine, 'desk-lamp': far });
+        expect(prompts[0]).toContain('By hand, the person placed writing-desk. That stays exactly so');
+        expect(prompts[0]).not.toContain('"moved"');
+        expect(prompts[1]).toContain('That is their choice, so it is no finding.');
+        // The answer may repeat its place as the prompt gave it, to the centimeter.
+        const repeated = { placements: [{ ...theirs, position: [1.9, 0, 0] }, lamp], anchors: [] };
+        expect((await arrange({ brief: 'The lamp stands by the door.' }, repeated, pass)).places).toEqual({ 'writing-desk': mine, 'desk-lamp': lamp });
+        expect(prompts[0]).toContain('"moved":["…"]');
+        // What their words put there is theirs too.
+        expect((await arrange({ brief: 'The desk stands on the left.' }, answer, pass)).places).toEqual({ 'writing-desk': { ...theirs, byHand: true }, 'desk-lamp': far });
+      });
+
+      it('takes along what the person stood on something the brief moves, and says so when the answer does not name it', async () => {
+        const [desk, lamp] = (await worldJson()).placements;
+        await put([desk, { ...lamp, position: [desk.position[0], desk.position[1], 0.75] }]);
+        const right = [{ slug: 'writing-desk', position: [1, 1, 0], rotationDeg: 0 }, { slug: 'desk-lamp', position: [1, 1, 0.75], rotationDeg: 0 }];
+        const { run, places } = await arrange({ brief: 'Put the desk on the right.' },
+          { placements: right, anchors: [] }, { placements: right, anchors: [], moved: ['desk-lamp'] }, pass);
+        expect(prompts[0]).toContain('what stands on something goes with it');
+        expect(run.attempts.map((a) => a.saved)).toEqual([false, true]);
+        expect(run.attempts[0].findings).toContainEqual(expect.objectContaining({ code: 'PLACED_BY_HAND', target: 'desk-lamp' }));
+        expect(prompts[1]).toContain('The answer moves Desk lamp, which the person placed by hand, without naming it in "moved".');
+        // One rule for what is theirs: no finding overrules it, and none asks for it.
+        expect(prompts[1]).not.toMatch(/finding says otherwise|fix every one:/);
+        expect(places).toEqual({ 'writing-desk': right[0], 'desk-lamp': { ...right[1], byHand: true } });
+      });
+
+      it('clears what runs into something placed by hand by moving the other thing', async () => {
+        const [desk, lamp] = (await worldJson()).placements;
+        const mine = { ...lamp, position: [desk.position[0], desk.position[1], 0], byHand: true };
+        expect(targets((await put([desk, mine])).body.findings)).toEqual(['OVERLAP:writing-desk+desk-lamp']);
+        const clear = { ...desk, position: [1, -1, 0] };
+        const { run, places } = await arrange({}, { placements: [desk], anchors: [] }, { placements: [clear], anchors: [] }, pass);
+        expect(run.attempts.map((a) => [a.saved, a.findings.map((f) => f.code)])).toEqual([[false, ['OVERLAP']], [true, []]]);
+        expect(places).toEqual({ 'writing-desk': clear, 'desk-lamp': mine });
+
+        // Both placed by hand, it is the person's choice.
+        const both = [{ ...clear, position: [-1, 0, 0] }, { ...mine, position: [-1, 0, 0] }];
+        await put(both);
+        expect((await arrange({}, { placements: [], anchors: [] }, pass)).run.attempts.map((a) => a.saved)).toEqual([true]);
+      });
+    });
+  });
+
   it('is outdoors once the Assembler or the person says so, and then no walls hold the scene in', async () => {
     await addModel('bmodel-study', 'Study', 'study-v1');
     project().concepts[0].blenderModelId = 'bmodel-study';
@@ -563,6 +726,10 @@ describe('World Builder scene', () => {
     let scene = (await request(app).get(`${BASE}/scene`)).body;
     expect(scene.room).toMatchObject({ outdoors: true, shell: 'study' });
     expect(scene.renders.map((still) => still.stale)).toEqual([false, false, false]);
+    // The film declares an option the stills were not rendered with: nothing else changed, and they are out of date as on its own page.
+    const { readBlenderManifest } = await import('../../services/film/manifest.js');
+    vi.mocked(readBlenderManifest).mockResolvedValueOnce({ fps: 24, shots: SCENE_SHOTS, options: [{ key: 'hats', type: 'boolean', label: 'Hats', default: true }] });
+    expect((await request(app).get(`${BASE}/scene`)).body.renders.map((still) => still.stale)).toEqual([true, true, true]);
     // Decided, so the next arrangement is told rather than asked.
     const { prompt } = (await request(app).post(`${BASE}/runs/compose`).send({ kind: 'assemble' })).body;
     expect(prompt).toContain('under an open sky');
@@ -860,6 +1027,29 @@ describe('World Builder scene', () => {
     expect((await request(app).get(`${BASE}/scene`)).body.findings.map((f) => f.code)).toContain('DIRECTION_UNKNOWN_ASSET');
   });
 
+  it('makes the film longer to show a late shot, and refuses one past the end of a soundtrack', async () => {
+    await request(app).post(`${BASE}/scene`).send({});
+    const shots = [0, 3, 6, 8, 10].map((start, i) => ({ id: `shot-${i + 1}`, label: `Shot ${i + 1}`, start, framing: 'wide' }));
+    const put = (direction) => request(app).put(`${BASE}/scene/direction`).send({ direction });
+
+    // Shots that fit leave the length as it is.
+    expect((await put({ shots: shots.slice(0, 3) })).body).toMatchObject({ saved: true, scene: { durationSec: 9, soundtrack: false } });
+    const saved = (await put({ shots })).body;
+    expect(saved).toMatchObject({ saved: true, scene: { durationSec: 12 } });
+    expect(saved.scene.shots).toHaveLength(5);
+    // Fewer shots never make it shorter.
+    expect((await put({ shots: shots.slice(0, 2) })).body.scene.durationSec).toBe(12);
+
+    world.films[0].timeline = { durationSec: 9, fps: 24 };
+    world.films[0].audio = { filename: 'example.wav', source: 'track' };
+    const before = await worldJson();
+    expect((await put({ shots })).body).toMatchObject({ saved: false,
+      findings: [{ code: 'DIRECTION_PAST_SOUNDTRACK', message: 'Shot 5 starts at 10 s, after the soundtrack ends (9 s).' }] });
+    expect(await worldJson()).toEqual(before);
+    // A shot that starts before the soundtrack ends is shown, so it is saved.
+    expect((await put({ shots: shots.slice(0, 4) })).body).toMatchObject({ saved: true, scene: { durationSec: 9, soundtrack: true } });
+  });
+
   it('relinks an asset whose item now uses another model only on Update, and keeps two items on one model apart', async () => {
     await request(app).post(`${BASE}/scene`).send({});
     const sidecar = async (slug) => JSON.parse(await readFile(join(world.root, 'film-1', 'src', 'models', `${slug}.json`), 'utf8'));
@@ -1037,6 +1227,31 @@ describe('World Builder scene', () => {
       expect(stale.status).toBe(409);
       expect(stale.body.code).toBe('WORLD_SCENE_CHANGED');
       expect((await put({ beats: [], revision: saved.body.scene.revision })).body).toMatchObject({ saved: true, scene: { beats: [] } });
+    });
+
+    it('makes the film longer when a thing moved by hand makes somebody walk farther', async () => {
+      const data = await worldJson();
+      const src = join(world.root, 'film-1', 'src', 'world.json');
+      await writeFile(src, JSON.stringify({ ...data, anchors: [...anchors, { id: 'lamp_side', label: 'By the lamp', position: [0, 0.8, 0], facingDeg: 180, slug: 'desk-lamp' }] }));
+      await saveWorldBeats('world-1', [{ kind: 'walk_to', actor: 'reader', anchor: 'desk_front', start: 0 }, { kind: 'walk_to', actor: 'reader', anchor: 'lamp_side', start: 3, speedMps: 0.2 }]);
+      const before = world.films[0].timeline.durationSec;
+      const place = (slug, position) => data.placements.map((p) => (p.slug === slug ? { ...p, position } : p));
+      const put = (placements) => request(app).put(`${BASE}/scene/placements`).send({ placements });
+      expect((await put(place('desk-lamp', [1.8, -1.2, 0]))).body.saved).toBe(true);
+      const { end } = (await request(app).get(`${BASE}/scene`)).body.beats[1];
+      expect(end).toBeGreaterThan(before);
+      expect(world.films[0].timeline.durationSec).toBe(Math.ceil(end + 1));
+      // A shorter walk never makes it shorter.
+      await put(data.placements);
+      expect(world.films[0].timeline.durationSec).toBe(Math.ceil(end + 1));
+
+      // A soundtrack fixes the length: the place is saved, and the scene says that the walk ends after it.
+      Object.assign(world.films[0], { timeline: { durationSec: 9, fps: 24 }, audio: { filename: 'example.wav', source: 'track' } });
+      const late = (await put(place('desk-lamp', [1.8, -1.2, 0]))).body;
+      expect(late).toMatchObject({ saved: true, scene: { durationSec: 9 } });
+      expect(late.findings).toContainEqual({ severity: 'warning', code: 'BEATS_PAST_SOUNDTRACK', target: 'beats',
+        message: `The beats end at ${Number(end.toFixed(2))} s, after the scene's soundtrack ends (9 s).` });
+      expect(late.scene.findings).toEqual(late.findings);
     });
 
     it('describes each copy as copied: a republished model waiting for Update keeps its old actions', async () => {
@@ -1304,6 +1519,19 @@ describe('World Builder scene', () => {
       expect((await worldJson()).beats).toBeUndefined();
       expect(await saveWorldBeats('world-1', beats.slice(0, 1))).toMatchObject({ saved: true });
       expect(world.films[0].timeline.durationSec).toBe(5);
+    });
+
+    it('makes the film longer for a directed shot past its end, and reviews that shot', async () => {
+      const api = { providerId: 'api', model: null, effort: null };
+      world.rows.get('world-1').roles = { director: api, reviewer: api };
+      const shots = [{ id: 'open', label: 'Opening', start: 0, framing: 'wide' }, { id: 'late', label: 'Late', start: 10, framing: 'wide' }];
+      const answers = [{ text: JSON.stringify({ direction: { shots } }) }, { text: JSON.stringify({ verdict: 'pass', findings: [] }) }];
+      world.prompt = async () => answers.shift();
+      await request(app).post(`${BASE}/runs`).send({ kind: 'direct', brief: 'Open wide, then once more.' });
+      await runsSettled();
+
+      expect(world.rows.get('world-1').runs.at(-1)).toMatchObject({ status: 'complete', coverage: { shotsShown: [1, 2], shotCount: 2 } });
+      expect(world.films[0].timeline.durationSec).toBe(12);
     });
 
     it('fails rather than review a contact sheet missing one of its moments', async () => {

@@ -394,7 +394,7 @@ export default function VideoGen() {
             <section aria-label="Prompt and source media" className="min-w-0 space-y-3 @3xl/video-form:col-start-1 @3xl/video-form:row-start-1">
               <h2 className="text-sm font-semibold text-port-text">Create your clip</h2>
               {!runwayPerformance && (
-                <VideoGenPromptField promptFields={promptFields} gates={gates} modelInputPreview={modelInputPreview} houseRules={filesOntoShot(searchParams) ? { on: houseRules, onChange: changeHouseRules } : null} />
+                <VideoGenPromptField promptFields={promptFields} draft={form.draft} gates={gates} modelInputPreview={modelInputPreview} houseRules={filesOntoShot(searchParams) ? { on: houseRules, onChange: changeHouseRules } : null} />
               )}
 
               {shot && <ShotContinuityLedger kind={shot.kind} projectId={shot.id} draftId={shot.draftId} shotId={shot.shotId}

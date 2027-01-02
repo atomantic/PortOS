@@ -15,6 +15,7 @@ import {
 } from '../../lib/conflictJournal.js';
 import { applyLegacySeriesCanonToUniverse } from '../pipeline/migrateSeriesCanon.js';
 import { getIssue, insertIssueWithId, updateIssue } from '../pipeline/issues.js';
+import { keepRenderedFrom } from '../pipeline/issuesShared.js';
 import { isSafeRecordId } from '../../lib/zodCompat.js';
 import { readBucketJson } from './bucketRead.js';
 import { bucketRecordPath } from './buckets.js';
@@ -157,7 +158,8 @@ async function mergeCollectionPayload(payload, availableAssetKeys = null) {
 
 function createRecordMerger(bucket, manifest) {
   const outcome = { applied: 0, overridden: [], failedInserts: [] };
-  const senderCannotRepresentClimax = (Number(manifest?.portosSchemaVersions?.pipelineIssues) || 0) < 3;
+  const senderIssueVersion = Number(manifest?.portosSchemaVersions?.pipelineIssues) || 0;
+  const senderCannotRepresentClimax = senderIssueVersion < 3;
   const senderUniversesVersion = Number(manifest?.portosSchemaVersions?.universes) || 0;
   const mergeOne = async ({ kind, record, getFn, insertFn, updateFn, label }) => {
     const suppressKind = kind === 'issue' ? 'series' : kind;
@@ -218,6 +220,7 @@ function createRecordMerger(bucket, manifest) {
         && latest.arcRole === 'climax' && incoming.arcRole !== 'climax') {
         incoming = { ...incoming, arcRole: 'climax' };
       }
+      if (kind === 'issue' && senderIssueVersion < 8) incoming = keepRenderedFrom(latest, incoming);
       if (kind === 'universe') {
         incoming = preserveLegacyUniverseFields(incoming, latest, senderUniversesVersion);
       }
