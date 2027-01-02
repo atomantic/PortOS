@@ -642,4 +642,76 @@ describe('floor key', () => {
     expect(clientWithCompose.floor.key).toBe(clientBase.floor.key);
     expect(clientWithCompose.recorded.key).toBe(clientBase.recorded.key);
   });
+
+  it('keys the mixed-suite env gates and opts out the live, smoke, benchmark, and crash-recovery suites', async () => {
+    const nodeFs = await import('node:fs');
+    const nodePath = await import('node:path');
+    const { createDiskFs, createTestMemoAnalyzer } = await import('./testMemo.js');
+    const { WORKSPACE_BASE_INPUTS, WORKSPACE_SETUP_ENTRIES } = await import('./testMemo/constants.js');
+    const { createFactsCache } = await import('./testMemo/factsCache.js');
+    const { listRepositoryFiles } = await import('./testMemoRunner.js');
+    const { workspaceOf } = await import('./workspaceTests.js');
+
+    const mixedFlags = [
+      ['ASSET_REFERENCE_TEST_WEBKIT', '/usr/bin/webkit'],
+      ['PORTOS_INBOX_BENCHMARK', '1'],
+      ['PORTOS_LTX25_TEST_PYTHON', '/tmp/ltx25-venv/bin/python3'],
+      ['SPRITE_WALK_PARITY_RUN', '/tmp/parity-run'],
+      ['PORTOS_H3_TEST_PYTHON', '/tmp/torch-venv/bin/python3'],
+      ['PORTOS_AUDIT_CDP', 'http://127.0.0.1:9222'],
+      ['PORTOS_TEST_AVATAR_PORT', '5599'],
+      ['PORTOS_TEST_AVATAR_WAV', '/tmp/avatar.wav'],
+    ];
+    for (const [name, value] of mixedFlags) {
+      expect(keyOf(TREE, 'server/lib/a.test.js', { env: { ...ENV, [name]: value } }).floor.key, name)
+        .not.toBe(baseline.floor.key);
+    }
+
+    const repoRoot = nodePath.resolve(import.meta.dirname, '..', '..');
+    const fs = createDiskFs(repoRoot, nodeFs, nodePath);
+    const repoFiles = listRepositoryFiles(repoRoot);
+    const listFiles = () => repoFiles;
+    const factsCache = createFactsCache();
+    const analyzeGroup = (scope, files, env = {}) => {
+      const analyzer = createTestMemoAnalyzer({
+        fs,
+        scope,
+        workspaceRel: workspaceOf(scope),
+        env,
+        listFiles,
+        factsCache,
+        planBeforeClientSetup: true,
+      });
+      const baseClosure = analyzer.workspaceBase(WORKSPACE_BASE_INPUTS[scope], WORKSPACE_SETUP_ENTRIES[scope]);
+      return Object.fromEntries(files.map((file) => [file, analyzer.analyzeTest(file, { baseClosure }).floor]));
+    };
+
+    const serverOptedOut = [
+      'server/lib/nativeTrash.smoke.test.js',
+      'server/services/superColliderRender.live.test.js',
+    ];
+    const dbOptedOut = [
+      'server/services/memory/memoryDB.graphBenchmark.db.test.js',
+      'server/routes/dawBundleCrash.db.test.js',
+      'server/routes/filmBundleCrash.db.test.js',
+      'server/routes/musicVideoBundleCrash.db.test.js',
+      'server/routes/productionFilmBundleCrash.db.test.js',
+    ];
+    for (const verdicts of [
+      analyzeGroup('server', serverOptedOut, {}),
+      analyzeGroup('server', serverOptedOut, { PORTOS_NATIVE_TRASH_SMOKE: '1', PORTOS_SUPERCOLLIDER_LIVE: '1' }),
+    ]) {
+      for (const file of serverOptedOut) {
+        expect(verdicts[file], file).toMatchObject({ memoizable: false, reason: 'test-memo: never marker' });
+      }
+    }
+    for (const verdicts of [
+      analyzeGroup('db', dbOptedOut, {}),
+      analyzeGroup('db', dbOptedOut, { MEMORY_GRAPH_BENCHMARK: '1', PORTOS_BUNDLE_CRASH_PHASE: 'kill' }),
+    ]) {
+      for (const file of dbOptedOut) {
+        expect(verdicts[file], file).toMatchObject({ memoizable: false, reason: 'test-memo: never marker' });
+      }
+    }
+  });
 });

@@ -32,6 +32,26 @@ inputs the detector cannot capture. An entry of one browser profile (smoke,
 full) or browser project never skips a file in another. A browser profile can
 record a verdict when every skipped case falls outside its name filter.
 
+## Environment-gated suites
+
+Only the allowlisted variables in `TEST_MEMO_ENV`
+(`scripts/lib/testMemo/constants.js`), plus `PORTOS_TEST_PYTHON` for suites
+that reach Python, are hashed into memo keys. Worker-count and diagnostic
+variables stay out of `TEST_MEMO_ENV` because they do not change what a suite
+proves.
+
+If a test file gates `describe`, `it`, or `test` with `.runIf` or `.skipIf`
+on a `process.env.<NAME>` flag (directly or through a module-level `const`
+binding):
+
+- Add `// test-memo: never` when the suite depends on host OS state, live
+  Docker engines, external crash fixtures, or other unkeyed runtime state.
+- Otherwise, register `<NAME>` in `TEST_MEMO_ENV` so default runs remain
+  memoizable in CI while opt-in runs compute a distinct cache key.
+
+The always-run repository guard `server/test/guards/repo/test-memo-env-gates.test.js`
+enforces this contract across tracked test files.
+
 ## Git fixtures
 
 Use `// test-memo: git-fixture` only if every Git call runs in a temporary,
