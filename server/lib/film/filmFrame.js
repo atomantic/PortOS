@@ -8,8 +8,8 @@ export const DEFAULT_FRAME = Object.freeze({ aspect: '16:9', height: 1080 });
 
 const RATIOS = { '16:9': 16 / 9, '2.39:1': 2.39, '1.85:1': 1.85, '4:3': 4 / 3, '1:1': 1, '9:16': 9 / 16 };
 
-/** Width/height ratio of a frame aspect; 16:9 for anything unknown. */
-export const frameRatio = (aspect) => RATIOS[aspect] ?? RATIOS['16:9'];
+/** Width/height ratio of a frame aspect, or of a canvas that gives its ratio as a number; 16:9 for anything unknown. */
+export const frameRatio = (aspect) => (Number.isFinite(aspect) && aspect > 0 ? aspect : RATIOS[aspect] ?? RATIOS['16:9']);
 
 /** Match measured pixels to a frame preset. Some generators round to blocks (e.g. 1104×816 for 4:3). */
 export function filmSourceAspect(width, height) {

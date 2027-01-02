@@ -3,9 +3,10 @@ import { render, screen } from '@testing-library/react';
 import WipeOverlay from './WipeOverlay.jsx';
 
 // The wipe's own painting is covered with the render's recipes; here it only has to run.
+const wiped = vi.hoisted(() => ({ incoming: null }));
 vi.mock('../../../../server/lib/musicVideo/musicVideoWipes.js', async (importOriginal) => ({
   ...(await importOriginal()),
-  createMusicVideoWipePainter: () => () => true,
+  createMusicVideoWipePainter: () => (_ctx, { incoming }) => { wiped.incoming = incoming; return true; },
 }));
 
 describe('WipeOverlay', () => {
@@ -45,5 +46,44 @@ describe('WipeOverlay', () => {
     vi.stubGlobal('Image', class { complete = true; naturalWidth = 0; });
     rerender(<WipeOverlay {...props} posters={new Map([['a', '/data/video-poster-thumbnails/clip.at-21.webp']])} />);
     expect(screen.getByTestId('animatic-wipe').style.visibility).toBe('hidden');
+  });
+
+  // A reversed clip seeks on every frame, and has no picture to copy until each seek ends.
+  it('keeps the incoming clip’s last picture while it seeks, within one wipe', () => {
+    vi.stubGlobal('Image', class { complete = true; naturalWidth = 16; naturalHeight = 9; });
+    const drawn = new Map();
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function () {
+      return { save() {}, restore() {}, translate() {}, scale() {}, fillRect: () => drawn.set(this, 'black'), drawImage: (source) => drawn.set(this, source) };
+    });
+    vi.spyOn(HTMLCanvasElement.prototype, 'getBoundingClientRect').mockReturnValue({ width: 320, height: 180 });
+    const figure = document.createElement('div');
+    figure.innerHTML = '<video data-ready="true"></video>';
+    const clip = figure.firstChild;
+    let seeking = false;
+    Object.defineProperties(clip, {
+      seeking: { get: () => seeking }, readyState: { get: () => (seeking ? 1 : 4) }, videoWidth: { value: 16 }, videoHeight: { value: 9 },
+    });
+    const wipeOut = { style: 'iris', lengthSec: 0.5 };
+    const props = {
+      scenes: [
+        { sceneId: 'a', startSec: 0, endSec: 4, referenceImageId: 'a.png', wipeOut },
+        { sceneId: 'b', startSec: 4, endSec: 8, referenceImageId: 'b.png', wipeOut },
+        { sceneId: 'c', startSec: 8, endSec: 12 },
+      ],
+      figureRef: { current: figure }, endSec: 12, fps: 24,
+      audioRef: { current: { paused: true, addEventListener() {}, removeEventListener() {} } },
+    };
+    const { rerender } = render(<WipeOverlay {...props} time={4} />);
+    const incomingAt = (time, isSeeking) => {
+      seeking = isSeeking;
+      rerender(<WipeOverlay {...props} time={time} />);
+      expect(screen.getByTestId('animatic-wipe').style.visibility).toBe('visible');
+      return drawn.get(wiped.incoming);
+    };
+    expect(incomingAt(4.1, false)).toBe(clip);
+    expect(incomingAt(4.2, true)).toBe(clip);
+    // The picture of another shot does not stand in for this one.
+    expect(incomingAt(8.1, true)).toBe('black');
+    expect(incomingAt(8.2, false)).toBe(clip);
   });
 });

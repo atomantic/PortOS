@@ -35,7 +35,7 @@ import { GALLERY_IMAGE_EXTENSIONS } from '../../lib/pathSafety.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { clamp } from '../../lib/vectorMath.js';
 import { fitFades } from '../../lib/video/videoTimelineFades.js';
-import { normalizeFilmLook, isFilmLookNeutral } from '../../lib/film/filmLook.js';
+import { normalizeFilmLook } from '../../lib/film/filmLook.js';
 import { normalizeShotText } from '../../lib/film/shotText.js';
 import { effectPlacementSchema, shotGlitchSchema, shotWipeSchema } from '../../lib/film/shotEffectsValidation.js';
 import { CLIP_SPEED_FPS_RANGE, clipSpeedRate } from '../../lib/musicVideo/musicVideoLayers.js';
@@ -592,29 +592,4 @@ export function summarizeProject(project) {
     firstClipId,
     firstStill,
   };
-}
-
-/**
- * The `{ filmLook, scenes }` shape the film-look pass reads, built from the
- * RESOLVED video lane so each segment's own look sits on that segment's current
- * start/end — trims, reorders and deletes move the looks with their pictures.
- * `cutSecs` is where the render cuts, on whole frames: the lane's start, then each
- * segment's end. The pass starts a look on the first frame at or after its time, so
- * an unrounded one could miss its own first frame.
- * A project with no segment looks (saved before they existed, or never graded
- * per shot) keeps its stored `finishing.scenes` windows untouched.
- */
-export function timelineFinishing(project, resolvedSegments, cutSecs) {
-  const finishing = project?.finishing ?? null;
-  const stored = project?.segments || [];
-  if (!stored.some((segment) => segment.filmLook || segment.textEffect)) return finishing;
-  const scenes = [];
-  for (const [at, resolved] of resolvedSegments.entries()) {
-    // `index` points back at the stored segment this resolved entry came from.
-    const { filmLook, textEffect } = stored[resolved.index] ?? {};
-    if (filmLook || textEffect) {
-      scenes.push({ startSec: cutSecs[at], endSec: cutSecs[at + 1], ...(filmLook ? { filmLook } : {}), ...(textEffect ? { textEffect } : {}) });
-    }
-  }
-  return { filmLook: isFilmLookNeutral(finishing?.filmLook) ? null : finishing.filmLook, scenes };
 }

@@ -66,7 +66,11 @@ export default function TimelineStagePicture({
     if (!currentKey || !el) return undefined;
     // A broken file never gets a picture, so nothing may be held for it.
     if (currentIsVideo ? el.error : el.complete && !el.naturalWidth) setShown(null);
-    else if (currentIsVideo ? hasFrame(el) : el.naturalWidth > 0) setShown(currentKey);
+    else if (currentIsVideo ? hasFrame(el) : el.naturalWidth > 0) {
+      // The effects paint the cut before the render that `shown` brings. Unmarked, the picture would miss their first frame.
+      el.dataset.ready = 'true';
+      setShown(currentKey);
+    }
     return () => { if (currentIsVideo) el.pause(); };
   }, [currentKey, currentIsVideo, videoRef]);
 
@@ -118,6 +122,7 @@ export default function TimelineStagePicture({
     };
     const shared = {
       src: picture.src,
+      // The effects copy this picture to a canvas, and read its flip and its zoom from this style.
       style: pictureCropStyle(picture.segment.crop, picture.segment.mirror, picture === held ? 1 : 0),
       className: `absolute inset-0 h-full w-full object-contain ${visible ? '' : 'invisible'}`,
       'aria-hidden': !active || undefined,

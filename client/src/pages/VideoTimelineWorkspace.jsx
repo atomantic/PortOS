@@ -1,19 +1,22 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Pause, Play, Volume2, VolumeX } from '../components/icons';
 import { BedAudio } from '../components/media/VideoTimelineLanes';
+import TimelineEffectsFrame from '../components/media/TimelineEffectsFrame.jsx';
 import TimelineStagePicture, { TimelinePlayerStatus } from '../components/media/TimelineStagePicture.jsx';
 import WaveformToggle from '../components/media/waveform/WaveformToggle.jsx';
 import VideoTimelineTracks from '../components/media/VideoTimelineTracks';
 import toast from '../components/ui/Toast';
 import { clamp, formatTimecode } from '../lib/formatters';
+import { plainCutNote, timelineEffectsPlan } from '../lib/timelineEffectsPlan.js';
 import {
-  assetUrl, bedAssetId, clampOverlayPlace, cutClip, fadeMultiplier, findSegmentAt, historySourceDuration, overlayOpacityAt, segmentDuration, segmentStarts, timelineFps,
+  assetUrl, bedAssetId, clampOverlayPlace, cutClip, fadeMultiplier, findSegmentAt, historySourceDuration, overlayOpacityAt, renderOnlyEffects, segmentDuration, segmentStarts, timelineFps,
 } from '../lib/videoTimelineModel';
 import { matchFrame } from '../lib/videoTimelineSource.js';
 import { MAX_SEGMENTS } from '../../../server/lib/video/videoTimelineConstraints.js';
 import { fitPxPerSec } from '../lib/musicVideoTimeline.js';
 import useContainerWidth from '../hooks/useContainerWidth.js';
 import useKeyCapture from '../hooks/useKeyCapture.js';
+import { useLocalStorageBool } from '../hooks/useLocalStorageBool.js';
 import usePointerDrag from '../hooks/usePointerDrag.js';
 import { useTimelinePlayback } from './useTimelinePlayback';
 
@@ -77,7 +80,7 @@ const OverlayPicture = memo(function OverlayPicture({ overlay, src, opacity, sel
 export default function VideoTimelineWorkspace({
   visible, lanes, playSegments, playTracks, total, canvasAspect, playheadRef, playersRef, reportBedDuration,
   metaFor, imageFor, selection, setSelection, patchLane, removeFromLane, moveSegment, cutSegment,
-  isSegmentMissing, isOverlayMissing, isBedMissing, bedName, bedDurationFor, renderOnly = [], onMatchFrame,
+  isSegmentMissing, isOverlayMissing, isBedMissing, bedName, bedDurationFor, finishing, onMatchFrame,
 }) {
   const { segments, overlays, audio } = lanes;
   const [laneRef, lanesWidth] = useContainerWidth();
@@ -98,6 +101,11 @@ export default function VideoTimelineWorkspace({
   const onFrameRef = useRef(null);
 
   const fps = useMemo(() => timelineFps(playSegments, metaFor), [playSegments, metaFor]);
+  const [effectsOn, setEffectsOn] = useLocalStorageBool('portos-timeline-effects', true);
+  const effects = useMemo(
+    () => (effectsOn ? timelineEffectsPlan(playSegments, { finishing, metaFor, fps }) : null),
+    [effectsOn, playSegments, finishing, metaFor, fps],
+  );
   const selectedOverlay = useMemo(
     () => (selection?.lane === 'overlay' ? overlays.find((item) => item._key === selection.key) ?? null : null),
     [selection, overlays],
@@ -258,6 +266,11 @@ export default function VideoTimelineWorkspace({
 
   const playheadSec = Math.min(t, total);
 
+  // What the picture above leaves out: every effect while they are off, else the cuts that the render plays plain too.
+  const renderOnly = effects ? [] : renderOnlyEffects(segments, finishing);
+  const leftOut = effects ? plainCutNote(effects.plainCuts)
+    : renderOnly.length > 0 && `Only the render shows the ${new Intl.ListFormat('en').format(renderOnly)}.`;
+
   const cuts = CUT_EDITS.map((entry) => ({
     ...entry,
     ...evaluateCut(entry.edit, activeSegment, activeWithin, segments.length, metaFor, fps),
@@ -302,55 +315,68 @@ export default function VideoTimelineWorkspace({
           '--timeline-preview-width': `min(100%, calc(max(180px, 40dvh) * ${canvasAspect}))`,
         }}
       >
-        <TimelineStagePicture
-          segments={playSegments}
-          activeIndex={activeIndex}
-          nextSegment={nextSegment}
-          metaFor={metaFor}
-          videoRef={videoRef}
+        <TimelineEffectsFrame
+          plan={effects}
           playheadRef={playheadRef}
           t={t}
           playing={playing}
-          onActiveMetadata={placeLoadedVideo}
-        />
-        {activeSegment && isSegmentMissing(activeSegment) && (
-          <div className="absolute inset-0 flex items-center justify-center text-port-text-muted text-sm">
-            Source missing
-          </div>
-        )}
-        {/* The segment fade scrim sits UNDER the overlay lane, matching the
-            export: ffmpeg fades each segment before concat and composites
-            overlays afterwards, so a fade dims the base video and leaves
-            the overlay at its own opacity. */}
-        {(activeFadeScrim > 0 || (playing && hasActiveFade)) && (
-          <div
-            ref={fadeScrimRef}
-            data-testid="fade-scrim"
-            aria-hidden="true"
-            style={{ opacity: activeFadeScrim }}
-            className="absolute inset-0 bg-black pointer-events-none"
-          />
-        )}
-        {/* Overlay lane, composited exactly as ffmpeg will: normalized
-            position/width against the canvas, alpha from the same ramp.
-            Every overlay stays MOUNTED and rides its opacity to zero —
-            unmounting at the window edge would re-decode the image on each
-            boundary crossing while scrubbing. */}
-        {overlays.map((overlay) => {
-          const src = assetUrl(overlay.assetKind, overlay.assetFile);
-          const opacity = overlayOpacityAt(overlay, t, total);
-          return src && (
-            <OverlayPicture
-              key={overlay._key}
-              overlay={overlay}
-              src={src}
-              opacity={opacity}
-              selected={opacity > 0 && selection?.lane === 'overlay' && selection.key === overlay._key}
-              onMove={handleOverlayMove}
-              overlayRefs={overlayRefs}
-            />
-          );
-        })}
+          aspect={canvasAspect}
+          picture={(
+            <>
+              <TimelineStagePicture
+                segments={playSegments}
+                activeIndex={activeIndex}
+                nextSegment={nextSegment}
+                metaFor={metaFor}
+                videoRef={videoRef}
+                playheadRef={playheadRef}
+                t={t}
+                playing={playing}
+                onActiveMetadata={placeLoadedVideo}
+              />
+              {activeSegment && isSegmentMissing(activeSegment) && (
+                <div className="absolute inset-0 flex items-center justify-center text-port-text-muted text-sm">
+                  Source missing
+                </div>
+              )}
+              {/* The segment fade scrim sits UNDER the overlay lane, matching the
+                  export: ffmpeg fades each segment before concat and composites
+                  overlays afterwards, so a fade dims the base video and leaves
+                  the overlay at its own opacity. */}
+              {(activeFadeScrim > 0 || (playing && hasActiveFade)) && (
+                <div
+                  ref={fadeScrimRef}
+                  data-testid="fade-scrim"
+                  data-picture-fade
+                  aria-hidden="true"
+                  style={{ opacity: activeFadeScrim }}
+                  className="absolute inset-0 bg-black pointer-events-none"
+                />
+              )}
+            </>
+          )}
+        >
+          {/* Overlay lane, composited exactly as ffmpeg will: normalized
+              position/width against the canvas, alpha from the same ramp.
+              Every overlay stays MOUNTED and rides its opacity to zero —
+              unmounting at the window edge would re-decode the image on each
+              boundary crossing while scrubbing. */}
+          {overlays.map((overlay) => {
+            const src = assetUrl(overlay.assetKind, overlay.assetFile);
+            const opacity = overlayOpacityAt(overlay, t, total);
+            return src && (
+              <OverlayPicture
+                key={overlay._key}
+                overlay={overlay}
+                src={src}
+                opacity={opacity}
+                selected={opacity > 0 && selection?.lane === 'overlay' && selection.key === overlay._key}
+                onMove={handleOverlayMove}
+                overlayRefs={overlayRefs}
+              />
+            );
+          })}
+        </TimelineEffectsFrame>
         {segments.length === 0 && (
           <div className="absolute inset-0 flex items-center justify-center text-port-text-muted text-sm">
             Add clips to start
@@ -359,9 +385,7 @@ export default function VideoTimelineWorkspace({
         <TimelinePlayerStatus>{status}</TimelinePlayerStatus>
       </div>
 
-      {renderOnly.length > 0 && (
-        <p className="text-xs text-port-text-muted">Only the render shows the {new Intl.ListFormat('en').format(renderOnly)}.</p>
-      )}
+      {leftOut && <p className="text-xs text-port-text-muted">{leftOut}</p>}
 
       {/* Bed playback elements. Hidden — the timeline lane is the UI. */}
       {audio.tracks.map((track) => (
@@ -450,6 +474,11 @@ export default function VideoTimelineWorkspace({
             onChange={(e) => { const next = Number(e.target.value); setZoom(next <= minZoom ? 0 : next); }}
             className="w-20"
           />
+        </label>
+        <label title="Looks, transitions, wipes, glitches and text in this player. The render always has them."
+          className="flex items-center gap-1 whitespace-nowrap pointer-coarse:min-h-11">
+          <input type="checkbox" checked={effectsOn} onChange={(event) => setEffectsOn(event.target.checked)} className="accent-port-accent" />
+          Effects
         </label>
         <WaveformToggle />
       </div>

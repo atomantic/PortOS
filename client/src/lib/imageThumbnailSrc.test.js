@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { imageCoverSrc, imageThumbnailSrc } from './imageThumbnailSrc.js';
+import { imageCoverSrc, imageThumbnailSrc, videoFramePosterSrc } from './imageThumbnailSrc.js';
 
 describe('imageThumbnailSrc', () => {
   it('maps gallery PNGs to image thumbnails', () => {
@@ -26,6 +26,37 @@ describe('imageThumbnailSrc', () => {
     for (const src of ['/data/video-thumbnails/a.gif', '/data/video-thumbnails/a.jpg?x=1', '/data/video-thumbnails/n/a.jpg', '/data/videos/a.mp4', null, undefined]) {
       expect(imageThumbnailSrc(src)).toBeNull();
     }
+  });
+});
+
+describe('videoFramePosterSrc', () => {
+  const asked = (...args) => Number(/\.at-(\d+)\.webp$/.exec(videoFramePosterSrc('a.mp4', ...args))[1]) / 10;
+
+  it('names an MP4’s frame, and no frame of another file', () => {
+    expect(videoFramePosterSrc('take #1.mp4', 1.26)).toBe('/data/video-poster-thumbnails/take%20%231.at-13.webp');
+    expect(videoFramePosterSrc('a.b.MP4', 0)).toBe('/data/video-poster-thumbnails/a.b.at-0.webp');
+    for (const filename of ['a.webm', 'a.mov', '.mp4', null, undefined]) expect(videoFramePosterSrc(filename, 1)).toBeNull();
+  });
+
+  it.each([
+    ['between two tenths', 1.26, 4, 1.3],
+    ['on a tenth', 1.2, 4, 1.2],
+    ['on a tenth that is the last frame', 1.2, 1.2, 1.2],
+    ['in a part without a tenth in it', 1.22, 1.28, 1.2],
+    ['0.02 s before the end of the file', 4.98, 5 - 1 / 24, 4.9],
+  ])('asks for a tenth inside what is played from a start %s', (_, sec, lastSec, expected) => {
+    expect(asked(sec, lastSec)).toBe(expected);
+  });
+
+  it.each([24, 30])('is never before a start and never more than a tenth after it at %i fps', (fps) => {
+    const starts = Array.from({ length: 5 * fps + 1 }, (_, frame) => frame / fps);
+    expect(starts.filter((sec) => asked(sec, 6 - 1 / fps) < sec - 1e-6 || asked(sec, 6 - 1 / fps) >= sec + 0.1)).toEqual([]);
+  });
+
+  // ffmpeg finds no frame past the start of a file's last one.
+  it.each([16, 24, 25, 30, 60])('is never late and never more than a tenth early for the last frame at %i fps', (fps) => {
+    const lasts = Array.from({ length: 300 }, (_, frame) => frame / fps);
+    expect(lasts.filter((sec) => asked(sec, sec) > sec + 1e-6 || asked(sec, sec) <= sec - 0.1)).toEqual([]);
   });
 });
 

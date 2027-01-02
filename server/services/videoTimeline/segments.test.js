@@ -11,9 +11,9 @@ import {
   assetPathFor,
   fitFades,
   segmentDuration,
-  timelineFinishing,
 } from './segments.js';
 import { filmLookPreset } from '../../lib/film/filmLook.js';
+import { timelineFinishing } from '../../lib/video/videoTimelineScenes.js';
 import { timelineFrameBoundaries } from '../../lib/video/videoTimelineSourceSpans.js';
 
 const CLIP_A = '11111111-1111-4111-8111-111111111111';
