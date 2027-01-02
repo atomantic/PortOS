@@ -592,7 +592,7 @@ export default function DailyLogTab() {
   };
 
   // Route the read-back through the voice assistant so its TTS pipeline fires
-  // — the browser TTS APIs would skip the project's Kokoro/Piper voice.
+  // — the browser TTS APIs would skip the project's local voice.
   //
   // The socket's MAX_TEXT_LEN cap (4000 chars) would reject any reasonably
   // full log if we inlined the content, so for long entries we delegate to

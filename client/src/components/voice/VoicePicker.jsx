@@ -2,8 +2,8 @@ import { sortByLabel } from '../../lib/sortByLabel.js';
 /**
  * VoicePicker — reusable namespaced-voiceId dropdown + audition button.
  *
- * Pulls the flat voice list from `/api/pipeline/tts/voices` (Kokoro + Piper
- * today; future engines slot in upstream) and renders an engine-grouped
+ * Pulls the flat voice list from `/api/pipeline/tts/voices` (local voices;
+ * future engines slot in upstream) and renders an engine-grouped
  * <optgroup> picker. The audition button POSTs to `/api/pipeline/tts/preview`
  * and plays the returned WAV through the shared `playWav` queue so it
  * composes with voice-mode echo gating.

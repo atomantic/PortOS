@@ -3,7 +3,7 @@
  *
  * Reading prose aloud surfaces clunky rhythm, tongue-twisters, repeated words,
  * and unnatural sentences that are invisible to the eye. This modal narrates the
- * active manuscript section with the local TTS engines (Kokoro/Piper, same path
+ * active manuscript section with the local TTS engine (Piper, same path
  * as storyboard dialogue), highlighting each sentence karaoke-style as it plays.
  *
  * Sync: the server splits the prose into sentence segments and returns each
