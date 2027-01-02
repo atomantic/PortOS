@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Box, Check, Images } from '../icons';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import ListLoadError from '../ui/ListLoadError';
+import MediaImage from '../MediaImage';
 import FormField from '../ui/FormField';
 import { inputCls, labelCls } from '../musicVideo/blender/blenderStyles.js';
 import useSwapFocus from '../../hooks/useSwapFocus';
@@ -112,10 +113,11 @@ export function NextStep({ project, subject, act, busy, blocked, edited, tone })
   );
 }
 
-function ImagePane({ src, label, icon: Icon }) {
+function ImagePane({ src, label, icon: Icon, thumbnail = false }) {
+  const image = { src, alt: label, className: 'aspect-square w-full object-contain', loading: 'lazy' };
   return (
     <div className="grid aspect-square min-w-0 place-items-center bg-port-bg text-port-text-muted">
-      {src ? <img src={src} alt={label} className="aspect-square w-full object-contain" loading="lazy" />
+      {src ? (thumbnail ? <MediaImage thumbnail {...image} /> : <img {...image} alt={label} />)
         : <span className="flex flex-col items-center gap-2 text-xs"><Icon size={28} aria-hidden="true" />{label}</span>}
     </div>
   );
@@ -136,7 +138,7 @@ export default function WorldItemCard(props) {
     <article aria-label={item.name} className="relative flex min-w-0 flex-col self-start rounded-xl border border-port-border bg-port-card hover:border-port-accent/60">
       <div className="grid grid-cols-2 gap-px overflow-hidden rounded-t-xl bg-port-border">
         {!item.imageKey && item.model?.renders.front ? <ImagePane src={item.model.renders.front} label="3D model from the front" />
-          : <ImagePane src={pictureUrl(item.imageKey)} label="Picture" icon={Images} />}
+          : <ImagePane thumbnail src={pictureUrl(item.imageKey)} label="Picture" icon={Images} />}
         <ImagePane src={item.model?.renders['three-quarter']} label="3D model" icon={Box} />
       </div>
       <div className="space-y-3 p-3">

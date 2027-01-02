@@ -618,7 +618,7 @@ describe('CommissionConfigForm catalog entries', () => {
 
 describe('visual production setup', () => {
   it('combines a picked cast member, saved and temporary designs, a mood board and independent renderers', async () => {
-    const keeper = { id: 'cat-chr-1', type: 'character', name: 'Keeper', payload: {} };
+    const keeper = { id: 'cat-chr-1', type: 'character', name: 'Keeper', payload: {}, thumbnailKey: 'keeper.png' };
     api.getCatalogIngredientCards.mockResolvedValue([keeper]);
     api.listCatalogIngredients.mockResolvedValue({ items: [keeper] });
     api.listUniverseNames.mockResolvedValue([{ id: 'u1', name: 'Island' }]);
@@ -649,7 +649,19 @@ describe('visual production setup', () => {
     fireEvent.click(await screen.findByRole('checkbox', { name: 'Select Keeper' }));
     expect(api.listCatalogIngredients).toHaveBeenCalledWith(expect.objectContaining({ type: 'character' }));
     click('Add Selected');
-    expect(await screen.findByRole('link', { name: 'Keeper' })).toHaveAttribute('href', '/casting/cat-chr-1');
+    const keeperLink = await screen.findByRole('link', { name: 'Keeper' });
+    expect(keeperLink).toHaveAttribute('href', '/casting/cat-chr-1');
+    // Both the open editor's link and its summary tile ask for the small picture.
+    for (const owner of [keeperLink, screen.getByTitle('Keeper')]) {
+      expect(owner.querySelector('img')).toHaveAttribute('src', '/data/image-thumbnails/keeper.webp');
+    }
+    // The thumbnail and then the original fail: the tile shows its type icon, not a "Syncing" label.
+    const tile = screen.getByTitle('Keeper');
+    fireEvent.error(tile.querySelector('img'));
+    fireEvent.error(tile.querySelector('img'));
+    expect(tile.querySelector('img')).toBeNull();
+    expect(tile.querySelector('svg')).not.toBeNull();
+    expect(tile).not.toHaveTextContent('Syncing');
     click('Add cast member');
     click('Invent cast member');
     change('Save cast member 2', 'new');
@@ -658,12 +670,14 @@ describe('visual production setup', () => {
     api.getMoodBoard.mockResolvedValue({ items: [
       { id: 'pin-1', type: 'text', text: 'Copper buttons' },
       { id: 'pin-2', type: 'image', imageUrl: 'https://example.invalid/pin.png' },
+      { id: 'pin-3', type: 'image', mediaKey: 'image:lamp.png' },
     ] });
     fireEvent.change(screen.getByLabelText('Sample one pin per subject'), { target: { value: 'b1' } });
     click('Preview sample pins');
     expect(await screen.findByText('Copper buttons')).toBeInTheDocument();
     expect(screen.queryByAltText('Board pin')).toBeNull();
     fireEvent.click(screen.getByLabelText('Render a sheet for each'));
+    expect(screen.getByAltText('Board pin')).toHaveAttribute('src', '/data/image-thumbnails/lamp.webp');
     expect(screen.getByLabelText(/Render an opening frame/)).toBeChecked();
     click('Add environment');
     click('Invent environment');

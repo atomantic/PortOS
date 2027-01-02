@@ -121,6 +121,21 @@ router.post('/releases/:id/native-edit', asyncHandler(async (req, res) => {
   res.status(201).json(await createReleaseNativeEdit(req.params.id, orientation, req.get('x-portos-release-render')));
 }));
 
+// A designed presentation is a separate, explicitly reviewed candidate, never
+// a rewritten native timeline or a publish operation.
+router.get('/releases/:id/portrait-design', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const { getLatestPortraitDesign } = await import('../services/mediaPublish/portraitDesign.js');
+  res.json(await getLatestPortraitDesign(req.params.id));
+}));
+
+router.post('/releases/:id/portrait-design', asyncHandler(async (req, res) => {
+  const { portraitDesignInputSchema } = await import('../lib/film/portraitDesign.js');
+  const input = validateRequest(portraitDesignInputSchema, req.body);
+  const { startPortraitDesign } = await import('../services/mediaPublish/portraitDesign.js');
+  res.status(202).json(await startPortraitDesign(req.params.id, req.get('x-portos-release-render'), input));
+}));
+
 router.post('/releases/:id/native-renders', asyncHandler(async (req, res) => {
   const { renderHistoryId, expected } = validateRequest(releaseNativeRenderSchema, req.body);
   const { attachReleaseNativeRender } = await import('../services/mediaPublish/releases.js');

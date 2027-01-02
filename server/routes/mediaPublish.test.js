@@ -55,6 +55,12 @@ vi.mock('../services/videoGen/history.js', async original => ({
     return byId;
   },
   getHistoryItem: async id => (state.currentHistory ?? state.history).find(item => item.id === id),
+  mutateVideoHistory: async mutator => (state.history = await mutator(state.history)),
+}));
+const portraitModel = vi.hoisted(() => ({ resolveProvider: vi.fn(), run: vi.fn(), verifyImages: vi.fn() }));
+vi.mock('../services/promptRunner.js', async original => ({
+  ...await original(), resolveProviderAndModel: (...args) => portraitModel.resolveProvider(...args),
+  runPromptThroughProvider: (...args) => portraitModel.run(...args), assertVisionRunUsedImages: (...args) => portraitModel.verifyImages(...args),
 }));
 vi.mock('../services/videoTimeline/local.js', async original => ({
   ...await original(),
@@ -1074,4 +1080,85 @@ describe('publishing a Film or Timeline render', () => {
     expect(state.getActiveDraftsByWorkIds.mock.calls).toEqual([[[liveWorkId]], [[orphanWorkId]]]);
     expect(state.getWork).not.toHaveBeenCalled();
   });
+});
+
+// Synthetic full-cut fixture: no user media, live provider or external publish action.
+const { findFfmpeg, findFfprobe, runFfmpegProcess } = await import('../lib/ffmpeg.js');
+const portraitFfmpeg = await findFfmpeg();
+const portraitFfprobe = await findFfprobe();
+describe.skipIf(!portraitFfmpeg || !portraitFfprobe)('designed portrait release proof', () => {
+  const path = `${releases}/mp-original/portrait-design`;
+  const header = 'x-portos-release-render';
+  const artwork = { top: 'test-portrait-top.png', bottom: 'test-portrait-bottom.png' };
+  async function realMaster() {
+    const canvas = { width: 960, height: 720 };
+    const film = { ...cut, canvas };
+    state.timelines = [film];
+    state.revision.finishing.frame = { aspect: '4:3', height: 720 };
+    state.history = [{ ...master, width: 960, height: 720, numFrames: 24, durationSec: 1, timelineCutHash: timelineCutHash(film) }];
+    const filename = join(PATHS.videos, 'full.mp4');
+    const result = await runFfmpegProcess({ bin: portraitFfmpeg, args: ['-v','error','-f','lavfi','-i','color=red:size=960x720:rate=24:duration=1','-f','lavfi','-i','sine=frequency=440:sample_rate=48000:duration=1','-c:v','libx264','-pix_fmt','yuv420p','-c:a','aac','-y',filename] });
+    expect(result.ok).toBe(true);
+    const detail = await request(app).get(`${releases}/mp-original`);
+    expect(detail.body.filmVersion.canPublish).toBe(true);
+    await mkdir(PATHS.images, {recursive:true});
+    const sharp = (await import('sharp')).default;
+    for (const image of Object.values(artwork)) await sharp({create:{width:1080,height:555,channels:3,background:'#456789'}}).png().toFile(join(PATHS.images,image));
+  }
+  async function ready() {
+    for (let count=0; count<150; count++) {
+      const res=await request(app).get(path);
+      if (res.body?.status === 'ready') return res.body;
+      if (res.body?.status === 'error') throw new Error(res.body.error);
+      await new Promise(resolve=>setTimeout(resolve,100));
+    }
+    throw new Error('Portrait did not settle');
+  }
+  it('uses exact reviewed bands, and attaches only explicit current proof; master changes invalidate output', async () => {
+    await realMaster();
+    portraitModel.run.mockClear();
+    const prepared = await request(app).patch(copy).set(header,'original').send({youtube:{title:'Preserve this copy'}});
+    expect(prepared.status).toBe(200);
+    const before = structuredClone(state.records.get('mp-original'));
+    expect((await request(app).post(path).set(header,'stale').send({brief:'Use artwork',artwork})).status).toBe(409);
+    expect((await request(app).post(path).set(header,'original').send({brief:'Use artwork',artwork:{...artwork,top:'../outside.png'}})).status).toBe(400);
+    expect((await request(app).post(path).set(header,'original').send({brief:'Use artwork',artwork})).status).toBe(202);
+    expect((await request(app).post(path).set(header,'original').send({brief:'Duplicate',artwork})).status).toBe(409);
+    const result=await ready();
+    expect(result.render).toMatchObject({kind:'designed-portrait',width:1080,height:1920,durationSec:1});
+    expect(portraitModel.run).not.toHaveBeenCalled();
+    expect(state.records.get('mp-original')).toEqual(before);
+    const historyEntry=state.history.find(entry=>entry.id===result.render.renderHistoryId);
+    expect(historyEntry.timelineProjectId).toBeUndefined();
+    const {timelineId,filename,renderedAt,timelineCutHash}=result.render.source;
+    const expected={timelineId,filename,renderedAt,timelineCutHash,width:1080,height:1920};
+    const candidates=await request(app).get(`${releases}/mp-original/native-renders`);
+    expect(candidates.body).toContainEqual(result.render);
+    const attached=await request(app).post(`${releases}/mp-original/native-renders`).set(header,'original').send({renderHistoryId:result.render.renderHistoryId,expected});
+    expect(attached.status).toBe(200);
+    expect(attached.body.renderHistoryId).toBe('original');
+    expect(attached.body.nativeRenders).toEqual([result.render]);
+    expect(attached.body.publishKit.copy.youtube.title).toBe('Preserve this copy');
+    expect(attached.body.filmVersion.currentRenders.some(item=>item.renderHistoryId===result.render.renderHistoryId)).toBe(true);
+    await writeFile(join(PATHS.videos,'full.mp4'),'replaced master');
+    expect((await request(app).get(path)).body.status).toBe('stale');
+    const after=await request(app).get(`${releases}/mp-original`);
+    expect(after.body.filmVersion.currentRenders.some(item=>item.renderHistoryId===result.render.renderHistoryId)).toBe(false);
+  },60_000);
+  it('runs only the pinned image-capable provider with immutable source frame references and strict data output', async () => {
+    await realMaster();
+    const provider={id:'vision',type:'api',enabled:true};
+    portraitModel.resolveProvider.mockResolvedValue({provider,selectedModel:'model'});
+    const band={background:'#123456',accent:'#334455',foreground:'#ffffff',motif:'grid',title:'Sample',subtitle:'Visual rhythm'};
+    portraitModel.run.mockResolvedValue({model:'model',runId:'run-fixture',text:JSON.stringify({top:band,bottom:band,rationale:'Cohesive design'})});
+    const rejected=await request(app).post(path).set(header,'original').send({brief:'Design',providerId:'vision',model:'other'});
+    expect(rejected.status).toBe(422);
+    const started=await request(app).post(path).set(header,'original').send({brief:'Design',providerId:'vision',model:'model',effort:'max'});
+    expect(started.status).toBe(202);
+    const result=await ready();
+    expect(result.providerRunId).toBe('run-fixture');
+    expect(portraitModel.run).toHaveBeenCalledWith(expect.objectContaining({provider,model:'model',effort:'max',toolFree:true,allowFallback:false,screenshots:expect.arrayContaining([expect.stringMatching(/reference-f\d+\.jpg$/)])}));
+    expect(portraitModel.verifyImages).toHaveBeenCalled();
+    expect(state.records.size).toBe(0);
+  },60_000);
 });

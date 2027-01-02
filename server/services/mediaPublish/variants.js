@@ -22,6 +22,13 @@ export function nativeBinding(timeline, entry) {
 export async function resolveNativeBinding(project, id, expected = null) {
   const candidate = project.filmVersion?.currentRenders?.find(render => render.renderHistoryId === id);
   if (!candidate) throw invalid('Choose a current full-film render, then review its framing.');
+  if (candidate.kind === 'designed-portrait') {
+    const { resolveDesignedPortraitBinding } = await import('./portraitDesign.js');
+    const binding = await resolveDesignedPortraitBinding(project, id);
+    const exact = { timelineId: binding.source.timelineId, filename: binding.source.filename, renderedAt: binding.source.renderedAt, timelineCutHash: binding.source.timelineCutHash, width: binding.width, height: binding.height };
+    if (Object.keys(exact).some(key => exact[key] !== candidate[key] || (expected && exact[key] !== expected[key]))) throw invalid('The selected portrait changed since preview. Reload and review it again.');
+    return binding;
+  }
   const resolved = await resolveRenderVideoFile(id);
   if (!resolved?.entry?.timelineProjectId || resolved.entry.id !== id || resolved.entry.pendingDelete) throw invalid('That render is unavailable.');
   const timeline = await getProject(resolved.entry.timelineProjectId);
