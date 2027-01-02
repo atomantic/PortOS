@@ -1088,12 +1088,13 @@ describe('keys that step, jump and cut', () => {
     expect(props.cutSegment).not.toHaveBeenCalled();
   });
 
-  it('leaves modified keys, fields, sliders and menus alone', () => {
+  it('leaves modified keys, fields, menus and the arrows of sliders alone', () => {
     const props = fixture();
     const { container } = render(
       <>
         <VideoTimelineWorkspace {...props} />
         <input aria-label="Name" />
+        <input type="number" aria-label="Count" />
         <textarea aria-label="Note" />
         <select aria-label="Pick"><option>one</option></select>
         <div contentEditable suppressContentEditableWarning data-testid="rich">text</div>
@@ -1101,16 +1102,18 @@ describe('keys that step, jump and cut', () => {
       </>,
     );
     seekTo(3);
-    const targets = [
-      screen.getByLabelText('Name'), screen.getByLabelText('Note'), screen.getByLabelText('Pick'),
-      screen.getByTestId('rich'), screen.getByLabelText('zoom'), playhead(),
-      screen.getByRole('slider', { name: 'Timeline ruler' }),
-    ];
+    const fields = ['Name', 'Count', 'Note', 'Pick'].map((name) => screen.getByLabelText(name));
+    fields.push(screen.getByTestId('rich'));
     // jsdom does not derive this from the attribute.
     Object.defineProperty(screen.getByTestId('rich'), 'isContentEditable', { value: true });
-    for (const target of targets) {
+    for (const target of fields) {
       for (const key of ['s', 'q', 'w', ',', '.', 'ArrowUp', 'ArrowDown']) press(key, {}, target);
     }
+    // The ruler's own arrows would move the playhead, so only the page's other keys go there.
+    for (const target of [screen.getByLabelText('zoom'), playhead()]) {
+      for (const key of [',', '.', 'ArrowLeft', 'ArrowUp', 'ArrowDown']) press(key, {}, target);
+    }
+    for (const key of [',', '.', 'ArrowUp', 'ArrowDown']) press(key, {}, screen.getByRole('slider', { name: 'Timeline ruler' }));
     for (const key of ['s', 'ArrowRight', 'ArrowUp']) {
       for (const modifier of ['metaKey', 'ctrlKey', 'altKey']) press(key, { [modifier]: true });
     }

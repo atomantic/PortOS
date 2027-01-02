@@ -443,7 +443,9 @@ saved and never change the take in Media History.
 
 ### Cut with the keyboard
 
-These keys work in Video Timeline while no field, slider or menu has the focus.
+These keys work in Video Timeline while no field or menu has the focus. A
+focused ruler, playhead slider or trim handle keeps the arrows for itself; S, Q,
+W and Space still work there.
 
 | Key | In the cut |
 | --- | --- |

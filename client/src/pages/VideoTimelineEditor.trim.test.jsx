@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from '../lib/router/index.js';
 import { awaitPageLoaded } from '../test/pageLoadBarrier';
 
@@ -142,15 +143,40 @@ describe('the page keys beside fields and handles', () => {
   const playhead = () => screen.getByRole('slider', { name: 'Playhead position' });
   const field = (name) => screen.getByRole('spinbutton', { name });
 
-  it('leaves the keys of a focused trim handle to the handle', async () => {
+  it('leaves the arrows of a focused trim handle to the handle', async () => {
     await open();
     select(/^take-a \d/);
     const before = playhead().value;
     const end = handle('Trim end of take-a');
-    for (const key of ['ArrowLeft', 's', 'w', '.', 'ArrowDown']) fireEvent.keyDown(end, { key });
+    for (const key of ['ArrowLeft', '.', 'ArrowDown']) fireEvent.keyDown(end, { key });
     expect(playhead().value).toBe(before);
     expect((await saved()).segments).toHaveLength(3);
     expect(api.save.mock.lastCall[1].segments[0].outSec).toBeCloseTo(2 - 1 / 24);
+  });
+
+  it.each([
+    ['the ruler', async (user) => {
+      // One second in, at 60 px a second.
+      await user.pointer({ keys: '[MouseLeft]', target: handle('Timeline ruler'), coords: { clientX: 60 } });
+      return handle('Timeline ruler');
+    }],
+    ['a trim handle', async () => {
+      select(/^take-a \d/);
+      fireEvent.change(playhead(), { target: { value: '1' } });
+      const end = handle('Trim end of take-a');
+      act(() => end.focus());
+      return end;
+    }],
+  ])('splits with S while %s has the focus, in one undo step', async (_name, place) => {
+    const user = userEvent.setup();
+    await open();
+    const focused = await place(user);
+    expect(focused).toHaveFocus();
+    await user.keyboard('s');
+    expect((await saved()).segments).toHaveLength(4);
+    fireEvent.click(undo());
+    expect(undo()).toHaveAttribute('aria-disabled');
+    expect((await saved(2)).segments).toEqual(api.project.segments);
   });
 
   it('moves In and Out by one source frame, and a look at the field saves nothing', async () => {
