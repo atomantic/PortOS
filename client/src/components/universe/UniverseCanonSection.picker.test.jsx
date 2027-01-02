@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
 
+vi.mock('../../services/apiCatalogTypes', () => ({ listCatalogTypes: vi.fn(async () => ({ types: [] })) }));
 vi.mock('../../services/apiCatalog', () => ({
   getCatalogIngredientCards: vi.fn(async ids => ids.map(id => ({ id, type: 'character', name: 'Catalog character', payload: {} }))),
   setCatalogIngredientLock: vi.fn(),
