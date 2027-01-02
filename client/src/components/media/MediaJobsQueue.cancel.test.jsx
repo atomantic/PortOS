@@ -481,6 +481,17 @@ describe('MediaJobsQueue — origin links for Film and Cast & Sets (#24706)', ()
     expect(link).toHaveAttribute('href', '/film/w%201/shot/sh2');
   });
 
+  it.each([
+    ['Storyboard panel', { app: 'storyboard', storyboardId: 'sb-1', panelId: 'panel-1' }, '/storyboards/sb-1/panel/panel-1'],
+    ['Mood board note', { app: 'mood-board', boardId: 'mb-1', itemId: 'note-1' }, '/mood-boards/mb-1'],
+  ])('links a %s render to where it belongs', async (label, origin, href) => {
+    listQueueMediaJobs.mockResolvedValue([queued('board000000000aa', origin)]);
+    render(<MemoryRouter><MediaJobsQueue kind="image" /></MemoryRouter>);
+    const link = await screen.findByTestId('job-origin-link');
+    expect(link).toHaveTextContent(label);
+    expect(link).toHaveAttribute('href', href);
+  });
+
   it('links a Cast & Sets render to the cast stage and names its key', async () => {
     listQueueMediaJobs.mockResolvedValue([queued('cast0000000000aa', { app: 'music-video', projectId: 'p1', castKey: 'lead' })]);
     render(<MemoryRouter><MediaJobsQueue kind="image" /></MemoryRouter>);

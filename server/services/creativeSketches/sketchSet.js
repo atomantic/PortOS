@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { ServerError } from '../../lib/errorHandler.js';
 import { isLocalOnlyModel, LOCAL_ONLY_RUN } from '../../lib/provider/localOnlyModel.js';
 import { resolveAspectDimensions } from '../../lib/creative/creativeDirectorPresets.js';
+import { fitLocalImageSize } from '../../lib/localImageInputRules.js';
 import { STORYBOARD_RENDER_SIZES } from '../../lib/storyboard/storyboardRecipe.js';
 import { GENERATION_MODE_LABELS } from '../../lib/generationModes.js';
 import { insertSketches, listEarlierSketches, listSeedHistory, listSketches, readSketch, requeueSketch, setSketchCodePrompts, setSketchJob, settleSketch } from './store.js';
@@ -24,10 +25,17 @@ const watchStops = (commissionId) => {
   return () => stops.get(commissionId) !== before;
 };
 
-const imageParams = async (settings, { imageMode }, common) => {
-  const { queueableImageParams } = await import('../imageGen/queueableParams.js');
-  return (await queueableImageParams(settings, { mode: imageMode }, common,
-    { what: 'sketches here. Set it up in Media Gen Settings, or choose another one for this commission', code: 'SKETCH_RENDERER' })).params;
+const imageParams = async (settings, commission, common) => {
+  const [{ resolveQueueableImage, imageJob }, { selectLocalImageModelFromSettings }] = await Promise.all([
+    import('../imageGen/queueableParams.js'), import('../imageGen/prepareParams.js'),
+  ]);
+  const target = await resolveQueueableImage(settings, {
+    mode: commission.sketchSet.imageMode, needsInputImages: false,
+    pickLocalModel: (inherited) => selectLocalImageModelFromSettings(settings, undefined, undefined, inherited),
+  }, { what: 'sketches here. Set it up in Media Gen Settings, or choose another one for this commission', code: 'SKETCH_RENDERER' });
+  // A local model with a size limit gets the frame fitted to it; the sketch prompt keeps naming the commission's aspect.
+  const frame = frameOf(commission);
+  return (await imageJob(target, { ...common, ...(target.localModel ? fitLocalImageSize(target.localModel, frame) : frame) })).params;
 };
 
 async function assertClipBackend(settings, { sketchSet: { clipMode: mode }, generation }) {
@@ -42,7 +50,7 @@ const frameOf = ({ generation }) => STORYBOARD_RENDER_SIZES[generation?.aspectRa
 
 async function queueImage({ sketch, commission, settings }) {
   const { enqueueJob } = await import('../mediaJobQueue/index.js');
-  const params = await imageParams(settings, commission.sketchSet, { prompt: sketch.request.prompt, ...frameOf(commission), creativeSketch: { sketchId: sketch.id } });
+  const params = await imageParams(settings, commission, { prompt: sketch.request.prompt, creativeSketch: { sketchId: sketch.id } });
   return enqueueJob({ kind: 'image', params, owner: `creative-sketch:${commission.id}` });
 }
 
@@ -219,7 +227,7 @@ async function writeSet({ commission, charge }) {
   const { getSettings } = await import('../settings.js');
   const settings = await getSettings();
   // Refuse a renderer or a writer that cannot run before the text call is spent.
-  if (counts.image) await imageParams(settings, sketchSet, {});
+  if (counts.image) await imageParams(settings, commission, {});
   if (counts.clip) await assertClipBackend(settings, commission);
   const writer = await resolveSketchWriter(assignment);
 

@@ -4,7 +4,6 @@ import IngredientPicker from '../IngredientPicker';
 import MediaImage from '../MediaImage';
 import GalleryImagePicker from '../imageGen/GalleryImagePicker';
 import RecordRenderPinRow from '../imageGen/RecordRenderPinRow';
-import MoodBoardPinPicker from '../storyboards/MoodBoardPinPicker';
 import { listMoodBoardNames } from '../../services/apiMoodBoard.js';
 import { referenceImageUrls } from '../../lib/blenderModels.js';
 import { buttonCls, inputCls, labelCls } from '../musicVideo/blender/blenderStyles.js';
@@ -77,8 +76,9 @@ export default function BlenderModelReferenceSource({ model }) {
       <RecordRenderPinRow idPrefix="bm-reference" label="Draw with" imageMode={source.imageMode} imageModelId={source.imageModelId}
         autoLabel="Default for character sheets" onChange={(pin) => save(pin).then(({ ok }) => ok)} />
       <IngredientPicker open={picker === 'casting'} type="object" onClose={() => setPicker(null)} onSelect={(object) => { setPicker(null); save({ ingredientId: object.id }); }} />
-      <GalleryImagePicker open={picker === 'gallery'} allowUpload onClose={() => setPicker(null)} onSelect={(item) => addImage(item?.filename, '')} />
-      <MoodBoardPinPicker open={!!boardId} moodBoardId={boardId} onClose={() => setBoardId('')} onSelect={(pin) => addImage(pin.filename, pin.caption.slice(0, 200))} />
+      {picker === 'gallery' || boardId ? <GalleryImagePicker open allowUpload moodBoardId={boardId || null}
+        excluded={source.images.map((image) => image.filename)}
+        onClose={() => { setPicker(null); setBoardId(''); }} onSelect={(item) => addImage(item?.filename, (item?.caption || '').slice(0, 200))} /> : null}
     </section>
   );
 }

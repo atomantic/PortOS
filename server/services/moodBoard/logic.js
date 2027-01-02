@@ -412,9 +412,10 @@ export function settleItemRender(board, itemId, { jobId, status, error = null, q
   return { board: replaceItem(board, items, idx, item), item, changed: true };
 }
 
-// Keep the original note as the image caption and the submitted render input
-// as the item prompt. Skip stale jobs, as settleItemRender does.
-export function applyRenderedItem(board, itemId, { jobId, filename, prompt, retryOf }) {
+// Keep the original note as the image caption and no item prompt: the render
+// input carries PortOS's own wording, which the send links would pass on as the
+// user's. Media History keeps it. Skip stale jobs, as settleItemRender does.
+export function applyRenderedItem(board, itemId, { jobId, filename, retryOf }) {
   const { items, idx } = findItemIndex(board, itemId);
   const current = items[idx];
   const render = current.render;
@@ -427,7 +428,7 @@ export function applyRenderedItem(board, itemId, { jobId, filename, prompt, retr
     mediaKey: `image:${filename}`,
     imageUrl: null,
     text: null,
-    prompt: isStr(prompt) && prompt.trim() ? prompt : null,
+    prompt: null,
     caption: current.text,
     source: current.source ?? null,
     createdAt: current.createdAt,

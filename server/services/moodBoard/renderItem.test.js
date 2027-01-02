@@ -148,7 +148,7 @@ describe('moodBoardItemRenderHook', () => {
     mediaJobEvents.emit('completed', job({ prompt: 'the prompt', moodBoardRender: tag }));
     await waitFor(() => store.applyBoardItemRender.mock.calls.length > 0);
     expect(store.applyBoardItemRender).toHaveBeenCalledTimes(1);
-    expect(store.applyBoardItemRender).toHaveBeenCalledWith('mb-1', 'n1', { jobId: 'job-1', filename: 'job-1.png', prompt: 'the prompt' });
+    expect(store.applyBoardItemRender).toHaveBeenCalledWith('mb-1', 'n1', { jobId: 'job-1', filename: 'job-1.png' });
     await waitFor(() => collections.bulkUpdateCollectionItems.mock.calls.length > 0);
     expect(collections.findOrCreateMoodBoardCollection).toHaveBeenCalledWith({ boardId: 'mb-1', boardName: board.name });
     expect(collections.bulkUpdateCollectionItems).toHaveBeenCalledWith('mbc-mb-1', { add: [{ kind: 'image', ref: 'job-1.png' }] });

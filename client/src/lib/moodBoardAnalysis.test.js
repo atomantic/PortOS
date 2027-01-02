@@ -164,6 +164,11 @@ describe('moodBoardItemSendLinks', () => {
     expect(links.video).toContain('sourceImageFile=a+b.png');
   });
 
+  it('sends only the words of a rendered note, which has a caption and no prompt', () => {
+    const links = moodBoardItemSendLinks({ type: 'image', mediaKey: 'image:job-1.png', prompt: null, caption: 'a red boat' });
+    expect(links.textToImage).toBe('/media/image?prompt=a+red+boat');
+  });
+
   it('hides image-sourced handoffs for external pins and falls back to text-to-video for video items', () => {
     const external = moodBoardItemSendLinks({ type: 'image', imageUrl: 'https://example.com/x.png', analysis: { prompt: 'p' } });
     expect(external.imageToImage).toBeNull();

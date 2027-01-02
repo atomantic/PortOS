@@ -118,8 +118,8 @@ export async function renderBoardItem(boardId, itemId, route = {}) {
 }
 
 /** Completion: turn the note into the rendered image. Null when the job was stale. */
-export async function attachRenderedItem({ boardId, itemId, jobId, retryOf, filename, prompt }) {
-  const item = await store.applyBoardItemRender(boardId, itemId, { jobId, retryOf, filename, prompt });
+export async function attachRenderedItem({ boardId, itemId, jobId, retryOf, filename }) {
+  const item = await store.applyBoardItemRender(boardId, itemId, { jobId, retryOf, filename });
   if (item) {
     announce(boardId, itemId, 'done');
     await fileIntoBoardCollection(boardId, filename);

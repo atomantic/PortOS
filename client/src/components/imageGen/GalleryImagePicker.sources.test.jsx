@@ -189,11 +189,23 @@ describe('GalleryImagePicker source tabs', () => {
       expect(screen.getByRole('button', { name: 'Use Pin 5: pin-two.png' })).toBeTruthy();
       // Video, text and external-URL pins have no gallery filename.
       expect(screen.getAllByRole('button', { name: /^Use / })).toHaveLength(3);
-      fireEvent.click(screen.getByRole('button', { name: 'Use Rain on glass: pin-one.png' }));
+      const pin = screen.getByRole('button', { name: 'Use Rain on glass: pin-one.png' });
+      expect(within(pin).getByRole('presentation')).toHaveAttribute('src', '/data/image-thumbnails/pin-one.webp');
+      fireEvent.click(pin);
       expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({
         filename: 'pin-one.png', previewUrl: '/data/images/pin-one.png', key: 'image:pin-one.png', prompt: 'Rain on glass',
+        moodBoardId: 'mb-1', caption: 'Rain on glass',
       }));
       expect(onClose).toHaveBeenCalled();
+    });
+
+    // Hosts save the caption as the picture's label, so the 60-character tile label must not stand in for it.
+    it('emits the full caption, also when the poster is the same file as the pin', async () => {
+      const caption = 'A long synthetic caption about rain on glass and the neon signs behind it';
+      getMoodBoard.mockResolvedValue({ id: 'mb-1', posterImageRef: 'pin-one.png', items: [{ id: 'i1', type: 'image', mediaKey: 'image:pin-one.png', caption }] });
+      const { onSelect } = renderPicker({ moodBoardId: 'mb-1' });
+      fireEvent.click(await screen.findByRole('button', { name: 'Use Board poster: pin-one.png' }));
+      expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ caption, moodBoardId: 'mb-1' }));
     });
 
     it('switches boards and reports a board without gallery images', async () => {

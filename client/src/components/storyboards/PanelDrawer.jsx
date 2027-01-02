@@ -23,7 +23,6 @@ import {
 import useBaselineDraft from '../../hooks/useBaselineDraft';
 import CommitField from './CommitField';
 import ShotDiagramPicker from './ShotDiagramPicker';
-import MoodBoardPinPicker from './MoodBoardPinPicker';
 import DrawPanelButton from './DrawPanelButton';
 import PanelCorrection from './PanelCorrection';
 import PanelMakeTab from './PanelMakeTab';
@@ -63,7 +62,7 @@ const iconButton = 'min-h-[44px] min-w-[44px] inline-flex items-center justify-c
 const labelClass = 'block text-[11px] text-gray-500 mb-0.5';
 
 function ArtSection({ panel, aspectRatio, sketchNonce, moodBoardId, busy, onAddTake, onSelectTake, onRemoveTake, onSketch, onSendToScene, sendLabel, onCorrect }) {
-  const [galleryOpen, setGalleryOpen] = useState(false);
+  const [pickFrom, setPickFrom] = useState(null); // 'gallery' | 'moodBoard'
   // `?correct=open` keeps the open correction across a reload or deep link.
   const [searchParams, setSearchParams] = useSearchParams();
   const correcting = searchParams.get('correct') === 'open';
@@ -74,7 +73,6 @@ function ArtSection({ panel, aspectRatio, sketchNonce, moodBoardId, busy, onAddT
     return next;
   }, { replace: true });
   const [sending, setSending] = useState(false);
-  const [pinsOpen, setPinsOpen] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const take = selectedTake(panel);
   const src = takeSrc(take, sketchNonce(take?.sketchKey));
@@ -116,7 +114,7 @@ function ArtSection({ panel, aspectRatio, sketchNonce, moodBoardId, busy, onAddT
         />
       ) : null}
       <div className="flex flex-wrap gap-2">
-        <button type="button" className={actionButton} onClick={() => setGalleryOpen(true)} disabled={busy}>
+        <button type="button" className={actionButton} onClick={() => setPickFrom('gallery')} disabled={busy}>
           <ImagePlus size={16} aria-hidden="true" /> Pick or upload
         </button>
         {canCorrect ? (
@@ -129,7 +127,7 @@ function ArtSection({ panel, aspectRatio, sketchNonce, moodBoardId, busy, onAddT
           </button>
         )}
         {moodBoardId ? (
-          <button type="button" className={actionButton} onClick={() => setPinsOpen(true)} disabled={busy}>
+          <button type="button" className={actionButton} onClick={() => setPickFrom('moodBoard')} disabled={busy}>
             <Palette size={16} aria-hidden="true" /> Mood board
           </button>
         ) : null}
@@ -145,18 +143,18 @@ function ArtSection({ panel, aspectRatio, sketchNonce, moodBoardId, busy, onAddT
           </button>
         ) : null}
       </div>
-      <GalleryImagePicker
-        open={galleryOpen}
-        allowUpload
-        onClose={() => setGalleryOpen(false)}
-        onSelect={(image) => { if (image?.filename) onAddTake({ source: 'gallery', image: image.filename }); }}
-      />
-      <MoodBoardPinPicker
-        open={pinsOpen}
-        moodBoardId={moodBoardId}
-        onClose={() => setPinsOpen(false)}
-        onSelect={(pin) => onAddTake({ source: 'moodBoard', image: pin.filename, refId: moodBoardId })}
-      />
+      {/* Mounted per opening, so it starts on the tab of the button that opened it. */}
+      {pickFrom ? (
+        <GalleryImagePicker
+          open
+          allowUpload
+          moodBoardId={pickFrom === 'moodBoard' ? moodBoardId : null}
+          onClose={() => setPickFrom(null)}
+          onSelect={({ filename, moodBoardId: refId }) => {
+            if (filename) onAddTake(refId ? { source: 'moodBoard', image: filename, refId } : { source: 'gallery', image: filename });
+          }}
+        />
+      ) : null}
     </div>
   );
 }

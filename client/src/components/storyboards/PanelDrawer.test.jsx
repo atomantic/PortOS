@@ -14,6 +14,16 @@ vi.mock('../../services/apiCatalog.js', async (importOriginal) => {
   };
 });
 
+vi.mock('../../services/apiMoodBoard.js', () => ({
+  listMoodBoardNames: async () => [{ id: 'mb-1', name: 'Neon alley' }],
+  getMoodBoard: async () => ({ id: 'mb-1', items: [{ id: 'i1', type: 'image', mediaKey: 'image:pin.png', caption: 'Dusk' }] }),
+}));
+vi.mock('../../services/apiImageVideo', () => ({
+  uploadGalleryImage: vi.fn(),
+  listImageGalleryPage: async () => ({ items: [{ filename: 'neon.png', path: '/data/images/neon.png', prompt: 'a neon sunset' }], total: 1, offset: 0, limit: 60 }),
+  listImageGalleryFacets: async () => ({ universes: [], categories: [], kinds: [], collections: [] }),
+}));
+vi.mock('../../services/apiUniverseBuilder', async (importOriginal) => ({ ...await importOriginal(), listUniverseNames: async () => [] }));
 const getStoryboardPanelMake = vi.fn();
 vi.mock('../../services/apiStoryboards.js', async (importOriginal) => ({
   ...(await importOriginal()),
@@ -112,6 +122,35 @@ describe('panel set camera', () => {
 });
 
 describe('panel art takes', () => {
+  it('saves a picture from the board as a mood board take, and one from the Gallery tab as a gallery take', async () => {
+    const onAddTake = vi.fn();
+    const current = { ...panel, castIds: [], action: '', dialogue: '', seconds: null };
+    const beat = { id: 'beat-1', title: 'Rink', panels: [current] };
+    render(
+      <MemoryRouter initialEntries={['/storyboards/sb-example/panel/panel-1']}>
+        <PanelDrawer
+          open
+          board={{ id: 'sb-example', aspectRatio: '16:9', artStyle: 'production-sketch', moodBoardId: 'mb-1', beats: [beat] }}
+          found={{ panel: current, beat, beatIndex: 0, index: 0 }}
+          panelNumber={1}
+          sketchNonce={() => 0}
+          busy={false}
+          onClose={() => {}}
+          handlers={{ onPatch: vi.fn(), onAddTake }}
+        />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Mood board' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Use Dusk: pin.png' }));
+    expect(onAddTake).toHaveBeenLastCalledWith({ source: 'moodBoard', image: 'pin.png', refId: 'mb-1' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Mood board' }));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Gallery' }));
+    fireEvent.click(await screen.findByAltText('a neon sunset'));
+    expect(onAddTake).toHaveBeenLastCalledWith({ source: 'gallery', image: 'neon.png' });
+  });
+
   it('shows take buttons as thumbnails and keeps the large picture at full size', () => {
     const current = { ...panel, action: '', dialogue: '', seconds: null, takes: [{ id: 't1', image: 'one.png' }, { id: 't2', image: 'two.png' }], selectedTakeId: 't1' };
     const beat = { id: 'beat-1', title: 'Rink', panels: [current] };

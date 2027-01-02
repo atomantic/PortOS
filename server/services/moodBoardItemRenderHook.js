@@ -8,8 +8,6 @@
  * per board; the row lock and the job-id check in logic.js drop a stale render.
  */
 
-import { effectiveJobPrompt } from '../lib/federatedMediaWire.js';
-
 import { createMediaJobImageHook } from './mediaJobImageHook.js';
 import { MOOD_BOARD_RENDER_TAG, attachRenderedItem, failRenderedItem } from './moodBoard/renderItem.js';
 
@@ -22,8 +20,8 @@ const hook = createMediaJobImageHook({
     : null),
   serializeKey: ({ boardId }) => boardId,
   describe: ({ boardId, itemId }) => `${boardId}/${itemId}`,
-  attach: ({ boardId, itemId, jobId, retryOf, filename, job }) => attachRenderedItem({
-    boardId, itemId, jobId, retryOf, filename, prompt: effectiveJobPrompt(job),
+  attach: ({ boardId, itemId, jobId, retryOf, filename }) => attachRenderedItem({
+    boardId, itemId, jobId, retryOf, filename,
   }),
   onAttached: ({ boardId, itemId }, item) => {
     console.log(`🖼️ Mood board ${boardId}/${itemId} note rendered ← ${item.mediaKey}`);
