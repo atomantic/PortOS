@@ -283,6 +283,14 @@ it('lists the cuts prepared from one film, with their source, and never another 
   });
   expect(listed.find(item => item.projectId === chapter.body.id)).not.toHaveProperty('lastRender');
   expect((await request(app).get(`${two.base}/film-cuts`)).body).toHaveLength(1);
+  // What the latest MP4 did not draw stays readable here; a render from before notes were kept has none.
+  const rendered = { id: 'r1', filename: 'r.mp4', createdAt: '2026-01-01T00:00:00.000Z', timelineProjectId: chapter.body.id };
+  const chapterRender = async () => (await list()).body.find(item => item.projectId === chapter.body.id).lastRender;
+  await saveHistory([rendered]);
+  expect(await chapterRender()).not.toHaveProperty('notes');
+  await saveHistory([{ ...rendered, notes: ['Shot a: example note.'] }]);
+  expect((await chapterRender()).notes).toEqual(['Shot a: example note.']);
+  await saveHistory([]);
   expect((await request(app).get('/api/writers-room/works/wr-work-00000000-0000-0000-0000-000000000000/film-cuts')).status).toBe(404);
   const del = await request(app).delete(`/api/video-timeline/projects/${chapter.body.id}`);
   expect(del.status).toBe(200);

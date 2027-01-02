@@ -8,8 +8,16 @@ export const PORTOS_STOP_WARNING = 'Stop PortOS? This shuts down the web UI and 
 
 export const NON_PM2_TYPES = new Set(['ios-native', 'macos-native', 'xcode', 'swift']);
 
+// Mirrors NON_RUNNABLE_TYPES in server/services/appProcessTypes.js — repos with
+// no runnable server/UI process (e.g. coordination or script/tooling repos).
+// Kept separate from NON_PM2_TYPES so Apple/Xcode-only UI checks stay scoped.
+export const NON_RUNNABLE_TYPES = new Set(['tooling']);
+
+/** Whether an app type has no PM2 lifecycle (Apple native or non-runnable tooling). */
+export const isNonPm2Type = (type) => NON_PM2_TYPES.has(type) || NON_RUNNABLE_TYPES.has(type);
+
 /** An app with no PM2 lifecycle: the server answers Start/Stop/Restart with 400 NOT_PM2_APP. */
-export const isNonPm2App = (app) => !app.lifecycle && NON_PM2_TYPES.has(app.type);
+export const isNonPm2App = (app) => !app.lifecycle && isNonPm2Type(app.type);
 
 // The app-config text input / select styling. Shared so a restyle of these forms
 // is one edit rather than one per config surface. Must stay a COMPLETE literal
@@ -58,9 +66,9 @@ export function resolveLaunchPanelProcess(app, result) {
 // `type` is a free-form string persisted on the app record, so records in the
 // wild carry legacy values this file has never heard of, and an allowlist would
 // silently withdraw the button from all of them. See the server's rationale.
-export const NON_NODE_TYPES = new Set(['python', 'go', 'docker', 'static']);
+export const NON_NODE_TYPES = new Set(['python', 'go', 'flutter', 'docker', 'static']);
 
-export const NON_STANDARDIZABLE_TYPES = new Set([...NON_PM2_TYPES, ...NON_NODE_TYPES]);
+export const NON_STANDARDIZABLE_TYPES = new Set([...NON_PM2_TYPES, ...NON_NODE_TYPES, ...NON_RUNNABLE_TYPES]);
 
 /** Whether the PM2 standardizer (which writes a NODE ecosystem config) applies. */
 export const isStandardizable = (type) => !NON_STANDARDIZABLE_TYPES.has(type);
@@ -75,11 +83,15 @@ const APP_TYPE_LABELS = {
   xcode: '🔨 Xcode',
   python: '🐍 Python',
   go: '🐹 Go',
+  flutter: '🐦 Flutter',
   docker: '🐳 Docker',
   static: '📄 Static',
+  tooling: '🛠️ Tooling',
   desktop: '🎮 Desktop',
   'vite+express': '⚡ Vite + Express',
+  'vite+node': '⚡ Vite + Node',
   vite: '⚡ Vite',
+  nuxt: '💚 Nuxt',
   'single-node-server': '🟢 Node',
   express: '🟢 Express',
   nextjs: '▲ Next.js'

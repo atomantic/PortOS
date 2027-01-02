@@ -13,14 +13,14 @@ import { facebookAdapter } from './facebook.js';
 // file. Like Facebook's composer (2026), the drop zone's file input is there
 // from the start, the upload ends in an "Uploaded media" section with Remove
 // video, and the AI label row holds an unnamed switch.
-function fakePage({ url = 'https://www.facebook.com/', shows = '', signedOut = false, nextButton = false, inputPresent = true, aiRow = true, truncateReelPaste = false } = {}) {
+function fakePage({ url = 'https://www.facebook.com/', shows = '', signedOut = false, nextButton = false, inputPresent = true, aiRow = true, initialAiState = false, truncateReelPaste = false } = {}) {
   const log = [];
   const typed = {};
   const firstParagraph = (text) => text.split('\n\n')[0];
   let attached = false;
   let uploaded = false;
   let photoVideoOpened = false;
-  let aiOn = false;
+  let aiOn = initialAiState;
   const element = (sel, name) => {
     const el = {
       first: () => el,
@@ -47,7 +47,7 @@ function fakePage({ url = 'https://www.facebook.com/', shows = '', signedOut = f
         return /Uploading/.test(String(name)) ? 0 : 1;
       },
       waitFor: async () => { if (/input\[type=file\]/.test(sel) && !inputPresent && !photoVideoOpened) throw new Error('timeout'); },
-      getAttribute: async () => String(aiOn),
+      getAttribute: async () => aiOn === null ? null : String(aiOn),
       click: async () => {
         log.push(['click', name || sel]);
         if (name === 'Photo/video') photoVideoOpened = true;
@@ -117,8 +117,23 @@ describe('Facebook adapter', () => {
     expect(page.log).toContainEqual(['setFiles', '/videos/x.mp4']);
     expect(summary.aiLabel).toMatch(/yourself/);
     const off = fakePage();
-    expect((await facebookAdapter.prepare(off, { ...payload, aiLabel: false })).aiLabel).toMatch(/Off/);
+    expect((await facebookAdapter.prepare(off, { ...payload, aiLabel: false })).aiLabel).toMatch(/Left unchanged/);
     expect(off.log.some(([, what]) => /AI label/.test(what))).toBe(false);
+  });
+
+  it.each([{}, { aiLabel: false }])('leaves an existing creator label intact without opt-in (%j)', async options => {
+    const page = fakePage({ initialAiState: true });
+    expect((await facebookAdapter.prepare(page, { ...payload, ...options })).aiLabel).toMatch(/Left unchanged/);
+    expect(page.log.some(([, what]) => /AI label/.test(what))).toBe(false);
+  });
+
+  it('does not toggle an unknown or already affirmative label state', async () => {
+    for (const state of [true, null]) {
+      const page = fakePage({ initialAiState: state });
+      const result = await facebookAdapter.prepare(page, { ...payload, aiLabel: true });
+      expect(result.aiLabel).toMatch(state ? /On/ : /yourself/);
+      expect(page.log.some(([, what]) => /AI label/.test(what))).toBe(false);
+    }
   });
 
   it('asks for sign-in when Facebook shows its login form', async () => {

@@ -24,6 +24,13 @@ describe('festival variants', () => {
     expect(festivalVariantBlocker({ ...project, creditsOutro: null })).toMatch(/credits ending/);
   });
 
+  it('preserves only valid known-destination partial publication markers', () => {
+    const marker = { historyId: 'variant-render', startedAt: '2026-11-29T00:00:00.000Z' };
+    const [stored] = normalizeFestivalVariants([{ ...variant, pendingPublication: { 'youtube-unlisted': marker, vimeo: marker } }]);
+    expect(stored.pendingPublication).toEqual({ 'youtube-unlisted': marker });
+    expect(normalizeFestivalVariants([{ ...variant, pendingPublication: { 'youtube-unlisted': { historyId: 'variant-render' } } }])[0]).not.toHaveProperty('pendingPublication');
+  });
+
   it('drops malformed entries, duplicate ids and publications at unknown destinations', () => {
     const stored = normalizeFestivalVariants([
       { ...variant, published: { 'youtube-unlisted': { url: 'https://youtu.be/example01' }, vimeo: { url: 'https://vimeo.com/1' } } },

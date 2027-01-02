@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import useMusicVideoPublishing from './useMusicVideoPublishing.js';
 import { MemoryRouter } from '../../../lib/router/index.js';
 import socket from '../../../services/socket';
@@ -44,6 +44,27 @@ beforeEach(() => {
 });
 
 describe('music-video publishing project boundary', () => {
+  it('updates fresh unprepared destination defaults as the main Substack platform changes, then keeps an explicit save', async () => {
+    const onlyNotes = { substack: { enabled: false }, substackNotes: { enabled: true } };
+    const both = { ...onlyNotes, substack: { enabled: true } };
+    api.getMusicVideoPublishPlatforms.mockResolvedValueOnce({ platforms: onlyNotes });
+    api.updateMusicVideoPublishPlatforms.mockResolvedValueOnce({ platforms: both });
+    const preview = { id: 'mp-original', unprepared: true, source: { timelineId: 'timeline' }, publishKit: { skippedTargets: ['suno', 'sunoHook', 'distrokid'] } };
+    const replaceProject = vi.fn();
+    const { result, rerender } = renderHook(({ project }) => useMusicVideoPublishing({ project, replaceProject }), { initialProps: { project: preview } });
+    await waitFor(() => expect(result.current.enabledTargets).toEqual(['substackNotes']));
+    await act(async () => { await result.current.setPlatform('substack', { enabled: true }); });
+    expect(result.current.enabledTargets).toEqual(['substack']);
+    expect(result.current.skippedTargets).toContain('substackNotes');
+    const saved = { ...preview, unprepared: undefined, publishKit: { skippedTargets: ['suno', 'sunoHook', 'distrokid'] } };
+    api.updateMusicVideoPublishCopy.mockResolvedValueOnce({ project: saved });
+    await act(async () => { await result.current.setTargetSkipped('substackNotes', false); });
+    expect(api.updateMusicVideoPublishCopy).toHaveBeenCalledWith('mp-original', { skippedTargets: ['suno', 'sunoHook', 'distrokid'] });
+    expect(replaceProject).toHaveBeenCalledWith(saved);
+    rerender({ project: saved });
+    expect(result.current.enabledTargets).toEqual(['substack', 'substackNotes']);
+  });
+
   it('preserves both platform skips clicked before the first list save finishes', async () => {
     const first = deferred();
     const second = deferred();

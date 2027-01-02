@@ -96,8 +96,8 @@ export function omitFromMusicVideoBundle(project) {
   if (Array.isArray(next.devArtifacts)) next.devArtifacts = next.devArtifacts.filter(artifact => !artifact?.deleted);
   // A festival's own lines are written work. Its render and upload are named by ids of the source install.
   if (Array.isArray(next.festivalVariants)) {
-    if (next.festivalVariants.some(variant => variant?.render || present(variant?.published))) omitted.add('Which render and upload belong to each festival version (its text is kept)');
-    next.festivalVariants = next.festivalVariants.map(variant => (record(variant) ? { ...variant, render: null, published: {} } : variant));
+    if (next.festivalVariants.some(variant => variant?.render || present(variant?.published) || present(variant?.pendingPublication))) omitted.add('Which render and upload belong to each festival version (its text is kept)');
+    next.festivalVariants = next.festivalVariants.map(variant => (record(variant) ? { ...variant, render: null, published: {}, pendingPublication: undefined } : variant));
   }
   // The pins that tie a check-in, a proof or a revision to the dropped runs and excerpts.
   if (record(next.castAndSets)) next.castAndSets = { ...next.castAndSets, processId: null, productionRunId: null };

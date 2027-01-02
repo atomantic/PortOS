@@ -14,9 +14,10 @@
 
 import { Router } from '../../lib/http/index.js';
 import { validateRequest } from '../../lib/validateRequest.js';
-import { join, extname } from 'node:path';
+import { join, extname, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { tryReadFile, safeJSONParse } from '../../lib/fileUtils.js';
+import { isPathInsideDir } from '../../lib/pathSafety.js';
 import * as appsService from '../../services/apps.js';
 import { notifyAppsChanged, PORTOS_APP_ID } from '../../services/apps.js';
 import * as pm2Service from '../../services/pm2.js';
@@ -48,6 +49,49 @@ function assertProcessResultsSucceeded(action, results) {
     code: 'APP_PROCESS_ACTION_FAILED',
     context: { results }
   });
+}
+
+const findProcessSpec = (app, name) =>
+  Array.isArray(app.processes) ? app.processes.find(proc => proc?.name === name) ?? null : null;
+
+const hasLocalLaunchSpec = (spec) => Boolean(
+  spec && (
+    spec.command
+    || spec.cwd
+    || (spec.env && typeof spec.env === 'object' && Object.keys(spec.env).length > 0)
+  )
+);
+
+function resolveLocalProcessLaunch(app, name, fallbackCommand, singleProcessPort = null) {
+  const spec = findProcessSpec(app, name);
+  let cwd = app.repoPath;
+  if (spec?.cwd) {
+    const candidate = resolve(app.repoPath, spec.cwd);
+    if (!isPathInsideDir(app.repoPath, candidate)) {
+      throw new ServerError(`Process '${name}' cwd escapes the app repository`, {
+        status: 400,
+        code: 'INVALID_PROCESS_CWD',
+      });
+    }
+    cwd = candidate;
+  }
+  const command = spec?.command || fallbackCommand;
+  const port = spec?.port ?? spec?.ports?.api ?? spec?.ports?.ui ?? spec?.ports?.devUi ?? singleProcessPort ?? null;
+  const env = spec?.env && typeof spec.env === 'object' && Object.keys(spec.env).length > 0
+    ? spec.env
+    : undefined;
+  const isLocalSpec = hasLocalLaunchSpec(spec);
+  return {
+    cwd,
+    command,
+    isLocalSpec,
+    options: {
+      pm2Home: app.pm2Home,
+      port,
+      ...(env ? { env } : {}),
+      ...(isLocalSpec ? { recreate: true } : {}),
+    },
+  };
 }
 
 const router = Router();
@@ -202,9 +246,10 @@ router.post('/:id/start', loadApp, asyncHandler(async (req, res) => {
         results[name] = await launchDesktopProcess(app, name, command);
         continue;
       }
+      const launchSpec = resolveLocalProcessLaunch(app, name, command, singleProcessPort);
       const launch = name === EIDOVERSE_PROCESS_NAME
         ? launchEidoverseProcess(app)
-        : pm2Service.startWithCommand(name, app.repoPath, command, { pm2Home: app.pm2Home, port: singleProcessPort });
+        : pm2Service.startWithCommand(name, launchSpec.cwd, launchSpec.command, launchSpec.options);
       const result = await launch
         .catch(err => ({ success: false, error: err.message }));
       results[name] = result;
@@ -268,15 +313,35 @@ router.post('/:id/restart', loadApp, asyncHandler(async (req, res) => {
   const results = {};
   // Desktop apps are command-launched, never from the ecosystem config.
   const desktop = isDesktopType(app.type);
+  const processNames = app.pm2ProcessNames || [];
+  const hasAnyLocalSpec = !desktop && !app.privateLaunchPolicy
+    && processNames.some(name => hasLocalLaunchSpec(findProcessSpec(app, name)));
+  const hasEcosystem = hasAnyLocalSpec
+    ? (await Promise.all(
+      ['ecosystem.config.cjs', 'ecosystem.config.js'].map(f => pathExists(`${app.repoPath}/${f}`))
+    )).some(Boolean)
+    : false;
+  const commands = app.startCommands?.length ? app.startCommands : ['npm run dev'];
+  const singleProcessPort = processNames.length === 1
+    ? (app.apiPort || app.uiPort || null)
+    : null;
 
-  for (const name of app.pm2ProcessNames || []) {
-    const restart = app.privateLaunchPolicy
-      ? withPrivateLaunchOperation(app, 'restart', options => pm2Service.restartFromEcosystem(name, app.repoPath, app.pm2Home, options))
-      : name === EIDOVERSE_PROCESS_NAME
-        ? restartEidoverseProcess(app)
-        : desktop
-          ? pm2Service.restartApp(name, app.pm2Home)
-          : pm2Service.restartFromEcosystem(name, app.repoPath, app.pm2Home);
+  for (let i = 0; i < processNames.length; i++) {
+    const name = processNames[i];
+    const spec = findProcessSpec(app, name);
+    let restart;
+    if (app.privateLaunchPolicy) {
+      restart = withPrivateLaunchOperation(app, 'restart', options => pm2Service.restartFromEcosystem(name, app.repoPath, app.pm2Home, options));
+    } else if (name === EIDOVERSE_PROCESS_NAME) {
+      restart = restartEidoverseProcess(app);
+    } else if (desktop) {
+      restart = pm2Service.restartApp(name, app.pm2Home);
+    } else if (!hasEcosystem && hasLocalLaunchSpec(spec)) {
+      const launchSpec = resolveLocalProcessLaunch(app, name, commands[i] || commands[0], singleProcessPort);
+      restart = pm2Service.startWithCommand(name, launchSpec.cwd, launchSpec.command, launchSpec.options);
+    } else {
+      restart = pm2Service.restartFromEcosystem(name, app.repoPath, app.pm2Home);
+    }
     const result = await restart
       .catch(err => ({ success: false, error: err.message }));
     results[name] = result;

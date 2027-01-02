@@ -46,7 +46,7 @@ export const shotGlitchSchema = z.object({
   everySec: z.number().min(MUSIC_VIDEO_GLITCH_REPEAT_SEC.min).max(MUSIC_VIDEO_GLITCH_REPEAT_SEC.max).nullable().optional(),
   color: hexColorSchema.nullable().optional(),
   edge: z.enum(MUSIC_VIDEO_GLITCH_EDGES).nullable().optional(),
-});
+}).strict();
 
 // A shot's wipe on one of its cuts (musicVideoWipes.js).
 export const shotWipeSchema = z.object({
@@ -58,7 +58,7 @@ export const shotWipeSchema = z.object({
   }).strict().optional(),
   lengthSec: z.number().min(MUSIC_VIDEO_WIPE_SEC.min).max(MUSIC_VIDEO_WIPE_SEC.max).nullable().optional(),
   color: hexColorSchema.nullable().optional(),
-});
+}).strict();
 
 // An effect across the cut out of a shot (musicVideoCutEffects.js), kept with its settings while switched off.
 export const shotCutEffectSchema = z.object({
@@ -66,7 +66,7 @@ export const shotCutEffectSchema = z.object({
   enabled: z.boolean().optional(),
   overlapSec: z.number().min(BEAT_TOGGLE_OVERLAP.min).max(BEAT_TOGGLE_OVERLAP.max).optional(),
   rate: z.enum(BEAT_TOGGLE_RATES).optional(),
-});
+}).strict();
 
 // Per-shot finishing fields shared by Music Video scenes and Film draft shots.
 // Each `.describe()` is published to agents by the API description; keep it last in its chain so it stays on the field.
@@ -123,7 +123,7 @@ export const SHOT_TEXT_EFFECT_DESCRIPTION = 'Text over the shot, e.g. {"text":"O
 
 // Text over a shot (shotText.js).
 const designOffset = z.number().min(-DESIGN_PLACEMENT_LIMITS.offset).max(DESIGN_PLACEMENT_LIMITS.offset);
-export const shotTextSchema = z.object({
+const shotTextObject = z.object({
   hidden: z.boolean().optional()
     .describe('true keeps the text saved without showing it.'),
   designPlacement: z.object({
@@ -148,7 +148,7 @@ export const shotTextSchema = z.object({
   startSec: z.number().min(0).max(SHOT_TEXT_LIMITS.startMax).optional()
     .describe('Seconds from the shot\'s start when the text appears, e.g. 0.5.'),
   endSec: z.number().positive().max(SHOT_TEXT_LIMITS.startMax + SHOT_TEXT_LIMITS.windowMin).nullable().optional()
-    .describe('Seconds from the shot\'s start when the text leaves, e.g. 2.5; null or absent keeps it until the cut.'),
+    .describe('Seconds from the shot\'s start when the text leaves, after startSec, e.g. 2.5; null or absent keeps it until the cut.'),
   entrance: z.enum(SHOT_TEXT_ENTRANCES).optional()
     .describe('How the text arrives, e.g. "fade"; "cut" shows it at once.'),
   entranceSec: z.number().min(SHOT_TEXT_LIMITS.secMin).max(SHOT_TEXT_LIMITS.secMax).optional()
@@ -160,6 +160,19 @@ export const shotTextSchema = z.object({
   design: titleDesignSchema.nullable().optional()
     .describe('Agent-designed title code that draws the same words; null returns to the simple text.'),
 }).strict();
+
+/** Why a text window can never show (`endSec` not after `startSec`, which defaults to the shot's in point), or null. */
+export function shotTextWindowProblem({ startSec, endSec } = {}) {
+  const start = startSec ?? 0;
+  return endSec != null && endSec <= start ? `Text must end after it starts: endSec ${endSec} is not after startSec ${start}.` : null;
+}
+
+export const shotTextSchema = shotTextObject.superRefine((text, ctx) => {
+  const problem = shotTextWindowProblem(text);
+  if (problem) ctx.addIssue({ code: 'custom', path: ['endSec'], message: problem });
+});
+// A change to saved text. Its window is checked once merged, because either end may be the saved one.
+export const shotTextPatchSchema = shotTextObject.partial();
 
 export const FILM_START_SIGNATURE_MAX = 1000;
 export const cropFields = { x: z.number().min(0).max(100), y: z.number().min(0).max(100) };

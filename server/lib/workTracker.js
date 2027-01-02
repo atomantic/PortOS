@@ -522,8 +522,12 @@ export async function resolveTrackerFilingBlock(app, taskType, options = {}) {
   if (!shouldFile || !preset) return { trackerInstructions: '', workTracker: null };
   if (app?.contributionMode === 'upstream') {
     const { target } = await resolveAppForgeTarget(app, { purpose: 'issue', resolveContributionIssueTarget });
+    const appFilingLabels = Array.isArray(app?.issueFilingLabels) && app.issueFilingLabels.length ? app.issueFilingLabels : [];
+    const trackerInstructions = app?.useStandardIssueLabels === true
+      ? `File actionable findings only in the verified upstream GitHub repository ${target.repoSpec}. Use gh label/issue commands with explicit --repo ${target.repoSpec}; never use the checkout's default repository or file against the fork. Scrub private paths, secrets and identifying data from issue titles and bodies. Do not assign, edit, or close existing upstream issues. If filing is unavailable, report the failure without falling back to the fork.\n\n${formatTrackerInstructions('github', { ...preset, ...(appFilingLabels.length ? { appFilingLabels } : {}), ...wordingOverrides })}`
+      : `File actionable findings only in the verified upstream GitHub repository ${target.repoSpec}. Use gh issue list/view/create with explicit --repo ${target.repoSpec}; never use the checkout's default repository or file against the fork. Check existing open issues before creating a new one. Scrub private paths, secrets and identifying data from issue titles and bodies. Do not create or change labels, assign, edit or close existing issues; a fork contributor may lack those permissions. File without privileged label operations. Always use the suggested-label body format for new upstream issues. ${BODY_DISPATCH_FILING_GUIDANCE} If filing is unavailable, report the failure without falling back to the fork.`;
     return {
-      trackerInstructions: `File actionable findings only in the verified upstream GitHub repository ${target.repoSpec}. Use gh issue list/view/create with explicit --repo ${target.repoSpec}; never use the checkout's default repository or file against the fork. Check existing open issues before creating a new one. Scrub private paths, secrets and identifying data from issue titles and bodies. Do not create or change labels, assign, edit or close existing issues; a fork contributor may lack those permissions. File without privileged label operations. Always use the suggested-label body format for new upstream issues. ${BODY_DISPATCH_FILING_GUIDANCE} If filing is unavailable, report the failure without falling back to the fork.`,
+      trackerInstructions,
       workTracker: 'github',
       worktreeChangesExpected: false,
       contributionModeAtQueue: 'upstream',
@@ -537,7 +541,7 @@ export async function resolveTrackerFilingBlock(app, taskType, options = {}) {
     trackerInstructions: formatTrackerInstructions(workTracker.resolved, {
       ...preset,
       ...(Array.isArray(app?.issueFilingLabels) && app.issueFilingLabels.length ? { appFilingLabels: app.issueFilingLabels } : {}),
-      ...(app?.contributionMode === 'collaborator' ? { skipLabelCreation: true } : {}),
+      ...(app?.contributionMode === 'collaborator' && app?.useStandardIssueLabels !== true ? { skipLabelCreation: true } : {}),
       ...wordingOverrides,
     }),
     workTracker: workTracker.resolved,

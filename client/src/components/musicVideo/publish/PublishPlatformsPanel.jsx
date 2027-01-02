@@ -158,6 +158,9 @@ export default function PublishPlatformsPanel({ publishing, publishKit, project,
           <OverflowMenu label={`${label} options`}
             items={[{ id: 'turn-off', label: `Turn off ${label} for all releases`, onSelect: () => setPlatform(target, { enabled: false }) }]} />
         </div>
+        {target === 'substackNotes' && enabledTargets?.includes('substack') && (
+          <p className="text-port-text-muted">A main Substack post can create a Note automatically. Include this destination only if you want a separate, additional Note.</p>
+        )}
         {checked && (
           <>
             <div className="flex flex-wrap items-center gap-2">
