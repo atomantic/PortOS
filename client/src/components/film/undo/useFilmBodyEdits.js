@@ -17,9 +17,9 @@ import { showBoardUndoToast } from '../../ui/BoardUndoToast.jsx';
 import useBoardUndoShortcut from '../../../hooks/useBoardUndoShortcut.js';
 import useUndoStack from '../../../hooks/useUndoStack.js';
 import useUnsavedSettings from './useUnsavedSettings.js';
+import { cutStep } from './cutChanges.js';
 import { joinChanges, swapChanges } from './settingChanges.js';
 import { settingLabel } from './settingLabels.js';
-import { filmScript } from '../../../lib/filmScript.js';
 
 // Steps of the same settings closer together than this are one: arrow keys on a slider, clicks on the speed buttons.
 const JOIN_MS = 1000;
@@ -55,13 +55,11 @@ export default function useFilmBodyEdits({ draft, workId, activeDraftVersionId, 
   // step keeps what it changed as `last`, and the next one starts from that.
   const applySettings = (settings, redo, text) => {
     const direction = redo ? 'redo' : 'undo';
-    const { cuts, last } = settings;
-    const step = (slot) => ({ cuts, scenes: filmScript(text).scenes, last: last?.[slot] });
     const made = {
-      finishing: settings.finishing && finishing.restoreFields(settings.finishing, direction, undefined, step('finishing')),
-      soundtrack: settings.soundtrack && soundtrack.restoreFields(settings.soundtrack, direction, step('soundtrack')),
+      finishing: settings.finishing && finishing.restoreFields(settings.finishing, direction, undefined, cutStep(settings, 'finishing', text)),
+      soundtrack: settings.soundtrack && soundtrack.restoreFields(settings.soundtrack, direction, cutStep(settings, 'soundtrack', text)),
     };
-    if (cuts) settings.last = redo ? made : { finishing: swapChanges(made.finishing), soundtrack: swapChanges(made.soundtrack) };
+    if (settings.cuts) settings.last = redo ? made : { finishing: swapChanges(made.finishing), soundtrack: swapChanges(made.soundtrack) };
   };
   const { track, revert: revertUnsavedSettings, separate, whenStored: settingsStored } = useUnsavedSettings({
     draft, workId, activeDraftVersionId, autosaving, finishing, soundtrack, previz,
@@ -128,10 +126,19 @@ export default function useFilmBodyEdits({ draft, workId, activeDraftVersionId, 
   const dropSettingEdits = (ids = null) => {
     drop((value) => isSettingEdit(value) && (!ids || ids.some((id) => Object.hasOwn(value.settings.finishing ?? {}, id))));
   };
+  // Every script edit up to the next refused finishing save has this one record (cutStep() in cutChanges.js).
+  const shotSaves = useRef({ refused: false });
+  /** For a finishing save that was refused: the stored settings replace those on screen. */
+  const finishingRefused = () => {
+    dropSettingEdits();
+    shotSaves.current.refused = true;
+    shotSaves.current = { refused: false };
+  };
   // The shot editor shows its own Undo button, so its edits raise no toast (`announce: false`).
   const recordEdit = useCallback((next, label, announce, saves, settings) => {
     // An edit that changes nothing is not undoable, and leaves what can be redone.
     if (next === bodyRef.current && !settings) return;
+    if (settings?.cuts) settings.shotSaves = shotSaves.current;
     if (settings && next !== bodyRef.current) track(settings, true, next, bodyRef.current);
     const id = record(label, { before: bodyRef.current, after: next, saves, settings });
     if (announce) showBoardUndoToast(label, async () => {
@@ -179,5 +186,5 @@ export default function useFilmBodyEdits({ draft, workId, activeDraftVersionId, 
   useBoardUndoShortcut({ locked: switchingDraft || (saving && !autosaving), boardUndo: bodyUndo, undoing: false, onUndo: undoEdit, onRedo: redoEdit, fromChoices: true });
   const lastEdit = bodyUndo.top ? { label: bodyUndo.top.label, undo: undoEdit } : null;
   const nextEdit = bodyUndo.redoTop ? { label: bodyUndo.redoTop.label, redo: redoEdit } : null;
-  return { editBody, replaceBody, dropDeletedTake, recordSettings, dropSettingEdits, revertUnsavedSettings, separateSettings, settingsStored, autosaving, lastEdit, nextEdit, announcement: bodyUndo.announcement };
+  return { editBody, replaceBody, dropDeletedTake, recordSettings, dropSettingEdits, finishingRefused, revertUnsavedSettings, separateSettings, settingsStored, autosaving, lastEdit, nextEdit, announcement: bodyUndo.announcement };
 }

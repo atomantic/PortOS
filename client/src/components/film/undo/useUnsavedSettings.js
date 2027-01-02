@@ -11,7 +11,7 @@ import { filmScript, stableFilmShotIds } from '../../../lib/filmScript.js';
 import { pruneShotFinishing } from '../../../../../server/lib/film/shotFinishing.js';
 import { restoreSound, soundChanges } from '../useFilmSoundtrack.js';
 import { moveBlocking } from './blockingSplits.js';
-import { restoreShots } from './cutChanges.js';
+import { cutStep, restoreShots } from './cutChanges.js';
 import { fieldChanges, hasEdit } from './settingChanges.js';
 
 const SLOTS = ['finishing', 'soundtrack'];
@@ -38,7 +38,7 @@ function takeBack(entries, { edits, added }, slot, own = entries) {
   for (const { settings, redo, from } of edits) {
     const changes = settings[slot] ?? {};
     const direction = redo ? 'undo' : 'redo';
-    const step = { cuts: settings.cuts, scenes: filmScript(from).scenes, last: settings.last?.[slot] };
+    const step = cutStep(settings, slot, from);
     if (hasEdit(next, mine, changes, direction)) next = RESTORE[slot](next, changes, direction, { ...step, own: mine });
     else for (const id of Object.keys(changes)) dropped.delete(id);
     mine = RESTORE[slot](mine, changes, direction, step);

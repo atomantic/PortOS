@@ -7,6 +7,7 @@
 import { earlierGlitch, earlierText, reversedCuts } from '../../../../../server/lib/film/retime/rolledCutPatch.js';
 import { applyShotPatch } from '../../../../../server/lib/film/shotFinishing.js';
 import { isWholeShotSignal, MUSIC_VIDEO_SHOT_GLITCH_LIMIT } from '../../../../../server/lib/musicVideo/signalTuning.js';
+import { filmScript } from '../../../lib/filmScript.js';
 import { fieldChanges, restoreChanges, same } from './settingChanges.js';
 
 const TEXT_TIMES = ['startSec', 'endSec', 'hidden'];
@@ -67,6 +68,15 @@ export function shotChanges(before, after, cuts = []) {
   }
   return changes;
 }
+
+/**
+ * What restoreShots() and restoreSound() need to know of the script edit `settings` for a step to the script `text`. After a
+ * refused finishing save, the stored shots are on screen and the cuts may never have moved in them (`shotSaves.refused`).
+ * Then a caption that is not as the edit left it need not have changed since, so nothing of it moves with the cut.
+ */
+export const cutStep = ({ cuts, last, shotSaves }, slot, text) => ({
+  cuts: slot === 'finishing' && shotSaves?.refused ? [] : cuts, scenes: filmScript(text).scenes, last: last?.[slot],
+});
 
 /**
  * `restoreChanges` for the shots of a script edit. When it moved `cuts`, a caption or glitch that changed since keeps its film

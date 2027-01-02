@@ -401,6 +401,67 @@ describe('Film shot settings after the script changed elsewhere (#28448)', () =>
       await expectShots('one', { cabin: later(2, 1.5, 2, change) });
     });
 
+    // The refused save is dropped, so the shot is where it was before the cut moved, and nothing of it has to go back.
+    describe.each([
+      ['another page had saved first', later(2, 1.5, 2), later(1, 2.5, 3), async () => {
+        await openWaiting([(props) => props.onMoveCut('pier', 'end', 3)], {
+          shots: { cabin: later(2, 1.5, 2) }, before: () => storeShots('one', (shots) => { shots.pier = { clipVolume: 0.3 }; }),
+        });
+      }],
+      // The other page's caption is no longer the one that the cut moved, so Redo leaves it too.
+      ['it had failed and another page changed the caption', later(2, 1.5, 2, { textEffect: { text: 'Inside' } }), later(1, 1.5, 3, { textEffect: { text: 'Inside' } }), async () => {
+        serve({ shots: { cabin: later(2, 1.5, 2) } });
+        nextFinishing('one', offline);
+        await openFilm(undefined, '/film/example/script/pier');
+        type('A boat sails.');
+        await edit((props) => props.onMoveCut('pier', 'end', 3));
+        await settleFilm();
+        storeShots('one', (shots) => { shots.pier = { clipVolume: 0.3 }; shots.cabin.textEffect.text = 'Inside'; });
+        await pushWorkChanged({ draftId: 'one', part: 'finishing' });
+        await settleFilm();
+        await retry();
+      }],
+    ])('whose settings save was refused because %s', (_name, cabin, again, open) => {
+      const pier = { clipVolume: 0.3 };
+      const openRefused = async () => {
+        await open();
+        await expectError('Stale finishing The latest version is loaded; make your change again.');
+        await settleFilm();
+        expect(shotsOf('one')).toEqual({ pier, cabin });
+      };
+
+      it('leaves the shot on Undo, and moves it on Redo', async () => {
+        await openRefused();
+        await undo();
+        await settleFilm();
+        expect(shotsOf('one')).toEqual({ pier, cabin });
+        await redo();
+        await expectShots('one', { pier, cabin: again });
+        await undo();
+        await expectShots('one', { pier, cabin });
+      });
+
+      it('leaves the shot on Discard', async () => {
+        await openRefused();
+        await discard();
+        await settleFilm();
+        expect(shotsOf('one')).toEqual({ pier, cabin });
+      });
+
+      it('gives a change after the next cut move its film time back', async () => {
+        await openRefused();
+        await undo();
+        await settleFilm();
+        await edit((props) => props.onMoveCut('pier', 'end', 3));
+        await settleFilm();
+        storeShots('one', (shots) => { shots.cabin.textEffect.text = 'Later'; });
+        await pushWorkChanged({ draftId: 'one', part: 'finishing' });
+        await settleFilm();
+        await undo();
+        await expectShots('one', { pier, cabin: { ...cabin, textEffect: { ...cabin.textEffect, text: 'Later' } } });
+      });
+    });
+
     it('Keep both gives each version the times of its own script', async () => {
       await openChanged();
       await keepBoth();
