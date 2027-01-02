@@ -73,7 +73,7 @@ async function planRender(workId, shotId, { what, at = 0, expectedPrevizRevision
   const { draft, shot } = await savedFilmShot(workId, shotId, base, 'FILM_BLOCKING');
   const { previz } = draft;
   if (expectedPrevizRevision !== undefined && expectedPrevizRevision !== (previz?.revision ?? null)) {
-    throw refuse('The saved 3D blocking changed. Read it again and try again.', 'FILM_BLOCKING_CHANGED', 409);
+    throw refuse('The saved 3D blocking changed. Reload it and try again.', 'FILM_BLOCKING_CHANGED', 409);
   }
   const blocked = previz?.shots?.[shotId];
   if (!blocked) throw refuse(`Shot ${shotId} has no 3D blocking yet. Block it first.`, 'FILM_BLOCKING_NOT_BLOCKED', 422);

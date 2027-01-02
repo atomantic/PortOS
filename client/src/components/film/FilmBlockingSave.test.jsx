@@ -71,7 +71,7 @@ it('draws the whole shot with progress and Cancel until it is filed, then offers
 });
 
 it('shows a refusal and a failure in words, and goes back to both buttons', async () => {
-  api.startFilmBlockingRender.mockRejectedValueOnce(new Error('The saved 3D blocking changed. Read it again and try again.'));
+  api.startFilmBlockingRender.mockRejectedValueOnce(new Error('The saved 3D blocking changed. Reload it and try again.'));
   render(panel());
   await act(async () => fireEvent.click(stillButton()));
   expect(screen.getByRole('alert')).toHaveTextContent('The saved 3D blocking changed.');
