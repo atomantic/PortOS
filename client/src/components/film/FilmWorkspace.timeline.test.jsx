@@ -114,7 +114,7 @@ describe('Film timeline editing (#24805)', () => {
     act(() => actions['Merge with next'].onSelect());
     expect(onReplaceBody).toHaveBeenCalledWith('[[SHOT a 10s]]\nOne.\n\nTwo.', 'Merge with next shot', { save: true, settings: undefined });
     act(() => actions['Remove shot'].onSelect());
-    expect(onReplaceBody).toHaveBeenLastCalledWith('[[SHOT b 6s]]\nTwo.', 'Remove shot');
+    expect(onReplaceBody).toHaveBeenLastCalledWith('[[SHOT b 6s]]\nTwo.', 'Remove shot', { save: true });
   });
 
   it('carries the picture and the fade onto the second half, and holds the blocking for the saved script', () => {
@@ -154,10 +154,10 @@ describe('Film timeline editing (#24805)', () => {
     expect(toastDismiss).toHaveBeenCalledWith('split-toast');
   });
 
-  it('reorders explicit shots within a scene as an unsaved edit and offers plain-language recovery on refused moves', () => {
+  it('reorders explicit shots within a scene as an edit that saves itself and offers plain-language recovery on refused moves', () => {
     const { onReplaceBody } = mount(body);
     timeline.props.onReorder(0, 1);
-    expect(onReplaceBody).toHaveBeenCalledWith('[[SHOT b 6s]]\nTwo.\n\n[[SHOT a 4s]]\nOne.', 'Reorder shot');
+    expect(onReplaceBody).toHaveBeenCalledWith('[[SHOT b 6s]]\nTwo.\n\n[[SHOT a 4s]]\nOne.', 'Reorder shot', { save: true });
     const chapters = '[[CHAPTER one | One]]\n\n[[SHOT a 4s]]\nOne.\n\n[[CHAPTER two | Two]]\n\n[[SHOT b 6s]]\nTwo.';
     const onView = vi.fn();
     const crossing = mount(chapters, { onView });
@@ -193,7 +193,7 @@ describe('Film timeline editing (#24805)', () => {
     act(() => timeline.props.onReorder(1, 2));
     const [next, label, ...options] = onReplaceBody.mock.calls[0];
     // One edit with no settings, so one Undo or Redo covers the whole move.
-    expect([onReplaceBody.mock.calls.length, label, options]).toEqual([1, 'Reorder shot', []]);
+    expect([onReplaceBody.mock.calls.length, label, options]).toEqual([1, 'Reorder shot', [{ save: true }]]);
     expect(filmScript(next).scenes.map((shot) => [shot.sceneId, shot.heading])).toEqual([['a', 'INT. LAB'], ['c', 'EXT. YARD'], ['b', 'INT. LAB'], ['d', 'EXT. YARD']]);
     expect(toast.success).toHaveBeenCalledWith('Shot b moved. Its scene heading was repeated above it.');
     // The sound cue follows its shot to the new time.

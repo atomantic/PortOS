@@ -1,4 +1,4 @@
-// A split changes the script, which can wait for Save, and the shot's saved settings. These suites follow both halves through
+// A split changes the script, whose save can fail, and the shot's saved settings. These suites follow both halves through
 // Undo, Redo, a discard and the saved blocking, against a stand-in for the server's stored draft.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
@@ -76,6 +76,14 @@ function holdSave() {
   const held = new Promise((resolve) => { release = resolve; });
   saveWritersRoomDraft.mockImplementationOnce(async (...args) => { await held; return answer(...args); });
   return () => act(async () => { release(); });
+}
+/** Makes `edit` while the server cannot be reached, so that the script stays unsaved. */
+async function whileOffline(edit) {
+  saveWritersRoomDraft.mockRejectedValueOnce(new Error('Offline'));
+  await edit();
+  await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Save failed: Offline'));
+  toast.error.mockClear();
+  await settleFilm();
 }
 const openShot = async (options) => {
   serve(options);
@@ -195,19 +203,18 @@ describe('Film split and its settings (#28318)', () => {
     expect(stored.finishing.shots).toEqual(applied);
   });
 
-  describe('with typed changes waiting', () => {
+  describe('when its save failed, with what was typed before it', () => {
     const type = () => fireEvent.change(editShot(), { target: { value: 'A boat sails.' } });
     const openTyped = async (options) => {
       serve(options);
       await openFilm(undefined, '/film/example/script/pier');
       type();
-      await split();
-      await settleFilm();
+      await whileOffline(split);
       expect(stored.body).toBe(SCRIPT);
       expect(saveScriptButton()).toBeEnabled();
     };
 
-    it('waits with them, and a discard takes the settings back', async () => {
+    it('takes the settings back when the script is discarded', async () => {
       await openTyped({ shots: { pier: EFFECTS } });
       await waitFor(() => expect(stored.finishing.shots).toHaveProperty('pier-2'));
       await act(async () => { fireEvent.click(allDraftsLink()); });
@@ -227,10 +234,11 @@ describe('Film split and its settings (#28318)', () => {
       await act(async () => { fireEvent.click(reload); });
       await waitFor(() => expect(stored.finishing.shots).toEqual({ pier: EFFECTS }));
       await settled();
-      expect(saveWritersRoomDraft).not.toHaveBeenCalled();
+      expect(stored.body).toContain('A boat sinks.');
+      expect(calls).not.toContain('script');
     });
 
-    it('keeps the settings of a split the director saved', async () => {
+    it('keeps the settings of a split once Save script saved it', async () => {
       await openTyped({ shots: { pier: EFFECTS } });
       saveScript();
       await splitSaved();
@@ -268,14 +276,12 @@ describe('Film split and its settings (#28318)', () => {
       await settled();
     });
 
-    it('leaves the blocking alone when a waiting split is undone', async () => {
+    it('leaves the blocking alone when a split whose save failed is undone', async () => {
       serve({ previz });
       await openFilm(undefined, '/film/example/script/pier');
       fireEvent.change(editShot(), { target: { value: 'A boat sails.' } });
-      await split();
-      await settleFilm();
+      await whileOffline(split);
       await undo();
-      saveScript();
       await waitFor(() => expect(stored.body).toContain('A boat sails.'));
       await settled();
       expect(stored.body).not.toContain('pier-2');
@@ -371,8 +377,7 @@ describe('Film split and its settings (#28318)', () => {
       serve({ previz });
       await openFilm(undefined, '/film/example/script/pier');
       fireEvent.change(editShot(), { target: { value: 'A boat sails.' } });
-      await split();
-      await settleFilm();
+      await whileOffline(split);
       stored.body = SCRIPT.replace('A boat drifts.', 'A boat sinks.');
       stored.hash = 'elsewhere';
       await pushWorkChanged({ draftId: 'one', part: 'body' });
@@ -572,11 +577,11 @@ describe('Film cut move and its settings (#28326)', () => {
     expect(stored.finishing.shots).toEqual({ cabin: LATER });
   });
 
-  it('takes the clip start back when a move waiting with typed changes is discarded', async () => {
+  it('takes the clip start back when a move whose save failed is discarded', async () => {
     serve({ shots: { cabin: LATER } });
     await openFilm(undefined, '/film/example/script/pier');
     fireEvent.change(editShot(), { target: { value: 'A boat sails.' } });
-    await moveCut(3);
+    await whileOffline(() => moveCut(3));
     await waitFor(() => expect(stored.finishing.shots).toEqual({ cabin: moved(1, 2.5, 3) }));
     expect(stored.body).toBe(SCRIPT);
     await act(async () => { fireEvent.click(allDraftsLink()); });

@@ -282,15 +282,20 @@ describe('Film', () => {
       expect(await savedBody()).toBe(typed(reordered));
     });
 
-    it('keeps text typed before the take change and never remounts the editor for typing alone', async () => {
+    it('saves text typed before the take change with it, and typing alone not, in the same open editor', async () => {
       const field = await editPierShot();
       typeOne(field);
+      await settleFilm();
       expect(shotText()).toBe(field);
+      expect(saveWritersRoomDraft).not.toHaveBeenCalled();
+      expect(saveScriptButton()).toBeEnabled();
       pickMotionTake();
       approve();
-      expect(shotText()).toHaveValue(field.value);
+      await waitFor(() => expect(saveWritersRoomDraft.mock.calls.map(([, body]) => body)).toEqual([typed(reordered)]));
+      await settleFilm();
+      expect(shotText()).toBe(field);
       expect(field.value).toContain('My return!');
-      expect(await savedBody()).toBe(typed(reordered));
+      expect(saveScriptButton()).not.toBeInTheDocument();
     });
   });
 

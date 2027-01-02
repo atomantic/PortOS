@@ -36,9 +36,17 @@ function mount(extra = {}) {
     bodyRef.current = body;
     const savedBodyRef = useRef(savedBody);
     savedBodyRef.current = savedBody;
-    const [saveQuietly] = useState(() => () => { saves(bodyRef.current); setSavedBody(bodyRef.current); });
+    const selfSave = useRef(null);
+    const sentBodyRef = useRef(null);
+    const [saveQuietly] = useState(() => () => {
+      const { text } = selfSave.current;
+      selfSave.current = { text, sent: true };
+      sentBodyRef.current = text;
+      saves(text);
+      setSavedBody(text);
+    });
     const edits = useFilmBodyEdits({
-      draft: { body, savedBody, switchingDraft, setBody, bodyRef, savedBodyRef, saveQuietly }, activeDraftVersionId: 'v1', setScriptEditReset: vi.fn(), ...slots, ...extra,
+      draft: { body, savedBody, switchingDraft, setBody, bodyRef, savedBodyRef, selfSave, sentBodyRef, saveQuietly }, activeDraftVersionId: 'v1', setScriptEditReset: vi.fn(), ...slots, ...extra,
     });
     return { ...edits, body, setSwitching };
   });
@@ -60,13 +68,15 @@ describe('useFilmBodyEdits discarding text whose settings are saved (#28318)', (
       bodyRef.current = body;
       const savedBodyRef = useRef(savedBody);
       savedBodyRef.current = savedBody;
-      const sent = useRef(null);
-      const [start] = useState(() => () => { sent.current = bodyRef.current; setSaving(true); });
+      const selfSave = useRef(null);
+      const sentBodyRef = useRef(null);
+      const [start] = useState(() => () => { sentBodyRef.current = bodyRef.current; setSaving(true); });
+      const saveQuietly = () => { selfSave.current.sent = true; start(); };
       const edits = useFilmBodyEdits({
-        draft: { body, savedBody, saving, setBody, bodyRef, savedBodyRef, saveQuietly: start }, activeDraftVersionId: 'v1', setScriptEditReset: vi.fn(),
+        draft: { body, savedBody, saving, setBody, bodyRef, savedBodyRef, selfSave, sentBodyRef, saveQuietly }, activeDraftVersionId: 'v1', setScriptEditReset: vi.fn(),
         ...slots,
       });
-      return { ...edits, body, start, land: (ok) => { setSaving(false); if (ok) setSavedBody(sent.current); } };
+      return { ...edits, body, start, land: (ok) => { setSaving(false); if (ok) setSavedBody(sentBodyRef.current); } };
     });
     const run = (fn) => act(() => { fn(hook.result.current); });
     return { clipStart: () => slots.finishing.shots.a.clipStartSec, run };

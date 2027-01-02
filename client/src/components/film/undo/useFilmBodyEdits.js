@@ -1,5 +1,6 @@
-// Script edits for Film. A labelled edit is undoable from the board toast and Cmd/Ctrl+Z (Shift+Z redoes); typing is not. A choice about
-// a take, a split, a merge or a shot's length also saves itself, unless the script already holds edits the director has not saved.
+// Script edits for Film. An edit of shots or takes is undoable from the board toast and Cmd/Ctrl+Z (Shift+Z redoes), and it always
+// saves the script, with what was typed before it. Typing alone waits for Save script, and so does an edit of the chapters.
+// What was typed becomes a step of its own, "Script typing", before the edit that saves it.
 //
 // An edit can change saved settings with the text. It passes them as `settings`, and its Undo and Redo change both:
 // `{ finishing, soundtrack }` are the fields it changed (settingChanges.js), and `blocking` is a split (blockingSplits.js).
@@ -17,8 +18,10 @@ import { showBoardUndoToast } from '../../ui/BoardUndoToast.jsx';
 import useBoardUndoShortcut from '../../../hooks/useBoardUndoShortcut.js';
 import useUndoStack from '../../../hooks/useUndoStack.js';
 import { filmScript } from '../../../lib/filmScript.js';
+import { withoutTakeFile } from '../useFilmTakeDelete.js';
 import useUnsavedSettings from './useUnsavedSettings.js';
 import { canRestoreBlocking, joinBlockingChanges } from './blockingChanges.js';
+import { lengthSettings } from './blockingSplits.js';
 import { cutStep } from './cutChanges.js';
 import { joinChanges, swapChanges } from './settingChanges.js';
 import { settingLabel } from './settingLabels.js';
@@ -37,24 +40,25 @@ const joinSettings = (first, second) => ({
 });
 
 export default function useFilmBodyEdits({ draft, workId, activeDraftVersionId, setScriptEditReset, finishing, soundtrack, previz, scenes }) {
-  const { body, savedBody, saving, switchingDraft, setBody, bodyRef, savedBodyRef, saveQuietly } = draft;
-  // `own` is the text whose unsaved part is only choices that save themselves; `sent` is the last text sent for one.
-  // After a failed save the text stays `sent`, so it waits for the Save button or the next choice instead of retrying.
-  const own = useRef(null);
+  const { body, savedBody, saving, switchingDraft, setBody, bodyRef, savedBodyRef, selfSave, saveQuietly } = draft;
+  // `due`: the newest edit that saves itself is not sent yet. Typing after it does not stop its save, and stays unsaved.
+  // After a failed save the edit counts as sent, so it waits for the Save button or the next edit instead of retrying.
+  const edit = selfSave.current;
+  const due = !!edit && !edit.sent && edit.text !== savedBody;
+  const autosaving = body === edit?.text && (saving || due);
+  // The last text sent for such an edit.
   const sent = useRef(null);
-  const savesItself = useCallback((next) => {
-    if (bodyRef.current === savedBodyRef.current || bodyRef.current === own.current) own.current = next;
-  }, [bodyRef, savedBodyRef]);
-  const autosaving = body === own.current && (saving || (body !== savedBody && body !== sent.current));
+  const savesItself = useCallback((next) => { selfSave.current = { text: next, sent: false }; }, [selfSave]);
   useEffect(() => {
-    // The server refuses blocking that was sent against an older script, so the blocking that is still being saved goes first.
-    if (saving || switchingDraft || previz?.inFlight) return;
-    if (body === savedBody) sent.current = null;
-    else if (body === own.current && body !== sent.current) {
-      sent.current = body;
+    if (saving || switchingDraft) return;
+    if (body === savedBody) {
+      sent.current = null;
+      selfSave.current = null;
+    } else if (due && !previz?.inFlight) { // The server refuses blocking that was sent against an older script, so that goes first.
+      sent.current = selfSave.current.text;
       saveQuietly();
     }
-  }, [body, savedBody, saving, switchingDraft, previz?.inFlight, saveQuietly]);
+  }, [body, savedBody, saving, switchingDraft, due, previz?.inFlight, saveQuietly, selfSave]);
 
   // The settings that save at once, for the step that leads to the script `text`. Blocking follows the saved script instead
   // (useUnsavedSettings.js). A setting changed since a cut moved can lose its exact place when the cut moves back, so the
@@ -68,14 +72,16 @@ export default function useFilmBodyEdits({ draft, workId, activeDraftVersionId, 
     if (settings.cuts) settings.last = redo ? made : { finishing: swapChanges(made.finishing), soundtrack: swapChanges(made.soundtrack) };
   };
   const { track, blockingWaits, restoreBlocking: undoBlocking, blockingRefused: movesRefused, revert: revertUnsavedSettings, separate, whenStored: settingsStored } = useUnsavedSettings({
-    draft, workId, activeDraftVersionId, autosaving, finishing, soundtrack, previz,
+    draft, workId, activeDraftVersionId, saveDue: due, finishing, soundtrack, previz,
   });
 
   // A body rewritten outside the script editor must remount it, or the editor keeps its stale excerpt.
   const replaceBodyRaw = (next) => { setBody(next); setScriptEditReset(value => value + 1); };
   // A Save, version switch, reload or a take filed onto the buffer moves the baseline: an undo must not drop a take that
-  // landed later. A choice saving itself only stores what is on screen, so its undo stays. `keptAs` is the version that
+  // landed later. An edit saving itself stores only steps of the list, so its undo stays. `keptAs` is the version that
   // "Keep both" makes of the text on screen, `{ draftId, savedBody }`: moving to that one leaves nothing.
+  // `listed` is the script as the last save or step left it: where the text on screen differs, that part was typed.
+  const listed = useRef(savedBody);
   const baseline = useRef({ draftId: activeDraftVersionId, savedBody, moves: 0, visit: 0, keptAs: null });
   const base = baseline.current;
   if (base.draftId !== activeDraftVersionId) {
@@ -83,7 +89,11 @@ export default function useFilmBodyEdits({ draft, workId, activeDraftVersionId, 
     else { base.moves += 1; base.visit += 1; }
     base.keptAs = null;
   }
-  if (base.savedBody !== savedBody && savedBody !== sent.current) base.moves += 1;
+  if (base.savedBody !== savedBody && savedBody !== sent.current) {
+    base.moves += 1;
+    listed.current = edit?.text ?? savedBody; // An edit made while that text was saved or read is newer than it.
+  }
+  if (body === savedBody && !saving) listed.current = body;
   base.draftId = activeDraftVersionId;
   base.savedBody = savedBody;
   // The newest settings entry while the next step can still join it: `{ id, key, at }`.
@@ -97,8 +107,9 @@ export default function useFilmBodyEdits({ draft, workId, activeDraftVersionId, 
     ? blockingWaits() || canRestoreBlocking(previz.previz, blocking, direction, savedScenes)
     : finishing.canRestore(settings, direction));
   // Typing after an edit would be lost by restoring the text from before it, so an edit is undone only from the text it
-  // left, and redone only from the text the undo left. A redo of an edit that waited for Save waits for it again. While
-  // another version is made or opens, its settings are between two states, so nothing applies.
+  // left, and redone only from the text the undo left. An edit that waits for Save (no `saves`) waits for it again when it is
+  // redone, and its Undo is saved if it was. While another version is made or opens, its settings are between two states, so
+  // nothing applies.
   const switching = useRef(false);
   switching.current = switchingDraft;
   const bodyUndo = useUndoStack({ baseline: base.moves,
@@ -108,11 +119,11 @@ export default function useFilmBodyEdits({ draft, workId, activeDraftVersionId, 
     capture: (value) => {
       if (isSettingEdit(value)) return { ...value, redo: true };
       const { before, after, saves, settings } = value;
-      return { before: after, after: before, waits: !saves, settings };
+      return { before: after, after: before, saves, settings };
     },
     restore: (value, _label, redo = false) => {
       joinable.current = null;
-      const { before, waits, settings } = value;
+      const { before, saves, settings } = value;
       if (isSettingEdit(value)) {
         if (settings.previz) undoBlocking(settings.previz, redo);
         else finishing.restoreFields(settings.finishing, redo ? 'redo' : 'undo', settings.film);
@@ -122,7 +133,9 @@ export default function useFilmBodyEdits({ draft, workId, activeDraftVersionId, 
         applySettings(settings, redo, before);
         if (before !== bodyRef.current) track(settings, redo, before, bodyRef.current);
       }
-      if (!waits) savesItself(before);
+      const wasSaved = bodyRef.current === savedBodyRef.current || bodyRef.current === selfSave.current?.text;
+      if (saves || (wasSaved && !redo)) savesItself(before);
+      listed.current = before;
       replaceBodyRaw(before);
     } });
   const { record, amend, undo, newerThan, drop } = bodyUndo;
@@ -178,29 +191,47 @@ export default function useFilmBodyEdits({ draft, workId, activeDraftVersionId, 
     shotSaves.current.refused = true;
     shotSaves.current = { refused: false };
   };
+  // Lists the step from the script `before` to `after`, and returns its id.
+  const recordStep = useCallback((label, before, after, saves, settings) => {
+    if (settings && after !== before) track(settings, true, after, before);
+    listed.current = after;
+    return record(label, { before, after, saves, settings });
+  }, [record, track]);
+  // Lists what was typed since `from`, if anything. 3D blocking follows a typed length too, and its Undo gives the marks back.
+  const previzRef = useRef(previz);
+  previzRef.current = previz;
+  const recordTyping = useCallback((from, to, saves) => {
+    if (from === to) return;
+    const settings = previzRef.current && lengthSettings(previzRef.current, from, to);
+    if (settings) settings.blocking.typed = true;
+    recordStep('Script typing', from, to, saves, settings);
+  }, [recordStep]);
   // The shot editor shows its own Undo button, so its edits raise no toast (`announce: false`).
   const recordEdit = useCallback((next, label, announce, saves, settings) => {
     // An edit that changes nothing is not undoable, and leaves what can be redone.
     if (next === bodyRef.current && !settings) return;
+    recordTyping(listed.current, bodyRef.current, saves);
     if (settings?.cuts) settings.shotSaves = shotSaves.current;
-    if (settings && next !== bodyRef.current) track(settings, true, next, bodyRef.current);
-    const id = record(label, { before: bodyRef.current, after: next, saves, settings });
+    const id = recordStep(label, bodyRef.current, next, saves, settings);
+    if (saves) savesItself(next);
     if (announce) offerUndo(id, label, next);
-  }, [record, offerUndo, bodyRef, track]);
+  }, [recordStep, recordTyping, savesItself, offerUndo, bodyRef]);
   // Only typing passes no label. Stable, because the script editor's keystrokes go through it.
   const editBody = useCallback((next, label, { announce = true, settings } = {}) => {
-    if (label) { recordEdit(next, label, announce, true, settings); savesItself(next); }
+    if (label) recordEdit(next, label, announce, true, settings);
     setBody(next);
-  }, [recordEdit, savesItself, setBody]);
-  // A deleted file leaves the film for good: an earlier text, or a setting that names the file, would list it again.
+  }, [recordEdit, setBody]);
+  // A deleted file leaves the film for good: an earlier text, or a setting that names the file, would list it again. What was
+  // typed before keeps its step, without the file.
   const dropDeletedTake = useCallback((next, filename) => {
     drop((value) => !isSettingEdit(value) || JSON.stringify(value.settings).includes(JSON.stringify(filename)));
+    if (listed.current !== bodyRef.current) recordTyping(withoutTakeFile(listed.current, filename), next, true);
+    listed.current = next;
     savesItself(next);
     setBody(next);
-  }, [drop, savesItself, setBody]);
+  }, [drop, recordTyping, savesItself, setBody, bodyRef]);
   const replaceBody = (next, label, { save = false, announce = true, settings } = {}) => {
     recordEdit(next, label || 'Edit script', !!label && announce, save, settings);
-    if (save) savesItself(next);
     replaceBodyRaw(next);
   };
   // The unsaved script becomes a new version of `saved`. Returns what to await with the work the editor moves to, for the work

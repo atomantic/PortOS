@@ -3,7 +3,7 @@
 // settings, the soundtrack and the 3D blocking after every edit. Runs against a stand-in for the server's stored draft.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, waitFor } from '@testing-library/react';
-import { draft as example, open, openPanel, pushWorkChanged, saveScript, saveScriptButton, settleFilm, slotsSaved } from '../test/filmPageMocks.jsx';
+import { draft as example, open, openPanel, pushWorkChanged, saveScriptButton, settleFilm, slotsSaved } from '../test/filmPageMocks.jsx';
 import { getWritersRoomWork, saveWritersRoomDraft } from '../services/apiWritersRoom.js';
 import { buildFilmFollowShots, saveWritersRoomFinishing, saveWritersRoomPreviz, saveWritersRoomSoundtrack } from '../services/apiFilm.js';
 import { getVideoHistoryByIds } from '../services/apiImageVideo.js';
@@ -152,9 +152,8 @@ async function makeOnPage(edit) {
     if (edit.op === 'move') panels.timeline.onReorder(place(edit.shotId), place(edit.afterShotId) + (place(edit.afterShotId) < place(edit.shotId) ? 1 : 0));
     if (edit.op === 'use-take') panels.takes.onReview(shot.takes.find(({ filename }) => filename === edit.filename), 'approved');
   });
-  // The page leaves some edits for Save script.
-  if (saveScriptButton()) await act(async () => { saveScript(); });
   await settled();
+  expect(saveScriptButton()).not.toBeInTheDocument();
 }
 const spokenAt = (body) => filmSpokenLines(filmScript(body).scenes).map(({ speaker, text, atSec }) => [speaker, text, atSec]);
 const cleaned = (shots) => Object.fromEntries(Object.entries(shots).map(([id, entry]) => [id, cleanShotFinishing(entry)]).filter(([, entry]) => entry));

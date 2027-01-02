@@ -239,7 +239,7 @@ export default function FilmShotEditor({
   onAddNote = null, onDoneNote = null, inlineRender = null, versionCompare = null, editStill = null,
   onPromoteShot = null, onOpenScript = null,
 }) {
-  // Choices about takes save themselves; this is anything else, or a save that failed.
+  // Edits of shots and takes save the script; this is typed text, or a save that failed.
   const unsaved = dirty && !autosaving;
   const [group, setGroup] = useState('all');
   // A version comparison opens with the old take on the left and the new one on the right.
