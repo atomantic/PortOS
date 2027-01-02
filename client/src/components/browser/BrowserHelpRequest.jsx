@@ -23,7 +23,7 @@ export default function BrowserHelpRequest({ targetId, control }) {
   const finish = async () => {
     setSaving(true);
     const handoff = control?.captureHandoff?.();
-    if (handoff?.controlId && control?.releaseHandoff) {
+    if (handoff && control?.releaseHandoff) {
       const released = await control.releaseHandoff(handoff);
       if (!mountedRef.current) return;
       if (!released) {
@@ -34,20 +34,8 @@ export default function BrowserHelpRequest({ targetId, control }) {
     }
     const saved = await resolveReviewQueueItem(`browser-tab:${targetId}`, { operation: 'complete' }).catch(() => null);
     if (!mountedRef.current) return;
-    if (!saved) {
-      setSaving(false);
-      return;
-    }
-    if (handoff && !handoff.controlId && control?.releaseHandoff) {
-      const settled = await control.releaseHandoff(handoff);
-      if (!mountedRef.current) return;
-      if (!settled) {
-        setSaving(false);
-        toast.error('Could not release tab control. Click Stop controlling before leaving.');
-        return;
-      }
-    }
     setSaving(false);
+    if (!saved) return;
     updateData((requests) => requests?.map((entry) => (entry.targetId === targetId ? { ...entry, status: 'done' } : entry)));
     toast.success('Marked as done');
   };

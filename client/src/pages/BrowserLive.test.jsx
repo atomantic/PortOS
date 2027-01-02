@@ -482,7 +482,7 @@ describe('controlling', () => {
     await waitFor(() => expect(screen.queryByText('Finish sign-in')).not.toBeInTheDocument());
   });
 
-  it('releases an auto-control grant that arrives during a deferred Done HTTP wait and awaits release ack', async () => {
+  it('settles a pending auto-control grant and awaits release ack before calling complete', async () => {
     getBrowserHelpRequests.mockResolvedValue([{ targetId: 'TAB1', reason: 'Sign in', status: 'waiting' }]);
     let resolveDone;
     resolveReviewQueueItem.mockImplementation(() => new Promise((resolve) => { resolveDone = resolve; }));
@@ -491,24 +491,26 @@ describe('controlling', () => {
     viewId = sent('open')[0].viewId;
     expect(sent('take-control')).toEqual([{ viewId, takeover: false }]);
 
-    // Click Done while the control=1 grant is still pending.
+    // Click Done while the control=1 grant is still pending: complete must NOT be called yet.
     await userEvent.click(await screen.findByRole('button', { name: 'Done' }));
-    expect(resolveReviewQueueItem).toHaveBeenCalledExactlyOnceWith('browser-tab:TAB1', { operation: 'complete' });
+    expect(resolveReviewQueueItem).not.toHaveBeenCalled();
 
-    // Auto-control grant arrives while the HTTP request is in flight.
+    // Auto-control grant arrives: immediately released without entering controlling mode, still waiting for ack.
     grant();
-    expect(sent('release-control')).toEqual([]);
+    expect(sent('release-control')).toEqual([{ viewId, controlId: CONTROL_ID }]);
+    expect(screen.queryByLabelText('Type into the tab')).not.toBeInTheDocument();
+    expect(resolveReviewQueueItem).not.toHaveBeenCalled();
 
-    // HTTP completes: the pending auto-control grant must now be released and acknowledged before finishing.
-    await act(async () => { resolveDone({ resolved: true }); });
-    await waitFor(() => expect(sent('release-control')).toEqual([{ viewId, controlId: CONTROL_ID }]));
+    // Release ack arrives: now complete is sent to the server.
+    lose('none', 'released');
+    await waitFor(() => expect(resolveReviewQueueItem).toHaveBeenCalledExactlyOnceWith('browser-tab:TAB1', { operation: 'complete' }));
     expect(screen.getByText('Sign in')).toBeInTheDocument();
 
-    lose('none', 'released');
+    await act(async () => { resolveDone({ resolved: true }); });
     await waitFor(() => expect(screen.queryByText('Sign in')).not.toBeInTheDocument());
   });
 
-  it('immediately releases a late auto-control grant that arrives after Done completes and suppresses pre-live auto-control', async () => {
+  it('settles a pending auto-control request when denied by another holder before calling complete', async () => {
     getBrowserHelpRequests.mockResolvedValue([{ targetId: 'TAB1', reason: 'Sign in', status: 'waiting' }]);
     resolveReviewQueueItem.mockResolvedValue({ resolved: true });
     renderPage('/browser/live/TAB1?control=1');
@@ -516,23 +518,61 @@ describe('controlling', () => {
     viewId = sent('open')[0].viewId;
     expect(sent('take-control')).toEqual([{ viewId, takeover: false }]);
 
-    // Done completes before the auto-control grant arrives.
     await userEvent.click(await screen.findByRole('button', { name: 'Done' }));
-    await waitFor(() => expect(screen.queryByText('Sign in')).not.toBeInTheDocument());
+    expect(resolveReviewQueueItem).not.toHaveBeenCalled();
 
-    // Late auto-control grant arrives: immediately released without entering controlling mode.
+    // Non-forcing auto-control is denied because another viewer holds control.
+    lose('other', null);
+    await waitFor(() => expect(resolveReviewQueueItem).toHaveBeenCalledExactlyOnceWith('browser-tab:TAB1', { operation: 'complete' }));
+    await waitFor(() => expect(screen.queryByText('Sign in')).not.toBeInTheDocument());
+    expect(sent('release-control')).toEqual([]);
+  });
+
+  it('consumes pre-live auto-control intent synchronously at Done click even while HTTP completion is deferred', async () => {
+    getBrowserHelpRequests.mockResolvedValue([{ targetId: 'TAB1', reason: 'Sign in', status: 'waiting' }]);
+    let resolveDone;
+    resolveReviewQueueItem.mockImplementation(() => new Promise((resolve) => { resolveDone = resolve; }));
+    renderPage('/browser/live/TAB1?control=1');
+
+    // Click Done before the first frame arrives; HTTP completion stays in flight.
+    await userEvent.click(await screen.findByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(resolveReviewQueueItem).toHaveBeenCalledExactlyOnceWith('browser-tab:TAB1', { operation: 'complete' }));
+
+    // First frame arrives while Done HTTP is still pending: auto-control must NOT fire.
+    goLive();
+    expect(sent('take-control')).toEqual([]);
+
+    await act(async () => { resolveDone({ resolved: true }); });
+    await waitFor(() => expect(screen.queryByText('Sign in')).not.toBeInTheDocument());
+  });
+
+  it('settles a pending manual Control this tab request and awaits release ack before calling complete', async () => {
+    getBrowserHelpRequests.mockResolvedValue([{ targetId: 'TAB1', reason: 'Sign in', status: 'waiting' }]);
+    let resolveDone;
+    resolveReviewQueueItem.mockImplementation(() => new Promise((resolve) => { resolveDone = resolve; }));
+    renderPage();
+    goLive();
+    viewId = sent('open')[0].viewId;
+
+    // User manually requests control in watch-only mode, then clicks Done before the server grants.
+    await userEvent.click(screen.getByRole('button', { name: 'Control this tab' }));
+    expect(sent('take-control')).toEqual([{ viewId, takeover: false }]);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Done' }));
+    expect(resolveReviewQueueItem).not.toHaveBeenCalled();
+
+    // Manual grant arrives: immediately released without leaving user controlling, still waiting for ack.
     grant();
     expect(sent('release-control')).toEqual([{ viewId, controlId: CONTROL_ID }]);
     expect(screen.queryByLabelText('Type into the tab')).not.toBeInTheDocument();
-    cleanup();
+    expect(resolveReviewQueueItem).not.toHaveBeenCalled();
 
-    // Done clicked before goLive suppresses auto-control when frames arrive later.
-    socket.emit.mockClear();
-    renderPage('/browser/live/TAB1?control=1');
-    await userEvent.click(await screen.findByRole('button', { name: 'Done' }));
+    // Release ack arrives: now complete is sent and finishes with user watch-only.
+    lose('none', 'released');
+    await waitFor(() => expect(resolveReviewQueueItem).toHaveBeenCalledExactlyOnceWith('browser-tab:TAB1', { operation: 'complete' }));
+    await act(async () => { resolveDone({ resolved: true }); });
     await waitFor(() => expect(screen.queryByText('Sign in')).not.toBeInTheDocument());
-    goLive();
-    expect(sent('take-control')).toEqual([]);
+    expect(screen.queryByLabelText('Type into the tab')).not.toBeInTheDocument();
   });
 
   it('never releases a newer explicit grant acquired while Done is in flight', async () => {
@@ -562,7 +602,7 @@ describe('controlling', () => {
     expect(screen.getByLabelText('Type into the tab')).toBeInTheDocument();
   });
 
-  it('does not release a newer explicit grant when an earlier auto-control grant was manually stopped during Done wait', async () => {
+  it('preserves a newer explicit take requested while Done is settling an earlier pending take', async () => {
     const CONTROL_B = '00000000-0000-4000-8000-0000000000bb';
     getBrowserHelpRequests.mockResolvedValue([{ targetId: 'TAB1', reason: 'Sign in', status: 'waiting' }]);
     let resolveDone;
@@ -571,14 +611,15 @@ describe('controlling', () => {
     goLive();
     viewId = sent('open')[0].viewId;
 
-    // Click Done while control=1 grant is pending.
+    // Click Done while control=1 grant is still pending.
     await userEvent.click(await screen.findByRole('button', { name: 'Done' }));
-    // Grant A arrives, user explicitly stops it, then explicitly acquires grant B.
-    grant();
-    await userEvent.click(screen.getByRole('button', { name: 'Stop controlling' }));
-    lose('none', 'released');
+    expect(resolveReviewQueueItem).not.toHaveBeenCalled();
+
+    // User explicitly clicks Control this tab before the old pending take settles, reauthorizing control.
     await userEvent.click(screen.getByRole('button', { name: 'Control this tab' }));
+    await waitFor(() => expect(resolveReviewQueueItem).toHaveBeenCalledExactlyOnceWith('browser-tab:TAB1', { operation: 'complete' }));
     receive('control', { holder: 'you', controlId: CONTROL_B, ended: null });
+    expect(screen.getByLabelText('Type into the tab')).toBeInTheDocument();
 
     socket.emit.mockClear();
     await act(async () => { resolveDone({ resolved: true }); });
@@ -598,9 +639,11 @@ describe('controlling', () => {
 
     // Click Done while control=1 grant on view 1 is pending.
     await userEvent.click(await screen.findByRole('button', { name: 'Done' }));
+    expect(resolveReviewQueueItem).not.toHaveBeenCalled();
 
-    // Connection drops and reconnects into a new view, where user explicitly takes control.
+    // Connection drops (ending view 1) and reconnects into a new view, where user explicitly takes control.
     connection(false);
+    await waitFor(() => expect(resolveReviewQueueItem).toHaveBeenCalledExactlyOnceWith('browser-tab:TAB1', { operation: 'complete' }));
     connection(true);
     goLive();
     const viewId2 = sent('open').at(-1).viewId;
@@ -615,7 +658,7 @@ describe('controlling', () => {
     expect(screen.getByLabelText('Type into the tab')).toBeInTheDocument();
   });
 
-  it('does not mark done when release acknowledgement times out', async () => {
+  it('does not mark done when release acknowledgement or pending take settlement times out', async () => {
     vi.useFakeTimers();
     try {
       getBrowserHelpRequests.mockResolvedValue([{ targetId: 'TAB1', reason: 'Sign in', status: 'waiting' }]);
@@ -626,11 +669,45 @@ describe('controlling', () => {
       grant();
 
       await act(async () => {});
-      const doneButton = screen.getByRole('button', { name: 'Done' });
-      fireEvent.click(doneButton);
+      fireEvent.click(screen.getByRole('button', { name: 'Done' }));
       expect(sent('release-control')).toEqual([{ viewId, controlId: CONTROL_ID }]);
       expect(resolveReviewQueueItem).not.toHaveBeenCalled();
 
+      await act(async () => { vi.advanceTimersByTime(3100); });
+      expect(resolveReviewQueueItem).not.toHaveBeenCalled();
+      expect(screen.getByText('Sign in')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Done' })).toBeEnabled();
+      cleanup();
+
+      // Pending auto-control grant arrives during Done, then release ack times out: never calls complete and restores Stop controlling.
+      socket.emit.mockClear();
+      resolveReviewQueueItem.mockClear();
+      renderPage('/browser/live/TAB1?control=1');
+      goLive();
+      viewId = sent('open')[0].viewId;
+
+      await act(async () => {});
+      fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+      expect(resolveReviewQueueItem).not.toHaveBeenCalled();
+      grant();
+      expect(sent('release-control')).toEqual([{ viewId, controlId: CONTROL_ID }]);
+
+      await act(async () => { vi.advanceTimersByTime(3100); });
+      expect(resolveReviewQueueItem).not.toHaveBeenCalled();
+      expect(screen.getByText('Sign in')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Done' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Stop controlling' })).toBeInTheDocument();
+      cleanup();
+
+      // Pending auto-control never receives any server response: times out without calling complete.
+      socket.emit.mockClear();
+      resolveReviewQueueItem.mockClear();
+      renderPage('/browser/live/TAB1?control=1');
+      goLive();
+      viewId = sent('open')[0].viewId;
+
+      await act(async () => {});
+      fireEvent.click(screen.getByRole('button', { name: 'Done' }));
       await act(async () => { vi.advanceTimersByTime(3100); });
       expect(resolveReviewQueueItem).not.toHaveBeenCalled();
       expect(screen.getByText('Sign in')).toBeInTheDocument();

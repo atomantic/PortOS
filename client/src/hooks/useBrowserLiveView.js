@@ -32,12 +32,12 @@ export default function useBrowserLiveView(targetId, { autoControl = false } = {
   const [view, setView] = useState(CONNECTING);
   const [control, setControl] = useState(NO_CONTROL);
   const [attempt, setAttempt] = useState(0);
-  // The current view, the current grant of control with its queue, and any in-flight auto-control attempt.
+  // The current view, the current grant of control with its queue, and any in-flight take-control request.
   const viewIdRef = useRef(null);
   const grantRef = useRef(null);
   const autoControlConsumedRef = useRef(false);
-  const autoGenRef = useRef(0);
-  const pendingAutoControlRef = useRef(null);
+  const takeGenRef = useRef(0);
+  const pendingTakeRef = useRef(null);
   const releaseWaitersRef = useRef(new Set());
 
   const settleReleaseWaiters = useCallback((predicate, result) => {
@@ -58,7 +58,7 @@ export default function useBrowserLiveView(targetId, { autoControl = false } = {
       viewId = id;
       viewIdRef.current = id;
       grantRef.current = null;
-      pendingAutoControlRef.current = null;
+      pendingTakeRef.current = null;
       if (previous && previous !== id) settleReleaseWaiters((waiter) => waiter.viewId === previous, true);
     };
     const update = (changes) => setView((current) => ({ ...current, ...changes }));
@@ -83,27 +83,45 @@ export default function useBrowserLiveView(targetId, { autoControl = false } = {
         socket.emit('browser-live:ack', { viewId, seq });
       })),
       subscribeSocketEvent('browser-live:control', own(({ holder, controlId, ended: reason }) => {
-        const pendingAuto = pendingAutoControlRef.current;
-        if (controlId && pendingAuto?.viewId === viewId && pendingAuto.releaseOnArrival) {
-          pendingAutoControlRef.current = null;
+        const pending = pendingTakeRef.current?.viewId === viewId ? pendingTakeRef.current : null;
+        if (controlId && pending?.settleOnArrival) {
+          pendingTakeRef.current = null;
           grantRef.current = null;
+          const settledWaiters = [...releaseWaitersRef.current].filter(
+            (waiter) => waiter.viewId === viewId && waiter.pendingGeneration === pending.generation,
+          );
+          if (settledWaiters.length > 0 && !socket.connected) {
+            for (const waiter of settledWaiters) waiter.resolve(false);
+            return;
+          }
+          for (const waiter of settledWaiters) waiter.awaitRelease(controlId);
           socket.emit('browser-live:release-control', { viewId, controlId });
           return;
         }
         if (!controlId) {
           grantRef.current = null;
-          if (holder === 'other' && pendingAuto?.viewId === viewId) pendingAutoControlRef.current = null;
-        } else if (grantRef.current?.controlId !== controlId) {
-          const autoGeneration = pendingAuto?.viewId === viewId ? pendingAuto.generation : null;
-          if (autoGeneration != null) pendingAutoControlRef.current = null;
-          grantRef.current = {
-            viewId,
-            controlId,
-            autoGeneration,
-            queue: createInputQueue((batch) => socket.emit('browser-live:input', { viewId, controlId, ...batch })),
-          };
+          if (holder === 'other' && pending && !pending.takeover) {
+            pendingTakeRef.current = null;
+            settleReleaseWaiters(
+              (waiter) => waiter.viewId === viewId && waiter.pendingGeneration === pending.generation,
+              true,
+            );
+          }
+        } else {
+          if (pending) pendingTakeRef.current = null;
+          if (grantRef.current?.controlId !== controlId) {
+            grantRef.current = {
+              viewId,
+              controlId,
+              takeGeneration: pending ? pending.generation : null,
+              queue: createInputQueue((batch) => socket.emit('browser-live:input', { viewId, controlId, ...batch })),
+            };
+          }
         }
-        settleReleaseWaiters((waiter) => waiter.viewId === viewId && (!controlId || controlId !== waiter.controlId), true);
+        settleReleaseWaiters(
+          (waiter) => waiter.viewId === viewId && waiter.controlId != null && (!controlId || controlId !== waiter.controlId),
+          true,
+        );
         setControl((current) => (controlId
           ? { ...current, holder, ended: null }
           : { ...NO_CONTROL, holder, ended: reason ?? current.ended }));
@@ -147,9 +165,17 @@ export default function useBrowserLiveView(targetId, { autoControl = false } = {
   const retry = useCallback(() => setAttempt((count) => count + 1), []);
   const take = useCallback((takeover) => {
     autoControlConsumedRef.current = true;
-    pendingAutoControlRef.current = null;
-    if (viewIdRef.current) socket.emit('browser-live:take-control', { viewId: viewIdRef.current, takeover });
-  }, []);
+    const currentViewId = viewIdRef.current;
+    if (!currentViewId) return;
+    const generation = takeGenRef.current + 1;
+    takeGenRef.current = generation;
+    pendingTakeRef.current = { viewId: currentViewId, generation, takeover: Boolean(takeover), settleOnArrival: false };
+    settleReleaseWaiters(
+      (waiter) => waiter.viewId === currentViewId && waiter.pendingGeneration != null && waiter.pendingGeneration < generation,
+      true,
+    );
+    socket.emit('browser-live:take-control', { viewId: currentViewId, takeover });
+  }, [settleReleaseWaiters]);
   const release = useCallback(() => {
     if (grantRef.current) socket.emit('browser-live:release-control', { viewId: viewIdRef.current, controlId: grantRef.current.controlId });
   }, []);
@@ -165,6 +191,7 @@ export default function useBrowserLiveView(targetId, { autoControl = false } = {
     const waiter = {
       viewId: targetViewId,
       controlId: targetControlId,
+      pendingGeneration: null,
       timer: null,
       resolve: (ok) => {
         clearTimeout(waiter.timer);
@@ -176,11 +203,61 @@ export default function useBrowserLiveView(targetId, { autoControl = false } = {
     releaseWaitersRef.current.add(waiter);
     socket.emit('browser-live:release-control', { viewId: targetViewId, controlId: targetControlId });
   }), []);
-  const captureHandoff = useCallback(() => ({
-    viewId: viewIdRef.current,
-    controlId: grantRef.current?.viewId === viewIdRef.current ? grantRef.current.controlId : null,
-    pendingAutoGeneration: pendingAutoControlRef.current?.viewId === viewIdRef.current ? pendingAutoControlRef.current.generation : null,
+  const waitForPendingTake = useCallback((targetViewId, targetGeneration) => new Promise((resolve) => {
+    const pending = pendingTakeRef.current;
+    if (viewIdRef.current !== targetViewId || pending?.viewId !== targetViewId || pending.generation !== targetGeneration) {
+      resolve(true);
+      return;
+    }
+    if (!socket.connected) {
+      resolve(false);
+      return;
+    }
+    pending.settleOnArrival = true;
+    const waiter = {
+      viewId: targetViewId,
+      controlId: null,
+      pendingGeneration: targetGeneration,
+      timer: null,
+      resolve: (ok) => {
+        clearTimeout(waiter.timer);
+        releaseWaitersRef.current.delete(waiter);
+        resolve(ok);
+      },
+      awaitRelease: (controlId) => {
+        clearTimeout(waiter.timer);
+        waiter.pendingGeneration = null;
+        waiter.controlId = controlId;
+        waiter.timer = setTimeout(() => {
+          if (viewIdRef.current === targetViewId && !grantRef.current) {
+            grantRef.current = {
+              viewId: targetViewId,
+              controlId,
+              takeGeneration: targetGeneration,
+              queue: createInputQueue((batch) => socket.emit('browser-live:input', { viewId: targetViewId, controlId, ...batch })),
+            };
+            setControl((current) => ({ ...current, holder: 'you', ended: null }));
+          }
+          waiter.resolve(false);
+        }, RELEASE_ACK_TIMEOUT_MS);
+      },
+    };
+    waiter.timer = setTimeout(() => {
+      if (pendingTakeRef.current?.viewId === targetViewId && pendingTakeRef.current.generation === targetGeneration) {
+        pendingTakeRef.current.settleOnArrival = false;
+      }
+      waiter.resolve(false);
+    }, RELEASE_ACK_TIMEOUT_MS);
+    releaseWaitersRef.current.add(waiter);
   }), []);
+  const captureHandoff = useCallback(() => {
+    autoControlConsumedRef.current = true;
+    return {
+      viewId: viewIdRef.current,
+      controlId: grantRef.current?.viewId === viewIdRef.current ? grantRef.current.controlId : null,
+      pendingGeneration: pendingTakeRef.current?.viewId === viewIdRef.current ? pendingTakeRef.current.generation : null,
+    };
+  }, []);
   const releaseHandoff = useCallback(async (snapshot) => {
     if (!snapshot?.viewId || viewIdRef.current !== snapshot.viewId) return true;
     autoControlConsumedRef.current = true;
@@ -190,16 +267,16 @@ export default function useBrowserLiveView(targetId, { autoControl = false } = {
       }
       return true;
     }
-    if (snapshot.pendingAutoGeneration != null) {
-      if (grantRef.current?.viewId === snapshot.viewId && grantRef.current.autoGeneration === snapshot.pendingAutoGeneration) {
+    if (snapshot.pendingGeneration != null) {
+      if (grantRef.current?.viewId === snapshot.viewId && grantRef.current.takeGeneration === snapshot.pendingGeneration) {
         return waitForRelease(snapshot.viewId, grantRef.current.controlId);
       }
-      if (pendingAutoControlRef.current?.viewId === snapshot.viewId && pendingAutoControlRef.current.generation === snapshot.pendingAutoGeneration) {
-        pendingAutoControlRef.current.releaseOnArrival = true;
+      if (pendingTakeRef.current?.viewId === snapshot.viewId && pendingTakeRef.current.generation === snapshot.pendingGeneration) {
+        return waitForPendingTake(snapshot.viewId, snapshot.pendingGeneration);
       }
     }
     return true;
-  }, [waitForRelease]);
+  }, [waitForPendingTake, waitForRelease]);
   const send = useCallback((events) => grantRef.current?.queue.push(events), []);
   const navigate = useCallback((action, url) => {
     if (!grantRef.current) return;
@@ -212,9 +289,9 @@ export default function useBrowserLiveView(targetId, { autoControl = false } = {
     if (status !== 'live' || frameViewId !== viewIdRef.current || autoControlConsumedRef.current) return;
     autoControlConsumedRef.current = true;
     if (autoControl && control.holder === 'none' && viewIdRef.current) {
-      const generation = autoGenRef.current + 1;
-      autoGenRef.current = generation;
-      pendingAutoControlRef.current = { viewId: viewIdRef.current, generation, releaseOnArrival: false };
+      const generation = takeGenRef.current + 1;
+      takeGenRef.current = generation;
+      pendingTakeRef.current = { viewId: viewIdRef.current, generation, takeover: false, settleOnArrival: false };
       socket.emit('browser-live:take-control', { viewId: viewIdRef.current, takeover: false });
     }
   }, [status, frameViewId, autoControl, control.holder]);
