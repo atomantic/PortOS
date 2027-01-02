@@ -14,7 +14,9 @@ import {
   MAX_AUDIO_TRACK_SEC,
   MAX_VOLUME,
   MAX_HOLD_SEC,
+  MAX_TIMELINE_FPS,
   OVERLAY_PLACE,
+  validTimelineCanvas,
 } from './videoTimelineConstraints.js';
 import { PLACEMENT_ID_PATTERN } from './videoTimelineAttachments.js';
 import { historyRecordIdSchema } from './videoHistoryReadValidation.js';
@@ -222,7 +224,7 @@ export const createBodySchema = z.object({
   name: z.string().min(1).max(TIMELINE_NAME_MAX),
 });
 
-const PATCHABLE_KEYS = ['name', 'clips', 'segments', 'overlays', 'audio', 'finishing'];
+const PATCHABLE_KEYS = ['name', 'clips', 'segments', 'overlays', 'audio', 'finishing', 'canvas', 'fps'];
 
 // `again` renders a cut that has not changed since its last render.
 export const timelineDeleteQuerySchema = z.object({ preview: z.string().regex(/^[0-9a-f]{64}$/).optional() }).strict();
@@ -241,6 +243,12 @@ export const updateBodySchema = z.object({
   audio: audioSchema.optional(),
   // null removes the Film finishing from this timeline; an object restores it (undo).
   finishing: timelineFinishingSchema.nullable().optional(),
+  // The size and rate of the export. null lets the cut take them from its first clip once more.
+  canvas: z.object({ width: z.number(), height: z.number() }).strict()
+    .refine(({ width, height }) => validTimelineCanvas({ width, height }) && width % 2 === 0 && height % 2 === 0, {
+      message: 'width and height must be even whole numbers from 2 to 8192',
+    }).nullable().optional(),
+  fps: z.number().gt(0).max(MAX_TIMELINE_FPS).nullable().optional(),
   // Says that the caller keeps `attachment` and `placementId` when it writes a lane back. Without it, a write that would
   // erase saved attachments is refused.
   supportsAttachments: z.literal(true).optional(),

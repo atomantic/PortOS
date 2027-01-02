@@ -26,6 +26,7 @@ import {
   retireFilmReleaseRenderStorage,
   deleteProject,
   projectRenderState,
+  withTimelineFrame,
   renderProject,
   cancelRender,
   attachSseClient,
@@ -180,7 +181,9 @@ router.post('/projects', asyncHandler(async (req, res) => {
 router.get('/projects/:id', asyncHandler(async (req, res) => {
   const project = await getProject(req.params.id);
   if (!project) throw new ServerError('Project not found', { status: 404, code: 'NOT_FOUND' });
-  res.json({ ...project, ...await projectRenderState(project.id, project) });
+  // With the size and rate its next save stores, so the editor keeps to them from the first edit. Reading writes nothing.
+  const [shown, renders] = await Promise.all([withTimelineFrame(project), projectRenderState(project.id, project)]);
+  res.json({ ...shown, ...renders });
 }));
 
 router.post('/projects/:id/duplicate', asyncHandler(async (req, res) => {

@@ -78,7 +78,7 @@ const OverlayPicture = memo(function OverlayPicture({ overlay, src, opacity, sel
 });
 
 export default function VideoTimelineWorkspace({
-  visible, lanes, playSegments, playTracks, total, canvasAspect, playheadRef, playersRef, reportBedDuration,
+  visible, lanes, playSegments, playTracks, total, canvasAspect, storedFps, playheadRef, playersRef, reportBedDuration,
   metaFor, imageFor, selection, setSelection, patchLane, removeFromLane, moveSegment, cutSegment,
   isSegmentMissing, isOverlayMissing, isBedMissing, bedName, bedDurationFor, finishing, onMatchFrame,
 }) {
@@ -100,7 +100,7 @@ export default function VideoTimelineWorkspace({
   const cutButtonRefs = useRef(new Map());
   const onFrameRef = useRef(null);
 
-  const fps = useMemo(() => timelineFps(playSegments, metaFor), [playSegments, metaFor]);
+  const fps = useMemo(() => timelineFps(playSegments, metaFor, storedFps), [playSegments, metaFor, storedFps]);
   const [effectsOn, setEffectsOn] = useLocalStorageBool('portos-timeline-effects', true);
   const effects = useMemo(
     () => (effectsOn ? timelineEffectsPlan(playSegments, { finishing, metaFor, fps }) : null),

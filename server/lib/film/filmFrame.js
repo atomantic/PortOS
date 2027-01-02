@@ -5,6 +5,8 @@ export const FRAME_HEIGHTS = Object.freeze([720, 1080, 2160]);
 // Earlier 9:16 drafts measured the long side in 720/1080/2160. Keep those sizes readable.
 export const PORTRAIT_HEIGHTS = Object.freeze([1280, 1920, 3840]);
 export const DEFAULT_FRAME = Object.freeze({ aspect: '16:9', height: 1080 });
+/** The frame rate of a film, whatever rate its takes have. */
+export const FILM_FPS = 24;
 
 const RATIOS = { '16:9': 16 / 9, '2.39:1': 2.39, '1.85:1': 1.85, '4:3': 4 / 3, '1:1': 1, '9:16': 9 / 16 };
 

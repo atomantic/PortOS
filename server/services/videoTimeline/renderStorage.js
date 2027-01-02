@@ -12,7 +12,7 @@ import { listExportReviews } from '../exportReview/exportReviewStore.js';
 import { isFileBackend } from '../../lib/pgFileFacade.js';
 import { assertMediaKeysDeletable, readUsage } from '../mediaUsage.js';
 import { listCollections, bulkUpdateCollectionItems } from '../mediaCollections.js';
-import { latestTimelineRenders, timelineCutHash } from '../../lib/video/timelineRenders.js';
+import { latestTimelineRenders, rendersTimelineCut } from '../../lib/video/timelineRenders.js';
 import { summarizeReview } from '../../lib/video/exportReviewItems.js';
 import { filmFileIdentity, sameFilmFile, verifiedFilmExport } from './filmRenderVerification.js';
 
@@ -189,7 +189,7 @@ export async function renderInventory(project, replacementId = null, { earlierOn
       const info = path && await lstat(path).catch(error => { if (error.code !== 'ENOENT') throw error; });
       const replacementOwner = proof?.entry.id === candidate.id ? proof.project : project;
       const verified = proof?.entry.id === candidate.id ? sha256Text(JSON.stringify(proof.entry)) === sha256Text(JSON.stringify(candidate)) : !!candidate.inputStamp;
-      if (info?.isFile() && info.size > 0 && verified && candidate.timelineCutHash === timelineCutHash(replacementOwner)
+      if (info?.isFile() && info.size > 0 && verified && rendersTimelineCut(candidate, replacementOwner)
         && candidate.originInstanceId === localId && localId && localId !== UNKNOWN_INSTANCE_ID && !candidate.suppliedByInstanceId
         && candidate.modelId === 'timeline' && !candidate.pendingDelete && !candidate.upscaledFrom
         && candidate.filename.startsWith(`timeline-${replacementOwner.id.slice(0, 8)}-`) && candidate.filename.endsWith('.mp4')) {

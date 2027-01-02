@@ -215,7 +215,7 @@ function StartField({ id, value, playheadRef, onCommit }) {
   );
 }
 
-export function VideoTimelineInspector({ ref, selected, lane, position, onStep, onMove, clipVolume, metaFor, imageFor, bedName, isSegmentMissing, playheadRef, linkPanel, timingPanel, effectsPanel, patchLane, removeFromLane, updateLanes, segments, bedTools }) {
+export function VideoTimelineInspector({ ref, selected, lane, position, onStep, onMove, clipVolume, metaFor, imageFor, bedName, isSegmentMissing, playheadRef, linkPanel, timingPanel, effectsPanel, patchLane, removeFromLane, updateLanes, segments, storedFps, bedTools }) {
   const selectedSegment = lane === 'segment' ? selected : null;
   const selectedOverlay = lane === 'overlay' ? selected : null;
   const selectedBed = lane === 'audio' ? selected : null;
@@ -316,6 +316,7 @@ export function VideoTimelineInspector({ ref, selected, lane, position, onStep, 
         <VideoTimelineCutTools
           key={selectedSegment._key}
           segments={segments}
+          storedFps={storedFps}
           segmentKey={selectedSegment._key}
           metaFor={metaFor}
           imageFor={imageFor}

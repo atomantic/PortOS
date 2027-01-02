@@ -4,6 +4,7 @@ import { BackLink, Link, Navigate, useNavigate, useParams, useSearchParams } fro
 import { ArrowLeft, Clapperboard, Loader2, Save, Settings as SettingsIcon, Sparkles, Undo2 } from '../components/icons';
 import TimelineFilmAdoption from '../components/media/TimelineFilmAdoption.jsx';
 import TimelineDuplicate from '../components/media/TimelineDuplicate.jsx';
+import TimelineFrameControl from '../components/media/TimelineFrameControl.jsx';
 import RenderDownloads from '../components/media/RenderDownloads.jsx';
 import VideoTimelineRedoButton from '../components/media/VideoTimelineRedoButton.jsx';
 import MediaSettingsDrawer from '../components/settings/MediaSettingsDrawer';
@@ -24,7 +25,7 @@ import useSourceMonitor from '../components/media/useSourceMonitor.js';
 import { formatPercent, formatTimecode, plural, timeAgo } from '../lib/formatters';
 import { modKey } from '../lib/platform';
 import { commitOnEnterToGroup, focusGroup, passPointerFocusProps } from '../lib/a11yKeyboard';
-import { canvasAspectRatio, bedAssetId, historySourceDuration, resolvePlaybackLanes, timelineDuration } from '../lib/videoTimelineModel';
+import { bedAssetId, historySourceDuration, resolvePlaybackLanes, timelineCanvas, timelineDuration, timelineFps } from '../lib/videoTimelineModel';
 import { getWritersRoomWork } from '../services/apiWritersRoom.js';
 import TimelineProposalDrawer from './TimelineProposalDrawer';
 import VideoTimelineWorkspace from './VideoTimelineWorkspace';
@@ -57,7 +58,7 @@ function TimelineProjectEditor({ projectId, workId }) {
   const closeSettings = () => setSearchParams(prev => { const next = new URLSearchParams(prev); next.delete('settings'); return next; }, { replace: true, stepBack: true });
   const {
     project, loading, error, refresh, lanes, selection, selected, metaFor, imageFor, library,
-    setSelection, updateLanes, patchLane, moveSegment, cutSegment, removeFromLane: removeEntry, undoList, nameDraft, setNameDraft, renameProject, removeFinishing,
+    setSelection, updateLanes, patchLane, moveSegment, cutSegment, removeFromLane: removeEntry, undoList, nameDraft, setNameDraft, renameProject, removeFinishing, storedCanvas, storedFps, changeFrame,
     clipsStatus, retryClips, isSegmentMissing, isOverlayMissing, isBedMissing, bedName, entryName, attachmentEdit, save, sourceEdit,
   } = useTimelineProjectData(projectId);
   useRecordTitle(project && project.id === projectId ? project.name : undefined);
@@ -130,10 +131,7 @@ function TimelineProjectEditor({ projectId, workId }) {
   const playTracks = playback.audio.tracks;
 
   const total = useMemo(() => timelineDuration(playSegments), [playSegments]);
-  const canvasAspect = useMemo(
-    () => canvasAspectRatio(segments, metaFor, project?.canvas),
-    [segments, metaFor, project?.canvas],
-  );
+  const canvas = useMemo(() => timelineCanvas(segments, metaFor, storedCanvas), [segments, metaFor, storedCanvas]);
 
   // BedAudio reports a file's measured length here. Identical reports bail out
   // so a re-fired `loadedmetadata` doesn't re-derive the playback lanes.
@@ -309,6 +307,12 @@ function TimelineProjectEditor({ projectId, workId }) {
                     )}
                   </div>
                 )}
+                <TimelineFrameControl
+                  canvas={canvas}
+                  fps={timelineFps(segments, metaFor, storedFps)}
+                  source={project.source}
+                  onChange={changeFrame}
+                />
               </div>
               {!project.source && <TimelineFilmAdoption projectId={projectId}
                 disabled={!!(unsaved || savePending || nameChanged || renderJobId || starting)}
@@ -428,7 +432,8 @@ function TimelineProjectEditor({ projectId, workId }) {
             playSegments={playSegments}
             playTracks={playTracks}
             total={total}
-            canvasAspect={canvasAspect}
+            canvasAspect={canvas.width / canvas.height}
+            storedFps={storedFps}
             playheadRef={playheadRef}
             playersRef={playersRef}
             reportBedDuration={reportBedDuration}
@@ -483,6 +488,7 @@ function TimelineProjectEditor({ projectId, workId }) {
                 />
               ) : null}
               segments={segments}
+              storedFps={storedFps}
             />
           )}
           {/* The library follows the settings when stacked and moves into
@@ -506,7 +512,7 @@ function TimelineProjectEditor({ projectId, workId }) {
           project={project}
           save={save}
           selectedIndex={clipIndex}
-          preview={{ lanes, resolveLanes, canvas: project.canvas, finishing: lanes.finishing, metaFor, imageFor, isSegmentMissing, reportBedDuration }}
+          preview={{ lanes, resolveLanes, canvas: storedCanvas, finishing: lanes.finishing, metaFor, imageFor, isSegmentMissing, reportBedDuration }}
         />
       )}
     </>

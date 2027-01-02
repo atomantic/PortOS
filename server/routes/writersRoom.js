@@ -3,7 +3,8 @@
  * exercise sessions. AI analysis + Creative Director handoff land in Phase 2/3.
  */
 
-import { promoteSchema } from '../lib/writersRoomValidation.js';
+import { promoteSchema, writersRoomWorkQuerySchema } from '../lib/writersRoomValidation.js';
+import { currentWriteOrigin, writeOriginScope } from '../lib/writeOrigin.js';
 import { Router } from '../lib/http/index.js';
 import { writersRoomExercisesQuerySchema } from '../lib/queryValidation.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
@@ -106,7 +107,7 @@ router.post('/works', asyncHandler(async (req, res) => {
 }));
 
 router.get('/works/:id', asyncHandler(async (req, res) => {
-  res.json(await getWorkForEditor(req.params.id));
+  res.json(await getWorkForEditor(req.params.id, validateRequest(writersRoomWorkQuerySchema, req.query)));
 }));
 
 router.patch('/works/:id', asyncHandler(async (req, res) => {
@@ -139,7 +140,7 @@ router.post('/works/:id/promote-to-pipeline', asyncHandler(async (req, res) => {
 
 // ---------- draft body / versions ----------
 
-router.put('/works/:id/draft', asyncHandler(async (req, res) => {
+router.put('/works/:id/draft', writeOriginScope, asyncHandler(async (req, res) => {
   const { body, referencedIngredientIds, baseDraft, replacePendingText } = validateRequest(writersRoomDraftSaveSchema, req.body);
   // Capture which catalog ingredients this version references. The client may
   // pass the set explicitly; otherwise derive it by scanning the prose against
@@ -153,7 +154,7 @@ router.put('/works/:id/draft', asyncHandler(async (req, res) => {
         return undefined;
       });
   const { manifest, body: persisted } = await saveDraftBody(
-    req.params.id, body, { referencedIngredientIds: refs, baseDraft, replacePendingText },
+    req.params.id, body, { referencedIngredientIds: refs, baseDraft, replacePendingText, origin: currentWriteOrigin() ?? undefined },
   );
   res.json({ ...manifest, activeDraftBody: persisted });
 }));
@@ -168,8 +169,9 @@ router.patch('/works/:id/versions/:draftId', asyncHandler(async (req, res) => {
   // response. This collapses what used to be a PATCH-then-GET round-trip on
   // the client and eliminates the inconsistency window where the server's
   // active pointer had advanced but the client still showed the old body.
+  const query = validateRequest(writersRoomWorkQuerySchema, req.query);
   await setActiveDraft(req.params.id, req.params.draftId);
-  res.json(await getWorkForEditor(req.params.id));
+  res.json(await getWorkForEditor(req.params.id, query));
 }));
 
 // ---------- exercises ----------

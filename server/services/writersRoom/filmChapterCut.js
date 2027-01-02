@@ -10,7 +10,7 @@ import { cleanShotFinishing } from '../../lib/film/shotFinishing.js';
 import { shotTextForCut } from '../../lib/film/shotText.js';
 import { clipSpeedRate } from '../../lib/musicVideo/musicVideoLayers.js';
 import { FILM_DIALOGUE_FILE_PREFIX, isFollowShotsFile } from '../../lib/musicFilename.js';
-import { frameSize, hasFilmCrop, shotCrop } from '../../lib/film/filmFrame.js';
+import { FILM_FPS, frameSize, hasFilmCrop, shotCrop } from '../../lib/film/filmFrame.js';
 import { timelinePictureFields, validTimelineCanvas } from '../../lib/video/videoTimelineConstraints.js';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { probeVideoDuration } from '../../lib/ffmpeg.js';
@@ -201,8 +201,8 @@ export function filmChapterCutPlan(work, body, input, history, soundtrack = null
     unversionedName: filmCutName(work.title, chapter ? chapter.title : 'Full film'),
     segments: validateSegments(segments), audio: validateAudio({ tracks }),
     ...(finishing ? { finishing } : {}),
-    // The film's frame is the cut's canvas, so it never depends on which clip comes first.
-    canvas: frameSize(active.finishing?.frame),
+    // The film's frame is the cut's canvas, so neither the size nor the rate depends on which clip comes first.
+    canvas: frameSize(active.finishing?.frame), fps: FILM_FPS,
   };
 }
 
@@ -300,7 +300,7 @@ async function unrecordedFilmAudio(workId, source, tracks) {
 }
 
 /**
- * Re-prepare a stale cut in its own timeline. Film replaces what it owns (shots, finishing, canvas and its
+ * Re-prepare a stale cut in its own timeline. Film replaces what it owns (shots, finishing, canvas, rate and its
  * soundtrack tracks); overlays and other audio tracks stay. A Film track is a music track whose file Film placed in
  * this cut before or places in it now; a second placement of that file, made in the timeline, stays. Overlays and audio
  * attached to a shot stay with it, and `detached` lists those whose shot is gone. The other overlays keep their absolute
@@ -330,7 +330,7 @@ export async function updateFilmChapterCut(workId, projectId, { expectedUpdatedA
   const patch = {
     segments: kept.segments, audio: kept.audio, supportsAttachments: true,
     ...(existing.overlays.some(overlay => overlay.attachment) ? { overlays: kept.overlays } : {}),
-    finishing: lanes.finishing ?? null, canvas: lanes.canvas,
+    finishing: lanes.finishing ?? null, canvas: lanes.canvas, fps: lanes.fps,
     source: { ...filmCutSource(workId, input, kept.audio.tracks.slice(0, lanes.audio.tracks.length), finishingRevision), namedByFilm, ...((source.managed || manage) && { managed: true }), ...(source.independent && { independent: true }) },
     ...(namedByFilm ? { name: (source.managed || manage) ? unversionedName : lanes.name } : {}),
   };

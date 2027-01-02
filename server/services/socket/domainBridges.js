@@ -145,6 +145,9 @@ function setupRecordBridge() {
     const channel = RECORD_KIND_CHANNELS[recordKind];
     if (!channel) return;
     if (recordKind === 'writersRoomWork') {
+      // The writer named the part it changed, and the tab whose save it was, in an event of its own (saveManifest).
+      // `all` names no tab: no page has applied everything such a change can hold.
+      if (meta?.ownEvent) return;
       emitToOperators(channel, { workId: recordId, draftId: null, part: deleted ? 'deleted' : 'all' });
       return;
     }

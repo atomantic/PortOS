@@ -110,12 +110,13 @@ it('draws the shot with the neighbours its cuts need, from before its cut, and a
   expect(notes).toEqual([]);
 });
 
-it('runs at the rate of the film\'s export, also when that comes from a shot it does not draw', async () => {
+it('runs at the rate of the film\'s export, whatever rate its first take has', async () => {
   const { base, version, preview } = await film({ body: script([['a', 6, 'phone'], ...five.slice(1)]) });
   const { resolved } = await resolveFilmCut(basename(base), { ...version, target: 'film', soundtrackRevision: null });
+  expect(resolved.fps).toBe(24);
   expect((await preview()).status).toBe(200);
-  expect(inputs(draws()[0])).not.toContain('phone');
-  expect(draws()[0].join(' ')).toMatch(new RegExp(`\\bfps=${resolved.fps}\\b`));
+  expect(draws()[0].join(' ')).toMatch(/\bfps=24\b/);
+  expect(draws()[0].join(' ')).not.toMatch(/\bfps=30\b/);
 });
 
 it('takes in the shot beyond a short neighbour, and stops at the ends of the film', async () => {

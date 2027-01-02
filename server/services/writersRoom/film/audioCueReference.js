@@ -4,7 +4,7 @@ import { extname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { findFfmpeg, probeVideoDuration, runFfmpegProcess } from '../../../lib/ffmpeg.js';
 import { timelineFrameBoundaries } from '../../../lib/video/videoTimelineSourceSpans.js';
-import { frameSize, PORTRAIT_HEIGHTS } from '../../../lib/film/filmFrame.js';
+import { FILM_FPS, frameSize, PORTRAIT_HEIGHTS } from '../../../lib/film/filmFrame.js';
 import { RUNWAY_VIDEO_REFERENCE_MAX_BYTES } from '../../../lib/runwayCreativeValidation.js';
 import { sha256File } from '../../../lib/fileUtils.js';
 import { ServerError } from '../../../lib/errorHandler.js';
@@ -31,7 +31,7 @@ export async function withFilmCueReference(workId, snapshot, range, frame, pictu
     const path = join(dir, 'reference.mp4');
     const { width, height } = filmPreviewFrameSize(frame);
     const { buildFfmpegArgs } = await import('../../videoTimeline/local.js');
-    const fps = 24;
+    const fps = FILM_FPS;
     const durations = picture.map(shot => shot.durationSec);
     const { args } = buildFfmpegArgs({ ...resolved, canonW: width, canonH: height, fps }, path, {
       pictureOnly: true, inputOptions: pictureInputOptions, frameBounds: timelineFrameBoundaries(durations, fps),

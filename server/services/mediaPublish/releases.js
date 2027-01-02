@@ -13,7 +13,7 @@ import { query, withTransaction } from '../../lib/db.js';
 import { toPgJson } from '../../lib/pgJson.js';
 import { isFileBackend } from '../../lib/pgFileFacade.js';
 import { ServerError } from '../../lib/errorHandler.js';
-import { latestTimelineRenders, lastRenderOf, timelineCutHash } from '../../lib/video/timelineRenders.js';
+import { latestTimelineRenders, lastRenderOf, rendersTimelineCut } from '../../lib/video/timelineRenders.js';
 import { coversWholeFilm, currentFilmCut, isWholeFilmSource } from '../../lib/film/filmCutStatus.js';
 import { filmSourceAspect } from '../../lib/film/filmFrame.js';
 import { getHistoryItem, readHistoryById, readHistorySnapshot } from '../videoGen/history.js';
@@ -43,7 +43,7 @@ const sourceOf = (timeline, item) => {
     ...(film?.workId ? { workId: film.workId } : {}),
     // Always present for a film (null = the whole work), so an older row without the key reads as unknown.
     ...(film ? { chapterId: film.chapterId ?? null,
-      ...(item.timelineCutHash && item.timelineCutHash === timelineCutHash(timeline) ? {
+      ...(rendersTimelineCut(item, timeline) ? {
         draftId: film.draftId, contentHash: film.contentHash,
         soundtrackRevision: film.soundtrackRevision, finishingRevision: film.finishingRevision,
         timelineCutHash: item.timelineCutHash,
@@ -72,7 +72,7 @@ function present(id, { timeline, entry }, saved, platforms) {
   // Old rows are immutable provenance. Backfill only when the saved entry is
   // demonstrably the cut that the current timeline describes.
   const source = timeline
-    ? saved?.source && (!entry.timelineCutHash || entry.timelineCutHash !== timelineCutHash(timeline))
+    ? saved?.source && !rendersTimelineCut(entry, timeline)
       ? saved.source
       : { ...sourceOf(timeline, entry), ...saved?.source }
     : orphanedSource(saved.source);

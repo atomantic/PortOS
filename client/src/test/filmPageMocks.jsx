@@ -207,6 +207,16 @@ export async function settleFilm() {
   await act(() => new Promise((resolve) => setTimeout(resolve)));
 }
 
+/** `work` as the server answers a read or switch with `slotsFor`: the other versions come without their settings. */
+export const answerSlotsFor = (work, slotsFor) => (!slotsFor ? work : {
+  ...work,
+  drafts: work.drafts.map((version) => {
+    if (version.id === slotsFor || version.id === work.activeDraftVersionId) return version;
+    const { finishing: _finishing, soundtrack: _soundtrack, previz: _previz, audioCue: _audioCue, ...row } = version;
+    return { ...row, slotsOmitted: true };
+  }),
+});
+
 /** A work with one saved version, the shape most tests load. */
 export const savedWork = (version, work) => {
   const saved = { id: 'one', ...version };

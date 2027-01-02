@@ -35,7 +35,9 @@ export const createWritersRoomWork = (data, options = {}) => request('/writers-r
   body: JSON.stringify(data),
   ...options,
 });
-export const getWritersRoomWork = (id, options = {}) => request(`/writers-room/works/${enc(id)}`, options);
+// `slotsFor` (a draft id, or `active`) leaves the Film settings of the other drafts out of the answer, each marked `slotsOmitted`.
+const slotsQuery = (slotsFor) => (slotsFor ? `?${new URLSearchParams({ slotsFor })}` : '');
+export const getWritersRoomWork = (id, { slotsFor, ...options } = {}) => request(`/writers-room/works/${enc(id)}${slotsQuery(slotsFor)}`, options);
 export const updateWritersRoomWork = (id, patch, options = {}) => request(`/writers-room/works/${enc(id)}`, {
   method: 'PATCH',
   body: JSON.stringify(patch),
@@ -69,7 +71,7 @@ export const snapshotWritersRoomDraft = (id, label, { baseDraft, ...options } = 
   body: JSON.stringify({ label: label || undefined, baseDraft }),
   ...options,
 });
-export const setWritersRoomActiveDraft = (id, draftId, options = {}) => request(`/writers-room/works/${enc(id)}/versions/${enc(draftId)}`, {
+export const setWritersRoomActiveDraft = (id, draftId, { slotsFor, ...options } = {}) => request(`/writers-room/works/${enc(id)}/versions/${enc(draftId)}${slotsQuery(slotsFor)}`, {
   method: 'PATCH',
   ...options,
 });

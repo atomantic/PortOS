@@ -37,6 +37,7 @@ vi.mock('../../lib/ffmpeg.js', async () => {
 });
 
 const { resolveTimeline } = await import('./local.js');
+const { normalizeProject } = await import('./segments.js');
 
 const VIDEOS = join(tempRoot, 'videos');
 const IMAGES = join(tempRoot, 'images');
@@ -184,6 +185,15 @@ describe('resolveTimeline — canonical canvas', () => {
       segments: [{ type: 'clip', clipId: CLIP_A, inSec: 0, outSec: 4 }],
     }));
     expect([clip.canonW, clip.canonH, clip.fps]).toEqual([1920, 1080, 30]);
+  });
+
+  it('runs at the stored rate, a film without one at 24, and a timeline that a film adopted at its own clips\' rate', async () => {
+    h.history = [historyEntry(CLIP_A, { fps: 60 })];
+    const segments = [{ type: 'clip', clipId: CLIP_A, inSec: 0, outSec: 1 }];
+    const rate = async (over) => (await resolveTimeline(normalizeProject(project({ segments, clips: undefined, ...over })))).fps;
+    expect(await rate({ fps: 25 })).toBe(25);
+    expect(await rate({ source: { kind: 'film' } })).toBe(24);
+    expect(await rate({ source: { kind: 'film', adoptedTimeline: true } })).toBe(60);
   });
 });
 
