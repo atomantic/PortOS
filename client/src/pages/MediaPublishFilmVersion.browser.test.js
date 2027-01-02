@@ -12,12 +12,12 @@ const executablePath = resolveTestChrome();
 describe.skipIf(!executablePath)('Film release version browser flow', () => {
   let fixture;
   const project = { id: 'mp-synthetic', name: 'Example Film', renderHistoryId: 'original',
-    source: { kind: 'film', workId: 'film', timelineId: 'wide', filename: 'old.mp4' },
+    source: { kind: 'film', workId: 'film', timelineId: 'wide', filename: 'old.mp4', renderedAt: '2026-07-01T06:30:00Z' },
     audioAnalysis: { durationSec: 100 }, renderMedia: { width: 1920, height: 1080, durationSec: 100 },
     publishKit: { skippedTargets: [], posts: { youtube: { url: 'https://example.org/old', postedAt: '2026-01-01' } }, copy: { x: { hook: 'Earlier draft' } }, coverArt: { filename: 'cover.png' } }, treatment: { brief: { aspectRatio: '16:9' } },
-    filmVersion: { state: 'earlier', canPublish: false, canonicalId: 'mp-synthetic', latestReleaseId: 'mp-current', latestFilename: 'new.mp4' },
+    filmVersion: { state: 'earlier', canPublish: false, canonicalId: 'mp-synthetic', latestReleaseId: 'mp-current', latestFilename: 'new.mp4', latestRenderedAt: '2026-01-01T07:30:00Z' },
   };
-  const updated = { ...project, publishKit: { skippedTargets: [] }, renderHistoryId: 'current', source: { ...project.source, filename: 'new.mp4' },
+  const updated = { ...project, publishKit: { skippedTargets: [] }, renderHistoryId: 'current', source: { ...project.source, filename: 'new.mp4', renderedAt: '2026-01-01T07:30:00Z' },
     filmVersion: { state: 'current', canPublish: true, canonicalId: project.id },
     versionHistory: [{ ...project, publishKit: { posts: { youtube: { url: 'https://example.org/earlier', postedAt: '2026-01-01T00:00:00Z' } } } }],
   };
@@ -50,6 +50,7 @@ describe.skipIf(!executablePath)('Film release version browser flow', () => {
               const path = req.url?.split('?')[0];
               if (path?.startsWith('/api/')) {
                 res.setHeader('Content-Type', 'application/json');
+                if (path === '/api/settings') return res.end(JSON.stringify({ timezone: 'America/Los_Angeles' }));
                 if (path.endsWith('/update-film-render')) { updates++; current = updated; return res.end(JSON.stringify({ id: current.id })); }
                 if (path.endsWith('/releases/mp-synthetic')) return res.end(JSON.stringify(current));
                 if (path.endsWith('/publish/platforms')) return res.end(JSON.stringify({ platforms: { youtube: { enabled: true } }, history: {} }));
@@ -72,10 +73,12 @@ describe.skipIf(!executablePath)('Film release version browser flow', () => {
   afterAll(() => fixture?.close());
 
   it('blocks stale publication, confirms exact replacement and keeps old posted receipt', async () => {
-    const page = await fixture.browser.newPage({ viewport: { width: 390, height: 844 } });
+    const page = await fixture.browser.newPage({ viewport: { width: 390, height: 844 }, locale: 'en-US', timezoneId: 'UTC' });
     try {
       await page.goto(fixture.origin);
       await page.getByText('Current Film render required').waitFor();
+      await page.getByText('Rendered Jun 30, 2026, 11:30 PM', { exact: false }).waitFor();
+      await page.getByText('Latest export: new.mp4 · Dec 31, 2025, 11:30 PM').waitFor();
       expect(await page.getByLabel('Release master').getAttribute('src')).toBe('/data/videos/old.mp4');
       expect(await page.getByLabel('Include YouTube').count()).toBe(0);
       await page.getByText('This render’s saved draft and receipts').click();
@@ -87,10 +90,12 @@ describe.skipIf(!executablePath)('Film release version browser flow', () => {
       expect(updates).toBe(0);
       await page.getByRole('button', { name: 'Confirm current render' }).click();
       await page.getByText('Current Film version').waitFor();
+      await page.getByText('Rendered Dec 31, 2025, 11:30 PM', { exact: false }).waitFor();
       expect(updates).toBe(1);
       expect(await page.getByLabel('Release master').getAttribute('src')).toBe('/data/videos/new.mp4');
       await page.getByText('Earlier releases and receipts').click();
       expect(await page.getByRole('link', { name: 'Posted link' }).getAttribute('href')).toBe('https://example.org/earlier');
+      expect(await page.getByText('Example Film · Jun 30, 2026, 11:30 PM').isVisible()).toBe(true);
     } finally { await page.close(); }
   });
 });

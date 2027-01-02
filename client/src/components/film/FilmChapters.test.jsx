@@ -5,6 +5,7 @@ import FilmChapters from './FilmChapters.jsx';
 import { filmScript } from '../../lib/filmScript.js';
 
 const copy = vi.hoisted(() => vi.fn());
+vi.mock('../../services/apiSystem.js', async original => ({ ...await original(), getSettings: vi.fn(async () => ({})) }));
 vi.mock('../../lib/clipboard.js', () => ({ copyToClipboard: copy }));
 
 const chapter = (id, seconds) => `[[CHAPTER ${id} | ${id[0].toUpperCase()}${id.slice(1)}]]\n[[SHOT ${id}1 ${seconds}s | wide]]\nAction.\n`;

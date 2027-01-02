@@ -2,6 +2,7 @@
 import { useEffect, useId, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import useMounted from '../../hooks/useMounted';
+import useUserTimezone from '../../hooks/useUserTimezone.js';
 import { createFilmChapterCut, renderFilm, exportFilmOtio, updateFilmCut } from '../../services/apiFilm.js';
 import { currentFilmCut } from '../../../../server/lib/film/filmCutStatus.js';
 import { useTimelineRenderJob } from '../../pages/useTimelineRenderJob.js';
@@ -44,6 +45,7 @@ function cutUpdateNotes(overlaysPastEnd, detached) {
 }
 
 export default function FilmChapters({ visible = true, workId, workTitle, body, plan, disabled, cutDisabled, auditioning, revision, frame = revision?.finishing?.frame, onEditFrame, cuts, updateCuts, cutsError, retryCuts, onChange, onJump, onHoldShots = null, summaryRef }) {
+  const timeZone = useUserTimezone();
   const formId = useId();
   const mounted = useMounted();
   const targetSize = formatFilmSize(frameSize(frame));
@@ -240,7 +242,7 @@ export default function FilmChapters({ visible = true, workId, workTitle, body, 
     return (
       <li key={item.projectId} className="min-w-0 space-y-1 text-xs">
         <span className="block min-w-0 break-words">
-          <strong>{item === current ? revision.label || item.name : item.name}</strong> <span className="block text-port-text-muted">{item === current && !previous && 'Current cut · '}{formatDateTime(item.lastRender?.at ?? item.updatedAt ?? item.createdAt)}</span>
+          <strong>{item === current ? revision.label || item.name : item.name}</strong> <span className="block text-port-text-muted">{item === current && !previous && 'Current cut · '}{formatDateTime(item.lastRender?.at ?? item.updatedAt ?? item.createdAt, undefined, { timeZone })}</span>
           {stale && <span className="block text-port-text-muted">Earlier edit · {changes.join(', ')}</span>}
           {item !== current && <span className="block text-port-text-muted">Cut · {formatFilmSize(item.canvas)}</span>}
           {item.lastRender && (
@@ -267,7 +269,7 @@ export default function FilmChapters({ visible = true, workId, workTitle, body, 
               title="Reuse a verified MP4 or rebuild from the saved Film if needed">Check or rebuild MP4</button>
           )}
           {item.keptMasters?.map(master => <span key={master.id} className="basis-full flex flex-wrap gap-1 items-center">
-            <Link className="text-port-accent" to={`/media/history?preview=video%3A${encodeURIComponent(master.id)}`}>Kept · {formatDateTime(master.at)}</Link>
+            <Link className="text-port-accent" to={`/media/history?preview=video%3A${encodeURIComponent(master.id)}`}>Kept · {formatDateTime(master.at, undefined, { timeZone })}</Link>
             <button className="port-studio-btn" type="button" disabled={!!busy} onClick={() => toggleKeep({ ...item, kept: true, lastRender: { historyId: master.id } })}>Stop keeping</button>
           </span>)}
           {item.lastRender?.historyId && <ExportReviewButton className="port-studio-btn" historyId={item.lastRender.historyId} title={item.name} badge={item.review ?? null} />}

@@ -4,6 +4,7 @@ import { releaseFrameMedia } from '../../../server/lib/musicVideo/musicVideoPubl
 import { Link, useParams } from '../lib/router/index.js';
 import { formatDateTime, formatDurationSec } from '../lib/formatters.js';
 import { useSocketResource } from '../hooks/useSocketResource.js';
+import useUserTimezone from '../hooks/useUserTimezone.js';
 import { carryEarlierMediaRelease, getMediaRelease, listMediaReleases, acknowledgeFilmPartialFill, selectFilmRelease, updateFilmReleaseRender, setMediaReleaseArchived, setMediaReleaseName } from '../services/apiImageVideo.js';
 import ListLoadError from '../components/ui/ListLoadError.jsx';
 import { ArrowRight, Check, Film } from '../components/icons';
@@ -69,7 +70,7 @@ function ReleasePreview({ thumbnail }) {
   );
 }
 
-function ReleaseIndex() {
+function ReleaseIndex({ timeZone }) {
   const [offset, setOffset] = useState(0);
   const [view, setView] = useState('active');
   const archived = view === 'archived';
@@ -144,7 +145,7 @@ function ReleaseIndex() {
                         <span className="shrink-0 text-xs text-port-accent">{started ? 'Resume' : 'Prepare'}</span>
                         <ArrowRight size={16} aria-hidden="true" />
                       </Link>}
-                    <p className="text-xs text-port-text-muted">{sourceLabel(source)} · {formatDateTime(source.renderedAt)}{(filmVersion ? filmVersion.state !== 'current' : older) && ' · Earlier render'}{!started && ' · Unprepared render'}{unavailable && ' · Original render unavailable'}</p>
+                    <p className="text-xs text-port-text-muted">{sourceLabel(source)} · {formatDateTime(source.renderedAt, undefined, { timeZone })}{(filmVersion ? filmVersion.state !== 'current' : older) && ' · Earlier render'}{!started && ' · Unprepared render'}{unavailable && ' · Original render unavailable'}</p>
                   </div>
                   <button type="button" disabled={!!busy} className="port-btn port-btn-secondary"
                     aria-label={`${archived ? 'Restore' : 'Archive'} ${name}`} onClick={() => changeArchive(id, source)}>{busy === id ? 'Saving…' : archived ? 'Restore' : 'Archive'}</button>
@@ -221,9 +222,9 @@ function ReleaseName({ project, replaceProject }) {
   );
 }
 
-function HistoricalReleaseKit({ record }) {
+function HistoricalReleaseKit({ record, timeZone }) {
   return <div className="py-2 space-y-1">
-    <p className="font-medium">{record.name} · {formatDateTime(record.source.renderedAt)}</p>
+    <p className="font-medium">{record.name} · {formatDateTime(record.source.renderedAt, undefined, { timeZone })}</p>
     <p className="text-xs break-all">{record.source.filename}</p>
     {Object.entries(record.publishKit?.posts || {}).filter(([, receipt]) => receipt.url || receipt.postedAt).map(([target, receipt]) => <p key={target} className="text-xs">{target}: {isHttpUrl(receipt.url) ? <a className="text-port-accent" href={receipt.url} target="_blank" rel="noreferrer">Posted link</a> : 'Done'} {receipt.reception || ''} {receipt.notes || ''}</p>)}
     <details><summary className="cursor-pointer text-xs">Saved draft copy and files</summary>
@@ -242,7 +243,7 @@ function HistoricalReleaseKit({ record }) {
   </div>;
 }
 
-function FilmReleaseStatus({ project, reload, publishing }) {
+function FilmReleaseStatus({ project, reload, publishing, timeZone }) {
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [partialConfirm, setPartialConfirm] = useState(null);
@@ -279,7 +280,7 @@ function FilmReleaseStatus({ project, reload, publishing }) {
       {!version.conflict && !isActive && version.canonicalId && <Link className="port-btn port-btn-secondary" to={`/media/publish/${encodeURIComponent(version.canonicalId)}`}>Open active release</Link>}
       {!version.conflict && isActive && version.state === 'earlier' && version.latestReleaseId && (
         <div className="space-y-2">
-          <p className="text-xs text-port-text-muted">Latest export: {version.latestFilename} · {formatDateTime(version.latestRenderedAt)}</p>
+          <p className="text-xs text-port-text-muted">Latest export: {version.latestFilename} · {formatDateTime(version.latestRenderedAt, undefined, { timeZone })}</p>
           {confirm ? <div className="space-y-2">
             <p>Keep all prior drafts, artwork and posted receipts in version history, then start a new kit for the exact current render?</p>
             <button type="button" className="port-btn port-btn-primary" disabled={busy} onClick={() => perform(() => updateFilmReleaseRender(project.id, { expectedRenderHistoryId: project.renderHistoryId, latestReleaseId: version.latestReleaseId }))}>Confirm current render</button>
@@ -289,20 +290,20 @@ function FilmReleaseStatus({ project, reload, publishing }) {
       )}
       {!version.canPublish && project.publishKit && <details>
         <summary className="cursor-pointer">This render’s saved draft and receipts</summary>
-        <HistoricalReleaseKit record={project} />
+        <HistoricalReleaseKit record={project} timeZone={timeZone} />
       </details>}
       {(version.historical?.length > 0 || project.versionHistory?.length > 0) && <details>
         <summary className="cursor-pointer">Earlier releases and receipts</summary>
         {version.historical?.map(record => <div key={record.id} className="py-2">
-          <Link className="text-port-accent" to={`/media/publish/${encodeURIComponent(record.id)}`}>{record.name} · {formatDateTime(record.source.renderedAt)}</Link>
+          <Link className="text-port-accent" to={`/media/publish/${encodeURIComponent(record.id)}`}>{record.name} · {formatDateTime(record.source.renderedAt, undefined, { timeZone })}</Link>
         </div>)}
-        {project.versionHistory?.map(record => <HistoricalReleaseKit key={record.renderHistoryId} record={record} />)}
+        {project.versionHistory?.map(record => <HistoricalReleaseKit key={record.renderHistoryId} record={record} timeZone={timeZone} />)}
       </details>}
     </section>
   );
 }
 
-function ReleaseEditor({ project, replaceProject, reload }) {
+function ReleaseEditor({ project, replaceProject, reload, timeZone }) {
   const { source, earlierRelease } = project;
   const [carrying, setCarrying] = useState(false);
   // The panels seed their form fields once, so filling the release remounts them.
@@ -325,7 +326,7 @@ function ReleaseEditor({ project, replaceProject, reload }) {
           src={`/data/videos/${encodeURIComponent(source.filename)}`} />}
         <div className="min-w-0 flex-1 basis-56 space-y-2 text-sm">
           <ReleaseName project={project} replaceProject={replaceProject} />
-          <p className="text-port-text-muted">{sourceLabel(source)} · {formatDurationSec(frameMedia.durationSec ?? project.audioAnalysis.durationSec)} · {renderFrameLabel(frameMedia)} · Rendered {formatDateTime(source.renderedAt)}</p>
+          <p className="text-port-text-muted">{sourceLabel(source)} · {formatDurationSec(frameMedia.durationSec ?? project.audioAnalysis.durationSec)} · {renderFrameLabel(frameMedia)} · Rendered {formatDateTime(source.renderedAt, undefined, { timeZone })}</p>
           <p className="break-all text-xs text-port-text-muted">{source.filename}</p>
           <div className="flex flex-wrap gap-4 text-port-accent">
             {!source.timelineMissing && <Link to={`/media/timeline/${encodeURIComponent(source.timelineId)}`}>Open timeline</Link>}
@@ -333,13 +334,13 @@ function ReleaseEditor({ project, replaceProject, reload }) {
           </div>
         </div>
       </header>
-      <FilmReleaseStatus project={project} reload={reload} publishing={publishing} />
+      <FilmReleaseStatus project={project} reload={reload} publishing={publishing} timeZone={timeZone} />
       {(!project.filmVersion || project.filmVersion.canPublish) && earlierRelease && (
         <div className="flex flex-wrap items-center gap-3 rounded-lg border border-port-border bg-port-card p-3 text-sm">
           <button type="button" disabled={carrying} onClick={carry} className="port-btn port-btn-secondary">
             {carrying ? 'Copying…' : 'Use text and artwork from the last release'}
           </button>
-          <p className="min-w-0 break-words text-port-text-muted">{earlierRelease.name} · Rendered {formatDateTime(earlierRelease.renderedAt)}. Posted links and done marks stay with it.</p>
+          <p className="min-w-0 break-words text-port-text-muted">{earlierRelease.name} · Rendered {formatDateTime(earlierRelease.renderedAt, undefined, { timeZone })}. Posted links and done marks stay with it.</p>
         </div>
       )}
       {(!project.filmVersion || project.filmVersion.canPublish) && <MediaPublishManager key={`${carries}:${project.renderHistoryId}`} board={{ project, replaceProject, publishing, publishKit }} />}
@@ -347,7 +348,7 @@ function ReleaseEditor({ project, replaceProject, reload }) {
   );
 }
 
-function ReleaseDetail({ id }) {
+function ReleaseDetail({ id, timeZone }) {
   const { data, error, loading, refetch, updateData } = useSocketResource(
     ({ signal }) => getMediaRelease(id, { signal, silent: true }),
     { events: DETAIL_EVENTS, resourceKey: id, coalesceMs: 150 },
@@ -357,12 +358,13 @@ function ReleaseDetail({ id }) {
       <Link to="/media/publish" className="text-sm text-port-accent">All releases</Link>
       {error && <ListLoadError what="this render" error={error} onRetry={refetch} retrying={loading} />}
       {loading && !data && <p role="status">Loading release…</p>}
-      {data && <ReleaseEditor key={`${data.id}:${data.renderHistoryId}`} project={data} replaceProject={updateData} reload={refetch} />}
+      {data && <ReleaseEditor key={`${data.id}:${data.renderHistoryId}`} project={data} replaceProject={updateData} reload={refetch} timeZone={timeZone} />}
     </div>
   );
 }
 
 export default function MediaPublish() {
   const { releaseId } = useParams();
-  return releaseId ? <ReleaseDetail id={releaseId} key={releaseId} /> : <ReleaseIndex />;
+  const timeZone = useUserTimezone();
+  return releaseId ? <ReleaseDetail id={releaseId} key={releaseId} timeZone={timeZone} /> : <ReleaseIndex timeZone={timeZone} />;
 }

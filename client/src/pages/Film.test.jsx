@@ -13,6 +13,7 @@ import {
 import { deleteWritersRoomWork, getWritersRoomWork, listWritersRoomWorks, saveWritersRoomDraft, snapshotWritersRoomDraft, createWritersRoomWork, importFilmBundle, updateWritersRoomWork, setWritersRoomActiveDraft } from '../services/apiWritersRoom.js';
 import { saveWritersRoomFinishing, renderFilm, createFilmChapterCut, exportFilmOtio, listFilmCuts, updateFilmCut, listFilmStills } from '../services/apiFilm.js';
 import { developIdea } from '../services/apiBrainThreads.js';
+import { getSettings } from '../services/apiSystem.js';
 import { getIdeaSuggestions } from '../services/apiBrainIdeas.js';
 import toast from '../components/ui/Toast';
 import { downloadBlob } from '../lib/downloadBlob.js';
@@ -547,6 +548,29 @@ describe('Film', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Render & export' }));
     expect(cutLink('Updated harbor')).toBeInTheDocument();
     expect(listFilmCuts).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows current render, kept master and earlier cut dates in the configured timezone', async () => {
+    getSettings.mockResolvedValue({ filmLookPresets: [], timezone: 'America/Los_Angeles' });
+    const source = { draftId: 'one', contentHash: 'current' };
+    listFilmCuts.mockResolvedValueOnce([
+      { ...source, projectId: 'current', name: 'Harbor', lastRender: { historyId: 'current', filename: 'current.mp4', at: '2026-07-01T06:30:00Z' },
+        keptMasters: [{ id: 'kept', at: '2026-01-01T07:30:00Z' }] },
+      { ...source, contentHash: 'earlier', projectId: 'earlier', name: 'Earlier', lastRender: { historyId: 'earlier', at: '2026-03-08T10:00:00Z' } },
+    ]);
+    const utc = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' });
+    const local = value => utc.format(new Date(value));
+    try {
+      await openFilm(savedWork({ contentHash: 'current' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Render & export' }));
+      const panel = screen.getByRole('region', { name: 'Render & export' });
+      expect(await within(panel).findByText(`Current cut · ${local('2026-06-30T23:30:00Z')}`)).toBeVisible();
+      expect(within(panel).getByRole('link', { name: `Kept · ${local('2025-12-31T23:30:00Z')}` })).toBeVisible();
+      fireEvent.click(within(panel).getByRole('button', { name: 'Other cuts (1)' }));
+      expect(within(panel).getByText(local('2026-03-08T03:00:00Z'))).toBeVisible();
+    } finally {
+      getSettings.mockResolvedValue({ filmLookPresets: [] });
+    }
   });
 
   it('opens the cut controls from the header and starts the first MP4 render without creating another timeline', async () => {
