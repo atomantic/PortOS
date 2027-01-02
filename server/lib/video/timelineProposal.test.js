@@ -52,6 +52,32 @@ describe('applyTimelineOperations', () => {
     expect(lane(result)).toEqual([clip(CLIP_B, 3, 4), clip(CLIP_C, 0, 3, { volume: 0 }), clip(CLIP_A, 0, 4), clip(CLIP_B, 1, 3)]);
   });
 
+  it('removes a clip, and one part of a split clip, without touching the original', () => {
+    const segments = cut();
+    const before = structuredClone(segments);
+
+    const result = apply(segments,
+      { op: 'split', ...on(segments, 0), atSec: 2 },
+      { op: 'remove', ...on(segments, 0, { part: 'second' }) },
+      { op: 'remove', ...on(segments, 2) });
+
+    expect(lane(result)).toEqual([clip(CLIP_A, 0, 2), clip(CLIP_B, 1, 5)]);
+    expect(result.removed.map(({ index, part }) => [index, part])).toEqual([[0, 'second'], [2, null]]);
+    expect(segments).toEqual(before);
+  });
+
+  it.each([
+    ['removes the last clip left', (s) => [0, 1, 2].map((i) => ({ op: 'remove', ...on(s, i) })), 'EMPTY_CUT', 'Edit 3 (remove): clip 3 is the last clip left, and a cut needs at least one.'],
+    ['removes a clip twice', (s) => [{ op: 'remove', ...on(s, 1) }, { op: 'remove', ...on(s, 1) }], 'REMOVED_TARGET', 'Edit 2 (remove): clip 2 was removed by an earlier edit.'],
+    ['edits a removed clip after good edits', (s) => [{ op: 'volume', ...on(s, 0), volume: 0 }, { op: 'remove', ...on(s, 1) }, { op: 'trim', ...on(s, 1), outSec: 4 }], 'REMOVED_TARGET', 'Edit 3 (trim): clip 2 was removed by an earlier edit.'],
+    ['edits a removed part', (s) => [{ op: 'split', ...on(s, 1), atSec: 2 }, { op: 'remove', ...on(s, 1, { part: 'first' }) }, { op: 'volume', ...on(s, 1, { part: 'first' }), volume: 0 }], 'REMOVED_TARGET', 'Edit 3 (volume): clip 2, first part, was removed by an earlier edit.'],
+    ['moves a clip after a removed one', (s) => [{ op: 'remove', ...on(s, 1) }, { op: 'move', ...on(s, 0), after: on(s, 1) }], 'REMOVED_TARGET', 'Edit 2 (move): clip 2 was removed by an earlier edit.'],
+    ['removes a clip it does not have', (s) => [{ op: 'volume', ...on(s, 0), volume: 0 }, { op: 'remove', index: 9, fingerprint: on(s, 0).fingerprint }], 'UNKNOWN_TARGET', 'Edit 2 (remove): clip 10 is not a clip of this cut: its index and fingerprint do not match.'],
+  ])('refuses an answer that %s, as a whole', (_what, edits, code, message) => {
+    const segments = cut();
+    expect(apply(segments, ...edits(segments))).toEqual({ refusal: { code, message } });
+  });
+
   it('puts a clip behind a target that itself moved earlier', () => {
     const segments = cut();
     expect(order(apply(segments,
@@ -148,6 +174,7 @@ describe('timelineProposalAnswerSchema', () => {
       { op: 'move', ...target, part: 'second', after: { ...target, index: 1 } },
       { op: 'trim', ...target, inSec: 1 },
       { op: 'split', ...target, atSec: 1 },
+      { op: 'remove', ...target, part: 'second' },
       { op: 'volume', ...target, volume: 0 },
       { op: 'fades', ...target, fadeOutSec: 0 },
     ]) expect(accepts(operation)).toBe(true);
@@ -157,6 +184,7 @@ describe('timelineProposalAnswerSchema', () => {
     ['an unknown edit', { op: 'delete', ...target }],
     ['a replacement take', { op: 'replace', ...target, clipId: CLIP_A }],
     ['an extra field', { op: 'volume', ...target, volume: 0, path: '/etc/hosts' }],
+    ['a removal that names a file', { op: 'remove', ...target, clipId: CLIP_A }],
     ['an extra field on an anchor', { op: 'move', ...target, after: { ...target, url: 'https://example.com' } }],
     ['no fingerprint', { op: 'volume', index: 0, volume: 0 }],
     ['a trim without a value', { op: 'trim', ...target }],

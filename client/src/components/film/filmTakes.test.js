@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { approveFilmTake, filmScript, filmShotStatus, setFilmTakeReview } from '../../lib/filmScript.js';
-import { failedClipShots, hasUnsavedDefaultTake, shotChoices, shotPicture, shotPosters } from './filmTakes.js';
+import { failedClipShots, hasUnsavedDefaultTake, shotChoices, shotEdgePosters, shotPicture, shotPosters } from './filmTakes.js';
 
 const body = ['EXT. PIER', '[[SHOT pier 4s]]', '[[TAKE first.png]]', '[[TAKE second.png]]', 'Rain.'].join('\n');
 const shotOf = (text) => filmScript(text).scenes[0];
@@ -85,6 +85,18 @@ describe('a shot whose only takes are clips', () => {
     ]);
     expect(shotPicture(shot, { clipStartSec: 1.26, failed: ['/data/video-poster-thumbnails/pier-1.at-13.webp'] }))
       .toBe('/data/video-thumbnails/pier-1.jpg');
+  });
+
+  // The server cuts a frame at a requested time out of an MP4 only. Any other file has just its stored poster.
+  it.each([
+    ['pier.mp4', '/data/video-poster-thumbnails/pier.at-15.webp', '/data/video-poster-thumbnails/pier.at-54.webp'],
+    ['pier.MP4', '/data/video-poster-thumbnails/pier.at-15.webp', '/data/video-poster-thumbnails/pier.at-54.webp'],
+    ['pier.webm', '/data/video-thumbnails/pier.jpg', '/data/video-thumbnails/pier.jpg'],
+    ['pier.mov', '/data/video-thumbnails/pier.jpg', '/data/video-thumbnails/pier.jpg'],
+  ])('asks for the frames at both cuts of %s only when the server can make them', (file, first, last) => {
+    const shot = { ...shotOf(`[[SHOT pier 4s]]\n[[TAKE ${file}]]\nRain.`), clipStartSec: 1.5 };
+    const edges = shotEdgePosters([shot], null, null, '');
+    expect([edges.first.get('pier'), edges.last.get('pier')]).toEqual([first, last]);
   });
 });
 

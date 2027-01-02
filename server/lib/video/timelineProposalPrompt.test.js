@@ -33,6 +33,12 @@ describe('buildTimelineProposalPrompt', () => {
     for (const { text } of promptAdditions) expect(sentPrompt).toContain(text);
   });
 
+  it('offers removal, says the file stays, and limits it to what the director asks for', () => {
+    const { sentPrompt } = build();
+    expect(sentPrompt).toContain('{"op": "remove", "index": N, "fingerprint": F}');
+    expect(sentPrompt).toContain('Its file stays in the library. Remove only when the director asks for a shorter or different cut.');
+  });
+
   it('says which clip an attached entry belongs to, by its place in the list', () => {
     const base = {
       ...project,

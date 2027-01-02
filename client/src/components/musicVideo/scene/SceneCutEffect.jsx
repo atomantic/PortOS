@@ -15,8 +15,9 @@ const TITLES = {
  * long it plays. Picking Cut switches the effect off but keeps its settings, so
  * picking it again brings them back. A storyboard row that plans a Dissolve or
  * Fade (`planned`) is the choice until one is picked. It never moves a cut or changes a lock.
+ * `dissolveTitle` replaces the dissolve's tooltip for a render that times it differently.
  */
-export default function SceneCutEffect({ fieldId, scene, planned = null, isLast = false, onChange, disabled = false }) {
+export default function SceneCutEffect({ fieldId, scene, planned = null, isLast = false, onChange, dissolveTitle = TITLES.dissolve, disabled = false }) {
   const effect = sceneCutEffect(scene, planned);
   const styles = isLast ? ['fade-black'] : MUSIC_VIDEO_CUT_EFFECTS;
   const style = effect?.enabled && styles.includes(effect.style) ? effect.style : '';
@@ -33,7 +34,7 @@ export default function SceneCutEffect({ fieldId, scene, planned = null, isLast 
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs" data-testid="scene-cut-effect">
       <span className="flex min-w-0 items-center gap-1">
         <label htmlFor={fieldId('cut-effect')} className={style ? 'text-port-accent' : 'text-port-text-muted'}>{label}</label>
-        <select id={fieldId('cut-effect')} value={style} disabled={disabled} title={TITLES[style] || 'A plain cut'}
+        <select id={fieldId('cut-effect')} value={style} disabled={disabled} title={style === 'dissolve' ? dissolveTitle : TITLES[style] || 'A plain cut'}
           onChange={(e) => pick(e.target.value)} className={`min-w-0 ${selectClass}`}>
           <option value="">Cut</option>
           {styles.map((s) => <option key={s} value={s}>{isLast && s === 'fade-black' ? 'Fade to black' : MUSIC_VIDEO_CUT_EFFECT_LABELS[s]}</option>)}

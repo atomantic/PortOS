@@ -194,9 +194,18 @@ router.post('/projects/:id/film-adoption', asyncHandler(async (req, res) => {
   res.json(await adoptTimelineAsFilm(req.params.id, revision));
 }));
 
+// A Film made by "Move to Film" follows its timeline. The timeline write already landed, so a
+// failure here is logged and the result kept. Runs outside the project write queue.
+const followAdoptedFilm = (id, action) => import('../services/videoTimeline/filmAdoption.js').then(action)
+  .catch(error => console.error(`❌ Could not update the Film of timeline ${id.slice(0, 8)}: ${error.message}`));
+
 router.patch('/projects/:id', asyncHandler(async (req, res) => {
   const { expectedUpdatedAt, ...patch } = validateRequest(updateBodySchema, req.body);
-  res.json(await updateProject(req.params.id, patch, expectedUpdatedAt));
+  const project = await updateProject(req.params.id, patch, expectedUpdatedAt);
+  if (patch.name != null && project.source?.adoptedTimeline) {
+    await followAdoptedFilm(project.id, adoption => adoption.renameAdoptedFilm(project.id, project.name));
+  }
+  res.json(project);
 }));
 
 router.get('/earlier-exports', asyncHandler(async (req, res) => {
@@ -236,7 +245,9 @@ router.put('/projects/:id/renders/:historyId/keep', asyncHandler(async (req, res
 
 router.delete('/projects/:id', asyncHandler(async (req, res) => {
   const { preview } = validateRequest(timelineDeleteQuerySchema, req.query);
-  res.json(await (preview ? deleteProject(req.params.id, preview) : deleteProject(req.params.id)));
+  const result = await (preview ? deleteProject(req.params.id, preview) : deleteProject(req.params.id));
+  await followAdoptedFilm(req.params.id, adoption => adoption.removeAdoptedFilm(req.params.id));
+  res.json(result);
 }));
 
 router.post('/projects/:id/render', asyncHandler(async (req, res) => {

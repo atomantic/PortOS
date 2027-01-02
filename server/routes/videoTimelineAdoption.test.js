@@ -34,10 +34,15 @@ const { getWorkForSync, listWorkIdsForSync, listWorksForSync, pruneTombstonedWor
 const { updateFilmChapterCut } = await import('../services/writersRoom/filmChapterCut.js');
 const { exportFilmBundle } = await import('../services/writersRoom/filmBundleExport.js');
 const { sanitizeWorkForSync } = await import('../services/writersRoom/syncLogic.js');
+const { default: writersRoomRouter } = await import('./writersRoom.js');
+const { writersRoomEvents } = await import('../services/writersRoomEvents.js');
 const app = express();
 app.use(express.json());
 app.use('/api/video-timeline', router);
 app.use(errorMiddleware);
+const worksApp = express();
+worksApp.use('/api/writers-room', writersRoomRouter);
+worksApp.use(errorMiddleware);
 const base = '/api/video-timeline';
 const projectId = 'fixture-cut';
 const path = join(PATHS.data, 'video-projects.json');
@@ -133,4 +138,53 @@ it('leaves a Creative Director-owned cut alone, including ownership acquired aft
   expect((await request(app).get(endpoint)).status).toBe(409);
   expect((await request(app).post(endpoint).send({ revision: preview.body.revision })).status).toBe(409);
   expect((await getProject(projectId)).source).toBeUndefined();
+});
+
+const adoptedFilm = async () => {
+  const { revision } = (await request(app).get(endpoint)).body;
+  return (await request(app).post(endpoint).send({ revision })).body.filmId;
+};
+const worksPage = async () => (await request(worksApp).get('/api/writers-room/works?limit=10')).body.items;
+
+it('renames and deletes the adopted Film with its timeline, announcing both', async () => {
+  const filmId = await adoptedFilm();
+  const announced = [];
+  const listen = event => announced.push(event.workId);
+  writersRoomEvents.on('work-changed', listen);
+  expect((await request(app).patch(`${base}/projects/${projectId}`).send({ name: 'Renamed cut' })).status).toBe(200);
+  expect(await worksPage()).toMatchObject([{ id: filmId, title: 'Renamed cut', timelineImport: { projectId } }]);
+  expect((await worksPage())[0].timelineImport.missing).toBeUndefined();
+  expect((await request(app).delete(`${base}/projects/${projectId}`)).status).toBe(200);
+  writersRoomEvents.off('work-changed', listen);
+  expect(await worksPage()).toEqual([]);
+  // A recoverable tombstone, not a hard delete.
+  expect((await writersRoomStore().readWork(filmId, { includeDeleted: true })).deleted).toBe(true);
+  expect(announced).toEqual([filmId, filmId]);
+  await rm(join(PATHS.data, 'writers-room'), { recursive: true, force: true });
+});
+
+it('keeps the timeline result when the Film cannot be updated', async () => {
+  const filmId = await adoptedFilm();
+  const store = writersRoomStore();
+  const remove = vi.spyOn(store, 'deleteWork').mockRejectedValueOnce(Error('injected'));
+  expect((await request(app).delete(`${base}/projects/${projectId}`)).status).toBe(200);
+  expect(remove).toHaveBeenCalled();
+  remove.mockRestore();
+  expect(await getProject(projectId)).toBeNull();
+  // The card left behind is marked, so the library can offer Remove.
+  expect(await worksPage()).toMatchObject([{ id: filmId, timelineImport: { projectId, missing: true } }]);
+  await rm(join(PATHS.data, 'writers-room'), { recursive: true, force: true });
+});
+
+it('leaves another Film alone when a timeline is deleted or the delete is refused', async () => {
+  const filmId = await adoptedFilm();
+  const normalId = 'wr-work-00000000-0000-4000-8000-000000000000';
+  const other = { ...original, id: 'normal-cut', source: { kind: 'film', workId: normalId, draftId: 'wr-draft-example', contentHash: 'x'.repeat(64), chapterId: null } };
+  await writeFile(path, JSON.stringify([...JSON.parse(await readFile(path, 'utf8')), other]));
+  await writersRoomStore().writeWork({ id: normalId, title: 'Normal Film', kind: 'screenplay', drafts: [] });
+  expect((await request(app).delete(`${base}/projects/normal-cut`)).status).toBe(200);
+  expect((await request(app).delete(`${base}/projects/unknown-cut`)).status).toBe(404);
+  expect((await request(app).delete(`${base}/projects/${projectId}?preview=${'0'.repeat(64)}`)).status).toBe(409);
+  expect((await writersRoomStore().listWorks()).map(work => work.id).sort()).toEqual([filmId, normalId].sort());
+  await rm(join(PATHS.data, 'writers-room'), { recursive: true, force: true });
 });
