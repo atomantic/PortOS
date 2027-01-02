@@ -331,6 +331,12 @@ export const openAppFolder = (id) => request(`/apps/${enc(id)}/open-folder`, { m
 // comes back as a real error instead of a silent `xcode://` no-op.
 export const openAppInXcode = (id, options = {}) => request(`/apps/${enc(id)}/open-xcode`, { method: 'POST', ...options });
 export const refreshAppConfig = (id) => request(`/apps/${enc(id)}/refresh-config`, { method: 'POST' });
+export const setupAppProject = (id, options = {}, requestOpts = {}) =>
+  request(`/apps/${enc(id)}/setup`, {
+    method: 'POST',
+    body: JSON.stringify(options),
+    ...requestOpts,
+  });
 // `options` lets a caller suppress request()'s auto-toast with `{ silent: true }`
 // when it already renders its own error UI.
 export const buildApp = (id, options = {}) => request(`/apps/${enc(id)}/build`, { method: 'POST', ...options });

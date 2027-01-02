@@ -33,6 +33,7 @@
 import { Router } from '../../lib/http/index.js';
 import crudRoutes from './crud.js';
 import lifecycleRoutes from './lifecycle.js';
+import setupRoutes from './setup.js';
 import onboardingRoutes from './onboarding.js';
 import viteTlsRoutes from './viteTls.js';
 import xcodeRoutes from './xcode.js';
@@ -59,6 +60,7 @@ const router = Router();
 router.use(forgeBatchRoutes);
 router.use(crudRoutes);
 router.use(lifecycleRoutes);
+router.use(setupRoutes);
 router.use(onboardingRoutes);
 router.use(viteTlsRoutes);
 router.use(xcodeRoutes);
