@@ -303,6 +303,21 @@ describe('Joining Film shots by their frames (#27770)', () => {
     expect((await read(workId)).activeDraftBody).toBe(before);
   });
 
+  it('neither trades nor joins a 3D rehearsal, in words that are true for it (#28668)', async () => {
+    const layout = '[[TAKE layout.png | 3D rehearsal 1 #rehearsal | rejected]]';
+    const refusal = [409, 'A 3D layout cannot be traded or joined. Choose a still first.'];
+    const answer = ({ status, body }) => [status, body.error];
+    const traded = await film(JOINS.replace('[[TAKE close.png', `${layout}\n[[TAKE close.png`), { J1: { endFrame: 'close.png' } });
+    expect(answer(await joinFrames(traded, 'J1', 'trade-frames', { startStill: 'layout.png' }))).toEqual(refusal);
+    // The layout is all the shot has to start from.
+    const only = await film(JOINS.replace('[[TAKE open.png | Still]]\n[[TAKE close.png | Still]]', layout));
+    expect(answer(await joinFrames(only, 'J1', 'end-from-next'))).toEqual(refusal);
+    expect(await after(only, 'J1')).toEqual({ takes: ['layout.png'], finishing: null });
+    // The next shot opens on the picture that is a layout here.
+    const shared = await film(JOINS.replace('[[TAKE close.png | Still]]', '[[TAKE next.png | 3D rehearsal 1 #rehearsal | rejected]]'));
+    expect(answer(await joinFrames(shared, 'J1', 'end-from-next'))).toEqual(refusal);
+  });
+
   it('refuses a picture seen before the shot settings changed', async () => {
     const workId = await film();
     const res = await joinFrames(workId, 'J1', 'end-from-next', { expectedFinishingRevision: 'stale' });

@@ -1,7 +1,9 @@
-import { useCallback, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import useHeldPicture, { overlaySize, sizeCanvas, useCutsNear, useLateStillPaint } from '../../hooks/useHeldPicture.js';
 import { applyPictureStyle, pictureCropStyle } from '../../lib/videoFrame.js';
+import { prepareVideoFrameCopies } from '../../lib/videoFrameCopy.js';
 import { blenderCutEffects, sceneCutEffect } from '../../../../server/lib/musicVideo/musicVideoCutEffects.js';
+import { drawFitted } from '../musicVideo/animaticPicture.js';
 import { useImagePreload, useSettledPaint, useSongFrames } from '../musicVideo/animaticTiming.js';
 
 /** The film's cut effects on the frames its MP4 draws them: both read `blenderCutEffects`. */
@@ -17,11 +19,13 @@ function filmCutEffects(scenes, { fps, endSec }) {
  * Film's cut effects (`fade-black`, `dissolve`, `beat-toggle`) over a stage driven by `clock`
  * (`{ read, playing }`). A dissolve is centred on the cut, as the MP4 renders it: the next shot's picture rises
  * to half before the cut, then the previous shot's last picture (`useHeldPicture`) falls from half.
- * `posters` are the pictures the shots start on, `endPosters` the ones they end on.
+ * `posters` are the pictures the shots start on, `endPosters` the ones they end on. The next shot's picture comes from
+ * its own clip when the figure has it loaded (`data-next-shot`): a poster can have other colors than the clip on screen.
  */
 export default function CutEffectOverlay({ scenes, posters = null, endPosters = null, figureRef, clock, time, endSec = null, fps = 24 }) {
   const blackRef = useRef(null);
   const incomingRef = useRef(null);
+  const incomingClipRef = useRef(null);
   const outgoingRef = useRef(null);
   const effects = useMemo(() => filmCutEffects(scenes, { fps, endSec }), [scenes, fps, endSec]);
   const dissolves = useMemo(() => effects.filter(({ style }) => style === 'dissolve'), [effects]);
@@ -40,6 +44,23 @@ export default function CutEffectOverlay({ scenes, posters = null, endPosters = 
     canvas.style.opacity = held ? String(opacity) : '0';
     canvas.style.visibility = held ? 'visible' : 'hidden';
   }, [hold, heldPicture]);
+
+  // The next shot's own clip, which waits in the figure on its first frame. False when there is none to draw.
+  const paintIncomingClip = useCallback((next, style, opacity) => {
+    const canvas = incomingClipRef.current;
+    const clip = figureRef.current?.querySelector('video[data-next-shot]');
+    const ready = next && clip?.dataset.nextShot === next.sceneId && clip.readyState >= 2 && !clip.seeking;
+    const size = canvas && ready ? overlaySize(canvas) : null;
+    if (size) {
+      const ctx = sizeCanvas(canvas, size);
+      ctx.fillStyle = '#000';
+      ctx.fillRect(0, 0, size.width, size.height);
+      drawFitted(ctx, clip, size.width, size.height, { style: { objectFit: 'contain', ...style }, mirrored: next.mirror === true });
+      canvas.style.opacity = String(opacity);
+    }
+    if (canvas) canvas.style.visibility = size ? 'visible' : 'hidden';
+    return !!size;
+  }, [figureRef]);
 
   const paint = useCallback((t) => {
     const black = blackRef.current;
@@ -72,18 +93,22 @@ export default function CutEffectOverlay({ scenes, posters = null, endPosters = 
     black.style.opacity = String(blackOpacity);
     black.style.visibility = blackOpacity > 0.001 ? 'visible' : 'hidden';
     paintOutgoing(frame, leaving, outgoingOpacity);
-    const incomingSrc = incomingOpacity > 0.001 && posters?.get?.(incomingId);
+    const next = incomingOpacity > 0.001 ? scenes.find(scene => scene.sceneId === incomingId) : null;
+    // Before its cut a moving crop rests where the shot starts, as in the MP4.
+    const style = pictureCropStyle(next?.crop, next?.mirror);
+    const fromClip = paintIncomingClip(next, style, incomingOpacity);
+    const incomingSrc = next && !fromClip && posters?.get?.(incomingId);
     if (incomingSrc) {
-      const next = scenes.find(scene => scene.sceneId === incomingId);
-      // Before its cut a moving crop rests where the shot starts, as in the MP4.
-      applyPictureStyle(incoming, pictureCropStyle(next?.crop, next?.mirror));
+      applyPictureStyle(incoming, style);
       if (incoming.getAttribute('src') !== incomingSrc) incoming.setAttribute('src', incomingSrc);
     }
     const visible = incomingSrc && incoming.complete && incoming.naturalWidth > 0;
     incoming.style.opacity = visible ? String(incomingOpacity) : '0';
     incoming.style.visibility = visible ? 'visible' : 'hidden';
-  }, [effects, paintOutgoing, posters, scenes, fps]);
+  }, [effects, paintIncomingClip, paintOutgoing, posters, scenes, fps]);
 
+  const copies = effects.some(({ style }) => style !== 'fade-black');
+  useEffect(() => { if (copies) prepareVideoFrameCopies(); }, [copies]);
   useLateStillPaint(stills, paint, { clock, time });
   useSettledPaint(null, time, paint, clock);
   useSongFrames(null, paint, effects.length > 0, clock);
@@ -97,6 +122,16 @@ export default function CutEffectOverlay({ scenes, posters = null, endPosters = 
           tabIndex={-1}
           aria-hidden="true"
           data-testid="film-cut-outgoing"
+          style={{ visibility: 'hidden', opacity: 0 }}
+          className="pointer-events-none absolute inset-0 h-full w-full"
+        />
+      )}
+      {copies && (
+        <canvas
+          ref={incomingClipRef}
+          tabIndex={-1}
+          aria-hidden="true"
+          data-testid="film-cut-incoming-clip"
           style={{ visibility: 'hidden', opacity: 0 }}
           className="pointer-events-none absolute inset-0 h-full w-full"
         />

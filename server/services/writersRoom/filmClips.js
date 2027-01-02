@@ -17,7 +17,7 @@
 import { ServerError, failValidation } from '../../lib/errorHandler.js';
 import { frameSize, generationFrame } from '../../lib/film/filmFrame.js';
 import { FILM_CLIPS_MAX_BATCH, FILM_CLIP_LANES } from '../../lib/film/filmClipLanes.js';
-import { filmDefaultTake, hasUsableFilmClip } from '../../lib/film/filmScript.js';
+import { filmDefaultTake, hasUsableFilmClip, isRejectedFilmTake } from '../../lib/film/filmScript.js';
 import { filmShotSourceWindow } from '../../lib/film/retime/shotSourceWindow.js';
 import { FAL_DEFAULT_IMAGE_VIDEO_MODEL, FAL_IMAGE_VIDEO_MODELS, getFalVideoModel } from '../../lib/falVideoModels.js';
 import { GEMINI_OMNI_WEB_MODEL, geminiWebRendersCanvas } from '../../lib/geminiWebVideo.js';
@@ -111,7 +111,7 @@ function composeFilmClip(work, active, shot, cast, motionOverride = null) {
 // Resolve against the saved shot for both preview and submit. A missing selection must never silently use another take.
 function startFrame(shot, filename) {
   return filename
-    ? shot.takes.find(take => !take.video && take.filename === filename && take.review !== 'rejected')
+    ? shot.takes.find(take => !take.video && take.filename === filename && !isRejectedFilmTake(take))
     : filmDefaultTake(shot, { kind: 'still' });
 }
 
@@ -122,7 +122,7 @@ function skipReason(shot, { stable, rendering, onlyApproved, allowExistingClip =
   if (!allowExistingClip && hasUsableFilmClip(shot)) return 'already has a clip';
   const still = startFrame(shot, startStill);
   if (!still && startStill) return 'the selected frame is missing or rejected on this shot';
-  if (!still) return shot.takes.some(take => !take.video) ? 'its still is rejected' : 'no still yet';
+  if (!still) return shot.takes.some(take => !take.video && isRejectedFilmTake(take)) ? 'its still is rejected' : 'no still yet';
   if (onlyApproved && still.review !== 'approved') return 'its still is not approved';
   if (!resolveGalleryImage(still.filename)) return 'its still is not in the gallery';
   return null;

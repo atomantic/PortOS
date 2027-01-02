@@ -17,6 +17,7 @@ import FilmAudioCueGeneration from './soundtrack/FilmAudioCueGeneration.jsx';
 import FilmAudioSources from './soundtrack/FilmAudioSources.jsx';
 import FilmFollowShots from './soundtrack/FilmFollowShots.jsx';
 import FilmTakes from './soundtrack/FilmTakes.jsx';
+import VoiceLineList from './soundtrack/VoiceLineList.jsx';
 import { filmCuePictureStale } from '../../../../server/lib/film/soundtrack/cuePicture.js';
 import { soundtrackGainLimit } from '../../../../server/lib/film/soundtrack/cues.js';
 import VoicePicker from '../voice/VoicePicker';
@@ -123,7 +124,7 @@ function TrackRow({ role, label, track, missing, blocked, soundtrack, library, l
             {cue && !track.followShots && (
               <label className="flex items-center gap-1">
                 Length (s)
-                <DraftNumber value={track.endSec ?? 0} min={0} max={36000} onCommit={(endSec) => soundtrack.patch(key, { endSec: endSec > 0 ? endSec : undefined })}>
+                <DraftNumber value={track.endSec} min={0} max={36000} blankable onCommit={(endSec) => soundtrack.patch(key, { endSec: endSec > 0 ? endSec : undefined })}>
                   {(field) => (
                     <input
                       type="number"
@@ -131,14 +132,14 @@ function TrackRow({ role, label, track, missing, blocked, soundtrack, library, l
                       placeholder="whole file"
                       aria-label={`${label} length in seconds`}
                       disabled={locked}
-                      className="min-h-7 w-20 rounded border border-port-border bg-port-bg px-1.5 text-xs pointer-coarse:min-h-11"
+                      className="min-h-7 w-24 rounded border border-port-border bg-port-bg px-1.5 text-xs pointer-coarse:min-h-11"
                       {...field}
                     />
                   )}
                 </DraftNumber>
               </label>
             )}
-            <label className="flex min-w-0 flex-1 items-center gap-1">
+            <label className="flex min-w-0 grow basis-52 items-center gap-1">
               Level
               <input
                 type="range"
@@ -226,7 +227,11 @@ const CUE_ROLES = [{ role: 'score', label: 'Score' }, { role: 'effects', label: 
 function Cues({ soundtrack, shots, shotId, missing, library, loadLibrary, finishing, sources, following }) {
   const [chosenRole, setRole] = useState('score');
   const [direct, setDirect] = useState(false);
-  const [choosing, setChoosing] = useState(false);
+  // The open chooser keeps the shot it was opened at, and a picker the shot its label named when opened:
+  // `shotId` follows the playhead while the film plays.
+  const [chooser, setChooser] = useState(null);
+  const choosing = !!chooser;
+  const held = useRef(null);
   const swapRef = useSwapFocus(choosing);
   const placed = resolveSoundtrackCues({ scenes: shots }, soundtrack.tracks.filter((track) => track.id))
     .sort((left, right) => left.startSec - right.startSec);
@@ -235,9 +240,18 @@ function Cues({ soundtrack, shots, shotId, missing, library, loadLibrary, finish
   const voiceOnly = !soundtrack.canAddCue && !soundtrack.limitReason && soundtrack.tracks.some((track) => track.role === 'master');
   const role = voiceOnly ? 'voiceover' : chosenRole;
   const addable = (soundtrack.canAddCue || voiceOnly) && !locked;
-  const anchorShot = shots.find((shot) => shot.sceneId === shotId);
-  const anchor = anchorShot ? { anchorShotId: shotId } : {};
-  const where = anchor.anchorShotId ? `at shot ${shotId}` : 'at the start of the film';
+  const anchorAt = (id) => {
+    const shot = shots.find((item) => item.sceneId === id) ?? null;
+    return { shot, cue: shot ? { anchorShotId: id } : {}, where: shot ? `at shot ${id}` : 'at the start of the film' };
+  };
+  const { cue: anchor, where } = anchorAt(shotId);
+  const chosen = chooser && anchorAt(chooser.shotId);
+  const hold = () => { held.current = anchor; };
+  const release = () => {
+    const at = held.current ?? anchor;
+    held.current = null;
+    return at;
+  };
   const groups = [...new Set(placed.map((cue) => cue.anchorShotId ?? ''))];
   return (
     <section aria-labelledby="film-cues" className="space-y-1.5 rounded border border-port-border/80 bg-port-bg/40 p-2">
@@ -269,7 +283,7 @@ function Cues({ soundtrack, shots, shotId, missing, library, loadLibrary, finish
           </ul>
         </div>
       ))}
-      <div className="flex flex-wrap items-center gap-1.5">
+      <div className="flex flex-wrap items-center gap-1.5" onPointerDownCapture={hold} onKeyDownCapture={hold}>
         <select aria-label="Cue type" className="min-h-7 rounded border border-port-border bg-port-bg px-1.5 text-xs pointer-coarse:min-h-11"
           value={role} disabled={!addable} onChange={(event) => setRole(event.target.value)}>
           {CUE_ROLES.filter((item) => !voiceOnly || item.role === 'voiceover').map((item) => <option key={item.role} value={item.role}>{item.label}</option>)}
@@ -281,33 +295,33 @@ function Cues({ soundtrack, shots, shotId, missing, library, loadLibrary, finish
           disabled={soundtrack.uploading || !addable}
           onChange={(event) => {
             const file = event.target.files[0];
-            return file ? soundtrack.upload(role, file, anchor) : undefined;
+            return file ? soundtrack.upload(role, file, release()) : undefined;
           }}
         >
           Add cue {where}
         </FilePickerButton>
         <select
           aria-label={`Cue from audio library ${where}`}
-          className="min-h-7 min-w-0 flex-1 rounded border border-port-border bg-port-bg px-1.5 text-xs pointer-coarse:min-h-11"
+          className="min-h-7 min-w-0 grow basis-40 rounded border border-port-border bg-port-bg px-1.5 text-xs pointer-coarse:min-h-11"
           value=""
           disabled={!addable}
           onFocus={loadLibrary}
           onPointerDown={loadLibrary}
           onChange={(event) => {
             const item = library?.find((entry) => entry.filename === event.target.value);
-            if (item) soundtrack.bind(role, item.filename, libraryAudioName(item), anchor);
+            if (item) soundtrack.bind(role, item.filename, libraryAudioName(item), release());
           }}
         >
           <option value="">{library ? 'Cue from audio library…' : 'Audio library…'}</option>
           {library?.map((item) => <option key={item.filename} value={item.filename}>{libraryAudioName(item)}</option>)}
         </select>
-        {!choosing && <button ref={swapRef} type="button" className="port-studio-btn" disabled={!addable} onClick={() => { setDirect(false); setChoosing(true); }}>New cue from another source</button>}
+        {!choosing && <button ref={swapRef} type="button" className="port-studio-btn" disabled={!addable} onClick={() => { setDirect(false); setChooser({ shotId }); }}>New cue from another source</button>}
         {!choosing && <button type="button" className="port-studio-btn" disabled={!addable}
-          onClick={() => { setRole('voiceover'); setDirect(true); setChoosing(true); }}>Direct voice</button>}
+          onClick={() => { setRole('voiceover'); setDirect(true); setChooser({ shotId }); }}>Direct voice</button>}
       </div>
       {choosing && addable && (
-        <FilmAudioSources direct={direct && role === 'voiceover'} ref={swapRef} key={`${role}:${anchor.anchorShotId ?? ''}`} {...sources} shot={anchorShot ?? null} soundtrack={soundtrack} library={library} loadLibrary={loadLibrary} onClose={() => setChoosing(false)}
-          target={{ role, cue: anchor, label: `new ${CUE_ROLES.find((item) => item.role === role).label.toLowerCase()} cue ${where}`, startSec: anchorShot?.startSec ?? 0 }} />
+        <FilmAudioSources direct={direct && role === 'voiceover'} ref={swapRef} key={`${role}:${chosen.cue.anchorShotId ?? ''}`} {...sources} shot={chosen.shot} soundtrack={soundtrack} library={library} loadLibrary={loadLibrary} onClose={() => setChooser(null)}
+          target={{ role, cue: chosen.cue, label: `new ${CUE_ROLES.find((item) => item.role === role).label.toLowerCase()} cue ${chosen.where}`, startSec: chosen.shot?.startSec ?? 0 }} />
       )}
       {!soundtrack.canAddCue && <p className="text-[11px] text-port-text-subtle">{soundtrack.limitReason || (voiceOnly ? 'The master carries score and effects. A voiceover cue can play over it.' : 'Use separate stems to add cues alongside the score.')}</p>}
     </section>
@@ -315,7 +329,7 @@ function Cues({ soundtrack, shots, shotId, missing, library, loadLibrary, finish
 }
 
 // Speak each saved line with its speaker's local voice, bound as the Dialogue track.
-function VoiceLines({ soundtrack, speakers, castVoices = filmCastVoices(speakers, soundtrack.voices), castStatus = 'ready', scriptDirty, voiceStale, onLengthenShot }) {
+function VoiceLines({ soundtrack, shots, speakers, castVoices = filmCastVoices(speakers, soundtrack.voices), castStatus = 'ready', scriptDirty, voiceStale, onLengthenShot, onLineStart }) {
   const report = soundtrack.voiceReport;
   const unvoiced = speakers.filter((speaker) => !castVoices[speaker]?.voice);
   const allRecorded = speakers.length > 0 && speakers.every((speaker) => soundtrack.voices[speaker] === FILM_VOICE_RECORDED);
@@ -327,17 +341,17 @@ function VoiceLines({ soundtrack, speakers, castVoices = filmCastVoices(speakers
       : castUnread ? (castStatus === 'error' ? 'Casting voices could not be read. Reload the film, or choose a voice for each speaker.' : 'Reading Casting voices…')
         : unvoiced.length ? `Choose a voice for ${unvoiced.join(', ')}.`
           : soundtrack.tracks.some(track => track.role === 'dialogue') ? '' : soundtrack.limitReason;
-  // Only the render that is playing has a list; a take in its place has no `source`.
+  // Only lines of the render that is playing can be spoken again; a take in its place has no `source`.
   const rendered = soundtrack.tracks.find(track => track.role === 'dialogue');
-  const lines = rendered?.source ? rendered.lines ?? [] : [];
+  const [listed, setListed] = useState(false);
   return (
     <section aria-labelledby="film-voice-lines" className="space-y-1.5 rounded border border-port-border/80 bg-port-bg/40 p-2">
       <h4 id="film-voice-lines" className="text-xs font-semibold text-port-text">Voice lines</h4>
       <p className="text-[11px] text-port-text-muted">
-        Speak each line with a local voice at the start of its shot, as the Dialogue track. Unchanged lines are reused. A speaker you record yourself is left out.
+        Speak each line with a local voice, as the Dialogue track. A line starts with its shot or after the line before it, or where you set it under Lines. Unchanged lines are reused. A speaker you record yourself is left out.
       </p>
       {speakers.length > 0 && (
-        <ul className="grid gap-1.5 sm:grid-cols-2">
+        <ul className="space-y-1.5">
           {speakers.map((speaker) => {
             const recorded = soundtrack.voices[speaker] === FILM_VOICE_RECORDED;
             const { cast, fromCast } = (!recorded && castVoices[speaker]) || {};
@@ -375,21 +389,16 @@ function VoiceLines({ soundtrack, speakers, castVoices = filmCastVoices(speakers
       </div>
       {voiceStale && (
         <p role="status" className="text-[11px] text-port-warning">
-          Voice lines are out of date: a spoken line, a voice, or a spoken shot's timing changed since they were rendered.
+          Voice lines are out of date. Since they were rendered, a spoken line, when it starts or a voice changed, or the film got longer and now has room for a line that was cut off.
         </p>
       )}
-      {lines.length > 0 && (
-        <details className="text-[11px]">
+      {speakers.length > 0 && (
+        <details className="text-[11px]" onToggle={(event) => setListed(event.currentTarget.open)}>
           <summary className="cursor-pointer text-port-text-muted">Lines</summary>
-          <ul className="mt-1 space-y-1">
-            {lines.map((line, index) => (
-              <li key={`${index}:${line.shotId}`} className="flex flex-wrap items-center justify-between gap-1.5">
-                <span className="min-w-0 break-words">{line.speaker}: {line.text}</span>
-                <button type="button" className="port-studio-btn" aria-label={`Speak again: ${line.speaker}, ${line.text}`.slice(0, 80)}
-                  disabled={Boolean(blocked) || voiceStale || soundtrack.busy} onClick={() => soundtrack.renderVoices(index)}>Speak again</button>
-              </li>
-            ))}
-          </ul>
+          {listed && (
+            <VoiceLineList shots={shots} voices={soundtrack.voices} onLineStart={onLineStart}
+              onSpeakAgain={rendered?.source && rendered.lines ? soundtrack.renderVoices : null} speakBlocked={Boolean(blocked) || voiceStale || soundtrack.busy} />
+          )}
         </details>
       )}
       {report?.error && (
@@ -416,7 +425,7 @@ function VoiceLines({ soundtrack, speakers, castVoices = filmCastVoices(speakers
   );
 }
 
-export default function FilmSoundtrackPanel({ soundtrack, follow, missing, shots = [], shotId = null, speakers = [], castVoices, castStatus, scriptDirty = false, voiceStale = false, onLengthenShot, generationShotId = shotId, cueScriptDirty = scriptDirty, workId, title, draft, finishing, auditioning, auditionError, onAudition, onStopAudition, auditioningFile = null, brokenFiles = NO_BROKEN_FILES, onAuditionTake }) {
+export default function FilmSoundtrackPanel({ soundtrack, follow, missing, shots = [], shotId = null, speakers = [], castVoices, castStatus, scriptDirty = false, voiceStale = false, onLengthenShot, onLineStart = null, cueScriptDirty = scriptDirty, workId, title, draft, finishing, auditioning, auditionError, onAudition, onStopAudition, auditioningFile = null, brokenFiles = NO_BROKEN_FILES, onAuditionTake }) {
   const [library, setLibrary] = useState(null);
   // The cue whose chooser asked for Runway. Each request reopens the one Runway panel for that cue.
   const [runway, setRunway] = useState(null);
@@ -476,8 +485,8 @@ export default function FilmSoundtrackPanel({ soundtrack, follow, missing, shots
         ))}
       </ul>
       <Cues soundtrack={soundtrack} shots={shots} shotId={shotId} missing={missing} library={library} loadLibrary={loadLibrary} finishing={finishing} sources={sources} following={following} />
-      {workId && draft && finishing && <FilmAudioCueGeneration key={runway?.id ?? 0} request={runway} auditioningFile={auditioningFile} onAuditionTake={onAuditionTake} workId={workId} draft={draft} shots={shots} shotId={generationShotId} soundtrack={soundtrack} finishing={finishing} scriptDirty={cueScriptDirty} auditioning={auditioning} auditionError={auditionError} onAudition={onAudition} onStopAudition={onStopAudition} />}
-      <VoiceLines soundtrack={soundtrack} speakers={speakers} castVoices={castVoices} castStatus={castStatus} scriptDirty={scriptDirty} voiceStale={voiceStale} onLengthenShot={onLengthenShot} />
+      {workId && draft && finishing && <FilmAudioCueGeneration key={runway?.id ?? 0} request={runway} auditioningFile={auditioningFile} onAuditionTake={onAuditionTake} workId={workId} draft={draft} shots={shots} shotId={shotId} soundtrack={soundtrack} finishing={finishing} scriptDirty={cueScriptDirty} auditioning={auditioning} auditionError={auditionError} onAudition={onAudition} onStopAudition={onStopAudition} />}
+      <VoiceLines soundtrack={soundtrack} shots={shots} onLineStart={onLineStart} speakers={speakers} castVoices={castVoices} castStatus={castStatus} scriptDirty={scriptDirty} voiceStale={voiceStale} onLengthenShot={onLengthenShot} />
     </div>
   );
 }

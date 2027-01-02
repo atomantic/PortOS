@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { movedCuts, reversedCuts, rolledCue, rolledEndPatch, rolledStartPatch } from './rolledCutPatch.js';
+import { movedCuts, reversedCuts, rolledCue, rolledCuts, rolledEndPatch, rolledStartPatch } from './rolledCutPatch.js';
 import { filmScript, moveFilmShotCut, setFilmShotLength } from '../filmScript.js';
 import { applyShotPatch } from '../shotFinishing.js';
 import { resolveSoundtrackCues } from '../soundtrack/cues.js';
@@ -86,7 +86,12 @@ describe('a sound cue when the cut before its shot moves (#28563)', () => {
   const scenesOf = (script) => filmScript(script).scenes;
   const cue = (anchorShotId, offsetSec) => ({ id: 'bell', role: 'effects', filename: 'bell.wav', offsetSec, anchorShotId });
   const heardAt = (script, track) => resolveSoundtrackCues(filmScript(script), [track])[0].startSec;
-  const move = (script, track, next) => rolledCue(track, movedCuts(scenesOf(script), scenesOf(next)), scenesOf(next));
+  const move = (script, track, next) => rolledCue(track, rolledCuts(scenesOf(script), scenesOf(next)), scenesOf(next));
+  // The cue after the cut before `b` moved to each of `seconds` in turn, as saved between moves.
+  const moves = (track, seconds) => seconds.reduce(({ script, track: now }, second) => {
+    const next = moveFilmShotCut(script, 'b', 'start', second);
+    return { script: next, track: move(script, now, next).cue };
+  }, { script: SCRIPT, track }).track;
 
   it.each([
     ['moved earlier', 3, ['b', 1.5, 3]],
@@ -109,10 +114,39 @@ describe('a sound cue when the cut before its shot moves (#28563)', () => {
 
   it('rounds to the millisecond through a move and back', () => {
     const next = moveFilmShotCut(SCRIPT, 'b', 'start', 3.9);
-    const cuts = movedCuts(scenesOf(SCRIPT), scenesOf(next));
+    const cuts = rolledCuts(scenesOf(SCRIPT), scenesOf(next));
     const { cue: moved } = rolledCue(cue('b', 0.3), cuts, scenesOf(next));
     expect(moved.offsetSec).toBe(0.4);
     expect(rolledCue(moved, reversedCuts(cuts), scenesOf(SCRIPT)).cue).toMatchObject({ anchorShotId: 'b', offsetSec: 0.3, anchorAtSec: 4 });
+  });
+
+  it.each([
+    ['in the shot after the cut', cue('b', 0.4), 6],
+    ['on the cut', cue('b', 0), 6],
+    ['with a stop of its own', { ...cue('b', 0.4), endSec: 3 }, 6],
+    ['in the shot before the cut', cue('a', 3.5), 2],
+    ['on the second the cut moves to', cue('a', 2), 2],
+  ])('gives a cue %s the shot that plays at its time, and its old place when the cut moves back (#28737)', (_name, track, to) => {
+    const there = { ...track, anchorShotId: to === 6 ? 'a' : 'b', offsetSec: to === 6 ? 4 + track.offsetSec : track.offsetSec - 2, anchorAtSec: to === 6 ? 0 : 2 };
+    expect(moves(track, [to])).toEqual(there);
+    expect(moves(track, [4.1, 5.3, 2.7, 3, 3.9, to])).toEqual(there);
+    const anchorAtSec = { a: 0, b: 4 }[track.anchorShotId];
+    expect(moves(track, [to, 4])).toEqual({ ...track, anchorAtSec });
+    expect(moves(track, [5, 2, 6, 3, 4])).toEqual({ ...track, anchorAtSec });
+  });
+
+  it('leaves a cue that started after the end of its shot with that shot (#28737)', () => {
+    // At 4 s, right when shot `a` ends, and at 7 s.
+    for (const track of [cue('a', 4), cue('a', 7)]) expect(moves(track, [3])).toBe(track);
+    expect(moves(cue('b', 7), [3])).toMatchObject({ anchorShotId: 'b', offsetSec: 8 });
+    // The cue at 7 s is in shot `a` while the cut is at 8 s, so a cut that moves back to 5 s passes it.
+    expect(moves(cue('a', 7), [8, 5])).toMatchObject({ anchorShotId: 'b', offsetSec: 2 });
+  });
+
+  it('keeps a cue with its shot when the shot that covers it now shares its ID with another', () => {
+    const twice = `${SCRIPT}\n\n[[SHOT b 2s]]\nAgain.`;
+    const track = cue('a', 3.5);
+    expect(move(twice, track, moveFilmShotCut(twice, 'a', 'end', 3))).toEqual({ cue: track, lost: false });
   });
 
   it('starts the cue with its shot and says so when the shot before shares its ID with another', () => {
@@ -158,7 +192,7 @@ describe('what is seen and heard at each film second, over random cut moves', ()
       const before = filmScript(script).scenes;
       const next = moveFilmShotCut(script, 'b', 'start', between(1, lengths.a + lengths.b - 1));
       const after = filmScript(next).scenes;
-      const cuts = movedCuts(before, after);
+      const cuts = rolledCuts(before, after);
       if (!cuts.length) continue;
       const shots = { a: randomEntry(), b: randomEntry() };
       const delta = cuts[0].delta;
@@ -180,6 +214,15 @@ describe('what is seen and heard at each film second, over random cut moves', ()
       const rolled = cues.map((cue) => rolledCue(cue, cuts, after));
       expect(rolled.every(({ cue, lost }) => !lost && cue.offsetSec >= 0), context).toBe(true);
       expect(heard(next, rolled.map(({ cue }) => cue)), context).toEqual(heard(script, cues));
+      // A cue that played in its shot still does, and moving the cut back gives it its old place.
+      cues.forEach((cue, index) => {
+        const sec = heard(script, [cue])[0];
+        if (sec >= before.find(({ sceneId }) => sceneId === cue.id).endSec) return;
+        const now = rolled[index].cue;
+        const shot = after.find(({ sceneId }) => sceneId === now.anchorShotId);
+        expect(sec >= shot.startSec && sec < shot.endSec, context).toBe(true);
+        expect(rolledCue(now, reversedCuts(cuts), before).cue, context).toMatchObject(cue);
+      });
     }
   });
 });

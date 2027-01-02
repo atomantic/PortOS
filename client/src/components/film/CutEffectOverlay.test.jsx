@@ -55,6 +55,28 @@ describe('CutEffectOverlay', () => {
     expect(at(12)).toEqual([0, 0]);
   });
 
+  // A poster has the file's colors, and Chrome on macOS shows the clip itself lighter (#28726).
+  it('takes the next shot from its own clip once that has its first frame, and from its poster before', () => {
+    const element = figure('/data/images/a.png');
+    const clip = document.createElement('video');
+    clip.dataset.nextShot = 'b';
+    clip.setAttribute('aria-hidden', 'true');
+    let seeking = true;
+    Object.defineProperties(clip, { seeking: { get: () => seeking }, readyState: { value: 4 }, videoWidth: { value: 320 }, videoHeight: { value: 180 } });
+    element.append(clip);
+    const { rerender } = render(stage(CUT - 6, { figureRef: { current: element } }));
+    const fromClip = screen.getByTestId('film-cut-incoming-clip');
+    expect([incoming(), fromClip].map((element) => shown(element) > 0)).toEqual([true, false]);
+    seeking = false;
+    rerender(stage(CUT - 3, { figureRef: { current: element } }));
+    expect(shown(incoming())).toBe(0);
+    expect(shown(fromClip)).toBeCloseTo(0.375, 5);
+    expect(drawn.get(fromClip)).toBe(clip);
+    // After the cut the shot plays in the figure.
+    rerender(stage(CUT, { figureRef: { current: element } }));
+    expect(shown(fromClip)).toBe(0);
+  });
+
   it('keeps the picture the previous shot ended on after the cut, or its end poster when playback jumped there', () => {
     const { rerender, unmount } = render(stage(CUT - 1, { figureRef: { current: figure('/data/images/last-frame.png') } }));
     rerender(stage(CUT + 6));

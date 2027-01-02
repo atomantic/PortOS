@@ -1,7 +1,7 @@
 // What a director does with the takes and notes of the open shot. Each action edits the script; some save a file to the gallery first.
 
 import { useRef, useState } from 'react';
-import { approveFilmTake, filmScript, hasUsableFilmClip, insertFilmNote, insertFilmTake, moveFilmTakeFirst, rejectFilmTakes, removeFilmNote, removeFilmTake, setFilmStartStill, setFilmTakeNote, setFilmTakeReview } from '../../../lib/filmScript.js';
+import { approveFilmTake, filmScript, hasUsableFilmClip, insertFilmNote, insertFilmTake, isRejectedFilmTake, moveFilmTakeFirst, rejectFilmTakes, removeFilmNote, removeFilmTake, setFilmStartStill, setFilmTakeNote, setFilmTakeReview } from '../../../lib/filmScript.js';
 import useMounted from '../../../hooks/useMounted.js';
 import { trimVideo, uploadGalleryImage, uploadGalleryVideo } from '../../../services/apiImageVideo.js';
 import { createFilmHandoffFrame } from '../../../services/apiFilm.js';
@@ -195,14 +195,14 @@ export default function useFilmTakeActions({
     if (review === 'approved') return putInCut(body, shot, saved);
     const next = setFilmTakeReview(body, saved, review, reasons);
     if (next === null || next === body) return;
-    onChange(next, review === 'rejected' ? (reasons ? 'Change why a take is rejected' : 'Reject take') : 'Clear take review');
+    onChange(next, saved.rehearsal ? 'Take the rehearsal out of the cut' : review === 'rejected' ? (reasons ? 'Change why a take is rejected' : 'Reject take') : 'Clear take review');
   };
   // Inserting and selecting a new TAKE is one undoable draft edit. Approval needs the new note's span.
   const placeIngredient = ({ filename, name }) => {
     const text = insertFilmTake(body, shot.sceneId, filename, name);
     const target = text === body ? shot : filmScript(text).scenes.find(scene => scene.sceneId === shot.sceneId);
     const saved = target?.takes.find(item => item.filename === filename);
-    if (!saved || saved.review === 'rejected') {
+    if (!saved || isRejectedFilmTake(saved)) {
       toast.error('Could not use this ingredient. Check the shot’s takes in the inspector.');
       return;
     }

@@ -4,7 +4,7 @@ import { filmShotLabel } from './filmShotLabel.js';
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { releaseMediaLevel, setMediaLevel } from '../../lib/mediaLevel.js';
 import { safeWriteJsonStorage } from '../../lib/safeStorage.js';
-import { formatDurationSec, } from '../../lib/formatters.js';
+import { formatDurationSec, formatTimecode } from '../../lib/formatters.js';
 import { lazyWithReload } from '../../lib/lazyWithReload.js';
 import { findPaneForPanel, focusDockPanel } from '../../lib/dockLayout.js';
 import { isFilmLookNeutral } from '../../lib/filmLook.js';
@@ -46,6 +46,7 @@ import FilmDevelopmentPanel, { linkableShots } from './FilmDevelopmentPanel.jsx'
 import useFilmPrevizCatalog from './useFilmPrevizCatalog.js';
 import useFilmShotLength from './useFilmShotLength.js';
 import useFilmPromptCast from './useFilmPromptCast.js';
+import { takeFileState } from '../../lib/filmMissingFiles.js';
 import { composeShotPrompt, scriptShotPrompt } from '../../lib/filmShotPrompt.js';
 import FilmShotEditor from './FilmShotEditor.jsx';
 import { useFilmTakeFacts } from './useFilmTakeShortfalls.js';
@@ -59,7 +60,7 @@ import { filmShotActions } from './filmShotActions.js';
 import { FilmGuidePanel, FilmStagePanel } from './FilmStagePanel.jsx';
 import useStageBlocking from './stage/useStageBlocking.js';
 import { shotChoices, shotPosters } from './filmTakes.js';
-import { filmCastVoices, filmDefaultTake, followShotsTrack, stableFilmShotIds, filmScript, filmSpeakers, filmSubtitles, filmVoiceLinesStatus, filmVoiceMap, filmVoiceSource, resolveSoundtrackCues, selectTrackTake, soundtrackTrackKey } from '../../lib/filmScript.js';
+import { filmCastVoices, filmDefaultTake, followShotsTrack, stableFilmShotIds, filmScript, filmSpeakers, filmSubtitles, filmVoiceLinesStatus, filmVoiceMap, resolveSoundtrackCues, selectTrackTake, soundtrackTrackKey } from '../../lib/filmScript.js';
 import useFilmRecovery from './edits/useFilmRecovery.js';
 import useFilmShotEdits from './edits/useFilmShotEdits.js';
 import useFilmTakeActions from './edits/useFilmTakeActions.js';
@@ -113,9 +114,12 @@ function SoundtrackAudio({ trackKey, registry, gain, ...props }) {
   return <CaptionedAudio ref={media} data-soundtrack={trackKey} {...props} />;
 }
 
+// A line with a start of its own is listed at that second, any other one with its shot's span.
 function cueSheet(plan) {
-  return plan.scenes.flatMap((shot) => shot.blocks.filter((line) => line.name).map((line) =>
-    `${time(shot.startSec)} – ${time(shot.endSec)}   ${line.name}\n${line.text}`)).join('\n\n');
+  return plan.scenes.flatMap((shot) => shot.blocks.filter((line) => line.name).map((line) => {
+    const at = line.startNote ? formatTimecode(shot.startSec + line.startNote.sec, 1) : `${time(shot.startSec)} – ${time(shot.endSec)}`;
+    return `${at}   ${line.name}\n${line.text}`;
+  })).join('\n\n');
 }
 
 
@@ -143,7 +147,7 @@ function FilmCastPane({ workId, title, universeId, loaded, onLoad, onChange }) {
 export default function FilmWorkspace({
   workId, posterFile = '', onSetPoster = null, title, moodBoardId = null, universeId = null, body, plan, shotId, reading, scriptEditReset, onChange: onEditScript, onReplaceBody, onDropDeleted, lastEdit = null, nextEdit = null, onSave, saving, autosaving = false, onView, onGenerate, generateBlocked = false, worldStyle = '', imageStyle, onStyleChange,
   disabled, dirty, missing, playingShotRef, changeRequest = null, onChangeRequestTaken, onDraftSaved = null, soundtrack, finishing = EMPTY_FINISHING, previz = EMPTY_PREVIZ,
-  onSaveCredits = null, development = EMPTY_DEVELOPMENT, cuts, drafts = [], directorReviews, activeDraftId = null, stillJobs = NO_STILL_JOBS, clipJobs = NO_CLIP_JOBS,
+  onSaveCredits = null, development = EMPTY_DEVELOPMENT, cuts, missingFiles, drafts = [], directorReviews, activeDraftId = null, stillJobs = NO_STILL_JOBS, clipJobs = NO_CLIP_JOBS,
   dockLayout, panelRequest = null, showIngredients = false, activeDraftTextPending = false, initialInspectorSection = null, inspectorSectionRequest = null, onDockLayoutChange, onFocusPanel = null, castLoaded, onLoadCast, takes, setTakes, recording, setRecording,
 }) {
   const [inspectorSection, setInspectorSection] = useState(() => (
@@ -165,8 +169,10 @@ export default function FilmWorkspace({
   const [creditEditor, setCreditEditor] = useState(null);
   // The version comparison the shot editor was opened for, if any (#25769).
   const [versionCompare, setVersionCompare] = useState(null);
-  // The saved clip take Edit clip is open for (#25120).
+  // The saved clip take Edit clip is open for (#25120), with the `use` it starts on.
   const [refining, setRefining] = useState(null);
+  // The still that the next clip form starts from, `{ shotId, filename }`, until that form opens.
+  const [clipStart, setClipStart] = useState(null);
   // The still the shot editor was opened to edit, if any.
   const [editingStill, setEditingStill] = useState(null);
   // The id of the shot whose settings are being copied to others.
@@ -180,6 +186,8 @@ export default function FilmWorkspace({
   const bodyRef = useRef(body);
   bodyRef.current = body;
   const [effectsEl, setEffectsEl] = useState(null);
+  // A new object for each pick, so picking the shot already in the address still moves the Script editor.
+  const [chosenShot, setChosenShot] = useState(null);
   const [stageLookOn, setStageLookOn] = useState(true);
   const [stage3d, setStage3d] = useState(false);
   const [orbit, setOrbit] = useState(false);
@@ -192,7 +200,8 @@ export default function FilmWorkspace({
   const frameBlock = finishing.framePending
     ? (finishing.error ? 'Retry the frame save in Project.' : 'Saving the project frame…')
     : null;
-  const renderBlock = action => dirty || saving || disabled || !stillsRevision?.contentHash ? `Save the script before ${action}.` : frameBlock;
+  const unsaved = dirty || saving || disabled || !stillsRevision?.contentHash;
+  const renderBlock = action => unsaved ? `Save the script before ${action}.` : frameBlock;
   const ready = !plan.issues.length && !!plan.scenes.length;
   const selected = plan.scenes.find((item) => item.sceneId === shotId);
   const staleShot = !reading && ready && Boolean(shotId) && !selected;
@@ -236,10 +245,6 @@ export default function FilmWorkspace({
   const liveShotIds = useMemo(() => plan.scenes.map((scene) => scene.sceneId), [plan.scenes]);
   const staleFinishingIds = useMemo(() => staleShotFinishingIds(finishing.shots, liveShotIds), [finishing.shots, liveShotIds]);
 
-  const totalEffects = useMemo(
-    () => filmProject.scenes.reduce((sum, scene) => sum + shotEffectCount(scene, FILM_EFFECT_OPTIONS), 0),
-    [filmProject.scenes],
-  );
   const lookActive = !isFilmLookNeutral(finishing.filmLook)
     || filmProject.scenes.some((scene) => !isFilmLookNeutral(scene.filmLook));
 
@@ -400,6 +405,7 @@ export default function FilmWorkspace({
 
   const select = useCallback((next, options) => {
     playback.preview(next.startSec);
+    setChosenShot({ id: next.sceneId });
     open(next.sceneId, options);
   }, [playback.preview, open]);
   const shotCamera = useMemo(
@@ -459,9 +465,8 @@ export default function FilmWorkspace({
   const castVoices = useMemo(() => filmCastVoices(speakers, soundtrack.voices, promptCast.characters), [speakers, soundtrack.voices, promptCast.characters]);
   // Until the cast is read, a speaker without the film's own voice has an unknown one, so nothing is called out of date.
   const voicesKnown = promptCast.status === 'ready' || speakers.every((speaker) => soundtrack.voices[speaker]);
-  const voiceSource = useMemo(() => (ready && voicesKnown ? filmVoiceSource(plan.scenes, filmVoiceMap(castVoices)) : null), [ready, voicesKnown, plan, castVoices]);
   const dialogue = soundtrack.tracks.find((track) => track.role === 'dialogue');
-  const voiceStatus = filmVoiceLinesStatus(dialogue, voiceSource);
+  const voiceStatus = useMemo(() => filmVoiceLinesStatus(dialogue, plan?.scenes, ready && voicesKnown ? filmVoiceMap(castVoices) : null), [dialogue, ready, voicesKnown, plan, castVoices]);
   const subtitles = useMemo(() => {
     const { text, estimated } = ready
       ? filmSubtitles(plan.scenes, { tracks: soundtrack.tracks, voices: soundtrack.voices, current: voiceStatus === 'current' })
@@ -479,7 +484,7 @@ export default function FilmWorkspace({
     dialogue: { current: voiceStatus === 'current', lines: dialogue?.lines, offsetSec: dialogue?.offsetSec },
     clipStarts, finishing, transcript, marks, preferences, locks,
   });
-  const { lengthenShot, lengthSettings, rollCuts, moveCut, splitShot, prepareCoverageApply, reorderShot, addShot, mergeShot, removeShot } = useFilmShotEdits({
+  const { lengthenShot, setLineStart, lengthSettings, rollCuts, moveCut, splitShot, prepareCoverageApply, reorderShot, addShot, mergeShot, removeShot } = useFilmShotEdits({
     bodyRef, plan, finishing, soundtrack, previz, takeSeconds, clipStarts, reservedShotIds, onReplaceBody, select, editShot,
     showRecoveryError, recoveryActionFor, coverageInput, coverageRevision,
   });
@@ -659,6 +664,23 @@ export default function FilmWorkspace({
     onSaved: onDraftSaved,
     onPromoteShot: canPromote && shot.estimated ? promoteShot : null,
     onOpenScript: openShotInScript,
+    startWith: clipStart?.shotId === shot.sceneId ? clipStart : null,
+    onStartedWith: () => setClipStart(null),
+  };
+  // Stop on this shot: during playback the panel and the form would follow the next one.
+  const pauseHere = () => playback.preview(playback.read().t);
+  const blockingSave = workId && stillsRevision && {
+    workId,
+    revision: stillsRevision,
+    blocked: unsaved ? 'Save the screenplay to draw this blocking.' : frameBlock,
+    onStart: pauseHere,
+    onUseLayout: (id, filename) => {
+      pauseHere();
+      finishing.patchShot(id, { startFrameLayout: true });
+      setClipStart({ shotId: id, filename });
+      showPanel('takes');
+    },
+    onBorrowMotion: (id, source) => setRefining({ shotId: id, source, use: 'motion' }),
   };
 
   const coverageRanges = useMemo(() => [
@@ -666,8 +688,8 @@ export default function FilmWorkspace({
     { label: 'Whole film', startSec: 0, endSec: plan.duration },
   ], [shot, plan.duration]);
   const shotsChecklist = useMemo(
-    () => ({ voiceStatus, tracks: soundtrack.tracks, cuts, shortfalls: clipShortfalls, revision: stillsRevision, onOpenPanel: showPanel }),
-    [voiceStatus, soundtrack.tracks, cuts, clipShortfalls, stillsRevision, showPanel],
+    () => ({ voiceStatus, tracks: soundtrack.tracks, cuts, shortfalls: clipShortfalls, revision: stillsRevision, missingFiles, onOpenPanel: showPanel }),
+    [voiceStatus, soundtrack.tracks, cuts, clipShortfalls, stillsRevision, missingFiles, showPanel],
   );
   const startCheckFinishing = useMemo(
     () => ({ shots: finishing.shots, frame: finishing.frame }),
@@ -698,7 +720,8 @@ export default function FilmWorkspace({
       id: 'takes',
       title: 'Takes & Prompt',
       icon: Sparkles,
-      badge: choices.length > 0 ? choices.length : null,
+      perShot: true,
+      badge: choices.length || null,
       content: ready && !staleShot && shot ? (
         <FilmTakesPromptPanel
           key={`${workId ?? ''}:${shot.sceneId}`}
@@ -752,7 +775,8 @@ export default function FilmWorkspace({
       id: 'camera',
       title: 'Camera',
       icon: Camera,
-      badge: finishing.cameras?.setups?.length || null,
+      perShot: true,
+      badge: shot && (shotCamera?.setup || Object.keys(shotCamera?.fields ?? {}).length) ? 'On' : null,
       content: ready && !staleShot ? (
         <FilmCameraPanel scenes={plan.scenes} shot={shot} finishing={finishing} />
       ) : (
@@ -763,7 +787,8 @@ export default function FilmWorkspace({
       id: 'blocking',
       title: 'Blocking',
       icon: Box,
-      badge: blockedShots.size || null,
+      perShot: true,
+      badge: blockedShots.has(currentShotId) ? 'On' : null,
       content: blockingVisible ? (
         ready && !staleShot ? (
           <FilmPrevizPanel
@@ -782,6 +807,7 @@ export default function FilmWorkspace({
             busy={previz.busy}
             error={previz.error}
             onRetry={previz.retry}
+            save={blockingSave}
             loop={loopShot}
             onToggleLoop={() => setLoopShot((on) => !on)}
             // Stop just inside the shot: its end instant belongs to the next shot.
@@ -796,7 +822,8 @@ export default function FilmWorkspace({
       id: 'effects',
       title: 'Effects',
       icon: Zap,
-      badge: totalEffects || null,
+      perShot: true,
+      badge: (shot && shotEffectCount(shot, FILM_EFFECT_OPTIONS)) || null,
       padless: true,
       content: effectsVisible ? (
         <div className="flex h-full flex-col">
@@ -820,7 +847,8 @@ export default function FilmWorkspace({
       id: 'text',
       title: 'Text',
       icon: Type,
-      badge: Object.keys(finishing.shots ?? {}).filter((id) => liveShotIds.includes(id) && finishing.shots[id].textEffect).length || null,
+      perShot: true,
+      badge: finishing.shots?.[currentShotId]?.textEffect ? 'On' : null,
       content: textVisible ? (ready && !staleShot && shot ? (
         <FilmTextPanel key={`${activeDraftId}:${shot.sceneId}`} workId={workId} draftId={activeDraftId} shot={shot} finishing={finishing}
           picture={playheadFrameSrc ?? posters.get(shot.sceneId)} stable={stableIds.has(shot.sceneId)} dirty={dirty || saving || disabled} />
@@ -961,6 +989,8 @@ export default function FilmWorkspace({
           stageMediaRef={stageMediaRef}
           sync={playback.sync}
           error={playback.error}
+          fileState={takeFileState(missingFiles, take)}
+          onChooseTake={() => showPanel('takes', true)}
           setError={playback.setError}
           onTryFiles={onTryFiles}
           previz3d={previz3d}
@@ -981,6 +1011,8 @@ export default function FilmWorkspace({
           saving={saving}
           plan={plan}
           shotId={shotId}
+          playheadShotId={currentShotId}
+          choice={chosenShot}
           onSelect={script}
           onRehearse={open}
           disabled={disabled}
@@ -1022,6 +1054,7 @@ export default function FilmWorkspace({
           onReorder={disabled ? null : reorderShot}
           onOpenEffects={openEffects}
           libraryEl={effectsVisible ? effectsEl : null}
+          editHistory={{ lastEdit, nextEdit, disabled: saving || disabled }}
         />
       ) : (
         <div className="flex h-full items-center justify-center p-3 text-xs text-port-text-muted">
@@ -1069,7 +1102,7 @@ export default function FilmWorkspace({
       title: 'Soundtrack',
       icon: Music,
       badge: soundtrack.tracks.length || null,
-      content: <FilmSoundtrackPanel soundtrack={soundtrack} follow={follow} missing={missingTracks} shots={plan.scenes} shotId={shotId} generationShotId={currentShotId ?? shotId} speakers={speakers} castVoices={castVoices} castStatus={promptCast.status} scriptDirty={dirty} cueScriptDirty={dirty || saving || disabled} workId={workId} title={title} draft={drafts.find(item => item.id === activeDraftId)} finishing={finishing} auditioning={!!activeAudition?.candidateId} auditioningFile={activeAudition?.file ?? null} brokenFiles={playback.trackErrors} onAuditionTake={auditionTake} auditionError={!!playback.trackErrors[candidate?.filename]} onAudition={startAudition} onStopAudition={stopAudition} voiceStale={voiceStatus === 'stale'} onLengthenShot={lengthenShot} />,
+      content: <FilmSoundtrackPanel soundtrack={soundtrack} follow={follow} missing={missingTracks} shots={plan.scenes} shotId={currentShotId ?? shotId} speakers={speakers} castVoices={castVoices} castStatus={promptCast.status} scriptDirty={dirty} cueScriptDirty={dirty || saving || disabled} workId={workId} title={title} draft={drafts.find(item => item.id === activeDraftId)} finishing={finishing} auditioning={!!activeAudition?.candidateId} auditioningFile={activeAudition?.file ?? null} brokenFiles={playback.trackErrors} onAuditionTake={auditionTake} auditionError={!!playback.trackErrors[candidate?.filename]} onAudition={startAudition} onStopAudition={stopAudition} voiceStale={voiceStatus === 'stale'} onLengthenShot={lengthenShot} onLineStart={disabled ? null : setLineStart} />,
     },
     {
       id: 'guide',
@@ -1112,6 +1145,9 @@ export default function FilmWorkspace({
         initialMobilePanel={reading || !ready ? 'script' : 'stage'}
         onLayoutChange={changeDockLayout}
         panels={panels}
+        // A phone has no Cmd+Z; the Timeline and Film Look panels have the pair in their own controls.
+        mobileActions={(panelId) => panelId !== 'timeline' && panelId !== 'look'
+          && <FilmUndoButtons lastEdit={lastEdit} nextEdit={nextEdit} disabled={saving || disabled} iconClassName="port-studio-btn min-h-11 min-w-11 shrink-0 justify-center" />}
         ariaLabel="Film editor workspace"
         className="flex-1 min-h-0"
       />
@@ -1183,7 +1219,7 @@ export default function FilmWorkspace({
       {refining && workId && (
         <Suspense fallback={null}>
           <FilmClipRefinement key={JSON.stringify([workId, refining.shotId, refining.source])} workId={workId}
-            shotId={refining.shotId} source={refining.source} note={refining.note} moodBoardId={moodBoardId} onClose={() => setRefining(null)}
+            shotId={refining.shotId} source={refining.source} note={refining.note} initialUse={refining.use} moodBoardId={moodBoardId} onClose={() => setRefining(null)}
             cut={{ shotId: refining.shotId, ...takeRepairNeighbors(filmProject.scenes, refining.shotId), settings: finishing.shots ?? {} }} />
         </Suspense>
       )}

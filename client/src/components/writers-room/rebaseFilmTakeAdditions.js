@@ -10,7 +10,7 @@ export function rebaseFilmTakeAdditions(editor, fresh, current, onDropped) {
   if (fresh.activeDraftVersionId !== current.activeDraftVersionId) return false;
   const additions = filmTakeAdditions(editor.savedBodyRef.current, fresh.activeDraftBody ?? '');
   if (!additions?.length) return false;
-  const replay = (body) => additions.reduce((text, item) => insertFilmTake(text, item.shotId, item.filename, item.label), body);
+  const replay = (body) => additions.reduce((text, item) => insertFilmTake(text, item.shotId, item.filename, item.label, item), body);
   const merged = replay(editor.bodyRef.current);
   const landed = filmScript(merged).scenes;
   const dropped = additions.filter((item) => !landed.some((shot) => shot.sceneId === item.shotId && shot.takes.some((take) => take.filename === item.filename)));

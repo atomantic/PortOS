@@ -167,6 +167,12 @@ describe('Film motion-reference take', () => {
     untouched();
   });
 
+  it('lists a 3D rehearsal first, although it is not in the cut', async () => {
+    const { options } = await film(SCRIPT.replace('[[TAKE rehearsal.mov', '[[TAKE block.mp4 | 3D rehearsal 1 #rehearsal | rejected]]\n[[TAKE rehearsal.mov'));
+    expect(options.motionTakes.map((take) => [take.filename, take.label])[0]).toEqual(['block.mp4', '3D rehearsal 1']);
+    expect(options.motionTakes).toHaveLength(3);
+  });
+
   it('hands the shot its continuity from the preloaded Film context instead of reloading the work', async () => {
     const { options } = await film();
     const [[scope, render]] = state.continuity;

@@ -74,6 +74,7 @@ import { writersRoomEvents } from '../writersRoomEvents.js';
 import { trackedRenderMap } from '../renderActivity.js';
 import { videoTimelineEditMap } from '../../lib/video/exportReviewMap.js';
 import { nativeFilmContentHash } from '../../lib/film/filmNativeRenderProof.js';
+import { filmCutIsStale, isFilmMadeCut } from '../../lib/film/filmCutStatus.js';
 import { framingAt, isMovingCrop } from '../../lib/film/filmFrame.js';
 import { framingMoveFilters } from '../../lib/video/framingMoveFilter.js';
 import { timelineFinishingSchema, timelineSourceSchema } from '../../lib/video/videoTimelineValidation.js';
@@ -982,7 +983,6 @@ const usableFilmExport = async last => Boolean(await verifiedFilmExport(last));
 
 async function isStillCurrent(project, inputStamp, timeline) {
   const { getWork } = await import('../writersRoom/workManifest.js');
-  const { filmCutIsStale } = await import('../../lib/film/filmCutStatus.js');
   const work = await getWork(project.source.workId);
   const revision = work.drafts.find(item => item.id === work.activeDraftVersionId);
   return revision && !filmCutIsStale({ ...project.source, canvas: project.canvas }, revision)
@@ -1031,6 +1031,13 @@ export async function renderProject(projectId, options = {}) {
   }
 }
 
+/** `resolveTimeline` for a saved project. A cut that Film made names a missing file by its shot and take. */
+const resolveSavedCut = project => resolveTimeline(project).catch(async error => {
+  if (error.code !== 'MISSING_CLIPS' || !isFilmMadeCut(project.source)) throw error;
+  const { savedCutRefusal } = await import('../writersRoom/film/missingFiles.js');
+  throw await savedCutRefusal(error, project);
+});
+
 async function renderAdmittedProject(job, { posterSec, refuseUnchanged = false, expectedUpdatedAt }, permit, releaseSlot) {
   const { id: jobId, projectId } = job;
   const project = await getProject(projectId);
@@ -1039,7 +1046,7 @@ async function renderAdmittedProject(job, { posterSec, refuseUnchanged = false, 
     throw new ServerError('Timeline changed before rendering. Reload the film.', { status: 409, code: 'CONFLICT' });
   }
   const managed = project.source?.managed;
-  const resolved = managed ? await resolveTimeline(project) : null;
+  const resolved = managed ? await resolveSavedCut(project) : null;
   const inputStamp = managed ? await filmInputStamp(resolved) : null;
   if (managed && !await isStillCurrent(project, inputStamp, resolved)) {
     throw new ServerError('This edit is out of date. Render from Film.', { status: 409, code: 'CONFLICT' });
@@ -1056,7 +1063,7 @@ async function renderAdmittedProject(job, { posterSec, refuseUnchanged = false, 
 
   const ffmpeg = requireFfmpeg(await findFfmpeg());
 
-  const timeline = resolved ?? await resolveTimeline(project);
+  const timeline = resolved ?? await resolveSavedCut(project);
   await ensureDir(PATHS.videos);
   await ensureDir(PATHS.videoThumbnails);
 

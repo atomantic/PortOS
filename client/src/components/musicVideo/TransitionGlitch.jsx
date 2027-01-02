@@ -2,6 +2,7 @@ import { useCallback, useContext, useEffect, useMemo, useRef } from 'react';
 import { createMusicVideoGlitchPainter } from '../../../../server/lib/musicVideo/musicVideoGlitchCanvas.js';
 import { drawFigurePicture, figureClipSettling, isMirroredPicture } from './animaticPicture.js';
 import WipeOverlay from './WipeOverlay.jsx';
+import { copiesVideoFrames } from '../../lib/videoFrameCopy.js';
 import { GlitchDraft } from '../videoEditor/GlitchPreview.jsx';
 import {
   blockBox, crtRasterBox, edgeGlows, indexTransitionFrames, mergeGlitchFrames, sceneImageEffectGlitchFrames, sceneShotGlitchFrames, sceneTransitionSections, transitionFrameAt, transitionGlitchFrames,
@@ -69,7 +70,7 @@ export default function TransitionGlitch({
       ? figure?.querySelector('video[data-ready="true"]:not([aria-hidden="true"])')
         ?? figure?.querySelector('img:not([aria-hidden="true"])') : null;
     const inputs = media && [hit, canvas, canvas.clientWidth, canvas.clientHeight, media,
-      media.currentSrc, media.currentTime, media.style.cssText, isMirroredPicture(media)];
+      media.currentSrc, media.currentTime, media.style.cssText, isMirroredPicture(media), copiesVideoFrames()];
     if (inputs && lastFrame.current && inputs.every((value, i) => value === lastFrame.current[i])) return;
     const shown = !!hit && paintFigureGlitch(canvas, figure, hit.params, hit.frame, composite);
     lastFrame.current = shown ? inputs : null;

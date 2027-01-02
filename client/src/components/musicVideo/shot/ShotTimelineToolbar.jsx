@@ -7,6 +7,7 @@ import { MUSIC_VIDEO_SHOT_GLITCH_LIMIT } from '../../../../../server/lib/musicVi
 import FilePickerButton from '../../ui/FilePickerButton.jsx';
 import { AUDIO_LAYER_ACCEPT } from './ShotTimelineAudioLayers.jsx';
 import WaveformToggle from '../../media/waveform/WaveformToggle.jsx';
+import FilmUndoButtons from '../../film/undo/FilmUndoButtons.jsx';
 
 const zoomButtonCls = 'flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded border border-port-border bg-port-bg text-port-text hover:border-port-accent disabled:opacity-40 pointer-fine:sm:min-h-[28px] pointer-fine:sm:min-w-[28px]';
 
@@ -18,7 +19,7 @@ const moveButtonCls = `${zoomButtonCls} ${labeledEditButtonCls}`;
 const labelCls = '@max-[60rem]:sr-only';
 
 export default function ShotTimelineToolbar({
-  playhead, effects, recording, musicStartSec, durationSec, cutDrag, draggedCut, onTogglePlay, onReorder, activeIndex, savedShots, onSplitShot, shotActions = null,
+  playhead, effects, recording, musicStartSec, durationSec, cutDrag, draggedCut, onTogglePlay, onReorder, activeIndex, savedShots, onSplitShot, shotActions = null, editHistory = null,
   onNavigateShot, previousShot, nextShot, currentShotNumber, onArrangeTracks,
   effectOptions, onEditShot, onAddAudioLayer, boardUndo = null, onUndoBoardEdit = null, undoingBoard = false, addingLayer, addLayer, zoomBy, zoomTo, atFit, atMax, fitLabel = 'Fit the whole song',
 }) {
@@ -69,6 +70,7 @@ export default function ShotTimelineToolbar({
           <Scissors size={14} aria-hidden="true" />
         </button>
       )}
+      {editHistory && <FilmUndoButtons {...editHistory} iconClassName={zoomButtonCls} />}
       {shotActions?.map(({ id, label, icon: Icon, title, disabled, onSelect, tone }) => {
         const merge = id === 'merge-previous' || id === 'merge-next';
         return (
@@ -111,11 +113,11 @@ export default function ShotTimelineToolbar({
           <span className={`mr-1 text-xs font-medium text-port-text-muted ${labelCls}`}>Reorder shot</span>
           <button type="button" className={moveButtonCls} onClick={() => onReorder(activeIndex, activeIndex - 1)}
             disabled={!canReorderShot(savedShots, activeIndex, activeIndex - 1)} aria-label="Move earlier" title="Move shot earlier in the timeline">
-            <ArrowLeft size={14} aria-hidden="true" /><Film size={14} aria-hidden="true" /><span>Move</span>
+            <ArrowLeft size={14} aria-hidden="true" /><Film size={14} aria-hidden="true" className="@max-[38rem]:hidden" /><span>Move</span>
           </button>
           <button type="button" className={moveButtonCls} onClick={() => onReorder(activeIndex, activeIndex + 1)}
             disabled={!canReorderShot(savedShots, activeIndex, activeIndex + 1)} aria-label="Move later" title="Move shot later in the timeline">
-            <span>Move</span><Film size={14} aria-hidden="true" /><ArrowRight size={14} aria-hidden="true" />
+            <span>Move</span><Film size={14} aria-hidden="true" className="@max-[38rem]:hidden" /><ArrowRight size={14} aria-hidden="true" />
           </button>
         </div>
       )}

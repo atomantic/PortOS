@@ -1,7 +1,8 @@
-import { useCallback, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { sceneWipeCuts } from '../../../../server/lib/musicVideo/musicVideoTransitions.js';
 import { compileWipeNode, createMusicVideoWipePainter, wipeDefinition } from '../../../../server/lib/musicVideo/musicVideoWipes.js';
 import useHeldPicture, { overlaySize, sizeCanvas, useLateStillPaint } from '../../hooks/useHeldPicture.js';
+import { prepareVideoFrameCopies } from '../../lib/videoFrameCopy.js';
 import { drawFigurePicture, figureClipSettling } from './animaticPicture.js';
 import { useSettledPaint, useSongFrames } from './animaticTiming.js';
 
@@ -32,7 +33,7 @@ export default function WipeOverlay({
     const size = overlaySize(canvas);
     if (size) hold(frame, size);
     const cut = cutAt(cuts, frame);
-    const outgoing = size && cut ? heldPicture(cut, size) : null;
+    const outgoing = size && cut ? heldPicture(cut, size, audioRef?.current?.paused) : null;
     if (!outgoing) { canvas.style.visibility = 'hidden'; return; }
     const { width, height } = size;
     incomingRef.current.canvas ||= document.createElement('canvas');
@@ -51,17 +52,19 @@ export default function WipeOverlay({
     });
     canvas.style.visibility = shown ? 'visible' : 'hidden';
     return shown ? canvas : null;
-  }, [cuts, hold, heldPicture, fps, figureRef]);
+  }, [cuts, hold, heldPicture, fps, figureRef, audioRef]);
 
   // Read the clock once. A timed effect must sample this exact wipe frame, including on seeks.
   const paint = useCallback((t) => {
     const composite = paintWipeFrame(t);
     afterPaint?.(t, composite);
   }, [paintWipeFrame, afterPaint]);
+  const copies = cuts.length > 0 || !!afterPaint;
+  useEffect(() => { if (copies) prepareVideoFrameCopies(); }, [copies]);
   useLateStillPaint(stills, paint, { clock, audioRef, time });
   // A pause, a scrub or a frame step lands through `time`; playback runs on animation frames.
   useSettledPaint(audioRef, time, paint, clock);
-  useSongFrames(audioRef, paint, cuts.length > 0 || !!afterPaint, clock);
+  useSongFrames(audioRef, paint, copies, clock);
   if (!cuts.length) return null;
   return (
     <canvas

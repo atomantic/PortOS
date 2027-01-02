@@ -42,7 +42,7 @@ export default function AnimateVoice({ target, shot: cueShot, take, filing = {} 
   const extra = !dialogue && shot ? take.durationSec - (shot.endSec - Math.max(shot.startSec, target.startSec)) : 0;
   return <span className="inline-flex flex-wrap items-center gap-1">
     <Link className="port-studio-btn" target="_blank" rel="noopener noreferrer" to={`${path}?${params}`}>Animate from voice</Link>
-    {still && <span>With shot still</span>}
+    {still && <span className="text-xs text-port-text-muted">With shot still</span>}
     {extra > 0.01 && <span className="text-port-warning">{formatCount(extra, { maximumFractionDigits: 2 })} s over shot</span>}
   </span>;
 }

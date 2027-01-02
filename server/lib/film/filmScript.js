@@ -21,11 +21,19 @@ export const FILM_TAKE_NOTE_MAX = 500;
 const cleanTakeNote = text => String(text ?? '').replace(/\s+/g, ' ').trim().slice(0, FILM_TAKE_NOTE_MAX).trim();
 const encodeTakeNote = text => text.replace(/[%|[\]#{}]/g, char => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
 const decodeTakeNote = text => text.replace(/%(23|25|5B|5D|7B|7C|7D)/gi, (_match, hex) => String.fromCharCode(parseInt(hex, 16)));
+// A frame or clip saved from a shot's 3D blocking, for a generator to follow. It is written as rejected, because that is
+// what keeps a take out of the cut on every version of PortOS. The tag in its label says that nobody turned it down.
+// Only an approved one is in the cut: without a review it is written and read as rejected.
+const rehearsalTag = /(?:^|\s+)#rehearsal(?=\s|$)/gi;
 
 // The one writer of a saved take's line. A review is the third field, so a reviewed take with nothing else to say repeats its filename as the label.
-function takeLine({ filename, label = '', note = '', reasons = [], review = null }) {
-  const text = [label || (review && !note ? filename : ''), note ? `{next:${encodeTakeNote(note)}}` : '', ...reasons.map(id => `#${id}`)].filter(Boolean).join(' ');
-  return `[[TAKE ${filename}${text ? ` | ${text}` : ''}${review ? ` | ${review}` : ''}]]`;
+// The tag comes from `rehearsal` alone, never from a label that somebody typed.
+function takeLine({ filename, label = '', note = '', rehearsal = false, reasons = [], review = null }) {
+  const name = label.replace(rehearsalTag, '').trim();
+  const verdict = review ?? (rehearsal ? 'rejected' : null);
+  const text = [name || (verdict && !note && !rehearsal ? filename : ''), note ? `{next:${encodeTakeNote(note)}}` : '',
+    rehearsal ? '#rehearsal' : '', ...reasons.map(id => `#${id}`)].filter(Boolean).join(' ');
+  return `[[TAKE ${filename}${text ? ` | ${text}` : ''}${verdict ? ` | ${verdict}` : ''}]]`;
 }
 // A director's note: any `[[...]]` span that is not a reserved SHOT, SOUND, TAKE or CHAPTER marker.
 // It stays in the script text but never reaches an action line, prompt, voice line or runtime estimate.
@@ -35,6 +43,11 @@ const noteText = span => span.slice(2, -2).trim().replace(/^NOTE\b\s*/i, '');
 // The lookahead keeps end cards and transitions above a text line out of the cast.
 const speaker = /^(?!(?:THE END|FADE IN|FADE OUT|CUT TO BLACK|TITLE CARD)\.?\s*(?:\(|$))\p{Lu}[\p{Lu}\p{M} .’'\d-]*(?:\([^)]+\))?$/u;
 const voiceOver = /\(V\.?\s*O\.?\)/i;
+// `(at +1.5s)` under a speaker: the line starts that many seconds from its shot's start. It is written as a wryly, not as
+// a new `[[...]]` note, because an older PortOS that syncs the script already keeps those out of the spoken text.
+// A decimal comma, a leading point and the minus or en dash a word processor types are read too, but never written.
+const lineStartNote = /^\(at\s+([+\-\u2212\u2013]?)(\d{1,4}(?:[.,]\d{1,3})?|[.,]\d{1,3})\s*s\)$/i;
+const serializeLineStart = sec => `(at ${sec < 0 ? '-' : '+'}${Math.abs(sec)}s)`;
 
 const serializeCreditsCard = (card) => `[[CREDITS ${encodeURIComponent(JSON.stringify(card))}]]`;
 
@@ -52,21 +65,39 @@ function readCreditsCard(line) {
   }
 }
 
+// `lines` are `{ text, raw, start }`: the text left of the source line `raw` at offset `start`. A spoken block also says where
+// its name line ends and, with a start note, its seconds and span. That note is timing: it never reaches a reader as text.
+// The first one counts; `others` are further ones under the same name.
 function readBlocks(lines) {
   const action = [], narration = [], dialogue = [], blocks = [];
-  for (const block of lines.join('\n').trim().split(/\n{2,}/)) {
-    if (!block) continue;
-    const [name, ...speech] = block.split('\n');
-    if (speech.length && speaker.test(name)) {
-      const line = { name, text: speech.join('\n') };
-      (voiceOver.test(name) ? narration : dialogue).push(line);
-      blocks.push(line);
+  const paragraphs = [];
+  let open = null;
+  for (const line of lines) {
+    if (!line.text) open = null;
+    else if (open) open.push(line);
+    else paragraphs.push(open = [line]);
+  }
+  const textOf = (part) => part.map(line => line.text).join('\n');
+  for (const [first, ...speech] of paragraphs) {
+    if (speech.length && speaker.test(first.text)) {
+      const line = { name: first.text, text: textOf(speech.filter(({ text }) => !lineStartNote.test(text))) };
+      (voiceOver.test(line.name) ? narration : dialogue).push(line);
+      const [note, ...others] = speech.filter(({ text }) => lineStartNote.test(text)).map(readLineStart);
+      blocks.push({ ...line, nameEnd: first.start + first.raw.replace(/\r$/, '').length, ...(note ? { startNote: { ...note, others } } : {}) });
     } else {
-      action.push(block);
-      blocks.push({ text: block });
+      const text = textOf([first, ...speech]);
+      action.push(text);
+      blocks.push({ text });
     }
   }
   return { action: action.join('\n\n'), narration, dialogue, blocks };
+}
+
+function readLineStart({ text, raw, start }) {
+  const [, sign, sec] = text.match(lineStartNote);
+  // A director's note on the same line can hold brackets of its own.
+  const own = raw.replace(NOTE_SPAN, span => ' '.repeat(span.length));
+  return { text, sec: Number(sec.replace(',', '.')) * (!sign || sign === '+' ? 1 : -1), start: start + own.indexOf('('), end: start + own.indexOf(')') + 1 };
 }
 
 // A script without shot notes gets one provisional shot per scene. Never infer
@@ -168,7 +199,9 @@ export function filmScript(body) {
       const video = /^(mp4|mov|m4v|webm)$/i.test(media[2]);
       // `[[TAKE file | label | review]]`: only the optional last field is a review word.
       const [tagged = '', review, ...extra] = (media[3] ?? '').split('|').map(part => part.trim());
-      const label = tagged.replace(takeNotePart, '').replace(reasonTags, '').trim();
+      const named = tagged.replace(takeNotePart, '').replace(reasonTags, '').trim();
+      const label = named.replace(rehearsalTag, '').trim();
+      const rehearsal = label !== named;
       const takeNote = decodeTakeNote(tagged.match(takeNotePart)?.[1] ?? '').trim();
       const verdict = extra.length ? undefined : review?.toLowerCase();
       if (review !== undefined && !FILM_TAKE_REVIEWS.includes(verdict)) {
@@ -177,7 +210,8 @@ export function filmScript(body) {
       const start = lineStart + raw.indexOf(line);
       takes.push({
         name: label || media[1], video, src: `/data/${video ? 'videos' : 'images'}/${media[1]}`,
-        filename: media[1], label, ...(takeNote ? { note: takeNote } : {}), review: FILM_TAKE_REVIEWS.includes(verdict) ? verdict : null,
+        filename: media[1], label, ...(takeNote ? { note: takeNote } : {}), ...(rehearsal ? { rehearsal } : {}),
+        review: FILM_TAKE_REVIEWS.includes(verdict) ? verdict : rehearsal ? 'rejected' : null,
         reasons: normalizeTakeReasons((tagged.match(reasonTags) ?? []).map(tag => tag.trim().slice(1).toLowerCase())), start, end: start + line.length,
       });
     } else if (/^\[\[(?:SHOT|SOUND|TAKE|CHAPTER)\b/i.test(line)) {
@@ -191,7 +225,7 @@ export function filmScript(body) {
         if (text) pendingNotes.push({ text, start: lineStart + span.index, end: lineStart + span.index + span[0].length });
       }
       const text = spans.length ? raw.replace(NOTE_SPAN, '').replace(/[ \t]{2,}/g, ' ').replace(/ ([.,;:!?])/g, '$1').trim() : line;
-      if (text || !spans.length) lines.push(text);
+      if (text || !spans.length) lines.push({ text, raw, start: lineStart });
     }
   }
   flush(body.length);
@@ -216,13 +250,45 @@ export const isProvisionalFilmShotId = (id) => /^auto-\d+$/i.test(id);
 export const filmSpeakerName = (name) => name.replace(/\s*\([^)]*\)/g, '').replace(/\s+/g, ' ').trim()
   .replace(/(?: ?[-–—] ?| )CONT(?:['’]?D\.?|\.)$/i, '');
 
-/** Each spoken block in screen order with its shot and speaker. Wrylies such as `(quietly)` are not spoken. */
+/**
+ * Each spoken block in screen order with its shot and speaker. Wrylies such as `(quietly)` are not spoken.
+ * `offsetSec` is where the script starts the line, in seconds from its shot's start: its `(at +1.5s)` note, or 0 for the
+ * shot's first line. `atSec` is that as a film second, held at the film's start. Both are null for a line that
+ * follows the one before it.
+ */
 export function filmSpokenLines(scenes) {
-  return scenes.flatMap(shot => shot.blocks.flatMap(block => {
-    if (!block.name) return [];
-    const text = block.text.split('\n').filter(line => !/^\(.*\)$/.test(line)).join(' ').trim();
-    return text ? [{ shot, speaker: filmSpeakerName(block.name), text }] : [];
-  }));
+  return scenes.flatMap(shot => spokenBlocks(shot).map(({ block, text, offsetSec }) => ({
+    shot, speaker: filmSpeakerName(block.name), text, offsetSec, atSec: offsetSec === null ? null : Math.max(0, roundMs(shot.startSec + offsetSec)),
+  })));
+}
+
+function spokenBlocks(shot) {
+  return shot.blocks.flatMap(block => {
+    const text = block.name && block.text.split('\n').filter(line => !/^\(.*\)$/.test(line)).join(' ').trim();
+    return text ? [{ block, text }] : [];
+  }).map((line, index) => ({ ...line, offsetSec: line.block.startNote?.sec ?? (index ? null : 0) }));
+}
+
+/** The least time a spoken line is given when only the script times it. */
+export const FILM_LINE_MIN_SEC = 0.9;
+
+/**
+ * `filmSpokenLines` in runs for an estimate of their times: a run opens at each line that starts somewhere of its own and
+ * lasts to its shot's end, or until another run starts, in whichever shot. `kept` is whether its start is not just the shot's.
+ */
+export function filmLineRuns(spoken) {
+  const runs = [];
+  for (const line of spoken) {
+    const before = runs.at(-1);
+    if (line.atSec === null) before.lines.push(line);
+    else runs.push({ shot: line.shot, startSec: line.atSec, kept: before?.shot === line.shot || line.offsetSec !== 0, lines: [line] });
+  }
+  const starts = runs.map((run) => run.startSec).sort((left, right) => left - right);
+  return runs.map((run) => {
+    const next = starts.find((sec) => sec > run.startSec) ?? Infinity;
+    const endSec = Math.min(next, run.shot.endSec);
+    return { ...run, endSec: run.kept || next < run.shot.endSec ? Math.max(endSec, run.startSec + run.lines.length * FILM_LINE_MIN_SEC) : endSec };
+  });
 }
 
 export const filmSpeakers = (scenes) => [...new Set(filmSpokenLines(scenes).map(line => line.speaker))];
@@ -234,6 +300,12 @@ export const filmSpeakers = (scenes) => [...new Set(filmSpokenLines(scenes).map(
 export function filmDefaultTake(shot, { kind } = {}) {
   return (shot?.takes ?? []).find(item => item.review !== 'rejected' && (kind !== 'still' || !item.video)) ?? null;
 }
+
+/** Whether the director turned this take down. A 3D rehearsal is out of the cut too, but it is no failed try. */
+export const isRejectedFilmTake = take => take.review === 'rejected' && !take.rehearsal;
+
+/** Takes that a generator can start from or follow, with the 3D rehearsals first: they were made for that. */
+export const rehearsalsFirst = takes => [...takes].sort((a, b) => Number(Boolean(b.rehearsal)) - Number(Boolean(a.rehearsal)));
 
 /** A clip is also a picture; rejected takes never satisfy still coverage. */
 export const hasUsableFilmPicture = shot => (shot?.takes ?? []).some(take => take.review !== 'rejected');
@@ -274,13 +346,13 @@ export function moveFilmTakeFirst(body, shotId, filename) {
 /**
  * Make `filename` the shot's start still (its first non-rejected still) while the take the cut plays stays its default:
  * list it if it is not listed, clear a rejection of it and move its note directly after the default take.
- * Returns `body` unchanged when the shot is not exactly one explicit shot.
+ * Returns `body` unchanged when the shot is not exactly one explicit shot, or the still is a 3D rehearsal out of the cut.
  */
 export function setFilmStartStill(body, shotId, filename, label = '') {
   let next = insertFilmTake(body, shotId, filename, label);
   let shot = uniqueShot(next, shotId);
   const listed = shot?.takes.find(item => item.filename === filename);
-  if (!listed) return body;
+  if (!listed || (listed.rehearsal && listed.review === 'rejected')) return body;
   if (listed.review === 'rejected') {
     next = setFilmTakeReview(next, listed, null) ?? next;
     shot = uniqueShot(next, shotId);
@@ -307,28 +379,29 @@ const VIDEO_TAKE_FILE = /\.(mp4|mov|m4v|webm)$/i;
 
 /**
  * `Still 2 · flux2` tells a shot's takes apart: n counts the shot's takes of this kind (the new one included),
- * `detail` names an edit, and the model is the tail of its id.
+ * `detail` names an edit, and the model is the tail of its id. A 3D rehearsal has its own name and count.
  */
-export function filmTakeLabel(shot, { kind, modelId, detail = '' }) {
+export function filmTakeLabel(shot, { kind, modelId, detail = '', rehearsal = false }) {
   const wantVideo = kind === 'video';
-  const n = (shot?.takes ?? []).filter(item => VIDEO_TAKE_FILE.test(item.filename) === wantVideo).length + 1;
+  const n = (shot?.takes ?? []).filter(item => VIDEO_TAKE_FILE.test(item.filename) === wantVideo && Boolean(item.rehearsal) === rehearsal).length + 1;
   const model = typeof modelId === 'string' ? modelId.split(/[/\\]/).filter(Boolean).at(-1) : '';
-  return [`${TAKE_KIND_LABELS[kind]} ${n}`, detail, model].filter(Boolean).join(' · ');
+  return [`${rehearsal ? '3D rehearsal' : TAKE_KIND_LABELS[kind]} ${n}`, detail, model].filter(Boolean).join(' · ');
 }
 
 /**
  * Add `[[TAKE filename | label]]` after the last TAKE note of explicit shot `shotId`, or
  * directly under its SHOT note when it has none, so the shot's default (first) take never
- * changes. Returns `body` unchanged when the shot is not exactly one explicit shot, the
- * filename is not a gallery file, or the shot already lists that file.
+ * changes. `rehearsal` files it out of the cut, as a guide for a generator. Returns `body`
+ * unchanged when the shot is not exactly one explicit shot, the filename is not a gallery
+ * file, or the shot already lists that file.
  */
-export function insertFilmTake(body, shotId, filename, label = '') {
+export function insertFilmTake(body, shotId, filename, label = '', { rehearsal = false } = {}) {
   const shots = filmScript(body).scenes.filter(shot => shot.sceneId === shotId);
   if (shots.length !== 1 || shots[0].estimated) return body;
   const [shot] = shots;
   // A label can't carry the note's own delimiters or a review word slot.
   const cleanLabel = String(label ?? '').replace(/[|[\]\r\n]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
-  const note = `[[TAKE ${filename}${cleanLabel ? ` | ${cleanLabel}` : ''}]]`;
+  const note = takeLine({ filename, label: cleanLabel, rehearsal });
   if (!take.test(note) || shot.takes.some(item => item.filename === filename)) return body;
   const last = shot.takes.at(-1);
   const at = last ? last.end : shot.markerStart + shot.markerText.length;
@@ -340,15 +413,15 @@ export function insertFilmTake(body, shotId, filename, label = '') {
 }
 
 /**
- * The takes `newBody` added to `oldBody` as `[{ shotId, filename, label }]`, in the order `insertFilmTake` replays them,
- * or null when anything besides plain added take lines differs (so a caller never rebases over a real edit).
+ * The takes `newBody` added to `oldBody` as `[{ shotId, filename, label, rehearsal? }]`, in the order `insertFilmTake` replays
+ * them, or null when anything besides added take lines differs (so a caller never rebases over a real edit).
  */
 export function filmTakeAdditions(oldBody, newBody) {
   const before = new Map(filmScript(oldBody).scenes.map(shot => [shot.sceneId, new Set(shot.takes.map(item => item.filename))]));
   const additions = filmScript(newBody).scenes.flatMap(shot => shot.takes
     .filter(item => !before.get(shot.sceneId)?.has(item.filename))
-    .map(item => ({ shotId: shot.sceneId, filename: item.filename, label: item.label })));
-  const replayed = additions.reduce((text, item) => insertFilmTake(text, item.shotId, item.filename, item.label), oldBody);
+    .map(item => ({ shotId: shot.sceneId, filename: item.filename, label: item.label, ...(item.rehearsal ? { rehearsal: true } : {}) })));
+  const replayed = additions.reduce((text, item) => insertFilmTake(text, item.shotId, item.filename, item.label, item), oldBody);
   return replayed === newBody ? additions : null;
 }
 
@@ -356,12 +429,12 @@ export function filmTakeAdditions(oldBody, newBody) {
 function rewriteTake(body, saved, fields) {
   const match = body.slice(saved.start, saved.end).match(take);
   if (!match || match[1] !== saved.filename) return null;
-  return body.slice(0, saved.start) + takeLine({ filename: saved.filename, label: saved.label, note: saved.note, ...fields }) + body.slice(saved.end);
+  return body.slice(0, saved.start) + takeLine({ filename: saved.filename, label: saved.label, note: saved.note, rehearsal: saved.rehearsal, ...fields }) + body.slice(saved.end);
 }
 
 /**
- * Rewrite one saved take's review word, or clear it when `review` is null. `reasons` say why it is rejected;
- * any other review drops them. The take's note stays.
+ * Rewrite one saved take's review word, or clear it when `review` is null, which takes a 3D rehearsal out of the cut.
+ * `reasons` say why it is rejected; any other review drops them. The take's note stays.
  * Returns null when the parsed span no longer matches `body`.
  */
 export function setFilmTakeReview(body, saved, review, reasons = saved.reasons ?? []) {
@@ -443,11 +516,46 @@ const validFilmShotLength = (sec) => Number.isFinite(sec) && sec >= FILM_MIN_SHO
 // Rewrite the length in a shot's own SHOT note. Callers apply edits last-to-first so earlier offsets stay valid.
 const withShotLength = (shot, seconds) => shot.markerText.replace(/(\[\[SHOT\s+[\w-]+\s+)\d+(?:\.\d{1,3})?s/i, `$1${seconds}s`);
 
+// Write the start of one spoken block as its note, or remove every start note it has (and their lines) when `sec` is null.
+function writeLineStart(body, { startNote, nameEnd }, sec) {
+  if (sec === null) return startNote ? [startNote, ...startNote.others].reduceRight((text, note) => dropSpan(text, note), body) : body;
+  const note = serializeLineStart(sec);
+  if (startNote) return body.slice(0, startNote.start) + note + body.slice(startNote.end);
+  return body.slice(0, nameEnd) + (body[nameEnd] === '\r' ? '\r\n' : '\n') + lineIndent(body, nameEnd) + note + body.slice(nameEnd);
+}
+
+// Keep a shot's spoken lines at their film time when what they count from, their shot's start, moves `bySec` later. Lines
+// without a start of their own follow the line before. `first` is whether the shot's first line stays the first one of its
+// shot: only there can a start of 0 go without a note, unless a second note under the name would then count.
+function keepLineStarts(body, shot, bySec, first = true) {
+  if (!bySec) return body;
+  return spokenBlocks(shot).map((line, index) => ({ ...line, leads: first && index === 0 })).filter(({ offsetSec }) => offsetSec !== null)
+    .reduceRight((text, { block, offsetSec, leads }) => {
+      const sec = roundMs(offsetSec - bySec);
+      return writeLineStart(text, block, leads && sec === 0 && !block.startNote?.others.length ? null : sec);
+    }, body);
+}
+
+/**
+ * Start spoken line `index` of shot `shotId` (its place among that shot's `filmSpokenLines`) `sec` seconds from the
+ * shot's start, which can be before it. Null for `sec` takes the line's own start away: the shot's first line then starts
+ * with the shot and any other follows the line before it. Returns null when the shot is not exactly one shot, has no such
+ * line, or `sec` is further than a shot can last.
+ */
+export function setFilmLineStart(body, shotId, index, sec) {
+  const shot = uniqueShot(body, shotId);
+  const line = shot && spokenBlocks(shot)[index];
+  if (!line || (sec !== null && !(Math.abs(sec) <= FILM_MAX_SHOT_SEC))) return null;
+  const start = sec === null ? null : roundMs(sec);
+  return writeLineStart(body, line.block, index === 0 && start === 0 ? null : start);
+}
+
 /**
  * Roll-edit the cut at `edge` ('start' | 'end') of shot `sceneId` to script time `t`: the shot on one side grows
- * by what the other shrinks, so total runtime and everything after the pair stay put. The final shot's end is
- * simply resized. Returns null when a shot involved is provisional or not exactly one shot, the first shot's
- * start is moved, or either length would leave 0.1..3600 s.
+ * by what the other shrinks, so total runtime and everything after the pair stay put. The later shot's spoken lines keep
+ * their film time too: their start notes change by what the cut moved. The final shot's end is simply resized.
+ * Returns null when a shot involved is provisional or not exactly one shot, the first shot's start is moved, or
+ * either length would leave 0.1..3600 s.
  */
 export function moveFilmShotCut(body, sceneId, edge, t) {
   if (!Number.isFinite(t) || (edge !== 'start' && edge !== 'end')) return null;
@@ -459,10 +567,14 @@ export function moveFilmShotCut(body, sceneId, edge, t) {
   if (!before) return null;
   const length = roundMs(t - before.startSec);
   const edits = [{ shot: before, seconds: length }];
-  if (after) edits.push({ shot: after, seconds: roundMs(after.endSec - t) });
+  // The cut is where the rounded length puts it, so the pair's end cannot drift by a millisecond.
+  const cut = roundMs(before.startSec + length);
+  if (after) edits.push({ shot: after, seconds: roundMs(after.endSec - cut) });
   if (edits.some(({ shot, seconds }) => shot.estimated || !validFilmShotLength(seconds))) return null;
+  // Last to first: the later shot's lines are below its note.
   return edits.sort((a, b) => b.shot.markerStart - a.shot.markerStart)
-    .reduce((text, { shot, seconds }) => text.slice(0, shot.markerStart) + withShotLength(shot, seconds) + text.slice(shot.markerStart + shot.markerText.length), body);
+    .reduce((text, { shot, seconds }) => text.slice(0, shot.markerStart) + withShotLength(shot, seconds) + text.slice(shot.markerStart + shot.markerText.length),
+      after ? keepLineStarts(body, after, roundMs(cut - after.startSec)) : body);
 }
 
 // Where a shot's last line (its note, takes and text) ends, before the blank gap that separates it from what follows.
@@ -479,6 +591,7 @@ const lineIndent = (body, at) => body.slice(body.lastIndexOf('\n', at - 1) + 1, 
  * `<id>-2` (next free suffix) that runs to the old end, so total runtime and later shots keep their times.
  * The new half gets a copy of the shot's default take note (label included, review mark and rejected takes
  * left behind) unless `carryTake` is false, so both halves show the same picture and the cut still prepares.
+ * A 3D rehearsal keeps its approval, because only that puts it in the cut.
  * `reserved` ids (see `insertFilmShotAfter`) are skipped like taken ones.
  * Returns `{ body, newId, firstSec, take }` (`take` is the carried take or null), or null when the shot is
  * provisional or not exactly one shot, or either half would leave 0.1..3600 s.
@@ -502,7 +615,9 @@ export function splitFilmShot(body, sceneId, atSec, { carryTake = true, reserved
   const marked = body.slice(0, shot.markerStart) + withShotLength(shot, first) + body.slice(shot.markerStart + shot.markerText.length);
   const shift = marked.length - body.length;
   const carried = carryTake ? filmDefaultTake(shot) : null;
-  const takeNote = carried ? `${eol}${indent}${takeLine({ filename: carried.filename, label: carried.label, note: carried.note })}` : '';
+  const takeNote = carried ? `${eol}${indent}${takeLine({
+    filename: carried.filename, label: carried.label, note: carried.note, ...(carried.rehearsal ? { rehearsal: true, review: carried.review } : {}),
+  })}` : '';
   return {
     body: `${marked.slice(0, at + shift)}${eol}${eol}${indent}[[SHOT ${newId} ${second}s]]${takeNote}${marked.slice(at + shift)}`,
     newId, firstSec: first, take: carried,
@@ -725,7 +840,11 @@ export function insertFilmNote(body, shotId, text) {
  */
 export function removeFilmNote(body, note) {
   const span = body.slice(note.start, note.end);
-  if (!new RegExp(`^${NOTE_SPAN.source}$`, 'i').test(span) || noteText(span) !== note.text) return null;
+  return new RegExp(`^${NOTE_SPAN.source}$`, 'i').test(span) && noteText(span) === note.text ? dropSpan(body, note) : null;
+}
+
+// Cut `note` ({ start, end }) out of its line, and the line with it when nothing else remains on it.
+function dropSpan(body, note) {
   const lineStart = body.lastIndexOf('\n', note.start - 1) + 1;
   const newline = body.indexOf('\n', note.end);
   const lineEnd = newline === -1 ? body.length : newline;
@@ -760,13 +879,17 @@ export function filmShotMergeBlock(scenes, sceneId, side) {
  * `splitFilmShot`. The kept shot keeps its ID, direction and default take, starts where the earlier shot started
  * and runs for both lengths, so later shots keep their times. The other shot's SHOT note goes: its action,
  * dialogue, sound and notes join the kept shot, and its TAKE notes (reviews included) follow the kept shot's own,
- * so they become alternate takes without changing which take plays. A file both shots list is kept once.
+ * so they become alternate takes without changing which take plays. A file both shots list is kept once. The later
+ * shot's spoken lines get a start note, so they too keep their film time.
  * Returns `{ body, removedId }`, or null when `filmShotMergeBlock` names a reason.
  */
-export function mergeFilmShot(body, sceneId, side) {
+export function mergeFilmShot(source, sceneId, side) {
+  const script = filmScript(source).scenes;
+  if (filmShotMergeBlock(script, sceneId, side)) return null;
+  const index = script.findIndex(shot => shot.sceneId === sceneId);
+  const [before, after] = side === 'next' ? [script[index], script[index + 1]] : [script[index - 1], script[index]];
+  const body = keepLineStarts(source, after, roundMs(before.startSec - after.startSec), !spokenBlocks(before).length);
   const { scenes } = filmScript(body);
-  if (filmShotMergeBlock(scenes, sceneId, side)) return null;
-  const index = scenes.findIndex(shot => shot.sceneId === sceneId);
   const kept = scenes[index];
   const other = scenes[side === 'next' ? index + 1 : index - 1];
   const [first, second] = side === 'next' ? [kept, other] : [other, kept];

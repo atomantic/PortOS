@@ -7,6 +7,15 @@ const requireClient = createRequire(new URL('../../client/package.json', import.
 const html = `<!doctype html><html><head><meta charset="utf-8">
 <style>html,body,#root{margin:0;width:100%;height:100%}canvas{display:block}</style>
 </head><body><div id="root"></div><script src="/viewer.js"></script></body></html>`;
+// The page draws layouts and plain figures, never a model. The model loader comes in with the 3D view, and the decoders it
+// starts need a page address and WebAssembly, which the jailed page does not have.
+const noModelLoader = {
+  name: 'greybox-no-model-loader',
+  enforce: 'pre',
+  load: (id) => (id.endsWith('/src/lib/three/gltf.js')
+    ? `const none = () => { throw new Error('The capture page loads no models'); };
+export { none as GltfPrimitive, none as useAnimations, none as useClonedGltf, none as useGLTF };` : null),
+};
 let page;
 
 // Compile the same viewer on first demand, never at boot. Nothing is served by
@@ -17,6 +26,7 @@ export function getGreyboxCapturePage() {
     const result = await build({
       configFile: false, envFile: false, publicDir: false, root: clientRoot, logLevel: 'error',
       cacheDir: join(clientRoot, '.cache/vite-greybox'),
+      plugins: [noModelLoader],
       resolve: { conditions: ['module', 'browser', 'production'], dedupe: ['react', 'react-dom', 'three'] },
       oxc: { jsx: { runtime: 'automatic', development: false } },
       define: { 'process.env.NODE_ENV': JSON.stringify('production') },

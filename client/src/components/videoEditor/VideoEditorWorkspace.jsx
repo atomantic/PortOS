@@ -1,7 +1,8 @@
 import { useId, useMemo, useRef, useState } from 'react';
 import useFileObjectUrl from '../../hooks/useFileObjectUrl.js';
 import { formatTimecode } from '../../lib/formatters.js';
-import { Mic, Square, Trash2 } from '../icons';
+import { Mic, SlidersHorizontal, Square, Trash2 } from '../icons';
+import useDismissablePopover from '../../hooks/useDismissablePopover.js';
 import { CaptionedAudio } from '../media/CaptionedMedia.jsx';
 import DockWorkspace from '../ui/dock/DockWorkspace.jsx';
 import { EditorAudioContext, useEditorAudio } from '../../hooks/useEditorMonitor.js';
@@ -116,7 +117,7 @@ export function RecordButton() {
         onClick={capturing ? voice.stop : voice.start}>
         {capturing
           ? <><Square size={12} aria-hidden="true" /> {arming ? 'Cancel recording' : 'Stop recording'}</>
-          : <><Mic size={15} className="text-port-error" aria-hidden="true" /> Record</>}
+          : <><Mic size={15} className="text-port-error" aria-hidden="true" /><span className="@max-[38rem]:sr-only">Record</span></>}
       </button>
       {voice.blocked && !voice.take && !capturing && <span className="text-xs text-port-text-muted">{voice.blocked}</span>}
     </>
@@ -146,6 +147,10 @@ export function TrackHeader({ name, trackKey, layer, onMute, onRemove, onEdit })
   const { monitor } = useEditorAudio();
   const muted = layer ? layer.muted : monitor.muted.includes(trackKey);
   const solo = monitor.solo === trackKey;
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef(null);
+  const nameRef = useRef(null);
+  useDismissablePopover(open, () => setOpen(false), { triggerRef: nameRef, ref: rootRef, event: 'pointerdown' });
   const toggle = (letter, action, active, fn) => (
     <button type="button" aria-pressed={!!active} aria-label={action + ' ' + name}
       title={action + ' ' + name + (letter === 'S' || !layer ? ' (preview only)' : '')}
@@ -162,13 +167,24 @@ export function TrackHeader({ name, trackKey, layer, onMute, onRemove, onEdit })
     </>
   );
   return (
-    <div className="flex min-w-0 flex-1 items-center gap-0.5">
+    <div ref={rootRef} className="flex min-w-0 flex-1 items-center gap-0.5">
       {onEdit ? (
         <button type="button" aria-label={`Adjust level for ${name}`} title={`${name} · adjust level`}
-          className="min-h-7 min-w-0 flex-1 truncate rounded text-left hover:text-port-accent pointer-coarse:min-h-11"
+          className="min-h-7 min-w-0 flex-1 truncate rounded text-left hover:text-port-accent max-sm:hidden pointer-coarse:min-h-11"
           onClick={onEdit}>{name}</button>
-      ) : <span title={name} className="min-w-0 flex-1 truncate">{name}</span>}
-      {onRemove ? <RemoveTrack compact name={name} onRemove={onRemove}>{controls}</RemoveTrack> : controls}
+      ) : <span title={name} className="min-w-0 flex-1 truncate max-sm:hidden">{name}</span>}
+      {/* A phone has room for the name only: tapping it lays the buttons over the row. */}
+      <button ref={nameRef} type="button" aria-label={`Sound controls for ${name}`} title={name} aria-expanded={open}
+        className="min-h-7 min-w-0 flex-1 truncate rounded text-left hover:text-port-accent sm:hidden pointer-coarse:min-h-11"
+        onClick={() => setOpen((value) => !value)}>{name}</button>
+      <div className={'sm:contents ' + (open ? 'absolute left-full top-0 z-30 flex h-full items-center gap-1 rounded border border-port-border bg-port-card px-1 shadow-lg' : 'hidden')}>
+        {onEdit && (
+          <button type="button" aria-label={`Level and settings for ${name}`} title="Level and settings"
+            className="grid size-6 shrink-0 place-items-center rounded border border-port-border text-port-text-muted hover:border-port-accent sm:hidden pointer-coarse:size-11"
+            onClick={() => { setOpen(false); onEdit(); }}><SlidersHorizontal size={13} aria-hidden="true" /></button>
+        )}
+        {onRemove ? <RemoveTrack compact name={name} onRemove={onRemove}>{controls}</RemoveTrack> : controls}
+      </div>
     </div>
   );
 }

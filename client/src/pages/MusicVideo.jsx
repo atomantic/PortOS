@@ -590,7 +590,8 @@ export default function MusicVideo() {
 
   return (
     // Below md the whole page scrolls (title bar and project header with it), so the step gets the screen.
-    <div id={MUSIC_VIDEO_PAGE_ID} className="flex h-full flex-col max-md:overflow-auto">
+    // A project's pictures are judged here, so the theme's layers over the page go (styles/effects.css).
+    <div id={MUSIC_VIDEO_PAGE_ID} data-port-media-review={selected ? '' : undefined} className="flex h-full flex-col max-md:overflow-auto">
       <MidiInstallModal {...midi.installGate} />
       <MidiGatedModal {...midi.gatedGate} />
       {!selected && <PageHeader

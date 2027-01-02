@@ -7,7 +7,7 @@ import { draft as example, open, openPanel, pushWorkChanged, saveScriptButton, s
 import { getWritersRoomWork, saveWritersRoomDraft } from '../services/apiWritersRoom.js';
 import { buildFilmFollowShots, saveWritersRoomFinishing, saveWritersRoomPreviz, saveWritersRoomSoundtrack } from '../services/apiFilm.js';
 import { getVideoHistoryByIds } from '../services/apiImageVideo.js';
-import { filmScript, splitFilmShot } from '../lib/filmScript.js';
+import { filmScript, filmSpokenLines, splitFilmShot } from '../lib/filmScript.js';
 import { splitFraming } from '../../../server/lib/film/filmFrame.js';
 import { applyFilmShotEdits } from '../../../server/lib/film/shotEdits.js';
 import { cleanShotFinishing } from '../../../server/lib/film/shotFinishing.js';
@@ -31,6 +31,9 @@ A boat drifts.
 [[TAKE mast.mp4]]
 Ropes knock.
 
+ANNA
+Hold on.
+
 [[SHOT deck 5s | Close.]]
 [[TAKE deck.png]]
 A door opens.
@@ -41,6 +44,13 @@ INT. CABIN - DAY
 [[TAKE cabin.mp4]]
 [[TAKE lamp.mp4]]
 A lamp swings.
+
+BEN
+(at +1.5s)
+It is time.
+
+ANNA
+Go.
 
 [[SHOT hatch 2.5s]]
 Dark.`;
@@ -65,7 +75,8 @@ const FILM = {
       { shotId: 'pier', inSec: 0, durationSec: 4, clipStartSec: 1, take: 'boat.mp4' }, { shotId: 'mast', inSec: 4, durationSec: 3, clipStartSec: 0.5, take: 'mast.mp4' },
       { shotId: 'cabin', inSec: 12, durationSec: 6, clipStartSec: 2, take: 'cabin.mp4' },
     ] } },
-    cue('gull', 'mast', 4, 0.2), cue('creak', 'cabin', 12, 1),
+    // The horn starts after the end of its shot.
+    cue('gull', 'mast', 4, 0.2), cue('creak', 'cabin', 12, 1), cue('splash', 'pier', 0, 3.7), cue('horn', 'mast', 4, 4),
   ],
   previz: { cast: [{ id: 'ana', name: 'Ana' }], shots: { pier: blocked(0), mast: blocked(4), cabin: blocked(9) } },
 };
@@ -144,6 +155,7 @@ async function makeOnPage(edit) {
   await settled();
   expect(saveScriptButton()).not.toBeInTheDocument();
 }
+const spokenAt = (body) => filmSpokenLines(filmScript(body).scenes).map(({ speaker, text, atSec }) => [speaker, text, atSec]);
 const cleaned = (shots) => Object.fromEntries(Object.entries(shots).map(([id, entry]) => [id, cleanShotFinishing(entry)]).filter(([, entry]) => entry));
 
 describe('Film shot edits on the page and through the API (#28334)', () => {
@@ -165,6 +177,7 @@ describe('Film shot edits on the page and through the API (#28334)', () => {
       const result = applyFilmShotEdits(version, [edit], { takeSeconds });
       if (result.refused) continue;
       made.push(edit);
+      if (['split', 'merge', 'move-cut'].includes(edit.op)) expect(spokenAt(result.version.body), JSON.stringify(made)).toEqual(spokenAt(version.body));
       version = result.version;
       await makeOnPage(edit);
       const list = JSON.stringify(made);

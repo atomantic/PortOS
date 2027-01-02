@@ -12,10 +12,13 @@ export default function FilmShotInspector({ sections, activeSection, onChangeSec
     id: section.id,
     label: section.title,
     icon: section.icon,
-    count: typeof section.badge === 'number' ? section.badge : undefined,
-    trailing: typeof section.badge === 'string'
-      ? <span className="rounded bg-port-accent/15 px-1 text-[10px] text-port-accent">{section.badge}</span>
-      : undefined,
+    count: !section.perShot && typeof section.badge === 'number' ? section.badge : undefined,
+    // A per-shot badge changes as the film plays, so its room is kept while it is empty.
+    trailing: section.perShot
+      ? <span className="inline-block w-5 shrink-0 text-center text-[10px] tabular-nums text-port-accent">{section.badge}</span>
+      : typeof section.badge === 'string'
+        ? <span className="rounded bg-port-accent/15 px-1 text-[10px] text-port-accent">{section.badge}</span>
+        : undefined,
   })), [sections]);
 
   return (

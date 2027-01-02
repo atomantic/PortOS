@@ -54,7 +54,10 @@ const stackArgs = ({ paths, sequence, total, width, height, colorTagFilter, outp
 export async function createFilmFrameLoop(workId, shotId, { draftVersionId, expectedContentHash, frames, holdSec, pingPong = false, overlapFrames = 0, layouts = [] }, signal) {
   const { draft, shot } = await savedFilmShot(workId, shotId, { draftVersionId, expectedContentHash }, 'FILM_LOOP');
   const rejected = shot.takes.find((take) => take.review === 'rejected' && frames.includes(take.filename));
-  if (rejected) throw refuse(`${rejected.filename} is rejected on shot ${shotId}. Clear the rejection first.`, 'FILM_LOOP_NOT_A_STILL', 400);
+  if (rejected) {
+    throw refuse(rejected.rehearsal ? `${rejected.filename} is a 3D rehearsal, not a still of the film.`
+      : `${rejected.filename} is rejected on shot ${shotId}. Clear the rejection first.`, 'FILM_LOOP_NOT_A_STILL', 400);
+  }
   const files = new Map(frames.map((filename) => [filename, savedPicturePath(filename)]));
   const missing = frames.find((filename) => !files.get(filename));
   if (missing) throw refuse(`${missing} is not on this machine.`, 'FILM_LOOP_STILL_MISSING');

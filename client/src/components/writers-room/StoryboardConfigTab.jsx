@@ -102,7 +102,7 @@ export function WorldStyleRow({ value, presets, onChange }) {
         onChange={(e) => pickPreset(e.target.value)}
         className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-[11px] text-gray-200"
       >
-        <option value={STYLE_ID.NONE}>None — use scene visualPrompt only</option>
+        <option value={STYLE_ID.NONE}>None: use each shot&apos;s own prompt</option>
         {groupPresetsByCategory(presets).map(([cat, items]) => (
           <optgroup key={cat} label={cat}>
             {items.map((p) => (

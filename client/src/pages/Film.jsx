@@ -295,6 +295,8 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
         />
       }
       bodyClassName="flex flex-1 flex-col min-h-0 overflow-hidden"
+      // The theme's scan lines and dark edge would lie over the Stage picture (styles/effects.css).
+      bodyProps={{ 'data-port-media-review': '' }}
     >
       <FilmImportNotices filmBundle={data.filmBundle} />
       <DraftTextNotice work={data} draft={draft} sync={sync} busy={writing} />
@@ -326,6 +328,7 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
             previz={previz}
             development={development}
             cuts={cuts}
+            missingFiles={data.missingFiles}
             drafts={data.drafts || []}
             directorReviews={data.directorReviews}
             activeDraftId={data.activeDraftVersionId || null}

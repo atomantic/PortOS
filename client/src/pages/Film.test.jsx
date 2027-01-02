@@ -471,6 +471,66 @@ describe('Film', () => {
     expect(activeVersion()).toHaveTextContent('First');
   });
 
+  it('closes the Project menu with Close, a press outside and a version change, but not over a dialog or a typed name', async () => {
+    const work = { ...draft, activeDraftVersionId: 'v2', drafts: [{ id: 'v1', label: 'First' }, { id: 'v2', label: 'Second' }] };
+    setWritersRoomActiveDraft.mockResolvedValueOnce({ ...work, activeDraftVersionId: 'v1' });
+    open('/film/example/script', work);
+    await openProjectMenu();
+    const menu = projectSummary().parentElement;
+    // The page hears of an opened <details> from its toggle event, which comes a task later.
+    const reopen = async () => {
+      if (!menu.open) await openProjectMenu();
+      await act(() => new Promise((resolve) => { setTimeout(resolve); }));
+    };
+    const pressOutside = () => fireEvent.pointerDown(document.body);
+
+    await reopen();
+    fireEvent.click(screen.getByRole('button', { name: 'Close Project menu' }));
+    expect(menu.open).toBe(false);
+    expect(projectSummary()).toHaveFocus();
+
+    await reopen();
+    fireEvent.pointerDown(screen.getByLabelText('Project status'));
+    expect(menu.open).toBe(true);
+    const dialog = document.body.appendChild(document.createElement('div'));
+    dialog.setAttribute('aria-modal', 'true');
+    pressOutside();
+    expect(menu.open).toBe(true);
+    dialog.remove();
+    pressOutside();
+    expect(menu.open).toBe(false);
+
+    await reopen();
+    fireEvent.click(screen.getByRole('button', { name: 'Rename A Journey' }));
+    fireEvent.change(screen.getByLabelText('Film title'), { target: { value: 'Half typed' } });
+    pressOutside();
+    expect(menu.open).toBe(true);
+    // Escape still closes it, and the name is there when it opens again.
+    fireEvent.keyDown(screen.getByLabelText('Film title'), { key: 'Escape' });
+    expect(menu.open).toBe(false);
+    await reopen();
+    expect(screen.getByLabelText('Film title')).toHaveValue('Half typed');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    switchVersion('First');
+    expect(menu.open).toBe(false);
+    await waitFor(() => expect(activeVersion()).toHaveTextContent('First'));
+  });
+
+  it('takes back a Timeline edit from the Timeline toolbar and marks the page as one with a picture to judge', async () => {
+    await openFilm(draft, '/film/example/shot/pier');
+    expect(document.querySelector('[data-port-media-review]')).toContainElement(screen.getByRole('region', { name: 'Timeline' }));
+    const undo = () => timeline().getByRole('button', { name: /^Undo/ });
+    const redo = () => timeline().getByRole('button', { name: /^Redo/ });
+    expect(undo()).toBeDisabled();
+    expect(redo()).toBeDisabled();
+    fireEvent.click(timeline().getByRole('button', { name: 'Move later' }));
+    await waitFor(() => expect(undo()).toBeEnabled());
+    fireEvent.click(undo());
+    await waitFor(() => expect(redo()).toBeEnabled());
+    expect(undo()).toBeDisabled();
+  });
+
   it('saves the picture style from Film Look apart from the grade', async () => {
     const style = { presetId: 'noir', prompt: 'high contrast noir', negativePrompt: '' };
     listImageStylePresets.mockResolvedValue([{ id: 'noir', label: 'Noir', category: 'Mood', ...style }]);
@@ -540,10 +600,10 @@ describe('Film', () => {
 
     await pushSocket('writers-room:film-cuts', { workId: 'other' });
     expect(listFilmCuts).toHaveBeenCalledTimes(1);
-    listFilmCuts.mockResolvedValueOnce([{ ...cut, name: 'Updated harbor', contentHash: 'current' }]);
+    listFilmCuts.mockResolvedValueOnce([{ ...cut, name: 'Updated harbor', contentHash: 'current', lastRender: { historyId: 'mp4', filename: 'harbor.mp4', at: cut.createdAt } }]);
     await pushSocket('writers-room:film-cuts', { workId: work.id });
     await screen.findByRole('link', { name: 'Open separate timeline for Updated harbor' });
-    const cutItem = within(checklist).getByText('A cut exists and is current').closest('li');
+    const cutItem = within(checklist).getByText('The finished MP4 is current').closest('li');
     expect(within(cutItem).getByLabelText('done')).toBeInTheDocument();
     expect(listFilmCuts).toHaveBeenCalledTimes(2);
 
@@ -732,6 +792,42 @@ describe('Film', () => {
     await waitFor(() => expect(createFilmChapterCut).toHaveBeenLastCalledWith('example', expect.objectContaining({ target: 'film', finishingRevision: 'f2' }), { silent: true }));
     expect(await screen.findByRole('link', { name: 'Open separate timeline for Journey · Full film' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Hold the last frame/ })).not.toBeInTheDocument();
+  });
+
+  it('names a take whose file is missing in the Shots list, the checklist, on the Stage and in the render error, and is clean once the file is back (#28729)', async () => {
+    const body = draft.activeDraftBody.replace('[[TAKE pier.png | Frame]]\n', '');
+    const work = { ...savedWork({ contentHash: 'hash-1' }), activeDraftBody: body, missingFiles: [{ kind: 'video', filename: 'test.mp4' }] };
+    await openFilm(work, '/film/example/shot/pier');
+    expect(shotEntry('pier')).toHaveTextContent('Missing');
+    expect(shotEntry('pier')).not.toHaveTextContent('Clip');
+    fireEvent.click(screen.getByRole('button', { name: /to do$/ }));
+    const files = within(screen.getByRole('region', { name: 'Before a full cut' })).getByText('Every file is here').closest('li');
+    expect(files).toHaveTextContent('Shot 1The clip "Motion" is missing');
+
+    // Nothing is said on the Stage until the picture fails to open.
+    expect(screen.queryByText(/The file of take/)).not.toBeInTheDocument();
+    fireEvent.error(screen.getByLabelText('Motion', { selector: 'video' }));
+    expect(errorAlert()).toHaveTextContent('The file of take "Motion" is missing.');
+    openPanel('look');
+    fireEvent.click(within(errorAlert()).getByRole('button', { name: 'Choose another take' }));
+    expect(screen.getByRole('tab', { name: /Takes & Prompt/ })).toHaveAttribute('aria-selected', 'true');
+
+    renderFilm.mockRejectedValueOnce(Object.assign(new Error('Shot 1 (pier): the clip "Motion" is missing. Choose another take or bring the file back.'),
+      { context: { missingShotIds: ['pier', 'left-the-script'] } }));
+    fireEvent.click(screen.getByRole('button', { name: 'Render & export' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Render MP4' }));
+    const named = await screen.findByRole('group', { name: 'Shots with a missing file' });
+    expect(screen.getByText(/^Shot 1 \(pier\): the clip "Motion" is missing/)).toBeInTheDocument();
+    expect(within(named).getAllByRole('button')).toHaveLength(1);
+    fireEvent.click(within(named).getByRole('button', { name: 'Go to shot 1' }));
+    expect(screen.queryByRole('region', { name: 'Render & export' })).not.toBeInTheDocument();
+    expect(shotEntry('pier')).toHaveAttribute('aria-current', 'true');
+
+    cleanup();
+    await openFilm({ ...work, missingFiles: [] }, '/film/example/shot/pier');
+    expect(shotEntry('pier')).toHaveTextContent('Clip');
+    fireEvent.click(screen.getByRole('button', { name: /to do$/ }));
+    expect(within(screen.getByText('Every file is here').closest('li')).getByLabelText('done')).toBeInTheDocument();
   });
 
   it('updates a stale cut in place with its list timestamp, clears the chip and warns about overlays past the end', async () => {

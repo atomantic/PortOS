@@ -50,7 +50,7 @@ I used to count the carriages.
    working cut per film and one per chapter. **Check or rebuild MP4** verifies
    the file against the saved Film. An MP4 from before January 2027 can play a
    dissolve as a hard cut, so a film with a dissolve then renders once more.
-   **Timeline options → Prepare full-film cut** makes an independent editing
+   **Advanced · Separate timeline and export → Prepare separate full-film cut** makes an independent editing
    copy. Choose **Render chapter** for a named chapter. An agent can also cut a
    teaser from chosen shots in any order, where each shot keeps its own way in
    and out (a dissolve or wipe out of it now leads into whichever shot follows,
@@ -125,7 +125,8 @@ A merged shot takes its settings from both sides, whichever shot you keep:
   the first ends in its sound, as with two neighbouring shots or the halves of a
   split. Otherwise the sound of the shot whose take now plays keeps its time,
   the rest is silent, and the message after the merge says so.
-- A soundtrack cue placed at either shot keeps its film time.
+- A soundtrack cue placed at either shot keeps its film time, and so does each
+  spoken line. See [When a line starts](#when-a-line-starts).
 - When the kept shot has no take of its own that you can use, it plays the other
   shot's take with that clip's start, speed, reverse, volume and framing.
 
@@ -176,10 +177,11 @@ which holds the position at that moment. The same holds for a length typed in th
 Script panel, once the script is saved, and for a length set by a credits card.
 PortOS names the shot when marks move to its edge.
 
-A sound cue placed at the later shot also keeps its time in the film. When the
-cut moves past the cue, the cue is then listed under the shot that now plays at
-that time. Moving, adding or removing a whole shot still moves the cue with its
-shot.
+The spoken lines of the later shot, and the sound cues placed at either shot, also
+keep their time in the film. When the cut moves past a cue, earlier or later, the
+cue is then listed under the shot that now plays at that time. A cue that started
+after the end of its own shot before the move keeps that shot. Moving, adding or
+removing a whole shot still moves its lines and cues with it.
 
 To keep just the frames a shot plays, preview a saved clip, drag the highlighted
 source window and click **Trim to new take** beside the cut times. The new clip
@@ -335,7 +337,7 @@ A wipe holds the outgoing shot's last frame while the incoming shot plays.
 them. Beat toggles play only in the preview.
 
 Cuts prepared when wipes were preview-only omit them even if the cut still
-looks current. In **Render & export → Timeline options**, choose **Prepare full-film cut** or a
+looks current. In **Render & export → Advanced · Separate timeline and export**, choose **Prepare separate full-film cut** or a
 chapter's **Prepare cut**, then **Render MP4** beside the new cut. This leaves
 your existing Video Timeline edits in the original cut. Rendering the original
 cut again uses the same saved timeline.
@@ -381,9 +383,42 @@ same movement over its own length. A shot without a fixed name is not offered.
 - A version holds at most 20,000 marks and camera keys. A copy over that is
   refused and changes nothing.
 
+### Use 3D blocking with a generator
+
+A generator follows a picture or a movement better than words. In the **Blocking**
+panel, save the shot at the playhead as either one:
+
+- **Save this frame as a layout** makes a still of the frame at the playhead. **Use
+  as layout start frame** then opens the clip form with that still and turns on
+  **Start frame for layout only**. Choose Grok and add clip references for faces,
+  clothes and surfaces. Without a reference, or on another renderer, the clip
+  opens on the plain figures themselves. The form says so. The switch stays on
+  for later clips of this shot until you turn it off. A layout cannot be used
+  with **End frame from next shot** or **Trade start and end**.
+- **Save as a rehearsal clip** makes a silent clip of the whole shot at 24 frames a
+  second, up to 12 seconds, and keeps its first frame as a still. **Borrow its
+  motion** then opens the form that takes the movement from the clip and the
+  people from your stills.
+
+Both are drawn on this machine from the saved version, with plain figures and no
+names. They have the shape and size of the film's new footage: a 9:16 film with
+**New footage** set to **Always 16:9** gets a 16:9 picture. No model is called.
+One runs at a time, and **Cancel** leaves nothing behind. The set is the built-in
+floor, room or plaza, or a Place's greybox. A set made in Blender does not show,
+as in the 3D view.
+
+The results are takes of the shot, named **3D rehearsal** and marked
+**Rehearsal**. They stay out of the cut, are not counted as rejected, and a
+cleanup of unused takes leaves them alone. They come first under **Start frame**
+and **Motion from**. To show one in the cut anyway, choose **Use in the cut** on the
+take. Without that approval it is never in the cut. A copy of PortOS from before
+this feature keeps them out of the cut too, but shows them as rejected.
+
 ### Analog picture and signal loss
 
-Film and Music Video share the same controls. In **Film Look**, choose a CRT
+Film and Music Video share the same controls. In Film, **Film Look** shows
+**Whole film** (picture style, project frame and the film's look) or **This
+shot** (that shot's own look). In **Film Look**, choose a CRT
 preset for the continuous picture. Try **Daylight tape** for bright exteriors,
 **Tungsten relay** for green and amber interiors, **Cherry neon** for red light
 against blue shadows, **Ice monitor** for a cyan monochrome image or
@@ -897,6 +932,43 @@ If it cannot speak here, the character's catalog voice is used and the page says
 so. A voice chosen in the film always wins; **Use Casting voice** clears it.
 Changing the cast voice marks the voice lines of speakers who use it out of date.
 
+## When a line starts
+
+The first spoken line of a shot starts with the shot, and each one after it
+follows the line before. To start a line at another moment, open **Soundtrack →
+Voice lines → Lines** and type its **Starts**, in seconds from the start of its
+shot. A negative number starts it before its shot, over the shot before. Empty the
+field to take the start away. It saves by itself and **Undo** reverses it.
+
+PortOS keeps the start in the script, in brackets under the speaker:
+
+```text
+ANNA
+(at +1.5s)
+It is time.
+```
+
+You can also type it there. It needs a line of its own with the word `at`, the
+seconds with at most three decimals and an `s`: `(at +1.5s)` or `(at -1.5s)`. Any
+other line in brackets stays a direction for the actor.
+
+It is never spoken, put in subtitles or sent in a shot's prompt. A line that
+would start before the film starts at 0. When a line starts while an earlier one
+still speaks, the report after **Render voice lines** says who overlaps and for how
+long.
+
+Lines keep their time in the film when you merge shots, move a cut or apply a
+coverage plan: PortOS writes or changes the start of the lines in the shot whose
+start moved. The voice lines then stay current and need no new render. A change of
+**Shot length** that moves later lines puts the voice lines out of date. A longer
+or shorter silent shot at the end does not, unless the end of the film had cut off
+a line and the film is now longer.
+
+Voice lines rendered by an older PortOS stay current until you merge shots or move
+a cut. Render them once more then, and later edits keep them current. An older
+PortOS that opens the film ignores the starts when it renders voice lines, and
+calls voice lines rendered here out of date.
+
 ## Recorded voices and subtitles
 
 Tick **Recorded, don't speak** under a speaker you record yourself, or voice with
@@ -906,9 +978,11 @@ the film cannot speak such a speaker and says the voice is not installed.
 
 **Subtitles (.srt)** in the Shots panel covers every spoken line in the script.
 A line is timed from the rendered Dialogue track, else from the take that speaks
-it, else from a voiceover cue on its shot, else from the shot itself, and the page
-says how many lines use the shot. A cue that names no line is matched one per line
-in order; any other number of cues is one span the lines share by length. A long line is split into subtitles of at most two rows.
+it, else from a voiceover cue on its shot, else from its own start and the shot
+itself, and the page says how many lines use the shot. A cue that names no line is
+matched one per line in order; any other number of cues is one span the lines share
+by length. Lines with a start of their own are matched with the cues from there on.
+A long line is split into subtitles of at most two rows.
 
 ## Speak a line again
 
@@ -1019,7 +1093,8 @@ still or take. It only reads and calls no model.
   frame. **Reset shot**, **Clear camera keys**, leaving someone out of a shot and
   removing them from the cast also show a message with Undo. Redo
   makes undone ones again until you make another edit. The buttons are in the shot
-  editor and the Film look panel, and their tooltip names the edit. The keys are
+  editor, the Film look panel and the Timeline toolbar, and on a phone beside the
+  tabs. Their tooltip names the edit. The keys are
   Cmd/Ctrl+Z and Cmd/Ctrl+Shift+Z (also Ctrl+Y outside macOS). They also work
   while a list or checkbox has the focus, and always undo the newest step.
 - An agent can shorten, split, join, move, add and remove shots as you do. An

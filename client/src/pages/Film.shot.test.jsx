@@ -307,6 +307,7 @@ describe('Film look and start/mid/end shot effects', () => {
 
     // Per-shot film look override lets one shot use a different film stock (e.g. Super 8 Tri-X B&W).
     openPanel('look');
+    fireEvent.click(screen.getByRole('button', { name: 'This shot' }));
     fireEvent.change(screen.getByRole('combobox', { name: 'Film look' }), { target: { value: 'super8-trix' } });
     await savedPier({ filmLook: filmLookPreset('super8-trix') }, { filmLook: vision500t });
   });

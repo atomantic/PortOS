@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { timelineCutHash } from '../video/timelineRenders.js';
+import { filmFinishingFingerprint } from './filmCutStatus.js';
 import { filmReleaseRevisionKey, nativeFilmContentHash, nativeFilmRenderMatches } from './filmNativeRenderProof.js';
 
 const active = { id: 'draft', contentHash: 'story', soundtrack: { revision: 'score' }, finishing: { revision: 'grade' } };
@@ -34,6 +35,12 @@ describe('native Film full-cut format proof', () => {
       expect(nativeFilmRenderMatches(proofOf(portrait, draft))).toBe(false);
       expect(nativeFilmRenderMatches(proofOf(timeline, draft))).toBe(false);
     }
+    // Finishing that was changed and put back: a new id for the settings that both formats were made with (#28730).
+    const graded = { revision: 'grade-3', shots: { a: { mirror: true } } };
+    const madeWith = (cut, finishing) => ({ ...cut, source: { ...cut.source, finishingFingerprint: filmFinishingFingerprint(finishing) } });
+    expect(nativeFilmRenderMatches(proofOf(madeWith(portrait, graded), { ...active, finishing: graded }))).toBe(true);
+    expect(nativeFilmRenderMatches(proofOf(madeWith(portrait, graded), { ...active, finishing: { revision: 'grade-3' } }))).toBe(false);
+    expect(nativeFilmRenderMatches(proofOf(madeWith(portrait, graded), { ...active, contentHash: 'changed', finishing: graded }))).toBe(false);
     expect(nativeFilmRenderMatches(proofOf(portrait, active, { timelineCutHash: 'stale' }))).toBe(false);
     expect(nativeFilmRenderMatches(proofOf(portrait, active, { width: 1920, height: 1080 }))).toBe(false);
     expect(nativeFilmRenderMatches(proofOf(portrait, active, { durationSec: 2 }))).toBe(false);

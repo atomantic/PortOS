@@ -4,6 +4,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { FRAME_ASPECTS, normalizeFrame } from '../../../../../server/lib/film/filmFrame.js';
 import { useLocation, useSearchParams } from '../../../lib/router/index.js';
 import { filmIngredientKey, filmIngredients, filterFilmIngredients, formatFilmSize, ingredientGroups } from '../../../lib/filmIngredients.js';
+import { isRejectedFilmTake } from '../../../lib/filmScript.js';
 import { formatCount, plural } from '../../../lib/formatters.js';
 import useMounted from '../../../hooks/useMounted.js';
 import { useSocketResource } from '../../../hooks/useSocketResource.js';
@@ -37,7 +38,7 @@ function previewItem(item) {
 function IngredientUse({ item, shot, onUse }) {
   if (!shot || item.rating === 'bad') return null;
   const active = item.shots.some(row => row.used && row.shot.sceneId === shot.sceneId);
-  const rejected = shot.takes.some(take => take.filename === item.filename && take.review === 'rejected');
+  const rejected = shot.takes.some(take => take.filename === item.filename && isRejectedFilmTake(take));
   const action = active ? 'Active in' : rejected ? 'Rejected in' : 'Use in';
   const label = `${action} shot ${numberOf(shot)}`;
   return (

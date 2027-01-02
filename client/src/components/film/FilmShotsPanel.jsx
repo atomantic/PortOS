@@ -22,7 +22,8 @@ import { FilmShotFilter, useFilmShotFilter } from './FilmShotFilter.jsx';
 import { filmShotActions } from './filmShotActions.js';
 import FilmChecklist from './checklist/FilmChecklist.jsx';
 import { filmChecklist } from '../../lib/filmChecklist.js';
-import { filmShotStatusLabel } from '../../lib/filmScript.js';
+import { takeFileState } from '../../lib/filmMissingFiles.js';
+import { filmDefaultTake, filmShotStatusLabel } from '../../lib/filmScript.js';
 
 const time = formatDurationSec;
 // 17rem: below this "Scene Study" moves into the "…" menu so the button row does not wrap.
@@ -60,6 +61,18 @@ function ShotRowPicture({ src }) {
   if (!src || failed === src) return <Clapperboard size={14} aria-hidden="true" />;
   return <MediaImage thumbnail src={src} fallbackSrc={videoFramePosterFallbackSrc(src)}
     onError={() => setFailed(src)} loading="lazy" alt="" className="h-full w-full object-cover" />;
+}
+
+const FILE_STATES = {
+  missing: { label: 'Missing', title: 'The file of this take is missing', tone: 'bg-port-error/15 text-port-error' },
+  elsewhere: { label: 'Elsewhere', title: 'Only another machine has the file of this take. Copy it to this one to render it.', tone: 'bg-port-warning/15 text-port-warning' },
+};
+
+/** The review status of a shot, or what is wrong with the file it plays. */
+function ShotStatus({ status, fileState }) {
+  const file = FILE_STATES[fileState];
+  const tone = status === 'none' ? 'bg-port-border/40 text-port-text-muted' : status.endsWith('approved') ? 'bg-port-success/15 text-port-success' : 'bg-port-accent/15 text-port-accent';
+  return <span className={`rounded px-1 text-[10px] ${file?.tone ?? tone}`} title={file?.title}>{file?.label ?? filmShotStatusLabel(status)}</span>;
 }
 
 function coarseStepperState(props) {
@@ -106,11 +119,12 @@ function FilmShotsPanelInner({ plan, scenes, shot, position = null, atStart = nu
   const checklistCuts = checklist?.cuts;
   const checklistShortfalls = checklist?.shortfalls;
   const checklistRevision = checklist?.revision;
-  // `checklist` is `{ voiceStatus, tracks, cuts, shortfalls, revision, onOpenPanel }`; the failed renders are the ones the rail already shows.
+  const missingFiles = checklist?.missingFiles;
+  // `checklist` is `{ voiceStatus, tracks, cuts, shortfalls, revision, missingFiles, onOpenPanel }`; the failed renders are the ones the rail already shows.
   const checklistItems = useMemo(() => (hasChecklist ? filmChecklist({ scenes }, {
-    voiceStatus: checklistVoiceStatus, tracks: checklistTracks, cuts: checklistCuts, shortfalls: checklistShortfalls, revision: checklistRevision,
+    voiceStatus: checklistVoiceStatus, tracks: checklistTracks, cuts: checklistCuts, shortfalls: checklistShortfalls, revision: checklistRevision, missingFiles,
     failed: { stills: failedStills, clips: failedClips },
-  }) : null), [hasChecklist, checklistVoiceStatus, checklistTracks, checklistCuts, checklistShortfalls, checklistRevision, scenes, failedStills, failedClips]);
+  }) : null), [hasChecklist, checklistVoiceStatus, checklistTracks, checklistCuts, checklistShortfalls, checklistRevision, missingFiles, scenes, failedStills, failedClips]);
   const onChecklistAction = (action) => {
     if (action.editShot) {
       const target = scenes.find((item) => item.sceneId === action.editShot);
@@ -245,9 +259,7 @@ function FilmShotsPanelInner({ plan, scenes, shot, position = null, atStart = nu
                   {blockedShots.has(item.sceneId) && (
                     <Box size={10} className="text-port-accent" title="Blocked in 3D" aria-label="Blocked in 3D" />
                   )}
-                  <span className={`rounded px-1 text-[10px] ${status === 'none' ? 'bg-port-border/40 text-port-text-muted' : status.endsWith('approved') ? 'bg-port-success/15 text-port-success' : 'bg-port-accent/15 text-port-accent'}`}>
-                    {filmShotStatusLabel(status)}
-                  </span>
+                  <ShotStatus status={status} fileState={takeFileState(missingFiles, filmDefaultTake(item))} />
                 </span>
               </button>
               {onOpenEffects && (

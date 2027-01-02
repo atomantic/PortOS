@@ -16,6 +16,11 @@ import { repairTake } from './filmTakeItems.js';
 
 const REVIEWS = [['approved', 'Approve'], ['rejected', 'Reject']];
 
+// The review buttons as `{ label, pressed, next }`. A 3D rehearsal is never a bad take: it is in the cut or out of it, where 'rejected' is what keeps it out.
+const reviewsOf = (take) => (take.rehearsal
+  ? [{ label: 'Use in the cut', pressed: take.review !== 'rejected', next: take.review === 'rejected' ? 'approved' : 'rejected' }]
+  : REVIEWS.map(([review, label]) => ({ label, pressed: take.review === review, next: take.review === review ? null : review })));
+
 // Scope open menus, inline panels, and callbacks to work + shot + take identity (including script span)
 // so reused assets across shots or duplicate TAKE lines never leak stale state or save onto another take.
 function takeScopeKey(workId, shotId, take) {
@@ -249,7 +254,7 @@ export default function FilmTakeActionBar({
     });
   }
 
-  const reasonsTarget = rejected ? take : reasonTake;
+  const reasonsTarget = rejected && !take.rehearsal ? take : reasonTake;
   const scopedReview = onReview ? forCurrentScope(onReview) : null;
 
   return (
@@ -259,14 +264,14 @@ export default function FilmTakeActionBar({
         {primaryAction}
         {saved && scopedReview && (
           <div className="flex flex-wrap items-center gap-1" role="group" aria-label={`Review ${take.name}`}>
-            {REVIEWS.map(([review, label]) => (
+            {reviewsOf(take).map(({ label, pressed, next }) => (
               <button
-                key={review}
+                key={label}
                 type="button"
-                aria-pressed={take.review === review}
+                aria-pressed={pressed}
                 disabled={busy}
-                className={`port-studio-btn ${take.review === review ? 'port-studio-btn-primary' : ''}`}
-                onClick={() => scopedReview(take, take.review === review ? null : review)}
+                className={`port-studio-btn ${pressed ? 'port-studio-btn-primary' : ''}`}
+                onClick={() => scopedReview(take, next)}
               >
                 {label}
               </button>

@@ -4,6 +4,7 @@
 import { timelineDuration } from '../video/videoTimelineEdits.js';
 import { rendersTimelineCut, timelineCutHash } from '../video/timelineRenders.js';
 import { validTimelineCanvas, timelineCanvasDiffers } from '../video/videoTimelineConstraints.js';
+import { filmFinishingFingerprint } from './filmCutStatus.js';
 
 export function filmReleaseRevisionKey(draft) {
   if (!draft?.id || !draft.contentHash) return null;
@@ -14,6 +15,17 @@ export function filmTimelineRevisionKey(source) {
   if (source?.kind !== 'film' || source.chapterId !== null || !source.draftId || !source.contentHash
     || source.soundtrackRevision === undefined || source.finishingRevision === undefined) return null;
   return JSON.stringify([source.draftId, source.contentHash, source.soundtrackRevision, source.finishingRevision]);
+}
+
+/**
+ * Whether a complete Film timeline shows a release's Film version (`{ revisionKey, finishingFingerprint }`). Finishing that
+ * was changed and put back has a new id in the key but the same fingerprint.
+ */
+export function timelineShowsFilmVersion(source, { revisionKey, finishingFingerprint } = {}) {
+  const key = filmTimelineRevisionKey(source);
+  if (!key || !revisionKey) return false;
+  return key === revisionKey || (!!source.finishingFingerprint && source.finishingFingerprint === finishingFingerprint
+    && filmTimelineRevisionKey({ ...source, finishingRevision: JSON.parse(revisionKey)[3] }) === revisionKey);
 }
 
 export function nativeFilmContentHash(timeline) {
@@ -27,12 +39,13 @@ export function nativeFilmContentHash(timeline) {
 // The expected fingerprint is created by the server from the validated
 // complete active Film planner before providing an alternate edit to the user.
 export function nativeFilmRenderMatches({ timeline, entry, expectedContentHash, activeDraft, expectedWorkId }) {
-  const key = filmReleaseRevisionKey(activeDraft);
   const duration = entry?.durationSec || (entry?.fps > 0 && entry?.numFrames > 0 ? entry.numFrames / entry.fps : null);
   const expectedDuration = timelineDuration(timeline?.segments);
   const tolerance = 0.1 + (timeline?.segments?.length || 0) / Math.max(1, entry?.fps || 24);
-  return !!key && timeline?.source?.workId === expectedWorkId
-    && filmTimelineRevisionKey(timeline.source) === key
+  return timeline?.source?.workId === expectedWorkId
+    && timelineShowsFilmVersion(timeline.source, {
+      revisionKey: filmReleaseRevisionKey(activeDraft), finishingFingerprint: filmFinishingFingerprint(activeDraft?.finishing),
+    })
     && typeof expectedContentHash === 'string' && !!expectedContentHash
     && nativeFilmContentHash(timeline) === expectedContentHash
     && !!entry?.id && !entry.pendingDelete && entry.timelineProjectId === timeline.id

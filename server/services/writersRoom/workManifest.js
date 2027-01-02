@@ -106,14 +106,25 @@ function sendSlotsFor(work, slotsFor) {
   };
 }
 
+// The film opens without this answer too.
+async function filmFilesNotHere(manifest, body) {
+  const { missingFilmFiles } = await import('./film/missingFiles.js');
+  return missingFilmFiles(manifest.drafts?.find((d) => d.id === manifest.activeDraftVersionId), body).catch((error) => {
+    console.warn(`⚠️ wr: could not check the files of work ${manifest.id}: ${error.message}`);
+    return undefined;
+  });
+}
+
 /**
  * A work as an editor opens it. The active draft's `contentHash` always describes the text sent with
  * it. While that text is pending it is not the row's hash, so a save based on the old text is still
- * refused after the new text arrives. `slotsFor` leaves out the Film settings of other versions (`sendSlotsFor`).
+ * refused after the new text arrives. `slotsFor` leaves out the Film settings of other versions (`sendSlotsFor`) and adds
+ * `missingFiles`, the files of the active film that are not on this machine; absent when they could not be checked.
  */
 export async function getWorkForEditor(id, { slotsFor } = {}) {
   const { manifest, body, textPending } = await getWorkWithBody(id);
-  const work = sendSlotsFor({ ...manifest, activeDraftBody: body }, slotsFor);
+  const missingFiles = slotsFor ? await filmFilesNotHere(manifest, body) : undefined;
+  const work = sendSlotsFor({ ...manifest, activeDraftBody: body, ...(missingFiles && { missingFiles }) }, slotsFor);
   if (!textPending) return work;
   const drafts = work.drafts.map((d) => (d.id === manifest.activeDraftVersionId ? { ...d, contentHash: contentHash(body) } : d));
   return { ...work, drafts, activeDraftTextPending: true };

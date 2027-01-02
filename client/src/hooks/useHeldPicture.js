@@ -44,10 +44,13 @@ export function useCutsNear(cuts, time, fps) {
 /**
  * `cuts` are `{ cutFrame, fromSceneId }` in order. Call `hold(frame, size)` on every painted frame: near a cut it
  * copies what the figure shows. `heldPicture(cut, size)` is that copy as a canvas, or null while nothing has loaded.
+ * Its third argument asks for the copy to show while the player is paused.
  * `stills` are the outgoing pictures it falls back to, loaded ahead for the cuts near `time`.
  */
 export default function useHeldPicture({ scenes, cuts, posters, figureRef, time, fps }) {
   const heldRef = useRef({ key: null, canvas: null });
+  // The same picture as Music Video shows it paused, for a pause inside the effect: the clip it is from has left by then.
+  const savedRef = useRef({ key: null, canvas: null });
   const imagesRef = useRef(new Map());
   const near = useCutsNear(cuts, time, fps);
   const stills = useMemo(() => {
@@ -80,8 +83,7 @@ export default function useHeldPicture({ scenes, cuts, posters, figureRef, time,
   }, [stills]);
 
   // Draw `picture` on black, as the render letterboxes it. False keeps nothing.
-  const draw = useCallback((key, size, picture) => {
-    const held = heldRef.current;
+  const draw = useCallback((held, key, size, picture) => {
     held.canvas ||= document.createElement('canvas');
     const ctx = sizeCanvas(held.canvas, size);
     ctx.fillStyle = '#000';
@@ -91,17 +93,23 @@ export default function useHeldPicture({ scenes, cuts, posters, figureRef, time,
 
   const hold = useCallback((frame, size) => {
     const ahead = cutAhead(cuts, frame);
-    if (ahead) draw(keyOf(ahead, size), size, (ctx) => drawFigurePicture(ctx, figureRef.current, size.width, size.height));
+    if (!ahead) return;
+    const figure = figureRef.current;
+    const key = keyOf(ahead, size);
+    const copy = (held, asSaved) => draw(held, key, size, (ctx) => drawFigurePicture(ctx, figure, size.width, size.height, asSaved));
+    copy(heldRef.current, false);
+    if (figure?.querySelector('video[data-preview-video]')) copy(savedRef.current, true);
   }, [cuts, draw, keyOf, figureRef]);
 
-  const heldPicture = useCallback((cut, size) => {
+  const heldPicture = useCallback((cut, size, paused = false) => {
     const key = keyOf(cut, size);
     if (heldRef.current.key !== key) {
       const { img, mirror, style } = stills.get(cut.fromSceneId) || {};
       if (!img?.complete || !img.naturalWidth) return null;
-      draw(key, size, (ctx) => drawFitted(ctx, img, size.width, size.height, style, mirror));
+      draw(heldRef.current, key, size, (ctx) => drawFitted(ctx, img, size.width, size.height, { style, mirrored: mirror }));
     }
-    return heldRef.current.canvas;
+    const saved = savedRef.current;
+    return (paused && saved.key === key ? saved : heldRef.current).canvas;
   }, [stills, draw, keyOf]);
 
   return { stills, hold, heldPicture };

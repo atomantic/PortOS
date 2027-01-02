@@ -3,7 +3,7 @@
 // Every one passes `{ save: true }`: an edit of shots always saves the script (undo/useFilmBodyEdits.js).
 
 import { useCallback, useRef } from 'react';
-import { filmScript, insertFilmShotAfter, lengthenFilmShot, mergeFilmShot, moveFilmShotCut, planFilmShotMove, removeFilmShot, splitFilmShot } from '../../../lib/filmScript.js';
+import { filmScript, insertFilmShotAfter, lengthenFilmShot, mergeFilmShot, moveFilmShotCut, planFilmShotMove, removeFilmShot, setFilmLineStart, splitFilmShot } from '../../../lib/filmScript.js';
 import toast from '../../ui/Toast';
 import { lengthSettings as blockingLengths } from '../undo/blockingSplits.js';
 import { joinChanges } from '../undo/settingChanges.js';
@@ -44,6 +44,13 @@ export default function useFilmShotEdits({
     }
     onReplaceBody(next, 'Lengthen shot', { save: true, settings: lengthSettings(bodyRef.current, next) });
     soundtrack.clearOverrun(sceneId);
+  };
+
+  // `index` is the line's place among its shot's spoken lines and `sec` counts from the shot's start. Null takes its own start away.
+  const setLineStart = (sceneId, index, sec) => {
+    const next = setFilmLineStart(bodyRef.current, sceneId, index, sec);
+    if (next === null) showRecoveryError(`Could not change when this line starts. Check shot ${sceneId} in Script.`, recoveryActionFor(sceneId));
+    else if (next !== bodyRef.current) onReplaceBody(next, 'Change line start', { save: true });
   };
 
   // The 3D blocking keeps its film time too. It follows once the script is saved (undo/useUnsavedSettings.js).
@@ -180,5 +187,5 @@ export default function useFilmShotEdits({
     const neighbour = remaining[Math.min(at, remaining.length - 1)];
     if (neighbour) select(neighbour);
   }, [plan.scenes, onReplaceBody, select]);
-  return { lengthenShot, lengthSettings, rollCuts, moveCut, splitShot, prepareCoverageApply, reorderShot, addShot, mergeShot, removeShot };
+  return { lengthenShot, setLineStart, lengthSettings, rollCuts, moveCut, splitShot, prepareCoverageApply, reorderShot, addShot, mergeShot, removeShot };
 }
