@@ -30,6 +30,7 @@ The [Film page](../../pages/Film.jsx) hosts the script-driven Film suite.
 | `study/FilmSceneStudy.jsx`, `study/StudyFrames.jsx`, `study/studyFrames.js` | Scene Study from Shots or Development. Preview a single Grok or Runway render, inspect a gallery clip, and keep timecoded references without replacing takes. |
 | `FilmDevelopmentPanel.jsx`, `development/FilmArtifactBrowser.jsx`, `useFilmDevelopment.js`, `filmDevelopmentAdapter.js` | Search and manage Film artifacts, removed entries and version history. |
 | `CutEffectOverlay.jsx`, `filmEffectOptions.js`, `FilmReleaseLink.jsx`, `FilmSaveError.jsx` | Cut effect preview, Film's options for the shared effect controls, release link and save error notice. |
+| `shotStudio/`, `musicVideo/shot/ShotTimeline*.jsx`, `videoEditor/` | Shared with Music Video: shot timing and preview, effect controls and the Timeline. See [shot and cut effects](../../../../docs/internal/film-implementation.md#shot-and-cut-effects) for where each effect is saved, previewed and rendered. |
 | `FilmTakeShortfall.jsx`, `filmTakes.js`, `useFilmTakeShortfalls.js` | Take counts short of a shot and take list helpers. |
 | `FilmPrevizView.jsx`, `useFilmPreviz.js`, `useFilmPrevizCatalog.js` | 3D blocking view and its state and catalog. |
 | `useFilmFinishing.js`, `useFilmSoundtrack.js`, `useFilmPromptCast.js` | Finishing, soundtrack and prompt cast state. |

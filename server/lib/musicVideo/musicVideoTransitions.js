@@ -14,6 +14,9 @@
  * (`musicVideoTransitionFilter`), and the storyboard animatic paints the same
  * frame parameters on a canvas over the picture. Every distance is a fraction
  * of the frame's width or height, so a glitch reads the same at any size.
+ *
+ * A new style also needs a line in `lib/film/soundtrack/wireVersion.js`, or an older paired machine
+ * erases it from a Film shot (docs/internal/film-implementation.md, "Shot and cut effects").
  */
 
 import { ANALOG_TRANSITION_STYLES, analogSignalFilter } from './musicVideoAnalog.js';
