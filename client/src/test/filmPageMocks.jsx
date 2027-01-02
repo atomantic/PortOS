@@ -262,7 +262,7 @@ export const openChapters = async (work, path = '/film/example/script') => {
   await settleFilm();
   fireEvent.click(screen.getByRole('button', { name: 'Render & export' }));
   fireEvent.click(screen.getByText('Chapters', { selector: 'summary' }));
-  fireEvent.click(screen.getByText('Timeline options', { selector: 'summary' }));
+  fireEvent.click(screen.getByText('Advanced · Separate timeline and export', { selector: 'summary' }));
 };
 export const addChapter = (title, position) => {
   fireEvent.change(header().getByLabelText('Chapter title'), { target: { value: title } });
@@ -270,9 +270,9 @@ export const addChapter = (title, position) => {
   fireEvent.click(header().getByRole('button', { name: 'Add chapter' }));
 };
 export const chapterRow = (title) => header().getByText(title, { selector: 'p' }).closest('li');
-export const fullCutButton = () => header().getByRole('button', { name: 'Prepare full-film cut' });
+export const fullCutButton = () => header().getByRole('button', { name: 'Prepare separate full-film cut' });
 export const exportButtons = () => header().getAllByRole('button', { name: 'Export timeline (.otio)' });
-export const cutLink = (name) => header().getByRole('link', { name: `Open ${name}` });
+export const cutLink = (name) => header().getByRole('link', { name: `Open separate timeline for ${name}` });
 export const staleBadges = () => header().queryAllByText(/^Earlier edit ·/);
 // One side of the Shot editor's take comparison, 'Left' or 'Right'.
 export const compareSide = (dialog, side) => within(dialog.getByRole('region', { name: `${side} take` }));
