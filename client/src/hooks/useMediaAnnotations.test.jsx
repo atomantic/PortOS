@@ -349,4 +349,60 @@ describe('useMediaAnnotations — socket bail-out guard', () => {
     expect(result.current.annotations['sprite:s1']?.note).toBe('full note');
     expect(result.current.annotations['sprite:s1']?.own?.note).toBe('full note');
   });
+
+  it('advances filterRevision on committed initial, reconnect, and visibility reads when filter fields change (including deletions) but not for note-only reads', async () => {
+    let visibility = 'visible';
+    const visibilitySpy = vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visibility);
+    const triggerVisibilityReturn = () => {
+      visibility = 'hidden';
+      act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+      visibility = 'visible';
+      act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+    };
+
+    try {
+      listMediaAnnotations.mockResolvedValueOnce({
+        annotations: {
+          'image:reconnect.png': { starred: true, rating: 'good', hasNote: false, updatedAt: '2026-01-01T00:00:00Z' },
+        },
+      });
+      const result = await mountHook({ kinds: ['image'] });
+
+      await waitFor(() => expect(result.current.annotations['image:reconnect.png']?.rating).toBe('good'));
+      expect(result.current.annotations['image:reconnect.png']?.starred).toBe(true);
+      const revAfterInitial = result.current.filterRevision;
+      expect(revAfterInitial).toBeGreaterThan(0);
+
+      // Reconnect read changes rating/star -> filterRevision advances.
+      listMediaAnnotations.mockResolvedValueOnce({
+        annotations: {
+          'image:reconnect.png': { starred: false, rating: 'bad', hasNote: false, updatedAt: '2026-01-02T00:00:00Z' },
+        },
+      });
+      // First connect marks initial connect in socketInitialConnect if unseen; second triggers reconnect.
+      dispatch('connect');
+      dispatch('connect');
+      await waitFor(() => expect(result.current.annotations['image:reconnect.png']?.rating).toBe('bad'));
+      expect(result.current.annotations['image:reconnect.png']?.starred).toBe(false);
+      expect(result.current.filterRevision).toBe(revAfterInitial + 1);
+
+      // Visibility return with note-only change -> annotations update, filterRevision stays flat.
+      listMediaAnnotations.mockResolvedValueOnce({
+        annotations: {
+          'image:reconnect.png': { starred: false, rating: 'bad', hasNote: true, updatedAt: '2026-01-03T00:00:00Z' },
+        },
+      });
+      triggerVisibilityReturn();
+      await waitFor(() => expect(result.current.annotations['image:reconnect.png']?.hasNote).toBe(true));
+      expect(result.current.filterRevision).toBe(revAfterInitial + 1);
+
+      // Visibility return with deletion of a rated entry -> filterRevision advances.
+      listMediaAnnotations.mockResolvedValueOnce({ annotations: {} });
+      triggerVisibilityReturn();
+      await waitFor(() => expect(result.current.annotations['image:reconnect.png']).toBeUndefined());
+      expect(result.current.filterRevision).toBe(revAfterInitial + 2);
+    } finally {
+      visibilitySpy.mockRestore();
+    }
+  });
 });

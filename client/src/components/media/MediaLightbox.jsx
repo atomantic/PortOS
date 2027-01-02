@@ -63,6 +63,15 @@ function hasFullAnnotationDetails(annotation) {
   return Boolean(annotation && typeof annotation === 'object' && ('note' in annotation || 'others' in annotation));
 }
 
+function isSummaryAnnotation(annotation) {
+  return Boolean(
+    annotation
+    && typeof annotation === 'object'
+    && !hasFullAnnotationDetails(annotation)
+    && ('hasNote' in annotation || 'anyNote' in annotation),
+  );
+}
+
 // onClean(item) — optional. Returning a rejected promise keeps the lightbox
 // open (e.g. on error) so the user can retry.
 //
@@ -144,59 +153,156 @@ export default function MediaLightbox({
   const [promptFromOpen, setPromptFromOpen] = useState(false);
   const [filmLookOpen, setFilmLookOpen] = useState(false);
   const [verificationOverride, setVerificationOverride] = useState(null);
-  const [hydratedAnnotation, setHydratedAnnotation] = useState(null); // { key, entry }
+  // { key, status: 'idle' | 'loading' | 'ready' | 'error', entry, generation }
+  const [hydration, setHydration] = useState({ key: null, status: 'idle', entry: null, generation: 0 });
+  const hydrationRef = useRef(hydration);
+  hydrationRef.current = hydration;
+  const keyGenerationRef = useRef(new Map());
   useEffect(() => {
     setVerificationOverride(null);
   }, [item?.key]);
 
   const annotationKey = item ? mediaAnnotationKey(item) : null;
-  const needsHydration = Boolean(annotation && typeof annotation === 'object' && !hasFullAnnotationDetails(annotation));
+  const activeKeyRef = useRef(annotationKey);
+  activeKeyRef.current = annotationKey;
+  const needsHydration = isSummaryAnnotation(annotation);
+  const canHydrate = Boolean(annotationKey && needsHydration && isValidAnnotationKey(annotationKey));
+
+  const nextKeyGeneration = useCallback((key) => {
+    const next = (keyGenerationRef.current.get(key) ?? 0) + 1;
+    keyGenerationRef.current.set(key, next);
+    return next;
+  }, []);
+
+  const applyAuthoritativeEntry = useCallback((key, rawEntry) => {
+    if (!key) return;
+    const gen = nextKeyGeneration(key);
+    const next = { key, status: 'ready', entry: hydrateFullEntry(rawEntry), generation: gen };
+    hydrationRef.current = next;
+    setHydration(next);
+  }, [nextKeyGeneration]);
+
+  const fetchFullAnnotation = useCallback((key, { preserveReady = false } = {}) => {
+    if (!key || !isValidAnnotationKey(key)) return;
+    const gen = nextKeyGeneration(key);
+    setHydration((prev) => {
+      if (preserveReady && prev.key === key && prev.status === 'ready') return prev;
+      const next = { key, status: 'loading', entry: null, generation: gen };
+      hydrationRef.current = next;
+      return next;
+    });
+    listMediaAnnotations({ keys: [key], silent: true })
+      .then((res) => {
+        if (activeKeyRef.current !== key || keyGenerationRef.current.get(key) !== gen) return;
+        const entry = hydrateFullEntry(res?.annotations?.[key] ?? null);
+        const next = { key, status: 'ready', entry, generation: gen };
+        hydrationRef.current = next;
+        setHydration(next);
+      })
+      .catch(() => {
+        if (activeKeyRef.current !== key || keyGenerationRef.current.get(key) !== gen) return;
+        setHydration((prev) => {
+          if (preserveReady && prev.key === key && prev.status === 'ready') return prev;
+          const next = { key, status: 'error', entry: null, generation: gen };
+          hydrationRef.current = next;
+          return next;
+        });
+      });
+  }, [nextKeyGeneration]);
+
+  // Clear stale hydration state when navigating to a different item so
+  // returning later always re-fetches authoritative full details.
+  useEffect(() => {
+    if (hydrationRef.current.key !== annotationKey) {
+      const idle = { key: null, status: 'idle', entry: null, generation: 0 };
+      hydrationRef.current = idle;
+      setHydration(idle);
+    }
+  }, [annotationKey]);
+
   // Gallery views hold summary annotations (starred/rating/hasNote) without full
   // notes or peer arrays; hydrate the full entry on demand when the lightbox opens
-  // an item that has a summary entry.
+  // an item that has a summary entry. Per-key generations fence older GETs against
+  // newer socket updates, save results, deletions, and navigation/reconnects.
   useEffect(() => {
-    if (!annotationKey || !needsHydration || !isValidAnnotationKey(annotationKey)) return undefined;
-    let cancelled = false;
-    listMediaAnnotations({ keys: [annotationKey], silent: true })
-      .then((res) => {
-        if (cancelled) return;
-        const entry = hydrateFullEntry(res?.annotations?.[annotationKey] ?? null);
-        if (entry) setHydratedAnnotation({ key: annotationKey, entry });
-      })
-      .catch(() => {});
-    return () => { cancelled = true; };
-  }, [annotationKey, needsHydration]);
-
-  useSocketEvent('media:annotation:updated', ({ key, entry } = {}) => {
-    if (!annotationKey || key !== annotationKey) return;
-    setHydratedAnnotation({ key: annotationKey, entry: hydrateFullEntry(entry) });
-  });
-
-  useSocketEvent('media:annotations:bulk-updated', ({ entries } = {}) => {
-    if (!annotationKey || !entries || typeof entries !== 'object' || !Object.hasOwn(entries, annotationKey)) return;
-    setHydratedAnnotation({ key: annotationKey, entry: hydrateFullEntry(entries[annotationKey]) });
-  });
-
-  const activeHydrated = hydratedAnnotation?.key === annotationKey ? hydratedAnnotation.entry : null;
-  const effectiveAnnotation = useMemo(() => {
-    if (!activeHydrated) return annotation;
-    return {
-      ...activeHydrated,
-      ...(annotation ? {
-        starred: annotation.starred ?? activeHydrated.starred,
-        rating: annotation.rating !== undefined ? annotation.rating : activeHydrated.rating,
-      } : {}),
+    if (!annotationKey || !canHydrate) return undefined;
+    if (hydrationRef.current.key === annotationKey && hydrationRef.current.status === 'ready') {
+      return undefined;
+    }
+    fetchFullAnnotation(annotationKey);
+    return () => {
+      nextKeyGeneration(annotationKey);
     };
-  }, [activeHydrated, annotation]);
+  }, [annotationKey, canHydrate, fetchFullAnnotation, nextKeyGeneration]);
+
+  const handleAnnotationReconcile = useCallback(() => {
+    if (!annotationKey || !canHydrate) return;
+    fetchFullAnnotation(annotationKey, { preserveReady: true });
+  }, [annotationKey, canHydrate, fetchFullAnnotation]);
+
+  useSocketEvent(
+    'media:annotation:updated',
+    ({ key, entry } = {}) => {
+      if (!annotationKey || key !== annotationKey) return;
+      applyAuthoritativeEntry(annotationKey, entry);
+    },
+    { enabled: Boolean(annotationKey), reconcile: handleAnnotationReconcile },
+  );
+
+  useSocketEvent(
+    'media:annotations:bulk-updated',
+    ({ entries } = {}) => {
+      if (!annotationKey || !entries || typeof entries !== 'object' || !Object.hasOwn(entries, annotationKey)) return;
+      applyAuthoritativeEntry(annotationKey, entries[annotationKey]);
+    },
+    { enabled: Boolean(annotationKey) },
+  );
+
+  const activeHydration = hydration.key === annotationKey ? hydration : null;
+  const effectiveAnnotation = useMemo(() => {
+    if (activeHydration?.status === 'ready') {
+      if (!activeHydration.entry) {
+        return {
+          own: null,
+          others: [],
+          starred: Boolean(annotation?.starred),
+          rating: annotation?.rating ?? null,
+          note: '',
+          updatedAt: null,
+          anyNote: false,
+        };
+      }
+      return {
+        ...activeHydration.entry,
+        ...(annotation ? {
+          starred: annotation.starred ?? activeHydration.entry.starred,
+          rating: annotation.rating !== undefined ? annotation.rating : activeHydration.entry.rating,
+        } : {}),
+      };
+    }
+    return annotation;
+  }, [activeHydration, annotation]);
+
+  const hasSavedNote = Boolean(annotation?.hasNote || annotation?.anyNote);
+  const noteDetailStatus = canHydrate && hasSavedNote && activeHydration?.status !== 'ready'
+    ? (activeHydration?.status === 'error' ? 'error' : 'loading')
+    : 'ready';
+  const handleRetryAnnotationDetail = useCallback(() => {
+    if (annotationKey) fetchFullAnnotation(annotationKey);
+  }, [annotationKey, fetchFullAnnotation]);
 
   const handleAnnotationChange = useCallback(async (patch) => {
     if (!onAnnotationChange) return undefined;
+    const targetKey = annotationKey;
+    const genBeforeSave = targetKey ? (keyGenerationRef.current.get(targetKey) ?? 0) : 0;
     const result = await onAnnotationChange(patch);
-    if (annotationKey && result?.ok && 'entry' in result) {
-      setHydratedAnnotation({ key: annotationKey, entry: hydrateFullEntry(result.entry) });
+    if (targetKey && result?.ok && 'entry' in result) {
+      if (activeKeyRef.current === targetKey && (keyGenerationRef.current.get(targetKey) ?? 0) === genBeforeSave) {
+        applyAuthoritativeEntry(targetKey, result.entry);
+      }
     }
     return result;
-  }, [onAnnotationChange, annotationKey]);
+  }, [onAnnotationChange, annotationKey, applyAuthoritativeEntry]);
   const annotationChangeHandler = onAnnotationChange ? handleAnnotationChange : undefined;
 
   const currentItem = verificationOverride
@@ -546,6 +652,8 @@ export default function MediaLightbox({
           paneTitle={paneTitle}
           rating={ratingControl || (annotationChangeHandler ? { value: effectiveAnnotation?.rating ?? null, onRate: (next) => annotationChangeHandler({ rating: next }) } : null)}
           annotation={effectiveAnnotation}
+          noteDetailStatus={noteDetailStatus}
+          onRetryAnnotationDetail={handleRetryAnnotationDetail}
           onAnnotationChange={annotationChangeHandler}
           onPromptChange={item.compact ? undefined : onPromptChange}
           onPosterChange={onPosterChange}
@@ -574,7 +682,7 @@ function SettingsPane({
   hidden, item, meta, isVideo,
   onClose, onRemix, onSendToImage, onSendToVideo, onSendTo3d, onContinue, onClean, onRegenerate, onRemoveWatermark, regenAvailable, regenBounds,
   copy, onRefine, onPromptFrom, imageUpscale,
-  annotation, onAnnotationChange, onPromptChange, onPosterChange, getPlayhead, onTrimClip, onDelete, onToggleHidden, videoRef,
+  annotation, noteDetailStatus, onRetryAnnotationDetail, onAnnotationChange, onPromptChange, onPosterChange, getPlayhead, onTrimClip, onDelete, onToggleHidden, videoRef,
   variantGroup, onSelectVariant, onFilmLook, pageActions, paneTitle, rating,
   quickEditParams, onQuickEditQueued, quickEditReferenceChoices, onVerificationChange,
 }) {
@@ -620,7 +728,13 @@ function SettingsPane({
         )}
 
         {onAnnotationChange && (
-          <LightboxNoteEditor itemKey={item?.key} annotation={annotation} onAnnotationChange={onAnnotationChange} />
+          <LightboxNoteEditor
+            itemKey={item?.key}
+            annotation={annotation}
+            onAnnotationChange={onAnnotationChange}
+            detailStatus={noteDetailStatus}
+            onRetryDetail={onRetryAnnotationDetail}
+          />
         )}
 
         <PeerNotes others={annotation?.others} />

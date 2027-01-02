@@ -88,6 +88,19 @@ function sameFilterFields(a, b) {
   return Boolean(a?.starred) === Boolean(b?.starred) && (a?.rating ?? null) === (b?.rating ?? null);
 }
 
+function hasFilterChange(prev, next) {
+  if (prev === next) return false;
+  const a = prev || EMPTY_ANNOTATIONS;
+  const b = next || EMPTY_ANNOTATIONS;
+  for (const [key, entry] of Object.entries(b)) {
+    if (!sameFilterFields(a[key], entry)) return true;
+  }
+  for (const [key, entry] of Object.entries(a)) {
+    if (!(key in b) && !sameFilterFields(entry, null)) return true;
+  }
+  return false;
+}
+
 function buildOptimisticEntry(prior, patch, now, { summary = false } = {}) {
   if (summary) {
     const starred = 'starred' in patch ? patch.starred : Boolean(prior?.starred);
@@ -129,14 +142,19 @@ const EMPTY_ANNOTATIONS = {};
  * (`starred`, `rating`, `hasNote`, `updatedAt`) without note bodies or peer arrays.
  */
 export function useAnnotationMap({ kinds = null, summary = false } = {}) {
+  const fetchedMapsRef = useRef(new WeakSet());
   const { data, refetch, updateData } = useSocketResource(
-    async () => enrichAll(
-      (await listMediaAnnotations({
-        ...(kinds ? { kinds } : {}),
-        ...(summary ? { summary: true } : {}),
-      }))?.annotations,
-      { summary },
-    ),
+    async () => {
+      const fetched = enrichAll(
+        (await listMediaAnnotations({
+          ...(kinds ? { kinds } : {}),
+          ...(summary ? { summary: true } : {}),
+        }))?.annotations,
+        { summary },
+      );
+      fetchedMapsRef.current.add(fetched);
+      return fetched;
+    },
     {
       events: ANNOTATION_EVENTS,
       resourceKey: `${kinds ? kinds.join(',') : '*'}:${summary ? 'summary' : 'full'}`,
@@ -150,8 +168,20 @@ export function useAnnotationMap({ kinds = null, summary = false } = {}) {
   // without using setAnnotations as a side-channel. Calling setState with a
   // side effect inside the updater function is unsafe under StrictMode /
   // concurrent rendering (state updaters must be pure).
+  // Also advance filterRevision once when a committed initial/reconciliation
+  // read (mount, socket reconnect, visibility return) changes filter membership
+  // (including deletions), without scanning on unrelated renders or local writes.
   const annotationsRef = useRef(annotations);
-  useEffect(() => { annotationsRef.current = annotations; }, [annotations]);
+  useEffect(() => {
+    const prev = annotationsRef.current;
+    annotationsRef.current = annotations;
+    if (data && fetchedMapsRef.current.has(data)) {
+      fetchedMapsRef.current.delete(data);
+      if (hasFilterChange(prev, data)) {
+        setFilterRevision((n) => n + 1);
+      }
+    }
+  }, [annotations, data]);
 
   // Mirror server broadcasts so a note/star toggle in one view (or browser tab,
   // or a peer's machine via the sharing pipeline) shows up in every other open

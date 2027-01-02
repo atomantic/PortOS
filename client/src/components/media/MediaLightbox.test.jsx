@@ -1242,4 +1242,205 @@ describe('MediaLightbox on-demand annotation hydration', () => {
     });
     expect(screen.getByText('Live peer update')).toBeInTheDocument();
   });
+
+  it('fences deferred GET responses against newer socket updates and gates saved-note editing while loading', async () => {
+    const item = normalizeImage({ filename: 'race.png', prompt: 'race test' });
+    let resolveGet;
+    upscaleApi.listMediaAnnotations.mockImplementationOnce(() => new Promise((resolve) => { resolveGet = resolve; }));
+
+    render(
+      <MemoryRouter>
+        <MediaLightbox
+          item={item}
+          onClose={() => {}}
+          annotation={{ starred: true, rating: 'good', hasNote: true, anyNote: true, updatedAt: '2026-01-01T00:00:00Z' }}
+          onAnnotationChange={vi.fn()}
+        />
+      </MemoryRouter>,
+    );
+
+    // Saved-note field must not render as an editable blank textbox while hydration is pending.
+    expect(screen.queryByRole('textbox', { name: 'Note' })).toBeNull();
+    expect(screen.getByRole('status')).toHaveTextContent(/loading saved note/i);
+
+    // Newer socket update arrives before the initial GET resolves.
+    act(() => {
+      for (const fn of lightboxSocketHandlers.get('media:annotation:updated') ?? []) {
+        fn({
+          key: 'image:race.png',
+          entry: {
+            own: { authorName: 'Local', starred: true, rating: 'good', note: 'Live own note', updatedAt: '2026-01-02T00:00:00Z' },
+            others: [{ instanceId: 'peer-1', authorName: 'Alex', starred: false, note: 'New peer annotation', updatedAt: '2026-01-02T00:00:00Z' }],
+          },
+        });
+      }
+    });
+
+    expect(screen.getByLabelText('Note')).toHaveValue('Live own note');
+    expect(screen.getByText('New peer annotation')).toBeInTheDocument();
+
+    // Deferred GET resolves with older data -> must NOT overwrite the newer socket state.
+    await act(async () => {
+      resolveGet({
+        annotations: {
+          'image:race.png': {
+            own: { authorName: 'Local', starred: true, rating: 'good', note: 'Old own note', updatedAt: '2026-01-01T00:00:00Z' },
+            others: [{ instanceId: 'peer-1', authorName: 'Alex', starred: false, note: 'Old peer annotation', updatedAt: '2026-01-01T00:00:00Z' }],
+          },
+        },
+      });
+    });
+
+    expect(screen.getByLabelText('Note')).toHaveValue('Live own note');
+    expect(screen.getByText('New peer annotation')).toBeInTheDocument();
+    expect(screen.queryByText('Old peer annotation')).toBeNull();
+  });
+
+  it('fences deferred GET responses against socket deletion so cleared notes are not resurrected', async () => {
+    const item = normalizeImage({ filename: 'deleted.png', prompt: 'delete race' });
+    let resolveGet;
+    upscaleApi.listMediaAnnotations.mockImplementationOnce(() => new Promise((resolve) => { resolveGet = resolve; }));
+
+    render(
+      <MemoryRouter>
+        <MediaLightbox
+          item={item}
+          onClose={() => {}}
+          annotation={{ starred: false, rating: null, hasNote: true, anyNote: true, updatedAt: '2026-01-01T00:00:00Z' }}
+          onAnnotationChange={vi.fn()}
+        />
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByRole('textbox', { name: 'Note' })).toBeNull();
+
+    // Socket broadcasts deletion of the annotation.
+    act(() => {
+      for (const fn of lightboxSocketHandlers.get('media:annotation:updated') ?? []) {
+        fn({ key: 'image:deleted.png', entry: null });
+      }
+    });
+
+    expect(screen.getByLabelText('Note')).toHaveValue('');
+
+    // Older GET resolves after deletion -> must be ignored.
+    await act(async () => {
+      resolveGet({
+        annotations: {
+          'image:deleted.png': {
+            own: { authorName: 'Local', starred: false, note: 'Resurrected note', updatedAt: '2026-01-01T00:00:00Z' },
+            others: [{ instanceId: 'peer-1', authorName: 'Alex', note: 'Resurrected peer note', updatedAt: '2026-01-01T00:00:00Z' }],
+          },
+        },
+      });
+    });
+
+    expect(screen.getByLabelText('Note')).toHaveValue('');
+    expect(screen.queryByText('Resurrected peer note')).toBeNull();
+  });
+
+  it('shows error and Retry instead of a blank note field when hydration fails, and recovers on retry', async () => {
+    const item = normalizeImage({ filename: 'retry.png', prompt: 'retry test' });
+    upscaleApi.listMediaAnnotations
+      .mockRejectedValueOnce(new Error('network error'))
+      .mockResolvedValueOnce({
+        annotations: {
+          'image:retry.png': {
+            own: { authorName: 'Local', starred: true, note: 'Recovered saved note', updatedAt: '2026-01-01T00:00:00Z' },
+            others: [],
+          },
+        },
+      });
+
+    render(
+      <MemoryRouter>
+        <MediaLightbox
+          item={item}
+          onClose={() => {}}
+          annotation={{ starred: true, hasNote: true, anyNote: true, updatedAt: '2026-01-01T00:00:00Z' }}
+          onAnnotationChange={vi.fn()}
+        />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/could not load saved note/i));
+    expect(screen.queryByRole('textbox', { name: 'Note' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.getByLabelText('Note')).toHaveValue('Recovered saved note'));
+  });
+
+  it('reconciles full details on visibility return and fences stale GETs across navigation', async () => {
+    let visibility = 'visible';
+    const visibilitySpy = vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visibility);
+    const first = normalizeImage({ filename: 'nav-a.png', prompt: 'first' });
+    const second = normalizeImage({ filename: 'nav-b.png', prompt: 'second' });
+    let resolveFirstGet;
+    upscaleApi.listMediaAnnotations
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveFirstGet = resolve; }))
+      .mockResolvedValueOnce({
+        annotations: {
+          'image:nav-a.png': {
+            own: { authorName: 'Local', starred: true, note: 'Fresh after return', updatedAt: '2026-01-02T00:00:00Z' },
+            others: [{ instanceId: 'peer-1', authorName: 'Alex', note: 'Peer after return', updatedAt: '2026-01-02T00:00:00Z' }],
+          },
+        },
+      })
+      .mockResolvedValueOnce({
+        annotations: {
+          'image:nav-a.png': {
+            own: { authorName: 'Local', starred: true, note: 'Reconciled on visibility', updatedAt: '2026-01-03T00:00:00Z' },
+            others: [{ instanceId: 'peer-1', authorName: 'Alex', note: 'Peer reconciled', updatedAt: '2026-01-03T00:00:00Z' }],
+          },
+        },
+      });
+
+    try {
+      const summary = { starred: true, hasNote: true, anyNote: true, updatedAt: '2026-01-01T00:00:00Z' };
+      const { rerender } = render(
+        <MemoryRouter>
+          <MediaLightbox item={first} onClose={() => {}} annotation={summary} onAnnotationChange={vi.fn()} />
+        </MemoryRouter>,
+      );
+
+      // Navigate away to an unannotated item, then back to first -> first GET must be fenced.
+      rerender(
+        <MemoryRouter>
+          <MediaLightbox item={second} onClose={() => {}} annotation={null} onAnnotationChange={vi.fn()} />
+        </MemoryRouter>,
+      );
+      rerender(
+        <MemoryRouter>
+          <MediaLightbox item={first} onClose={() => {}} annotation={summary} onAnnotationChange={vi.fn()} />
+        </MemoryRouter>,
+      );
+
+      await waitFor(() => expect(screen.getByLabelText('Note')).toHaveValue('Fresh after return'));
+      expect(screen.getByText('Peer after return')).toBeInTheDocument();
+
+      // Now resolve the stale first-visit GET -> must be ignored.
+      await act(async () => {
+        resolveFirstGet({
+          annotations: {
+            'image:nav-a.png': {
+              own: { authorName: 'Local', starred: true, note: 'Stale first visit', updatedAt: '2026-01-01T00:00:00Z' },
+              others: [{ instanceId: 'peer-1', authorName: 'Alex', note: 'Stale peer', updatedAt: '2026-01-01T00:00:00Z' }],
+            },
+          },
+        });
+      });
+      expect(screen.getByLabelText('Note')).toHaveValue('Fresh after return');
+      expect(screen.queryByText('Stale peer')).toBeNull();
+
+      // Tab returns to visible -> reconciles full details without losing ready state.
+      visibility = 'hidden';
+      act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+      visibility = 'visible';
+      act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+      await waitFor(() => expect(screen.getByLabelText('Note')).toHaveValue('Reconciled on visibility'));
+      expect(screen.getByText('Peer reconciled')).toBeInTheDocument();
+    } finally {
+      visibilitySpy.mockRestore();
+    }
+  });
 });
