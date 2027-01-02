@@ -7,6 +7,7 @@ import LimitedTextarea from '../../ui/LimitedTextarea.jsx';
 import { DEFAULT_PR_COMPLETION, TASK_PR_COMPLETION_OPTIONS, prCompletionMerges } from '../../cos/constants';
 import PrCompletionField from '../../cos/PrCompletionField';
 import AppAuditPrioritiesEditor from '../AppAuditPrioritiesEditor';
+import AppSandboxField from '../AppSandboxField';
 import { WORK_TRACKER_LABELS, WORK_TRACKER_OPTIONS, appUsesJira } from '../constants';
 import { DEPLOYMENT_MODEL_LIMIT } from '../editAppValidation';
 
@@ -79,6 +80,12 @@ export default function WorkflowTab({
           </div>
         )}
       </div>
+      <AppSandboxField
+        app={app}
+        value={formData.sandbox}
+        contributionMode={formData.contributionMode}
+        onChange={sandbox => setFormData(prev => ({ ...prev, sandbox }))}
+      />
       <div>
         <label htmlFor="edit-app-work-tracker" className="block text-sm text-gray-400 mb-1">Work Tracker</label>
         <select

@@ -381,6 +381,7 @@ async function createAppUnlocked(appData) {
     // host at dispatch time — see server/lib/workTracker.js.
     workTracker: appData.workTracker || 'auto',
     ...(appData.contributionMode !== undefined ? { contributionMode: appData.contributionMode } : {}),
+    ...(appData.sandbox ? { sandbox: appData.sandbox } : {}),
     ...(Array.isArray(appData.issueFilingLabels) && appData.issueFilingLabels.length ? { issueFilingLabels: appData.issueFilingLabels } : {}),
     // Preserve explicit workflow choices at creation as well as update. Missing
     // fields inherit the current defaults when a new task is queued.

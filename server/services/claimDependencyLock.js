@@ -107,6 +107,10 @@ export function formatClaimDependencyStatus(dependencies) {
     return 'Dependency provisioning could not be verified. Inspect dependency paths and symlinks before installing. Never install through links to the source checkout.';
   }
 
+  if (dependencies.some(item => item.status === 'sandboxed')) {
+    return 'Dependency provisioning: this app installs and tests in Docker, so PortOS linked no packages into this worktree. Install with the contained command given in this prompt.';
+  }
+
   const unavailablePaths = dependencies.filter(item =>
     item.status === 'stale' || item.status === 'unverified' || (item.status === 'absent' && item.manager));
   if (unavailablePaths.length && dependencies.length > 1) {

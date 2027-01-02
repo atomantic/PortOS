@@ -69,3 +69,23 @@ cancel. The full contract is [CONTAINMENT.md](../CONTAINMENT.md).
 - A kernel escape is outside the boundary (shared host or VM kernel).
 - The `docker-containment-live` CI job proves the boundary on native Docker
   Engine; Docker Desktop on macOS is verified manually.
+
+## Update: sandboxed managed apps (2027-01-02)
+
+Managed apps can require the profile for agent runs, and apps on
+the collaborator or upstream workflow do so by default
+([contract](../CONTAINMENT.md#sandboxed-managed-apps)). That changes three
+points above:
+
+- The feature has a detector. It is on while an app needs it, so a fresh
+  install still makes no Docker call.
+- PortOS starts an installed engine and pulls a missing image when a run
+  needs them. Images are digest-pinned, so a pull fetches only the reviewed
+  one.
+- For such an app the `dependency-updates` host fallback does not apply.
+
+The script shell is a guard against repository scripts starting on the host,
+not a boundary around the agent. Containing the agent process was considered
+again and left out: it holds its own model and forge credentials and can ask
+the PortOS API on loopback to act for it, so a file sandbox alone would
+promise more than it enforces.

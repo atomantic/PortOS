@@ -117,6 +117,8 @@ Workflow**, set **Contribution workflow** to **Contribute to upstream from a
 fork**. The Git tab identifies the fork, canonical upstream and contribution
 base. This is an explicit opt-in; PortOS refuses if GitHub cannot verify the
 fork relationship, repository identities, authenticated push access or branch.
+While this workflow is on, agents run the app's installs and tests in Docker unless
+you choose otherwise ([sandboxed apps](CONTAINMENT.md#sandboxed-managed-apps)).
 
 The runtime checkout (including a fork-specific deployment branch) is separate
 from contribution work. Issue reads, plans and claims use the canonical upstream;
