@@ -12,6 +12,7 @@ const timeline = vi.hoisted(() => ({ props: null }));
 vi.mock('../components/musicVideo/shot/ShotTimeline', () => ({ default: (props) => { timeline.props = props; return null; } }));
 
 const SCRIPT = draft.activeDraftBody.replace('[[TAKE pier.png | Frame]]\n', '');
+const WITHOUT_PIER = SCRIPT.slice(0, SCRIPT.indexOf('[[SHOT pier')) + SCRIPT.slice(SCRIPT.indexOf('INT. CABIN'));
 const look = (values) => ({ ...filmLookPreset('kodak-vision3-500t'), ...values, preset: 'custom' });
 let stored;
 let revision;
@@ -194,7 +195,7 @@ describe('Film undo of shot settings (#28323)', () => {
   it('does not touch another shot when the changed shot has left the script', async () => {
     await openShot({ cabin: { speedFps: 3 } });
     await edit({ speedFps: 12 });
-    stored.body = SCRIPT.replace(/\[\[SHOT pier[^]*?(?=INT\. CABIN)/, '');
+    stored.body = WITHOUT_PIER;
     stored.hash = 'elsewhere';
     await pushWorkChanged({ draftId: 'one', part: 'body' });
     await settled();
@@ -209,7 +210,7 @@ describe('Film undo of shot settings (#28323)', () => {
     await edit({ speedFps: 5 }, 'cabin');
     await edit({ transitionOut: null });
     await edit({ mirror: true });
-    stored.body = SCRIPT.replace(/\[\[SHOT pier[^]*?(?=INT\. CABIN)/, '');
+    stored.body = WITHOUT_PIER;
     stored.hash = 'elsewhere';
     await pushWorkChanged({ draftId: 'one', part: 'body' });
     await settled();
