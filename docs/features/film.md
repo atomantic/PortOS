@@ -348,6 +348,13 @@ labels, and image backgrounds as Music Video credits. **Use finished artwork**
 holds a complete uploaded design for the selected length. Select the shot and
 choose **Edit credits** to revise its duration or design.
 
+To try another edit without losing a cut, choose **Duplicate** in the Video
+Timeline project list or editor. The copy opens with the same clips, overlays,
+sounds, effects and frame size, and uses the same media files. Exports and
+suggested edits stay with the original. A copy of a Film cut stays linked to its
+film, and **Update cut** is not offered for it. A copy of an adopted cut has no
+Film; **Move to Film** can give it its own.
+
 In Video Timeline, edits save automatically. **Save now** commits pending changes.
 **Render** creates the MP4. Choose **Download MP4** beside **Open last render**
 or return to **Render & export** in Film. On browsers that support

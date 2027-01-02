@@ -74,7 +74,7 @@ import { trackedRenderMap } from '../renderActivity.js';
 import { videoTimelineEditMap } from '../../lib/video/exportReviewMap.js';
 import { nativeFilmContentHash } from '../../lib/film/filmNativeRenderProof.js';
 import { timelineFinishingSchema, timelineSourceSchema } from '../../lib/video/videoTimelineValidation.js';
-import { timelineCanvasDiffers, timelineFitFilter, timelinePictureFields, validTimelineCanvas, DEFAULT_CANVAS } from '../../lib/video/videoTimelineConstraints.js';
+import { timelineCanvasDiffers, timelineFitFilter, timelinePictureFields, validTimelineCanvas, DEFAULT_CANVAS, TIMELINE_NAME_MAX } from '../../lib/video/videoTimelineConstraints.js';
 import { uniqueFilmCutName } from '../../lib/video/filmCutNames.js';
 import { renderedEntry } from '../../lib/video/videoTimelineAttachments.js';
 import { lastRenderOf, latestTimelineRenders, timelineCutHash } from '../../lib/video/timelineRenders.js';
@@ -226,6 +226,34 @@ async function createProjectNow(name, { segments: input, overlays: overlayInput,
   console.log(`🎬 Timeline project created: ${project.id.slice(0, 8)}`);
   return project;
 }
+
+/**
+ * A second, independent cut from a stored one. Media files are shared by reference; the exports, their keep list and the
+ * suggested edits are filed under the original's id and stay there. A Film cut keeps its film link as a copy that no
+ * Film render or update writes over; an adopted cut loses it, because one Film owns one timeline.
+ */
+export const duplicateProject = (id) => queueProjectWrite(async () => {
+  const projects = await loadRawProjects();
+  const original = projects.find((p) => p.id === id);
+  if (!original) throw new ServerError('Project not found', { status: 404, code: 'NOT_FOUND' });
+  const { keptRenders: _kept, source, ...cut } = normalizeProject(original);
+  const { nativeReleaseId: _release, nativeContentHash: _hash, ...link } = source?.kind === 'film' && !source.adoptedTimeline ? source : {};
+  const now = new Date().toISOString();
+  const copy = {
+    ...cut,
+    id: randomUUID(),
+    name: uniqueFilmCutName(`${cut.name.slice(0, TIMELINE_NAME_MAX - ' copy'.length)} copy`, projects.map((p) => p.name)),
+    createdAt: now,
+    updatedAt: now,
+    ...(link.kind ? { source: { ...link, managed: false, independent: true, namedByFilm: false, copy: true } } : {}),
+  };
+  projects.unshift(copy);
+  await saveProjects(projects);
+  modelLifecycleEvents.emit('video-timeline:changed', { id: copy.id, updatedAt: copy.updatedAt });
+  announceFilmCuts(copy);
+  console.log(`🎬 Timeline project duplicated: ${id.slice(0, 8)} -> ${copy.id.slice(0, 8)}`);
+  return copy;
+});
 
 // The video lane replaces v1's flat `clips` array. `validateSegments` owns
 // every per-entry rule (clip trim bounds, still duration, asset containment,

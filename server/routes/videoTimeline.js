@@ -19,6 +19,7 @@ import {
   listProjectSummaries,
   getProject,
   createProject,
+  duplicateProject,
   updateProject,
   keepProjectRender,
   retireEarlierFilmRenders,
@@ -180,6 +181,11 @@ router.get('/projects/:id', asyncHandler(async (req, res) => {
   const project = await getProject(req.params.id);
   if (!project) throw new ServerError('Project not found', { status: 404, code: 'NOT_FOUND' });
   res.json({ ...project, ...await projectRenderState(project.id, project) });
+}));
+
+router.post('/projects/:id/duplicate', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.body ?? {});
+  res.status(201).json(await duplicateProject(req.params.id));
 }));
 
 router.get('/projects/:id/film-adoption', asyncHandler(async (req, res) => {
