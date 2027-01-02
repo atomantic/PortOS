@@ -93,7 +93,7 @@ export async function getWorkWithBody(id) {
  * only. Every other version gets `slotsOmitted: true` in their place, so that settings which were not sent never read as
  * settings which do not exist. Without `slotsFor` the work stays complete.
  */
-export function sendSlotsFor(work, slotsFor) {
+function sendSlotsFor(work, slotsFor) {
   if (!slotsFor || !work.drafts) return work;
   return {
     ...work,
