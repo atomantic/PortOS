@@ -222,6 +222,8 @@ export const musicVideoPublishPrepareSchema = z.object({
   youtubeAiDisclosure: z.enum(['studio', 'yes', 'no']),
   // Facebook: turn on the post's AI label (default on).
   aiLabel: z.boolean(),
+  // Instagram: use the connected Facebook destination for this reel (default on).
+  instagramShareToFacebook: z.boolean(),
   territory: z.string().max(40),
   // Substack: the publication (name.substack.com or a custom domain); defaults to the account under Where you post.
   publication: z.string().trim().min(1).max(200),
@@ -274,7 +276,7 @@ const postOptionValue = z.union([z.string().max(25000), z.boolean(), z.number().
 
 const postOptionsEntry = z.object(Object.fromEntries(Object.keys(musicVideoPublishPrepareSchema.shape)
   .filter((k) => k !== 'again').map((k) => [k, postOptionValue])))
-  .extend({ youtubeAiDisclosure: musicVideoPublishPrepareSchema.shape.youtubeAiDisclosure, substackFormat: musicVideoPublishPrepareSchema.shape.substackFormat, substackNotesFormat: musicVideoPublishPrepareSchema.shape.substackNotesFormat }).partial().strict();
+  .extend({ instagramShareToFacebook: musicVideoPublishPrepareSchema.shape.instagramShareToFacebook, youtubeAiDisclosure: musicVideoPublishPrepareSchema.shape.youtubeAiDisclosure, substackFormat: musicVideoPublishPrepareSchema.shape.substackFormat, substackNotesFormat: musicVideoPublishPrepareSchema.shape.substackNotesFormat }).partial().strict();
 
 const musicVideoPublishPostOptionsSchema = z.object(Object.fromEntries(MUSIC_VIDEO_PUBLISH_TARGETS
   .map((t) => [t, postOptionsEntry]))).partial().strict();

@@ -282,7 +282,7 @@ const BUILDERS = {
   instagram: (project, kit, options = {}) => {
     const chosen = selectedNativeRender(project, options, 'instagram');
     const cut = chosen ? nativeCut(chosen) : pickVerticalCut(project, options);
-    return { video: { dir: 'videos', name: cut.filename }, caption: instagramSafe(text(kit.copy?.instagram?.caption)) };
+    return { video: { dir: 'videos', name: cut.filename }, caption: instagramSafe(text(kit.copy?.instagram?.caption)), instagramShareToFacebook: (options.instagramShareToFacebook ?? kit.postOptions?.instagram?.instagramShareToFacebook) !== false };
   },
   x: (project, kit, options = {}) => {
     const hook = text(options.xFollowup ? options.xFollowupText : kit.copy?.x?.hook);
@@ -533,6 +533,7 @@ export function publishPreviewParts(platform, project, payload) {
     case 'tiktok':
     case 'instagram':
       add('Video', cutLabel(project, p.video)); add('Caption', p.caption || '(empty)');
+      if (platform === 'instagram') add('Share to Facebook', p.instagramShareToFacebook !== false ? 'On, if connected (verify in the Instagram composer)' : 'Off for this reel (verify in the Instagram composer)');
       break;
     case 'x':
       (p.posts || []).forEach((post, i) => {

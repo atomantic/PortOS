@@ -287,7 +287,16 @@ function TargetOptions({ target, kit, project, options, setOption, commitOption,
       </div>
     );
   }
-  if (vertical) return <div className="grid @sm:grid-cols-2 gap-2 items-end">{cutPicker()}{fitted}</div>;
+  if (vertical) return <div className="grid @sm:grid-cols-2 gap-2 items-end">{cutPicker()}{fitted}
+    {target === 'instagram' && <div className="@sm:col-span-2 space-y-1">
+      <label htmlFor={idFor('instagramShareToFacebook')} className="flex min-h-11 items-center gap-2 text-xs">
+        <input id={idFor('instagramShareToFacebook')} type="checkbox" checked={options.instagramShareToFacebook !== false}
+          aria-describedby={idFor('instagramShareToFacebookHelp')} onChange={e => setOption('instagramShareToFacebook', e.target.checked)} />
+        Also share this reel to Facebook
+      </label>
+      <p id={idFor('instagramShareToFacebookHelp')} className="text-[11px] text-port-text-muted">Uses your connected Facebook destination in Instagram, without a second upload. Verify the destination before sharing; record the Facebook link separately afterward.</p>
+    </div>}
+  </div>;
   if (target === 'sunoHook') {
     return (
       <div className="grid @sm:grid-cols-2 gap-2 items-end">
