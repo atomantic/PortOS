@@ -69,6 +69,8 @@ const completionVariants = () => ({
   'claim-flow completion agent leave-open': buildClaimFlowCompletionSection({ agentId: 'agent-0001', prStaysOpen: true, rawPrCompletion: 'leave-open', reviewersCsv: 'claude' }),
   'claim-flow completion agent tui': buildClaimFlowCompletionSection({ agentId: 'agent-0001', isTui: true, sentinelPath: '/tmp/sentinel.md', reviewersCsv: 'claude,codex' }),
   'claim-flow completion agent tui provisioned': buildClaimFlowCompletionSection({ agentId: 'agent-0001', isTui: true, sentinelPath: '/tmp/sentinel.md', reviewersCsv: 'claude,codex', serverCheckout: true }),
+  'claim-flow completion agent native': buildClaimFlowCompletionSection({ agentId: 'agent-0001', rawPrCompletion: 'merge-on-green', nativeLane: true }),
+  'claim-flow completion agent native swarm': buildClaimFlowCompletionSection({ agentId: 'agent-0001', rawPrCompletion: 'merge-on-green', nativeLane: true, swarmClaim: true }),
 });
 
 const SIZE_CEILINGS = {
@@ -149,6 +151,8 @@ const SIZE_CEILINGS = {
   'claim-flow completion agent leave-open': 6058,
   'claim-flow completion agent tui': 11518,
   'claim-flow completion agent tui provisioned': 8580,
+  'claim-flow completion agent native': 6763,
+  'claim-flow completion agent native swarm': 7317,
 };
 
 const SIZES = Object.fromEntries(

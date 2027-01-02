@@ -31,6 +31,14 @@ const pr = (branch, patch = {}) => ({ state: 'OPEN', isCrossRepository: false, i
   headRefOid: head, mergeable: 'MERGEABLE', mergeStateStatus: 'BLOCKED', statusCheckRollup: [], ...patch });
 const begin = async (targets = [first]) => ({ ...task, ...await prepareGithubCiWait(task, outcome(targets), source, now) });
 const observe = (row, at = now + 5 * 60_000) => advanceGithubCiWait(row, 'user', at);
+/** Save guarded updates into the row, as the task store does. */
+const persist = row => {
+  f.updateTask.mockImplementation(async (_id, { metadata }, _type, guard) => {
+    if (guard.expectedTask.metadata !== row.metadata) return { statusChanged: true };
+    row.metadata = { ...row.metadata, ...metadata };
+    return row;
+  });
+};
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -77,7 +85,6 @@ describe('GitHub CI delivery recovery', () => {
   it.each([
     { state: 'MERGED' }, { state: 'CLOSED' }, { headRefOid: 'b'.repeat(40) },
     { mergeStateStatus: 'CLEAN', statusCheckRollup: [{ name: 'CI Gate', conclusion: 'SUCCESS' }] },
-    { statusCheckRollup: [{ name: 'CI Gate', conclusion: 'FAILURE' }] },
     { mergeable: 'CONFLICTING' },
     { mergeStateStatus: 'CLEAN', statusCheckRollup: [{ name: 'CI Gate', conclusion: 'SUCCESS' }, { name: 'Advisory', status: 'QUEUED' }] },
     { reviewDecision: 'REVIEW_REQUIRED', statusCheckRollup: [{ name: 'CI Gate', conclusion: 'SUCCESS' }, { name: 'Advisory', status: 'QUEUED' }] },
@@ -85,6 +92,67 @@ describe('GitHub CI delivery recovery', () => {
     f.readPullRequest.mockResolvedValue(pr(first.branch, patch));
     expect(await observe(await begin())).toBe(true);
     expect(f.updateTask).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [{ statusCheckRollup: [{ name: 'CI Gate', conclusion: 'FAILURE' }, { name: 'Advisory', conclusion: 'FAILURE' }] },
+      'GitHub CI failed on PR #1: CI Gate'],
+    [{ mergeStateStatus: 'BEHIND', statusCheckRollup: [{ name: 'CI Gate', conclusion: 'SUCCESS' }] },
+      'PR #1 passed CI but is behind its base, which requires up-to-date branches.'],
+  ])('wakes delivery with the reason the run has to act on: %j', async (patch, reason) => {
+    f.readPullRequest.mockResolvedValue(pr(first.branch, { number: 1, ...patch }));
+    const row = await begin();
+    persist(row);
+    expect(await observe(row)).toBe(true);
+    expect(row).toMatchObject({ status: 'blocked', metadata: { blockedReason: reason, taskOutcome: { ...outcome(), reason } } });
+  });
+
+  it('gives a new head its own window, and no more time to a head it already waited on', async () => {
+    const waitFor = (row, sha, at) => {
+      f.execGit.mockResolvedValue({ exitCode: 0, stdout: sha });
+      return prepareGithubCiWait({ ...task, ...row }, outcome([{ ...first, head: sha }]), source, at);
+    };
+    const hours = count => now + count * 3_600_000;
+    const expiry = row => row.metadata.githubCiWait.expiresAt;
+    const fixed = 'a'.repeat(40);
+
+    const before = await waitFor({}, head, now);
+    const afterFix = await waitFor(before, fixed, hours(2));
+    expect(expiry(afterFix)).toBe(new Date(hours(8)).toISOString());
+    expect(expiry(await waitFor(afterFix, fixed, hours(3)))).toBe(expiry(afterFix));
+    expect(expiry(await waitFor(afterFix, head, hours(3)))).toBe(expiry(afterFix));
+
+    const { heads, ...oldWait } = before.metadata.githubCiWait;
+    expect(heads).toEqual([head]);
+    const oldRow = { ...before, metadata: { ...before.metadata, githubCiWait: oldWait } };
+    expect(expiry(await waitFor(oldRow, fixed, hours(2)))).toBe(expiry(before));
+  });
+
+  describe('a repository that requires no check', () => {
+    const late = now + 20 * 60_000;
+    const check = conclusion => ({ name: 'Build', ...(conclusion ? { conclusion } : { status: 'QUEUED' }) });
+    const observeAt = async (at, mergeStateStatus, ...conclusions) => {
+      f.readRequiredCheckNames.mockResolvedValue(new Set());
+      f.readPullRequest.mockResolvedValue(pr(first.branch, { number: 1, mergeStateStatus, statusCheckRollup: conclusions.map(check) }));
+      const row = await begin();
+      persist(row);
+      return { woke: await observe(row, at), row };
+    };
+
+    it('wakes delivery when every check is done', async () => {
+      expect((await observeAt(late, 'CLEAN', 'SUCCESS')).woke).toBe(true);
+      const failed = await observeAt(late, 'UNSTABLE', 'FAILURE');
+      expect(failed.woke).toBe(true);
+      expect(failed.row.metadata.taskOutcome.reason).toBe('GitHub CI failed on PR #1: Build');
+    });
+
+    it.each([
+      ['a check still runs', late, 'UNSTABLE', ['SUCCESS', null]],
+      ['a required check can still attach', now + 5 * 60_000, 'CLEAN', ['SUCCESS']],
+      ['GitHub blocks the merge, so a required check is missing', late, 'BLOCKED', ['FAILURE']],
+    ])('keeps waiting while %s', async (_case, at, mergeStateStatus, conclusions) => {
+      expect((await observeAt(at, mergeStateStatus, ...conclusions)).woke).toBe(false);
+    });
   });
 
   describe('capacity-only CI Gate failures', () => {
@@ -108,13 +176,6 @@ describe('GitHub CI delivery recovery', () => {
       });
     };
     const postCalls = () => f.execGh.mock.calls.filter(([args]) => args.includes('POST'));
-    const persist = row => {
-      f.updateTask.mockImplementation(async (_id, { metadata }, _type, guard) => {
-        if (guard.expectedTask.metadata !== row.metadata) return { statusChanged: true };
-        row.metadata = { ...row.metadata, ...metadata };
-        return row;
-      });
-    };
 
     it('reruns once with the pinned account and reports the next capacity failure', async () => {
       const row = await begin();
@@ -159,8 +220,11 @@ describe('GitHub CI delivery recovery', () => {
       { patch: { event: 'workflow_dispatch' } },
     ])('does not rerun a genuine failure or unverified run: %j', async options => {
       installForge(options);
-      expect(await observe(await begin())).toBe(true);
+      const row = await begin();
+      persist(row);
+      expect(await observe(row)).toBe(true);
       expect(postCalls()).toHaveLength(0);
+      expect(row.metadata.taskOutcome.reason).toContain('CI Gate');
     });
   });
 
@@ -185,13 +249,6 @@ describe('GitHub CI delivery recovery', () => {
     const writes = () => f.execGh.mock.calls.map(([args]) => args)
       .filter(args => args.includes('PUT') || args.includes('PATCH'))
       .map(args => [args[3], ...args.slice(4).filter(arg => arg !== '--method' && arg !== '-f')]);
-    const persist = row => {
-      f.updateTask.mockImplementation(async (_id, { metadata }, _type, guard) => {
-        if (guard.expectedTask.metadata !== row.metadata) return { statusChanged: true };
-        row.metadata = { ...row.metadata, ...metadata };
-        return row;
-      });
-    };
 
     beforeEach(() => {
       runCount = 0;
@@ -279,8 +336,9 @@ describe('GitHub CI delivery recovery', () => {
     const row = await begin([first, second]);
     f.readPullRequest.mockResolvedValueOnce(pr(first.branch))
       .mockResolvedValueOnce(pr(second.branch, patch));
+    persist(row);
     expect(await observe(row)).toBe(true);
-    expect(f.updateTask).not.toHaveBeenCalled();
+    expect(row.status).toBe('blocked');
   });
 
   it('surfaces one retained hold if the check never materializes', async () => {

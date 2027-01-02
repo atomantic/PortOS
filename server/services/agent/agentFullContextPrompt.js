@@ -176,6 +176,7 @@ ${buildResumeSection(task, worktreeInfo)}` : '';
       workflowScope: task.metadata?.forgeWorkflowScope || null,
       workflowScopeStagedPath,
       serverCheckout: isTruthyMeta(task.metadata?.claimServerCheckout),
+      nativeLane: isTruthyMeta(task.metadata?.yieldsNativeLane),
     }),
     [COMPLETION_MODES.AUDIT_FLOW]: () => buildAuditFlowCompletionSection({ isTui, sentinelPath }),
     [COMPLETION_MODES.RECONCILE_FLOW]: () => buildReconcileFlowCompletionSection({ sentinelPath }),

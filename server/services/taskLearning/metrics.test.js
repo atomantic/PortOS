@@ -224,6 +224,14 @@ describe('buildTaskTelemetryContext', () => {
     expect(skipped.validationPassed).toBeNull();
   });
 
+  it('leaves the verdict of a claim that waits for GitHub CI to the run that resumes it', () => {
+    const recordingSkipped = mode => buildTaskTelemetryContext({ ...baseAgent, result: {
+      success: false, duration: 1000, taskOutcome: { status: 'blocked', reason: 'CI is queued.', recovery: { mode } },
+    } }, {}).skipRecording;
+    expect(recordingSkipped('github-ci')).toBe(true);
+    expect(recordingSkipped('approval')).toBe(false);
+  });
+
   it('leaves skipRecording false for all three RECORDABLE verdicts (#4107)', () => {
     // The regression guard for the skip channel: undeclared (null) and a genuine
     // criterion miss (false) must keep flowing to the aggregates exactly as before.
