@@ -6,7 +6,7 @@
  */
 
 import { minTrimSec } from '../../../server/lib/video/videoTimelineSourceSpans.js';
-import { clipSourceTimeAt, findSegmentAt, historySourceDuration, timelineDuration } from './videoTimelineModel.js';
+import { clipSourceTimeAt, findSegmentAt, historySourceDuration, segmentDuration, timelineDuration } from './videoTimelineModel.js';
 
 // Float slack when counting frames, as in `cutClip`.
 const FRAME_SLACK = 1e-6;
@@ -71,13 +71,17 @@ export function matchFrame(segment, within, clip) {
   return { clip, sourceSec: shownSourceSec(segment, within, sourceFps(clip)) };
 }
 
-/** What the cut shows at project time `sec`: `{ segment, sourceSec }`, or null outside the cut. `sourceSec` is null for a still. */
+/**
+ * What the cut shows at project time `sec`: `{ segment, progress, sourceSec }`, or null outside the cut. `progress` is how
+ * far into the segment it is, 0 to 1. `sourceSec` is null for a still.
+ */
 export function pictureAt(segments, sec, metaFor) {
   if (sec < 0 || sec >= timelineDuration(segments)) return null;
   const { index, within } = findSegmentAt(segments, sec);
   const segment = segments[index];
   return {
     segment,
+    progress: within / segmentDuration(segment),
     sourceSec: segment.type === 'still' ? null : shownSourceSec(segment, within, sourceFps(metaFor(segment.clipId))),
   };
 }

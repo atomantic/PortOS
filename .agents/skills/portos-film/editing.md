@@ -53,7 +53,7 @@ To shorten, lengthen, split, join, move, remove or add shots, or to play another
 | "put it after shot 9" | `{"op":"move","shotId","afterShotId"}`. `null` makes it the first shot |
 | "use the other take" | `{"op":"use-take","shotId","filename"}`. Also approves it |
 
-Up to 50 edits are made in order and saved together. Each sees the script as the ones before it left it. Settings, blocking and sound move with the shots as they do on the page. The answer is `{contentHash, finishingRevision, soundtrackRevision, runtimeSec, edits}`, enough for the next call without a new read. A split or an insert has the new shot's id in `newShotId`. Tell the owner what is in an edit's `notes`: it is what could not be kept.
+Up to 50 edits are made in order and saved together. Each sees the script as the ones before it left it. Settings, blocking and sound move with the shots as they do on the page. A `framing` with `to` runs over the shot's new length. The halves of a split shot go on with one move, also when you move the cut between them or merge them. The answer is `{contentHash, finishingRevision, soundtrackRevision, runtimeSec, edits}`, enough for the next call without a new read. A split or an insert has the new shot's id in `newShotId`. Tell the owner what is in an edit's `notes`: it is what could not be kept.
 
 `422 SHOT_EDIT_REFUSED` means that nothing was saved. It names the edit (`context.edit`, counted from 1), the shot and the rule. `409 DRAFT_CONFLICT` means that the script changed, or that this version is not the active one: read again. `409 DRAFT_TEXT_PENDING` means that the script's latest text has not arrived from another machine: try again later.
 
@@ -82,6 +82,8 @@ Send only what was asked with `PATCH .../works/:id/versions/:draftId/finishing`.
 | "flip it" | `mirror` | `true` | true or false |
 | "turn the clip's sound up" | `clipVolume` | `1` | 0 to 4. 1 is as recorded. Absent is silent |
 | "reframe", "crop" | `framing` | `{"fit":"crop","x":20,"y":50}` | `x`, `y` 0 to 100, or `{"fit":"fit"}` |
+| "zoom in on her" | `framing` | `{"fit":"crop","x":20,"y":40,"zoom":1.5}` | `zoom` 1 to 3. 1 is the whole crop |
+| "push in slowly", "pan" | `framing` | `{"fit":"crop","x":50,"y":50,"to":{"x":50,"y":40,"zoom":1.2}}` | `to` is the end of the shot and needs `x`, `y` and `zoom`. The move takes the whole shot and is soft at both ends |
 | "warmer", "grainier" | `filmLook` | `{"grain":0.3,"warmth":0.2}` | Each control has its own range. Replaces the film's look on this shot. A `preset` name alone gives that preset's look |
 | "glitch into the shot" | `transitionIn` | `"film-burn"` | A transition style name |
 | "glitch out of the shot" | `transitionOut` | `"vhs-glitch"` | A transition style name |

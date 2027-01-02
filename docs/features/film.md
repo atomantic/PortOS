@@ -114,6 +114,7 @@ A merged shot takes its settings from both sides, whichever shot you keep:
   text takes the other shot's.
 - Text that the earlier shot held past its own end is left out, and its glitches
   there stay at the cut.
+- A zoom or pan that goes on across the cut becomes one move.
 - Look, framing, mirror, sound, speed and reverse are the kept shot's. Its clip
   start moves so that its picture plays at the same film time. Where the clip
   has no more footage for that, the start stays at 0 and the message says how
@@ -203,6 +204,19 @@ tall source. Select **Fit** for a title that needs the full width, or
 **Project** to follow the film again. The setting belongs to the shot and
 follows it across takes. Borders already in a file are part of the picture.
 Use the original footage when available.
+
+**Zoom** goes from 100% to 300% and works for clips and stills. Above 100%
+you can place the window with both **Horizontal** and **Vertical**. When the
+take has fewer pixels than the frame needs, a line says **The picture is
+enlarged beyond its own size**. You can still use it.
+
+Select **Move during the shot** to push in, pull back or pan. The second
+column sets where the window is at the end of the shot, and the picture above
+shows that end while you change it. The move starts and stops softly and takes
+the whole shot, at any clip speed. **Swap start and end** turns it round.
+**Play** shows the move of a still. If you change the length of the shot, the
+move takes the new length. A split keeps each half moving as it did, and so
+does moving the cut between the two halves.
 
 For a phone cut, make a new version and choose **9:16**. A 1080p wide
 project switches to 1080×1920. Older portrait cuts keep their saved height.
@@ -415,7 +429,7 @@ choose **Edit credits** to revise its duration or design.
 
 To try another edit without losing a cut, choose **Duplicate** in the Video
 Timeline project list or editor. The copy opens with the same clips, overlays,
-sounds, effects and frame size, and uses the same media files. Exports and
+sounds, effects, size and frame rate, and uses the same media files. Exports and
 suggested edits stay with the original. A copy of a Film cut stays linked to its
 film, and **Update cut** is not offered for it. A copy of an adopted cut has no
 Film; **Move to Film** can give it its own.
@@ -431,6 +445,34 @@ take. Finishing settings include effects, timing and cropping, even at the
 same frame size. To keep work from an earlier timeline, choose **Update cut**
 there before rendering. The earlier MP4 keeps its own review. **Publish**
 opens the matching MP4 in Media Publish.
+
+### Set the size and frame rate of a cut
+
+The button beside the length of the cut shows what it exports at, for example
+**1920×1080 · 24 fps**. Open it to choose the aspect, height and frame rate. The
+player, the frame steps, trims and snapping follow the choice, and Undo takes it
+back.
+
+- A timeline takes each from the first clip that states it, such as a generated
+  clip. A downloaded one often does not. Later edits, such as a new clip at the
+  front, do not change them. When you remove the last clip, the next one gives
+  them again, unless you chose them yourself.
+- Film makes every cut at 24 fps, whatever rate its takes have. While Film
+  still manages a cut, the panel only shows the values: set the size in
+  **Project frame**, or choose **Duplicate** to give a copy its own. **Update
+  cut** in Film replaces a size or rate that you chose in the timeline.
+- Clips keep their lengths in seconds. At a new frame rate each cut moves to the
+  nearest frame. A clip shorter than one frame still shows for one frame, which
+  comes off the clip after it.
+- After a change, the last MP4 is labeled **Download older MP4** until you
+  render again.
+
+Film cuts whose first take was not 24 fps used to export at the rate of that
+take. Their last MP4 stays the current one until you edit the film, and its
+releases stay open. To get one at 24 fps now, choose **Check or rebuild MP4** in
+**Render & export**. The new file is then the current one.
+
+### Start a new release
 
 A new render starts its own release. While that release has no text or artwork,
 **Use text and artwork from the last release** copies the posts, links, notes,
@@ -485,7 +527,8 @@ saved and never change the take in Media History.
 
 These keys work in Video Timeline while no field or menu has the focus. A
 focused ruler, playhead slider or trim handle keeps the arrows for itself; S, Q,
-W and Space still work there.
+W and Space still work there. A focused slider or checkbox under **Effects**
+keeps its keys: only Space still plays from a slider, and it ticks a checkbox.
 
 | Key | In the cut |
 | --- | --- |
@@ -527,6 +570,62 @@ shortened to fit. These are not offered or are refused, with the reason shown:
 - rolling past a clip that holds its last frame (the clip after it can hold one)
 - a roll that leaves a clip too short for a dissolve, wipe or fade through black
 
+### Change the speed of a clip
+
+Select a clip in Video Timeline to change how it plays.
+
+- **Speed** counts frames a second around 24: 12 plays the clip at 1.5×, -12 at
+  half speed. **Normal speed** puts it back.
+- **Hold last frame (s)** keeps the last picture on screen for up to 30 seconds.
+- **Reverse** plays the clip backwards, sound too. The player shows it without
+  sound.
+- **Mirror** flips the picture left to right. It is the only one of these for a
+  still, whose **Hold (s)** sets its length.
+
+Speed and hold change the length of the clip. Each is one edit, and one Undo
+takes it back:
+
+- Later clips move with the end of the clip.
+- Text and timed glitches in the clip stay on their pictures at a new speed. What
+  starts after the new end does not show, and is kept.
+- Fades that no longer fit are shortened together.
+- Something [attached to the clip](#keep-an-overlay-or-sound-with-a-clip) stays
+  on the same moment of the footage. The editor asks first when its distance
+  from the start of the clip changes. Other overlays and sounds keep their time.
+- The playhead keeps its time, or stops at the end of a cut that got shorter.
+- At a dissolve, a clip that is retimed, reversed or holding shows its picture at
+  the cut instead of moving through it.
+
+These edits change this timeline, not the film it came from. In Film, **Update
+cut** refreshes the timeline from the film and replaces them.
+
+### Change the effects of a clip
+
+Select a clip or still in Video Timeline and open **Effects** in the inspector.
+The controls are the ones in the shot editor.
+
+- **Effect in** and **Effect out** put a glitch or a wipe over the cut before or
+  after the clip, and **Into next shot** a dissolve or a fade through black. A
+  cut plays one effect. When two are set on it, a line says which one does not
+  play. A beat toggle plays as a cut, because a timeline has no beat grid.
+- **In-shot effects** are glitches at a time inside the clip.
+- **Film look** gives the clip its own look, or the look of the whole cut.
+- **Text** draws words over the clip. Leave **Ends at (s)** empty to keep them
+  until the cut. A designed title can be hidden or switched to the simple style
+  here. Change its design in Film.
+
+The player shows a change while you drag or type, and a paused playhead goes to
+an effect that it does not show yet. Each change is one edit, and one Undo takes
+it back. To remove an effect, choose **Off**, **Cut** or the look of the whole
+cut, or use **Remove text** or the cross of an in-shot effect.
+
+The last clip has no next clip, so it offers only a glitch at the end and a fade
+to black. The first clip offers a glitch at the start. A clip with an effect has
+a mark on its block, and the tooltip names its effects.
+
+As with speed, these edits do not change the film, and **Update cut** replaces
+them.
+
 ### Keep an overlay or sound with a clip
 
 In Video Timeline, an overlay or sound is pinned to program time: moving or
@@ -534,11 +633,11 @@ trimming clips does not move it. To keep it with a clip, select it and choose
 **Attach to clip at playhead**, or pick a **Clip** and choose **Attach to this
 clip**. It stays where it is and from then on moves with that clip. PortOS
 attaches nothing by itself, so the film's score and mix stay put. **Detach and
-keep this time** pins it again. When you trim, split or remove a clip around
-something attached to it, or a move would put it outside the timeline, the
-editor asks before it changes anything: stay with the clip, detach, or remove
-it from the timeline. **Update cut** keeps attachments to the shots that the
-film still has and names the ones it had to detach.
+keep this time** pins it again. When you trim, split, retime or remove a clip
+around something attached to it, or a move would put it outside the timeline,
+the editor asks before it changes anything: stay with the clip, detach, or
+remove it from the timeline. **Update cut** keeps attachments to the shots that
+the film still has and names the ones it had to detach.
 
 ### Search the dialogue of a take
 
@@ -816,7 +915,8 @@ still or take. It only reads and calls no model.
   setting alone when something else changed it since, and steps over changes of
   shots that are no longer in the script.
 - In the Video Timeline, Undo and Redo go back and forth over 30 edits of the
-  cut, saved ones too, including removal of the **Film Look**. **Update cut** in
+  cut, saved ones too, including removal of the **Film Look** and a change of its
+  size or frame rate. **Update cut** in
   Film, or a save from another tab, clears both.
 - **Suggest edits** can move, trim, split and remove clips, and change their
   volume and fades. It cannot add or replace a clip, or change overlays, audio

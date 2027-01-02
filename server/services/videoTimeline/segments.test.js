@@ -366,6 +366,23 @@ describe('segment filmLook and timelineFinishing', () => {
     const legacy = { segments: validateSegments([clip(CLIP_A)]), finishing: { filmLook: null, scenes: [{ startSec: 0, endSec: 1, filmLook: look('polaroid') }] } };
     expect(finish(legacy)).toBe(legacy.finishing);
   });
+
+  it('keeps the other looks of a legacy project once one clip gets a look or a text', () => {
+    const windows = [{ startSec: 0, endSec: 3, filmLook: look('polaroid') }, { startSec: 5, endSec: 6, filmLook: look('kodak-double-x') }];
+    const project = (...extras) => ({ finishing: { filmLook: null, scenes: windows }, segments: validateSegments(extras.map((extra) => ({ ...clip(CLIP_A), ...extra }))) });
+    expect(finish(project({}, { filmLook: look('super8') }, {})).scenes).toEqual([
+      { startSec: 0, endSec: 2, filmLook: look('polaroid') }, { startSec: 2, endSec: 4, filmLook: look('super8') }, windows[1],
+    ]);
+    const textEffect = { text: 'Later', position: 'center' };
+    expect(finish(project({ textEffect }, {}, {})).scenes).toMatchObject([
+      { startSec: 0, endSec: 2, filmLook: look('polaroid'), textEffect }, { startSec: 2, endSec: 3, filmLook: look('polaroid') }, windows[1],
+    ]);
+    // A window can end a little after its clip. The next clip does not take its look with a text.
+    const late = (...scenes) => finish({ ...project({}, { textEffect }), finishing: { filmLook: null, scenes } }).scenes[1];
+    const first = { startSec: 0, endSec: 2.1, filmLook: look('polaroid') };
+    expect(late(first)).toEqual({ startSec: 2, endSec: 4, textEffect: expect.objectContaining(textEffect) });
+    expect(late(first, { startSec: 2.1, endSec: 4, filmLook: look('super8') }).filmLook).toEqual(look('super8'));
+  });
 });
 
 describe('segment cut effects', () => {

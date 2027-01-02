@@ -81,7 +81,7 @@ describe('matchFrame', () => {
 
 it('reads the picture at a time of the cut, and none outside it', () => {
   const lane = [{ type: 'still', durationSec: 1 }, { type: 'clip', clipId: 'take', inSec: 2, outSec: 4 }];
-  expect(pictureAt(lane, 0.5, take)).toEqual({ segment: lane[0], sourceSec: null });
+  expect(pictureAt(lane, 0.5, take)).toEqual({ segment: lane[0], progress: 0.5, sourceSec: null });
   expect(pictureAt(lane, 1.5, () => take()).sourceSec).toBe(2.5);
   expect(pictureAt(lane, -0.1, take)).toBeNull();
   expect(pictureAt(lane, 3, take)).toBeNull();

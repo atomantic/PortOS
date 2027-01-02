@@ -7,7 +7,7 @@
  * values see no change; unknown keys are stripped, never rejected, for older clients and peers.
  */
 import { z } from './schema/index.js';
-import { ServerError } from './errorHandler.js';
+import { ServerError } from './http/serverError.js';
 
 const scalar = z.string().optional();
 export const emptyQuerySchema = z.strictObject({});

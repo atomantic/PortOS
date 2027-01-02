@@ -23,7 +23,7 @@ const edit = z.discriminatedUnion('op', [
     atSec: z.number().min(0).describe('Where the cut goes, in seconds from the start of the film, as the edits before this one left it.'),
   }).strict(),
   z.object({
-    op: op('split', 'Cut the shot in two. The new second half comes right after it, plays the rest of the same take and keeps its settings, 3D blocking and followed sound.'),
+    op: op('split', 'Cut the shot in two. The new second half comes right after it, plays the rest of the same take and of a framing that moves, and keeps its settings, 3D blocking and followed sound.'),
     shotId: shot,
     atSec: z.number().positive().max(FILM_MAX_SHOT_SEC).describe('Where to cut, in seconds from the start of the shot. Each half needs at least 0.1 seconds.'),
   }).strict(),

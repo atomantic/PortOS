@@ -8,6 +8,7 @@ import { getWritersRoomWork, saveWritersRoomDraft } from '../services/apiWriters
 import { buildFilmFollowShots, saveWritersRoomFinishing, saveWritersRoomPreviz, saveWritersRoomSoundtrack } from '../services/apiFilm.js';
 import { getVideoHistoryByIds } from '../services/apiImageVideo.js';
 import { filmScript, splitFilmShot } from '../lib/filmScript.js';
+import { splitFraming } from '../../../server/lib/film/filmFrame.js';
 import { applyFilmShotEdits } from '../../../server/lib/film/shotEdits.js';
 import { cleanShotFinishing } from '../../../server/lib/film/shotFinishing.js';
 import { filmShotSplit, splitShotFinishing } from '../../../server/lib/film/shotSplitCarry.js';
@@ -47,13 +48,16 @@ const SECONDS = { 'boat.mp4': 9, 'mast.mp4': 3.2, 'cabin.mp4': 30, 'lamp.mp4': 6
 const camera = (x) => [0, 1].map((at) => ({ at, position: [x + at * 4, 2, 9], target: [0, 1, 0], focalLengthMm: 50 }));
 const blocked = (x) => ({ set: { kind: 'builtin', id: 'floor' }, blocking: [], camera: camera(x) });
 const cue = (id, anchorShotId, anchorAtSec, offsetSec) => ({ id, role: 'effects', filename: `${id}.wav`, label: id, offsetSec, gain: 1, muted: false, anchorShotId, anchorAtSec });
+// The frame goes on moving from the pier to the mast, as after a split. The deck and the cabin each have a move of their own.
+const push = { fit: 'crop', x: 50, y: 50, to: { x: 20, y: 40, zoom: 2 } };
+const [pierFraming, mastFraming] = splitFraming(push, 4 / 7);
 const FILM = {
   body: SCRIPT,
   shots: {
-    pier: { clipStartSec: 1, textEffect: { text: 'Fog', startSec: 1.5, endSec: 3 }, glitches: [{ atSec: 0.5, style: 'film-burn' }, { atSec: 3.2, style: 'vhs-glitch' }], transitionOut: 'film-burn' },
-    mast: { clipStartSec: 0.5, reverse: true, clipVolume: 0.4 },
-    deck: { wipeIn: { style: 'iris', lengthSec: 0.4 }, mirror: true },
-    cabin: { speedFps: 24, clipStartSec: 2, cutEffect: { style: 'dissolve', enabled: true, overlapSec: 0.5 }, prompt: 'A lamp' },
+    pier: { clipStartSec: 1, framing: pierFraming, textEffect: { text: 'Fog', startSec: 1.5, endSec: 3 }, glitches: [{ atSec: 0.5, style: 'film-burn' }, { atSec: 3.2, style: 'vhs-glitch' }], transitionOut: 'film-burn' },
+    mast: { clipStartSec: 0.5, framing: mastFraming, reverse: true, clipVolume: 0.4 },
+    deck: { framing: { fit: 'crop', x: 0, y: 50, zoom: 1.5, to: { x: 100, y: 50, zoom: 1.5 } }, wipeIn: { style: 'iris', lengthSec: 0.4 }, mirror: true },
+    cabin: { speedFps: 24, clipStartSec: 2, framing: push, cutEffect: { style: 'dissolve', enabled: true, overlapSec: 0.5 }, prompt: 'A lamp' },
   },
   tracks: [
     { role: 'score', filename: 'sea.wav', label: 'Sea', offsetSec: 0, gain: 1, muted: false, followShots: { pieces: [
@@ -179,6 +183,7 @@ describe('Film shot edits on the page and through the API (#28334)', () => {
     ['a reversed clip', { clipStartSec: 2, reverse: true }],
     ['a clip at twice its speed', { speedFps: 24 }],
     ['a shot with text', { textEffect: { text: 'Fog', startSec: 1.5, endSec: 3 } }],
+    ['a shot with a moving frame', { framing: push }],
   ])('gives the halves of %s what the shared split rule says', async (_name, entry) => {
     await openPage({ body: SCRIPT, shots: { pier: entry } });
     const [pier] = filmScript(SCRIPT).scenes;

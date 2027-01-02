@@ -41,6 +41,11 @@ describe('slip', () => {
     expect(slip(lane, 97).changes).toBeUndefined();
   });
 
+  it('counts frames of the rate stored with the cut, and a plan from before it changed is stale', () => {
+    expect(slip(lane, 12, 0, { storedFps: 48 })).toMatchObject({ min: -96, max: 192, changes: { 0: { inSec: 2.25, outSec: 6.25 } } });
+    expect(cutEditBasis(lane, metaFor, 48)).not.toBe(cutEditBasis(lane, metaFor));
+  });
+
   it('runs the other way through the file for a reversed clip', () => {
     const plan = slip([clip(2, 6, { reverse: true })], 12);
     expect(plan.changes[0]).toMatchObject({ inSec: 1.5, outSec: 5.5 });

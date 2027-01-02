@@ -207,12 +207,8 @@ export default function TimelineProposalCompare({
 
   const scrim = 1 - fadeMultiplier(segment.fadeInSec || 0, segment.fadeOutSec || 0, segmentDuration(segment), within);
   const hasActiveFade = Boolean(segment && ((segment.fadeInSec || 0) > 0 || (segment.fadeOutSec || 0) > 0));
-  const aspects = useMemo(() => ({
-    original: canvasAspectRatio(sides.original.authored.segments, metaFor, canvas),
-    proposed: canvasAspectRatio(sides.proposed.authored.segments, metaFor, canvas),
-  }), [sides, metaFor, canvas]);
-  const aspect = aspects[sideName];
-  const differentAspect = Math.abs(aspects.original - aspects.proposed) > 0.001;
+  // Suggested edits never change the picture size of a cut, also when they bring another clip to the front.
+  const aspect = useMemo(() => canvasAspectRatio(sides.original.authored.segments, metaFor, canvas), [sides, metaFor, canvas]);
   const renderOnly = useMemo(() => renderOnlyEffects(authored, finishing), [authored, finishing]);
   const boosted = useMemo(
     () => authored.some(({ volume }) => (volume ?? 1) * (audio.clipVolume ?? 1) > 1) || audio.tracks.some(({ volume }) => volume > 1),
@@ -247,6 +243,8 @@ export default function TimelineProposalCompare({
           nextSegment={nextSegment}
           metaFor={metaFor}
           videoRef={videoRef}
+          playheadRef={playheadRef}
+          t={t}
           playing={playing}
           onActiveMetadata={placeLoadedVideo}
           testId="compare-video"
@@ -322,7 +320,6 @@ export default function TimelineProposalCompare({
         This preview is approximate, and the render decides the exact frames and mix.
         {renderOnly.length > 0 && ` Only the render shows the ${LIST_FORMAT.format(renderOnly)}.`}
         {boosted && ' Volumes above 100% play at 100% here.'}
-        {differentAspect && ' The first clip sets the picture size, so the two cuts render in different shapes.'}
       </p>
     </section>
   );

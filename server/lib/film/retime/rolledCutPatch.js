@@ -1,9 +1,10 @@
-// The one rule for what keeps its place in film time when the cut between two Film shots moves: their pictures, text and glitches (#28326), and the sound cues placed at them (#28563).
+// The one rule for what keeps its place in film time when the cut between two Film shots moves: their pictures, text and glitches (#28326), one frame move over both (#28325), and the sound cues placed at them (#28563).
 
 import { MUSIC_VIDEO_TRANSITION_STYLES } from '../../musicVideo/musicVideoTransitions.js';
 import { clipSpeedRate } from '../../musicVideo/musicVideoLayers.js';
 import { isWholeShotSignal } from '../../musicVideo/signalTuning.js';
 import { round3 } from '../../primitives/roundNumber.js';
+import { rolledFramings } from '../filmFrame.js';
 import { filmDefaultTake, stableFilmShotIds } from '../filmScript.js';
 import { applyShotPatch } from '../shotFinishing.js';
 import { SHOT_TEXT_LIMITS } from '../shotText.js';
@@ -92,13 +93,15 @@ export const movedCuts = (before, after) => after.flatMap(({ sceneId, startSec }
 });
 
 /**
- * `movedCuts` with what each side plays, as `rollShotFinishing` takes them: `video` says that the shot plays a clip, and `takeSec`
- * is that clip's length from `takeSeconds`, a Map by file name, when known. `previous` is the same for the shot before the cut.
+ * `movedCuts` with what each side plays, as `rollShotFinishing` takes them: `lengthSec` is how long the shot is now, `video` says
+ * that it plays a clip, and `takeSec` is that clip's length from `takeSeconds`, a Map by file name, when known. `previous` is the
+ * same for the shot before the cut.
  */
 export function rolledCuts(before, after, takeSeconds) {
   const side = (shotId) => {
-    const take = filmDefaultTake(after.find(({ sceneId }) => sceneId === shotId));
-    return { shotId, video: Boolean(take?.video), takeSec: takeSeconds?.get(take?.filename) };
+    const scene = after.find(({ sceneId }) => sceneId === shotId);
+    const take = filmDefaultTake(scene);
+    return { shotId, lengthSec: scene.endSec - scene.startSec, video: Boolean(take?.video), takeSec: takeSeconds?.get(take?.filename) };
   };
   return movedCuts(before, after).map(({ shotId, delta, previousId }) => ({ ...side(shotId), delta, previous: side(previousId) }));
 }
@@ -110,7 +113,7 @@ export function rollShotFinishing(shots, cuts) {
     { shotId: previous.shotId, ...rolledEndPatch(shots[previous.shotId], later.delta, previous) },
   ]);
   return {
-    shots: sides.reduce((next, { shotId, patch }) => applyShotPatch(next, shotId, patch), shots),
+    shots: rolledFramings(sides.reduce((next, { shotId, patch }) => applyShotPatch(next, shotId, patch), shots), cuts),
     lost: sides.flatMap(({ shotId, lost }) => lost.map((kind) => ({ shotId, kind }))),
   };
 }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import fixture from '../../../server/lib/video/fixtures/timelineSourceEdits.json' with { type: 'json' };
+import { framingAt } from '../../../server/lib/film/filmFrame.js';
 import { MAX_SEGMENTS } from '../../../server/lib/video/videoTimelineConstraints.js';
 import { pictureAt } from './videoTimelineSource.js';
 import { insertSyncImpact, planSourceEdit, sameSourceEdit } from './videoTimelineSourceEdit.js';
@@ -65,8 +66,10 @@ describe('insert', () => {
     expect(plan('insert', full, 1).segments).toHaveLength(MAX_SEGMENTS);
     expect(plan('insert', full, 0.5).reason).toMatch(/needs 201 clips, and the video lane holds 200/);
     expect(plan('insert', [clip('a', 0, 10)], 4, { clip: { id: 'n', filename: 'n.mp4' } }).reason).toMatch(/not known/);
-    // One frame of a 60 fps take is less than a frame of this cut.
-    expect(plan('insert', [clip('a', 0, 10)], 4, { clip: { ...takes.n, fps: 60 }, inSec: 1, outSec: 1 + 1 / 60 }).reason).toMatch(/shorter than one frame of the cut/);
+    // One frame of a 60 fps take is less than a frame of this cut, and a whole one when the cut stores 60 fps.
+    const frame = { clip: { ...takes.n, fps: 60 }, inSec: 1, outSec: 1 + 1 / 60 };
+    expect(plan('insert', [clip('a', 0, 10)], 4, frame).reason).toMatch(/shorter than one frame of the cut/);
+    expect(planSourceEdit({ mode: 'insert', segments: [clip('a', 0, 10)], metaFor, storedFps: 60, playheadSec: 4, source: frame }).segments).toHaveLength(3);
   });
 });
 
@@ -107,6 +110,11 @@ describe('overwrite', () => {
     const edit = plan('overwrite', lane, 3);
     expect(edit.segments[0]).toMatchObject({ inSec: 0, outSec: 2, holdSec: 1, fadeInSec: 0.5, fadeOutSec: 0 });
     expect(timelineDuration(edit.segments)).toBeCloseTo(8, 9);
+    // A moving crop stops where it was, and the pictures at the cuts say how far into their clip they are.
+    const crop = { x: 50, y: 50, to: { x: 20, y: 50, zoom: 2 } };
+    const moved = plan('overwrite', [{ ...lane[0], crop }, lane[1]], 3);
+    expect(framingAt(moved.segments[0].crop, 1).zoom).toBeCloseTo(framingAt(crop, 0.75).zoom, 5);
+    expect(moved.edges.after[0].map((picture) => picture.progress)).toEqual([expect.closeTo(1, 1), expect.closeTo(0, 1)]);
     // At the start of the hold nothing is held any more.
     expect(plan('overwrite', lane, 2).segments[0].holdSec).toBeUndefined();
     expect(plan('overwrite', lane, 0).reason).toMatch(/end in the held last frame/);

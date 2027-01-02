@@ -73,7 +73,8 @@ vi.mock('../videoGen/history.js', () => ({
   mutateVideoHistory: vi.fn(async (fn) => fn([])),
 }));
 
-import { activeTimelineJob, renderProject, projectRenderState, getRenderJobStatus, cancelRender } from './local.js';
+import { activeTimelineJob, getProject, renderProject, projectRenderState, getRenderJobStatus, cancelRender } from './local.js';
+import { timelineCutHash } from '../../lib/video/timelineRenders.js';
 import { unlink, writeFile } from 'node:fs/promises';
 import { FILTER_GRAPH_ARG_LIMIT } from '../../lib/ffmpegFilterGraph.js';
 import { CANCEL_ALREADY_TERMINAL } from '../../lib/cancelResponse.js';
@@ -264,6 +265,32 @@ describe('renderProject admission and cancellation', () => {
     loadHistory.mockResolvedValue([{ ...entry, width: 1920 }, clip]);
     await render();
     expect(h.procs).toHaveLength(2);
+  });
+
+  it('renders an unchanged film again at 24 fps when its current MP4 has the rate of its first take (#28368)', async () => {
+    const pid = 'timeline-film-rate';
+    const source = { kind: 'film', workId: 'work-1', draftId: 'wr-draft-1', contentHash: 'a'.repeat(64), chapterId: null, independent: true };
+    prime(pid);
+    const [stored] = await readJSONFile();
+    readJSONFile.mockResolvedValue([{ ...stored, source }]);
+    const [clip] = await loadHistory();
+    const project = await getProject(pid);
+    expect(project.fps).toBe(24);
+    const older = { id: 'older', timelineProjectId: pid, createdAt: '2026-01-01T00:00:00.000Z', filename: 'older.mp4', width: 768, height: 512, fps: 30,
+      timelineCutHash: timelineCutHash({ ...project, fps: undefined }) };
+    loadHistory.mockResolvedValue([older, clip]);
+    expect((await projectRenderState(pid, project)).lastRender).toEqual({ historyId: 'older', at: older.createdAt, filename: 'older.mp4', canvas: { width: 768, height: 512 } });
+
+    const { jobId } = await renderProject(pid, { refuseUnchanged: true });
+    lastProc().emit('close', 0, null);
+    await vi.waitFor(() => expect(getRenderJobStatus(jobId).status).toBe('complete'));
+    const [entry] = await mutateVideoHistory.mock.lastCall[0]([]);
+    expect(entry.fps).toBe(24);
+    loadHistory.mockResolvedValue([older, entry, clip]);
+    const { lastRender } = await projectRenderState(pid, project);
+    expect(lastRender).toMatchObject({ historyId: jobId });
+    expect(lastRender).not.toHaveProperty('olderCut');
+    await expect(renderProject(pid, { refuseUnchanged: true })).rejects.toMatchObject({ code: 'RENDER_UNCHANGED' });
   });
 
   it('releases the reservation when setup fails before spawn', async () => {

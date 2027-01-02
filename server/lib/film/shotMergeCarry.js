@@ -5,6 +5,7 @@
 
 import { clipSpeedRate } from '../musicVideo/musicVideoLayers.js';
 import { MUSIC_VIDEO_SHOT_GLITCH_LIMIT } from '../musicVideo/signalTuning.js';
+import { joinFraming } from './filmFrame.js';
 import { filmDefaultTake, filmScript } from './filmScript.js';
 import { applyShotPatch } from './shotFinishing.js';
 import { mergeShotEffects } from './shotText.js';
@@ -55,11 +56,14 @@ export function mergeShotFinishing(shots, { keptId, removedId, side, firstSec, s
   const heldSec = video && wanted < 0 ? Math.round((-wanted / rate) * 1000) / 1000 : 0;
   if (!shots[keptId] && !shots[removedId]) return { shots, droppedGlitches: 0, heldSec, reversed };
   const { droppedGlitches = 0, ...effects } = mergeShotEffects(first, second, firstSec, { keepSecond: side === 'previous' });
+  const framing = joinFraming(first.framing, second.framing);
   return {
     shots: applyShotPatch(shots, keptId, {
       ...effects,
       endFrame: second.endFrame, endFramePrompt: second.endFramePrompt, keptStart: kept.keptStart ?? removed.keptStart,
       ...(removedClip ? Object.fromEntries(CLIP_FIELDS.map((field) => [field, removed[field]])) : {}),
+      // One move for both when they are one, else the framing of the shot whose clip plays.
+      ...(framing ? { framing } : {}),
       ...(addedSec ? { clipStartSec: Math.max(0, wanted) } : {}),
     }),
     droppedGlitches, heldSec, reversed,

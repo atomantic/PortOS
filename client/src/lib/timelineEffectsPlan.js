@@ -6,7 +6,7 @@
 
 import { shotFilmLook } from '../../../server/lib/musicVideo/musicVideoFilmLook.js';
 import { edgeSourceSec } from '../../../server/lib/video/videoTimelineCutFrames.js';
-import { planTimelineScenes, timelineFinishing } from '../../../server/lib/video/videoTimelineScenes.js';
+import { planTimelineScenes, timelineFinishing, windowLook, windowsWithin } from '../../../server/lib/video/videoTimelineScenes.js';
 import { historySourceDuration, minTrimSec, timelineFrameBoundaries } from '../../../server/lib/video/videoTimelineSourceSpans.js';
 import { clamp } from './formatters';
 import { videoFramePosterSrc } from './imageThumbnailSrc.js';
@@ -46,6 +46,32 @@ export function timelineEffectsPlan(segments, { finishing = null, metaFor, fps }
     looks: timelineFinishing({ finishing, segments }, segments.map((_, index) => ({ index })), bounds.map((frame) => frame / fps)),
     firstPictures: pictures('first'),
     lastPictures: pictures('last'),
+  };
+}
+
+/**
+ * `plan` with a change to one clip that is being dragged or typed: `draft` is its `sceneId` and the changed effect fields.
+ * The player follows it without planning the whole cut for every move. TransitionGlitch reads a draft's `glitches` itself.
+ */
+export function withEffectsDraft(plan, draft) {
+  if (!plan || !draft) return plan;
+  const { sceneId, glitches: _glitches, textEffect, filmLook, ...cut } = draft;
+  const edit = (scene) => (scene.sceneId === sceneId ? { ...scene, ...cut } : scene);
+  const next = Object.keys(cut).length ? { ...plan, scenes: plan.scenes.map(edit), cutScenes: plan.cutScenes.map(edit) } : plan;
+  if (!textEffect && !filmLook) return next;
+  const index = Number(sceneId);
+  const [startSec, endSec] = [index, index + 1].map((edge) => plan.bounds[edge] / plan.fps);
+  const windows = plan.looks?.scenes ?? [];
+  return {
+    ...next,
+    looks: {
+      filmLook: plan.looks?.filmLook ?? null,
+      scenes: [
+        ...windowsWithin(windows, 0, startSec),
+        { startSec, endSec, filmLook: filmLook ?? windowLook(windows, startSec, endSec), textEffect: textEffect ?? plan.segments[index].textEffect },
+        ...windowsWithin(windows, endSec, Infinity),
+      ],
+    },
   };
 }
 

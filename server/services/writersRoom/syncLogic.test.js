@@ -605,6 +605,17 @@ describe('fields an older sender cannot hold (#25325)', () => {
     expect(mergeWorkRecord(local, remote, from(14)).next.drafts[0]).not.toHaveProperty('finishing');
   });
 
+  it('keeps a zoomed moving crop on a v19 edit and accepts a v20 clear', () => {
+    const local = work();
+    const finishing = { revision: 'f1', shots: { a: { framing: { fit: 'crop', x: 50, y: 50, zoom: 1.2, to: { x: 20, y: 50, zoom: 2 } } } } };
+    local.drafts[0].finishing = finishing;
+    const remote = edit();
+    const kept = mergeWorkRecord(local, remote, from(19)).next;
+    expect(kept.title).toBe('Renamed');
+    expect(kept.drafts[0].finishing).toEqual(finishing);
+    expect(mergeWorkRecord(local, remote, from(20)).next.drafts[0]).not.toHaveProperty('finishing');
+  });
+
   it('restores nothing into a tombstone or over one', () => {
     const tombstone = { deleted: true, deletedAt: '2026-01-05T00:00:00.000Z' };
     const deleted = mergeWorkRecord(withSoundtrack(cued, newer), edit(undefined, tombstone), from(1)).next;

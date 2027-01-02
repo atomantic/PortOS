@@ -80,7 +80,6 @@ const FilmSceneStudy = lazyWithReload(() => import('./study/FilmSceneStudy.jsx')
 const FilmClipRefinement = lazyWithReload(() => import('./refine/FilmClipRefinement.jsx'));
 const shotName = (shot) => `shot ${filmShotLabel(shot)}`;
 const time = formatDurationSec;
-const _FILM_FPS = 24;
 const EMPTY_FINISHING = Object.freeze({
   filmLook: null,
   frame: { aspect: '16:9', height: 1080 },
@@ -1537,7 +1536,7 @@ export default function FilmWorkspace({
       </Suspense>}
       {reviewing && shot && !reading && (
         <FilmShotEditor beatTrack={beatTrack} key={`${shot.sceneId}:${shotCompare?.before.filename ?? ''}`} versionCompare={shotCompare} editStill={editingStill} workId={workId} frameAspect={finishing.frame?.aspect} shot={shot} scenes={filmProject.scenes} choices={choices} shortfalls={shortfalls} takeModels={takeModels} travel={travel}
-          projectFit={finishing.frame?.fit}
+          projectFit={finishing.frame?.fit} frameHeight={finishing.frame?.height}
           cutAudio={audioUrl || placedTracks.length ? playback.cutAudio : null} clipMuted={monitor.quiet('clips')}
           effectsOpen={editorSection === 'effects'} onToggleEffects={() => setEditorSection(editorSection === 'effects' ? 'takes' : 'effects')}
           finishingSaving={finishing.inFlight} finishingError={finishing.error} onRetryFinishing={finishing.retry}

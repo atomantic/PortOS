@@ -11,14 +11,14 @@ import { attachmentImpact, insertSyncImpact, planSourceEdit, sameSourceEdit } fr
 const CHANGED = 'The cut or the playhead changed after this preview, so nothing was applied. Preview the edit again.';
 const OUTDATED = 'This cut was changed outside this page, so nothing was applied. Load the saved version, then preview the edit again.';
 
-export default function useTimelineSourceEdit({ lanesRef, outdatedRef, metaFor, entryName, updateLanes, setSelection, keepClip }) {
+export default function useTimelineSourceEdit({ lanesRef, outdatedRef, metaFor, storedFps, entryName, updateLanes, setSelection, keepClip }) {
   // `apply` waits for the server, so it needs the lookups of the newest render.
-  const latest = useRef({ metaFor, entryName });
-  useLayoutEffect(() => { latest.current = { metaFor, entryName }; }, [metaFor, entryName]);
+  const latest = useRef({ metaFor, storedFps, entryName });
+  useLayoutEffect(() => { latest.current = { metaFor, storedFps, entryName }; }, [metaFor, storedFps, entryName]);
 
   const plan = useCallback((mode, source, playheadSec) => {
     const lanes = lanesRef.current;
-    const planned = planSourceEdit({ mode, segments: lanes.segments, metaFor: latest.current.metaFor, playheadSec, source });
+    const planned = planSourceEdit({ mode, segments: lanes.segments, metaFor: latest.current.metaFor, storedFps: latest.current.storedFps, playheadSec, source });
     if (planned.reason) return planned;
     const name = (segment) => latest.current.entryName('segment', segment);
     return {

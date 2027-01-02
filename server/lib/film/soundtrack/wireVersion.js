@@ -11,12 +11,17 @@ const CUE_ERA_FIELDS = ['id', 'anchorShotId', 'anchorAtSec', 'endSec'];
 const holds = (track, fields) => fields.some((field) => track[field] !== undefined);
 const RETIMED_PICTURE_FIELDS = ['speedFps', 'reverse'];
 const audioOf = (track) => [track, ...(Array.isArray(track.takes) ? track.takes : [])];
-// A cue's recorded picture, on the track or on any of its takes.
-const pictureHolds = (track, fields) => audioOf(track).some((item) => (
-  Array.isArray(item?.runwayCue?.picture) && item.runwayCue.picture.some((shot) => shot && holds(shot, fields))
+// The shots of a cue's recorded picture, on the track or on any of its takes.
+const pictureShots = (track) => audioOf(track).flatMap((item) => (
+  Array.isArray(item?.runwayCue?.picture) ? item.runwayCue.picture.filter(Boolean) : []
 ));
+const pictureHolds = (track, fields) => pictureShots(track).some((shot) => holds(shot, fields));
+
+// Before v20 a peer kept only a crop's position, so the zoom and the move were lost.
+const zoomsOrMoves = (crop) => crop?.zoom != null || crop?.to != null;
 
 function trackWireVersion(track) {
+  if (pictureShots(track).some(({ crop }) => zoomsOrMoves(crop))) return 20;
   if (pictureHolds(track, ['crop'])) return 13;
   if (audioOf(track).some((item) => item?.followShots !== undefined)) return 8;
   if (pictureHolds(track, RETIMED_PICTURE_FIELDS)) return 7;
@@ -36,6 +41,7 @@ const SIGNAL_EFFECTS = new Set(['sync-fold', 'field-stack', 'raster-contour', 'c
 // Before v8 a peer lowered clip sound above 100% to 100%. Before v9 it dropped animated shot text, and before v10 its second line, timing, exit, style and design. Non-objects hold neither.
 function finishingShotVersion(shot) {
   if (!shot || typeof shot !== 'object' || Array.isArray(shot)) return 1;
+  if (zoomsOrMoves(shot.framing)) return 20;
   if (shot.transitionInPlacement != null || shot.transitionOutPlacement != null
     || [shot.wipeIn, shot.wipeOut].some(w => w?.style === 'horizontal-slit' || w?.slit != null)
     || (Array.isArray(shot.glitches) && shot.glitches.some(g => g?.placement != null || (g?.tuning && holds(g.tuning, Object.keys(DAMAGE_RANGES)))))) return 19;

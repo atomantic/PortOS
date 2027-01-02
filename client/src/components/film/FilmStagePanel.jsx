@@ -5,7 +5,7 @@ import { useCallback, useMemo, useRef } from 'react';
 import { formatDurationSec } from '../../lib/formatters.js';
 import { Box, ChevronLeft, ChevronRight, Orbit, Pause, Play } from '../icons';
 import FilmLookFrame from '../media/FilmLookFrame.jsx';
-import { frameRatio } from '../../../../server/lib/film/filmFrame.js';
+import { FILM_FPS, frameRatio } from '../../../../server/lib/film/filmFrame.js';
 import CutEffectOverlay from './CutEffectOverlay.jsx';
 import { shotEdgePosters } from './filmTakes.js';
 import PreviewFilmLook from '../musicVideo/PreviewFilmLook.jsx';
@@ -17,7 +17,6 @@ import FilmStagePicture from './stage/FilmStagePicture.jsx';
 import FilmPrevizView from './FilmPrevizView.jsx';
 
 const time = formatDurationSec;
-const FILM_FPS = 24;
 
 export function FilmGuidePanel() {
   return (
@@ -147,7 +146,7 @@ export function FilmStagePanel({
                     scenes={scenes} shot={shot} take={take} src={src} playing={position.playing}
                     nextShot={nextShot} nextTake={nextTake} nextStartSec={nextStartSec}
                     videoRef={videoRef} stillRef={stillRef} clipVolume={clipVolume} clipStartSec={clipStartSec} speedFps={speedFps} reversed={reversed} mirrored={mirrored}
-                    onClipLength={onClipLength} sync={sync} setError={setError}
+                    onClipLength={onClipLength} sync={sync} setError={setError} clock={clock}
                   />
                 </figure>
                 <TransitionGlitch scenes={scenes} figureRef={figureRef} clock={clock} posters={edges.last} time={position.t} endSec={duration} fps={FILM_FPS} />

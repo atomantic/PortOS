@@ -5,6 +5,7 @@ import express from '../../lib/http/index.js';
 import { errorMiddleware } from '../../lib/errorHandler.js';
 import { request } from '../../lib/testHelper.js';
 import { makePathsProxy, lazyTempDataRoot, cleanupTempDataRoots } from '../../lib/mockPathsDataRoot.js';
+import { framingAt, splitFraming } from '../../lib/film/filmFrame.js';
 import {
   approveFilmTake, filmScript, insertFilmShotAfter, mergeFilmShot, moveFilmShotCut, planFilmShotMove, removeFilmShot, setFilmShotLength, splitFilmShot,
 } from '../../lib/film/filmScript.js';
@@ -133,6 +134,60 @@ describe('Film shot edits', () => {
     expect(after.finishing.revision).toBe(res.body.finishingRevision);
     expect(after.finishing.revision).not.toBe(before.finishing.revision);
     expect(after.finishing.shots).toEqual({ ...(first && { pier: first }), 'pier-2': second });
+  });
+
+  describe('of a shot whose frame moves (#28325)', () => {
+    const push = { fit: 'crop', x: 50, y: 50, to: { x: 20, y: 40, zoom: 2 } };
+    const pan = { fit: 'crop', x: 0, y: 50, zoom: 1.5, to: { x: 100, y: 50, zoom: 1.5 } };
+    // `push` over the 10 seconds of the pier and the cabin, cut where the script cuts.
+    const [pier, cabin] = splitFraming(push, 0.4);
+    /** Expects the frame of `saved` to stand where `push` over the film's first `totalSec` seconds has it. */
+    const expectPush = (saved, totalSec) => {
+      const { scenes } = filmScript(saved.body);
+      for (let sec = 0.25; sec < totalSec; sec += 0.5) {
+        const { sceneId, startSec, endSec } = scenes.find((scene) => sec < scene.endSec);
+        const at = framingAt(saved.finishing.shots[sceneId].framing, (sec - startSec) / (endSec - startSec));
+        const wanted = framingAt(push, sec / totalSec);
+        for (const key of ['x', 'y', 'zoom']) expect(at[key], `${key} at ${sec} s`).toBeCloseTo(wanted[key], 3);
+      }
+    };
+
+    it('gives each half of a split its part of the move', async () => {
+      const { read, edit } = await film({ shots: { pier: { framing: push } } });
+      expect((await edit([{ op: 'split', shotId: 'pier', atSec: 1 }])).status).toBe(200);
+      const saved = await read();
+      expect([saved.finishing.shots.pier.framing.part, saved.finishing.shots['pier-2'].framing.part]).toEqual([{ from: 0, to: 0.25 }, { from: 0.25, to: 1 }]);
+      expectPush(saved, 4);
+    });
+
+    it('makes one move of two that go on across the cut, and else keeps the one of the shot whose take plays', async () => {
+      const merged = async (shots, edit, body) => {
+        const made = await film({ shots, body });
+        expect((await made.edit([{ op: 'merge', ...edit }])).status).toBe(200);
+        return (await made.read()).finishing.shots[edit.shotId].framing;
+      };
+      const halves = { pier: { framing: pier }, cabin: { framing: cabin } };
+      expect(await merged(halves, { shotId: 'pier', side: 'next' })).toEqual(push);
+      expect(await merged(halves, { shotId: 'cabin', side: 'previous' })).toEqual(push);
+      const other = { pier: { framing: push }, cabin: { framing: pan } };
+      expect(await merged(other, { shotId: 'pier', side: 'next' })).toEqual(push);
+      expect(await merged(other, { shotId: 'cabin', side: 'previous' })).toEqual(pan);
+      expect(await merged(other, { shotId: 'pier', side: 'next' }, SCRIPT.replace(/\[\[TAKE (boat|still).*\n/g, ''))).toEqual(pan);
+    });
+
+    it('keeps the halves of one move together when the cut between them moves, and runs any other move over the new length', async () => {
+      const edit = { op: 'move-cut', shotId: 'cabin', edge: 'start', atSec: 2 };
+      const halves = await film({ shots: { pier: { framing: pier }, cabin: { framing: cabin } } });
+      expect((await halves.edit([edit])).status).toBe(200);
+      const saved = await halves.read();
+      expect(filmScript(saved.body).scenes[1].startSec).toBe(2);
+      expectPush(saved, 10);
+
+      const own = await film({ shots: { pier: { framing: push }, cabin: { framing: pan } } });
+      expect((await own.edit([edit])).status).toBe(200);
+      const { pier: first, cabin: second } = (await own.read()).finishing.shots;
+      expect([first.framing, second.framing]).toEqual([push, pan]);
+    });
   });
 
   it('carries the sound that follows the shots, the cues and the 3D blocking with the cut, in one save and one event', async () => {

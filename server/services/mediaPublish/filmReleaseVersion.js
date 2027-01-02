@@ -2,7 +2,7 @@
 // source of truth for new delivery decisions. An old release never retargets.
 import { filmReleaseRevisionKey, nativeFilmRenderMatches } from '../../lib/film/filmNativeRenderProof.js';
 import { currentFilmCut, filmCutIsStale, isWholeFilmSource } from '../../lib/film/filmCutStatus.js';
-import { lastRenderOf, latestTimelineRenders, timelineCutHash } from '../../lib/video/timelineRenders.js';
+import { lastRenderOf, latestTimelineRenders, rendersTimelineCut } from '../../lib/video/timelineRenders.js';
 import { resolveRenderVideoFile } from '../musicVideo/render/finalRenderFile.js';
 import { listProjects } from '../videoTimeline/local.js';
 import { readHistorySnapshot } from '../videoGen/history.js';
@@ -38,8 +38,8 @@ export async function filmReleaseVersion(source, renderHistoryId, ownerId, conte
     && current.soundtrackRevision === (active.soundtrack?.revision ?? null) && current.finishingRevision === (active.finishing?.revision ?? null)
     && current.lastRender && !current.lastRender.olderCut) {
     const entry = (await resolveFile(current.lastRender.historyId))?.entry;
-    if (entry && !entry.pendingDelete && entry.timelineProjectId === current.id && entry.filename === current.lastRender.filename && entry.timelineCutHash
-      && entry.timelineCutHash === timelineCutHash(timelines.find(timeline => timeline.id === current.id))) candidates.push(entry);
+    if (entry && !entry.pendingDelete && entry.timelineProjectId === current.id && entry.filename === current.lastRender.filename
+      && rendersTimelineCut(entry, timelines.find(timeline => timeline.id === current.id))) candidates.push(entry);
   }
   for (const timeline of cuts.filter(cut => cut.source.nativeReleaseId && (!ownerId || cut.source.nativeReleaseId === ownerId))) {
     const expected = latest.get(timeline.id);

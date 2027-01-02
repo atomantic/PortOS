@@ -32,6 +32,7 @@ vi.mock('../services/videoTimeline/local.js', () => ({
   retireEarlierFilmRenders: vi.fn(),
   renderProject: vi.fn(),
   projectRenderState: vi.fn(async () => ({ activeRenderJobId: 'job-1' })),
+  withTimelineFrame: vi.fn(async (project) => project),
   attachSseClient: vi.fn(() => false),
   cancelRender: vi.fn(() => true),
 }));

@@ -5,6 +5,7 @@ import {
   describeFilmLook, filmLookPreset, isFilmLookNeutral, normalizeFilmLook, sameFilmLook, scaleFilmLook,
 } from '../../lib/filmLook.js';
 import { copyToClipboard } from '../../lib/clipboard';
+import { onColorPicked } from '../../lib/colorPicked.js';
 import { safeReadStorage, safeWriteStorage } from '../../lib/safeStorage.js';
 import FilmLookThumb from './FilmLookThumb.jsx';
 import useSwapFocus from '../../hooks/useSwapFocus.js';
@@ -431,7 +432,7 @@ export default function FilmLookControls({
                           <span className="text-port-text">{control.label}</span>{' '}
                           <span className="ml-1.5 text-port-text-muted">{control.term}</span>
                         </label>
-                        <input id={id} type="color" value={look[control.id]} onChange={(event) => set({ [control.id]: event.target.value })}
+                        <input id={id} type="color" value={look[control.id]} onChange={(event) => live({ [control.id]: event.target.value })} ref={onColorPicked(commit)}
                           className="h-8 w-12 shrink-0 rounded border border-port-border bg-port-bg" />
                       </div>
                     );

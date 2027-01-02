@@ -1,6 +1,7 @@
 // @vitest-environment node
 
 import { describe, it, expect } from 'vitest';
+import { framingAt } from '../../../server/lib/film/filmFrame.js';
 import {
   assetUrl,
   segmentDuration,
@@ -601,6 +602,20 @@ describe('cutClip', () => {
     expect(segmentDuration(first) + segmentDuration(second)).toBeCloseTo(4, 9);
   });
 
+  it('keeps a moving crop where it was on every picture that stays, also over a held tail', () => {
+    const crop = { x: 50, y: 50, to: { x: 20, y: 50, zoom: 2 } };
+    for (const base of [{ ...clip(1, 4), holdSec: 1, crop }, { type: 'still', durationSec: 4, crop }]) {
+      const [first, second] = cut(base, 1, 'split');
+      const [kept] = cut(base, 1, 'start');
+      const [ended] = cut(base, 1 - 1 / 24, 'end');
+      for (const sec of [0, 0.5, 1]) expect(framingAt(first.crop, sec).zoom).toBeCloseTo(framingAt(crop, sec / 4).zoom, 5);
+      for (const sec of [0, 1.5, 3]) expect(framingAt(second.crop, sec / 3).x).toBeCloseTo(framingAt(crop, (1 + sec) / 4).x, 4);
+      expect([ended.crop, kept.crop]).toEqual([first.crop, second.crop]);
+    }
+    expect(cut({ ...full, crop: { x: 10, y: 50 } }, 1, 'split').map((part) => part.crop)).toEqual([{ x: 10, y: 50 }, { x: 10, y: 50 }]);
+    expect(cut(full, 1, 'split')[0]).not.toHaveProperty('crop');
+  });
+
   const effects = {
     transitionIn: 'fade-black', transitionOut: 'fade-black', cutEffect: { style: 'fade-black' },
     glitches: [{ atSec: 0.5, kind: 'a' }, { atSec: 2.75, kind: 'b' }],
@@ -707,8 +722,9 @@ describe('cutClip', () => {
     expect(cut(slow, 4 / 24, 'split')).toHaveLength(2);
   });
 
-  it('counts frames at the rate of the first clip that reports one, else 24', () => {
+  it('counts frames at the rate stored with the cut, else that of the first clip that reports one, else 24', () => {
     const metaFor = () => ({ fps: 30 });
+    expect(timelineFps([clip(0, 1)], metaFor, 50)).toBe(50);
     expect(timelineFps([still(1), clip(0, 1)], metaFor)).toBe(30);
     expect(timelineFps([still(1)], metaFor)).toBe(24);
   });

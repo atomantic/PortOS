@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
-import { drawFigurePicture, isMirroredPicture } from './animaticPicture.js';
+import { describe, expect, it, vi } from 'vitest';
+import { applyPictureStyle, pictureCropStyle } from '../../lib/videoFrame.js';
+import { drawFigurePicture, drawFitted, isMirroredPicture } from './animaticPicture.js';
 
 const recorder = () => {
   const calls = [];
@@ -96,5 +97,23 @@ describe('drawFigurePicture', () => {
     expect(drawFigurePicture(ctx, figure, 320, 180)).toBe(true);
     expect(calls.slice(0, 3)).toEqual(['save', 'translate:320,0', 'scale:-1,1']);
     expect(calls).toContain('draw');
+  });
+});
+
+describe('drawFitted of a zoomed Film crop (#28325)', () => {
+  // Uniquely catches an effect that repaints the shot at its size before the zoom, or unflipped.
+  it('draws the same part of the take as the picture under the effect shows', () => {
+    const img = document.createElement('img');
+    Object.defineProperties(img, { naturalWidth: { value: 1600 }, naturalHeight: { value: 900 } });
+    document.body.append(img);
+    const drawn = (mirrored) => {
+      applyPictureStyle(img, pictureCropStyle({ x: 20, y: 50, zoom: 2 }, mirrored));
+      const ctx = { save: vi.fn(), restore: vi.fn(), translate: vi.fn(), scale: vi.fn(), drawImage: vi.fn() };
+      drawFitted(ctx, img, 320, 180);
+      return [ctx.drawImage.mock.calls[0].slice(1), ctx.scale.mock.calls];
+    };
+    expect(drawn(false)).toEqual([[-64, -90, 640, 360], []]);
+    expect(drawn(true)).toEqual([[-256, -90, 640, 360], [[-1, 1]]]);
+    img.remove();
   });
 });

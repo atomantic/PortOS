@@ -86,6 +86,16 @@ describe('TimelineBlock — a clip of a few pixels', () => {
     fireEvent.click(screen.getByRole('button', { name: /A dramatic sunrise 0.25s/ }));
     expect(onSelect).toHaveBeenCalledExactlyOnceWith('clip-key');
   });
+
+  it('is marked when it has an effect, and a switched-off one is none', () => {
+    const narrow = (effects) => renderBlock({ clip: { ...clip, outSec: 0.25, ...effects }, pxPerSec: 20 });
+    const { unmount } = narrow({ glitches: [{ atSec: 0, style: 'shutter' }] });
+    expect(screen.getByTestId('effects-mark')).toBeInTheDocument();
+    expect(screen.getByRole('button')).toHaveAccessibleName('A dramatic sunrise 0.25s · effects: Shutter');
+    unmount();
+    narrow({ glitches: [{ atSec: 0, style: 'shutter', strength: 0 }], cutEffect: { style: 'dissolve', enabled: false }, textEffect: { text: 'One', hidden: true } });
+    expect(screen.queryByTestId('effects-mark')).toBeNull();
+  });
 });
 
 describe('TimelineBlock — remove control', () => {

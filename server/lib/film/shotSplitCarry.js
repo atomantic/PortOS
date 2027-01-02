@@ -4,6 +4,7 @@
 // `splitFilmShot` (filmScript.js) and the 3D blocking half `splitFilmPrevizShot` (filmPreviz.js).
 
 import { clipSpeedRate } from '../musicVideo/musicVideoLayers.js';
+import { splitFraming } from './filmFrame.js';
 import { applyShotPatch } from './shotFinishing.js';
 import { splitShotEffects } from './shotText.js';
 import { splitFollowPiece } from './soundtrack/followShots.js';
@@ -19,7 +20,7 @@ export const filmShotSplit = (shot, made) => ({
 /**
  * The finishing map `shots` after the split: what belonged to the shot's end moves onto `toId`, and what belonged to the whole
  * shot is copied. A clip's source window is `[clipStartSec, clipStartSec + lengthSec × rate]`, read backwards when reversed, so
- * each half takes its own part of it and the picture does not jump at the cut.
+ * each half takes its own part of it and the picture does not jump at the cut. A frame that moves does the same.
  */
 export function splitShotFinishing(shots, { fromId, toId, firstSec, lengthSec, video }) {
   // A video shot with no saved finishing still needs the second half's clip start.
@@ -30,14 +31,16 @@ export function splitShotFinishing(shots, { fromId, toId, firstSec, lengthSec, v
   // Forward, the second half starts after the source the first one played. Reversed, the first half plays the
   // later part of the source, so its start moves and the second half keeps the original one.
   const laterStart = (sec) => Math.round(((clipStartSec ?? 0) + sec * clipSpeedRate({ speedFps })) * 1000) / 1000;
+  const [firstFraming, secondFraming] = splitFraming(framing, firstSec / lengthSec);
   const next = applyShotPatch(shots, fromId, {
     ...firstEffects,
+    framing: firstFraming,
     // The picture the shot ends on is now the second half's.
     endFrame: null, endFramePrompt: null,
     ...(video && reverse ? { clipStartSec: laterStart(lengthSec - firstSec) } : {}),
   });
   return applyShotPatch(next, toId, {
-    filmLook, clipVolume, prompt, motionMode, motionPrompt, frameReferences, clipReferences, endFrame, endFramePrompt, startFrameLayout, speedFps, reverse, holdLastFrame, screenTravel, mirror, framing, camera, ...secondEffects,
+    filmLook, clipVolume, prompt, motionMode, motionPrompt, frameReferences, clipReferences, endFrame, endFramePrompt, startFrameLayout, speedFps, reverse, holdLastFrame, screenTravel, mirror, framing: secondFraming, camera, ...secondEffects,
     ...(video ? { clipStartSec: reverse ? clipStartSec : laterStart(firstSec) } : {}),
   });
 }

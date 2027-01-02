@@ -48,7 +48,7 @@ export default function TransitionGlitch({
   const canvasRef = useRef(null);
   const lastFrame = useRef(null);
   const draft = useContext(GlitchDraft);
-  const previewScenes = useMemo(() => draft
+  const previewScenes = useMemo(() => draft?.glitches
     ? scenes.map(scene => scene.sceneId === draft.sceneId ? { ...scene, glitches: draft.glitches } : scene)
     : scenes, [draft, scenes]);
   // A still's glitch to its end frame (an image effect) paints the same way, on the frames the render repaints.

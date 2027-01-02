@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef } from 'react';
 import useHeldPicture, { overlaySize, sizeCanvas, useCutsNear, useLateStillPaint } from '../../hooks/useHeldPicture.js';
-import { pictureCropStyle } from '../../lib/videoFrame.js';
+import { applyPictureStyle, pictureCropStyle } from '../../lib/videoFrame.js';
 import { blenderCutEffects, sceneCutEffect } from '../../../../server/lib/musicVideo/musicVideoCutEffects.js';
 import { useImagePreload, useSettledPaint, useSongFrames } from '../musicVideo/animaticTiming.js';
 
@@ -75,10 +75,8 @@ export default function CutEffectOverlay({ scenes, posters = null, endPosters = 
     const incomingSrc = incomingOpacity > 0.001 && posters?.get?.(incomingId);
     if (incomingSrc) {
       const next = scenes.find(scene => scene.sceneId === incomingId);
-      const crop = pictureCropStyle(next?.crop, next?.mirror);
-      incoming.style.objectFit = crop?.objectFit ?? '';
-      incoming.style.objectPosition = crop?.objectPosition ?? '';
-      incoming.style.transform = next?.mirror ? 'scaleX(-1)' : '';
+      // Before its cut a moving crop rests where the shot starts, as in the MP4.
+      applyPictureStyle(incoming, pictureCropStyle(next?.crop, next?.mirror));
       if (incoming.getAttribute('src') !== incomingSrc) incoming.setAttribute('src', incomingSrc);
     }
     const visible = incomingSrc && incoming.complete && incoming.naturalWidth > 0;
