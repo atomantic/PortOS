@@ -168,7 +168,7 @@ describe.skipIf(!chrome)('Film shot editor layout', () => {
       await panel.getByRole('button', { name: 'Customize render prompt' }).click();
       await panel.getByLabel('Motion for this render only').fill('Turn slowly.');
       await panel.getByText(/Queueing accepts this render without a price estimate/).waitFor();
-      expect(await panel.getByRole('button', { name: 'Queue clip' }).isEnabled()).toBe(true);
+      await expect.poll(() => panel.getByRole('button', { name: 'Queue clip' }).isEnabled(), { timeout: 5000 }).toBe(true);
       expect(await panel.getByRole('checkbox', { name: /without a price estimate/ }).count()).toBe(0);
       await page.setViewportSize({ width: 320, height: 640 });
       await panel.scrollIntoViewIfNeeded();
