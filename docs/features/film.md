@@ -575,6 +575,10 @@ stretched or repeated.
   its source offset 0. The track keeps its start, volume and fades. One **Undo**
   brings the original back, and the new file stays in the library. The WAV's
   comment tag records the source, ranges and join it was made from.
+- A later trim or removal can leave the score ending away from the picture. The
+  selected track then says how far, such as "Ends 3.2 s before the picture", and
+  offers **Fit again**. It stays quiet within what a fit itself allows, and for
+  a fitted track you have since trimmed by hand.
 
 A fit ends up to half a second early and never more than one frame (1/24 s) late.
 The written file is within 0.01 s of its plan. A join that removes whole bars is
@@ -798,8 +802,8 @@ still or take. It only reads and calls no model.
   setting alone when something else changed it since, and steps over changes of
   shots that are no longer in the script.
 - In the Video Timeline, Undo and Redo go back and forth over 30 edits of the
-  cut, saved ones too. **Update cut** in Film, or a save from another tab, clears
-  both.
+  cut, saved ones too, including removal of the **Film Look**. **Update cut** in
+  Film, or a save from another tab, clears both.
 - **Suggest edits** can move, trim, split and remove clips, and change their
   volume and fades. It cannot add or replace a clip, or change overlays, audio
   tracks, looks and effects. One edit that breaks a rule, such as a trim past the
