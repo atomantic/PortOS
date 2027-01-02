@@ -51,6 +51,8 @@ vi.mock('../services/musicVideo/promotionPlan.js', async original => ({ ...await
 
 const { default: musicVideoRoutes } = await import('./musicVideo/index.js');
 const projects = await import('../services/musicVideo/projects/projects.js');
+const { mutateVideoHistory } = await import('../services/videoGen/history.js');
+const { buildPublishPayload } = await import('../services/musicVideo/publish/payloads.js');
 
 const app = express();
 app.use(express.json());
@@ -248,14 +250,48 @@ describe('publish kit routes', () => {
   });
 });
 
+const portrait = { width: 1080, height: 1920, durationSec: 180, fps: 24 };
+const uploadVerticalEdit = (id) => request(app).post(`/api/music-video/${id}/publish-kit/vertical`)
+  .set('content-type', 'multipart/form-data; boundary=example')
+  .send(Buffer.from('--example\r\nContent-Disposition: form-data; name="video"; filename="edit.mp4"\r\nContent-Type: video/mp4\r\n\r\nexample video\r\n--example--\r\n'));
+
+it.each([
+  ['a cold open', 12, 192],
+  ['an ending', 0, 200],
+  ['a cold open and an ending', 12, 212],
+])('imports the whole finished video with %s, and the song alone, and refuses other lengths', async (_name, leadSec, videoSec) => {
+  const renderHistoryId = `final-${videoSec}`;
+  await mutateVideoHistory(history => { history.push({ id: renderHistoryId, filename: 'final.mp4', songStartSec: leadSec, songDurationSec: 180 }); });
+  const { id } = await projects.createProject({ name: 'Portrait' });
+  await projects.updateProject(id, { renderHistoryId, audioAnalysis: { durationSec: 180 },
+    publishKit: { master: { renderHistoryId, durationSec: videoSec } } });
+  geometry.mockResolvedValueOnce({ ...portrait, durationSec: 150 })
+    .mockResolvedValueOnce({ ...portrait, durationSec: videoSec }).mockResolvedValueOnce(portrait);
+
+  const refused = await uploadVerticalEdit(id);
+  expect(refused.status).toBe(422);
+  expect(refused.body.error).toContain('the song alone (3:00.00)');
+  expect(refused.body.error).toMatch(/the whole video \(3:\d\d\.00\)/);
+  const whole = await uploadVerticalEdit(id);
+  expect(whole.status).toBe(201);
+  const song = await uploadVerticalEdit(id);
+  expect(song.status).toBe(201);
+  const [wholeCut, songCut] = song.body.project.excerpts;
+  expect(wholeCut).toMatchObject({ startSec: 0, endSec: videoSec, leadSec });
+  expect(songCut).toMatchObject({ startSec: 0, endSec: 180 });
+  expect(songCut).not.toHaveProperty('leadSec');
+
+  // The imported whole video is on the final's clock: a Hook never plays song time 0 under a cold open.
+  const hook = () => buildPublishPayload('sunoHook', song.body.project, { cutId: wholeCut.id, songUrl: 'https://suno.com/song/12345678-abcd-4abc-8abc-123456789abc' });
+  if (leadSec) expect(hook).toThrow('This cut opens before the song');
+  else expect(hook().startSec).toBe(0);
+});
+
 it('imports a song-length portrait upload for publishing and refuses a hook or landscape cut', async () => {
   const { id } = await projects.createProject({ name: 'Portrait' });
   await projects.updateProject(id, { renderHistoryId: 'final', audioAnalysis: { durationSec: 180 },
     publishKit: { master: { renderHistoryId: 'final' } } });
-  const upload = () => request(app).post(`/api/music-video/${id}/publish-kit/vertical`)
-    .set('content-type', 'multipart/form-data; boundary=example')
-    .send(Buffer.from('--example\r\nContent-Disposition: form-data; name="video"; filename="edit.mp4"\r\nContent-Type: video/mp4\r\n\r\nexample video\r\n--example--\r\n'));
-  const portrait = { width: 1080, height: 1920, durationSec: 180, fps: 24 };
+  const upload = () => uploadVerticalEdit(id);
   geometry.mockResolvedValueOnce({ ...portrait, durationSec: 30 }).mockResolvedValueOnce({ ...portrait, width: 1920, height: 1080 }).mockResolvedValueOnce(portrait);
   expect((await upload()).status).toBe(422);
   expect((await upload()).status).toBe(422);
