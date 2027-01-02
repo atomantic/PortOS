@@ -148,4 +148,31 @@ describe('blind comparison', () => {
     expect(await screen.findByText(/No votes yet/)).toBeTruthy();
     expect(api.deletePreferenceVote).toHaveBeenCalledWith('vote-9', { silent: true });
   });
+
+  it('shows an anonymous loading panel during a blind run and stays masked if Hide model names is toggled mid-run', async () => {
+    const run = Promise.withResolvers();
+    api.compareLocalLlmModels.mockReturnValueOnce(run.promise);
+
+    renderPage();
+    const toggle = await screen.findByRole('switch', { name: 'Hide model names' });
+    fireEvent.click(toggle);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Run comparison' })).toBeEnabled());
+
+    fireEvent.click(screen.getByRole('button', { name: 'Run comparison' }));
+
+    expect(screen.getByText('Running blind comparison across 3 models')).toBeInTheDocument();
+    expect(screen.getByText(/Round robin/)).toBeInTheDocument();
+    expect(resultsMarkup()).not.toMatch(FORBIDDEN);
+
+    // Flipping the switch off while the blind run is still in flight must not unmask it.
+    fireEvent.click(toggle);
+    expect(screen.getByText('Running blind comparison across 3 models')).toBeInTheDocument();
+    expect(resultsMarkup()).not.toMatch(FORBIDDEN);
+
+    await act(async () => {
+      run.resolve({ mode: 'round-robin', prompt: 'p', results: [ALPHA, BRAVO, BROKEN] });
+    });
+    expect(await screen.findByRole('group', { name: 'Vote on this comparison' })).toBeInTheDocument();
+    expect(resultsMarkup()).not.toMatch(FORBIDDEN);
+  });
 });

@@ -3,6 +3,8 @@ import { Brain, Clock, Copy, Gauge, MessageSquare, TriangleAlert } from '../icon
 import { Link } from '../../lib/router/index.js';
 import BrailleSpinner from '../BrailleSpinner';
 import { copyToClipboard } from '../../lib/clipboard';
+import { plural } from '../../lib/formatters';
+import { localLlmTargetKey } from '../../lib/localLlmTargetKey';
 import PlaygroundOutput from './PlaygroundOutput';
 import { votableModels } from '../../lib/votableModels';
 
@@ -217,7 +219,84 @@ function BlindComparison({ run, backendLabel, voting, onVote, onReveal }) {
   );
 }
 
-export default function PlaygroundResults({ activeMode, streamingChat, chatResults, compareResult, backendLabel, voting, onVote, onReveal }) {
+function CompareLoadingPanel({ run, backendLabel }) {
+  const targets = run.targets || [];
+  const count = targets.length;
+  const modeLabel = run.mode === 'parallel' ? 'Parallel' : 'Round robin';
+  return (
+    <section className="border border-port-accent/40 rounded-lg bg-port-bg p-4 space-y-3">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div className="text-sm font-medium text-port-text">
+            {run.blind
+              ? `Running blind comparison across ${plural(count, 'model')}`
+              : `Comparing ${plural(count, 'model')}`}
+          </div>
+          <div className="text-xs text-port-text-muted">
+            {modeLabel} · Results appear once all models finish.
+          </div>
+        </div>
+        <span className="flex items-center gap-2 text-xs px-2 py-1 rounded bg-port-accent/15 text-port-accent shrink-0">
+          <BrailleSpinner />
+          Running
+        </span>
+      </div>
+      {!run.blind && targets.length > 0 && (
+        <ul className="flex flex-wrap gap-2">
+          {targets.map((target) => (
+            <li
+              key={localLlmTargetKey(target)}
+              className="text-xs px-2.5 py-1 rounded-md border border-port-border bg-port-card text-port-text-muted truncate max-w-full"
+            >
+              <span className="text-port-text">{target.modelId}</span>
+              {backendLabel && <span className="text-port-text-subtle"> · {backendLabel(target.backend)}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function CompareErrorPanel({ error, onRetry }) {
+  return (
+    <section
+      role="alert"
+      className="border border-port-error/40 rounded-lg bg-port-error/5 p-4 flex flex-wrap items-start justify-between gap-3"
+    >
+      <div className="flex items-start gap-2.5 min-w-0">
+        <TriangleAlert size={16} className="text-port-error shrink-0 mt-0.5" aria-hidden="true" />
+        <div className="min-w-0 space-y-1">
+          <div className="text-sm font-medium text-port-error">Comparison failed</div>
+          <p className="text-sm text-port-text-muted whitespace-pre-wrap break-words">{error}</p>
+        </div>
+      </div>
+      {onRetry && (
+        <button
+          type="button"
+          onClick={onRetry}
+          className="port-btn port-btn-secondary shrink-0 px-3 py-1.5 text-sm rounded-lg pointer-coarse:min-h-11"
+        >
+          Retry comparison
+        </button>
+      )}
+    </section>
+  );
+}
+
+export default function PlaygroundResults({
+  activeMode,
+  streamingChat,
+  chatResults,
+  compareResult,
+  compareRun = null,
+  compareError = '',
+  onRetryCompare,
+  backendLabel,
+  voting,
+  onVote,
+  onReveal,
+}) {
   if (activeMode === 'chat') {
     return (
       <section className="space-y-3">
@@ -231,18 +310,30 @@ export default function PlaygroundResults({ activeMode, streamingChat, chatResul
     );
   }
 
+  if (compareRun) {
+    return <CompareLoadingPanel run={compareRun} backendLabel={backendLabel} />;
+  }
+
   if (compareResult?.blind) {
     // Keyed per run so a thinking block opened on the last run does not stay open.
     return <BlindComparison key={compareResult.blind.key} run={compareResult} backendLabel={backendLabel} voting={voting} onVote={onVote} onReveal={onReveal} />;
   }
 
-  return compareResult ? (
-    <section className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-      {compareResult.results.map((result, idx) => (
-        <ResultPanel key={`${result.runId || idx}-${result.modelId}`} result={result} backendLabel={backendLabel(result.backend)} />
-      ))}
-    </section>
-  ) : <EmptyResult>Select one or more models and run the same prompt through them.</EmptyResult>;
+  if (compareResult) {
+    return (
+      <section className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+        {compareResult.results.map((result, idx) => (
+          <ResultPanel key={`${result.runId || idx}-${result.modelId}`} result={result} backendLabel={backendLabel(result.backend)} />
+        ))}
+      </section>
+    );
+  }
+
+  if (compareError) {
+    return <CompareErrorPanel error={compareError} onRetry={onRetryCompare} />;
+  }
+
+  return <EmptyResult>Select one or more models and run the same prompt through them.</EmptyResult>;
 }
 
 function EmptyResult({ children }) {

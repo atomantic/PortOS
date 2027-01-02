@@ -131,6 +131,8 @@ export default function LocalLlmPlayground({ random = Math.random }) {
   const [chatResults, setChatResults] = useState([]);
   const [streamingChat, setStreamingChat] = useState(null);
   const [compareResult, setCompareResult] = useState(null);
+  const [compareRun, setCompareRun] = useState(null);
+  const [compareError, setCompareError] = useState('');
   const [hideNames, setHideNames] = useState(() => safeReadStorage(HIDE_NAMES_KEY) === 'true');
   const [voting, setVoting] = useState(false);
   // Set before any re-render, so a double click cannot send a second vote.
@@ -390,20 +392,28 @@ export default function LocalLlmPlayground({ random = Math.random }) {
       });
   };
 
+  useEffect(() => {
+    if (activeMode !== 'compare') setCompareError('');
+  }, [activeMode]);
+
   const runCompare = () => {
     if (runControllerRef.current || !canCompare) return;
     const controller = new AbortController();
     runControllerRef.current = controller;
-    setRunningTargets(selectedTargets);
-    setCompareResult(null);
-    setRunStatus('Running comparison');
-    // Fixed at submit: flipping the switch mid-run must not unmask this run.
+    // Fixed at submit: flipping the switch or editing targets mid-run must not unmask or mutate this run.
+    const targets = selectedTargets.map(({ backend, modelId }) => ({ backend, modelId }));
+    const mode = runMode;
     const blind = hideNames;
+    setRunningTargets(targets);
+    setCompareResult(null);
+    setCompareError('');
+    setCompareRun({ targets, mode, blind });
+    setRunStatus('Running comparison');
     let endStatus = '';
     compareLocalLlmModels({
-      mode: runMode,
+      mode,
       prompt: prompt.trim(),
-      targets: selectedTargets,
+      targets,
       options: options(),
     }, { silent: true, signal: controller.signal })
       .then((result) => {
@@ -416,11 +426,17 @@ export default function LocalLlmPlayground({ random = Math.random }) {
         if (failed) toast.error('Some model runs failed');
         endStatus = `Comparison finished: ${plural(result.results.length, 'result')}${failed ? `, ${failed} failed` : ''}`;
       })
-      .catch((err) => { if (mountedRef.current && !controller.signal.aborted) toast.error(err?.message || 'Comparison failed'); })
+      .catch((err) => {
+        if (!mountedRef.current || controller.signal.aborted) return;
+        const message = err?.message || 'Comparison failed';
+        setCompareError(message);
+        toast.error(message);
+      })
       .finally(() => {
         if (runControllerRef.current === controller) runControllerRef.current = null;
         if (mountedRef.current) {
           setRunningTargets(null);
+          setCompareRun(null);
           setRunStatus(controller.signal.aborted ? 'Comparison canceled' : endStatus);
         }
       });
@@ -452,7 +468,7 @@ export default function LocalLlmPlayground({ random = Math.random }) {
   };
 
   // Your votes lists model names and win rates, so it waits until no blind run is open.
-  const awaitingVote = Boolean(compareResult?.blind && !compareResult.blind.revealed) || (hideNames && busy);
+  const awaitingVote = Boolean(compareResult?.blind && !compareResult.blind.revealed) || Boolean(compareRun?.blind) || (hideNames && busy);
 
   return (
     <PageLayout
@@ -651,6 +667,9 @@ export default function LocalLlmPlayground({ random = Math.random }) {
                 streamingChat={streamingChat}
                 chatResults={chatResults}
                 compareResult={compareResult}
+                compareRun={compareRun}
+                compareError={compareError}
+                onRetryCompare={canCompare ? runCompare : undefined}
                 backendLabel={backendLabel}
                 voting={voting}
                 onVote={castVote}
