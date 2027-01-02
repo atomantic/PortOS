@@ -56,16 +56,95 @@ async function pendingReleaseWork(ids) {
   return ids.some(id => hasActiveFilmReleaseRequest(id) || hasOpenReleaseDrafts(id) || getActivePublishKitBuild(id) || activeDcp(id));
 }
 const releaseRefs = (usage, id) => [...new Set((usage.index[`video:${id}`] || []).filter(ref => ref.source === 'media-release').map(ref => ref.id))];
-const sameFile = (a, b) => a && b && a.toLowerCase() === b.toLowerCase();
-const shared = (history, entry) => history.some(other => other !== entry && (other.id === entry.id
-  || sameFile(other.filename, entry.filename) || sameFile(other.thumbnail, entry.thumbnail)
-  || other.upscaledFrom === entry.id || other.stitchedFrom?.includes?.(entry.id)));
+const MULTIPLE_REFERRERS = Symbol('multiple-referrers');
+
+function createKeptRenderMatcher(keptRenders) {
+  if (Array.isArray(keptRenders)) {
+    const keptSet = new Set(keptRenders);
+    return id => keptSet.has(id);
+  }
+  if (typeof keptRenders?.includes === 'function') {
+    return id => keptRenders.includes(id);
+  }
+  return () => false;
+}
+
+function createHistoryShareIndex(history) {
+  const idCounts = new Map();
+  const filenameCounts = new Map();
+  const thumbnailCounts = new Map();
+  const referencedBy = new Map();
+  const legacyStitchedRows = [];
+  const markRef = (refId, row) => {
+    const existing = referencedBy.get(refId);
+    if (existing === undefined) referencedBy.set(refId, row);
+    else if (existing !== row) referencedBy.set(refId, MULTIPLE_REFERRERS);
+  };
+  for (const row of history) {
+    idCounts.set(row.id, (idCounts.get(row.id) ?? 0) + 1);
+    if (row.filename) {
+      const key = row.filename.toLowerCase();
+      filenameCounts.set(key, (filenameCounts.get(key) ?? 0) + 1);
+    }
+    if (row.thumbnail) {
+      const key = row.thumbnail.toLowerCase();
+      thumbnailCounts.set(key, (thumbnailCounts.get(key) ?? 0) + 1);
+    }
+    if (row.upscaledFrom) markRef(row.upscaledFrom, row);
+    if (Array.isArray(row.stitchedFrom)) {
+      for (const refId of row.stitchedFrom) {
+        if (refId) markRef(refId, row);
+      }
+    } else if (typeof row.stitchedFrom?.includes === 'function') {
+      legacyStitchedRows.push(row);
+    }
+  }
+  return entry => {
+    if ((idCounts.get(entry.id) ?? 0) > 1) return true;
+    if (entry.filename && (filenameCounts.get(entry.filename.toLowerCase()) ?? 0) > 1) return true;
+    if (entry.thumbnail && (thumbnailCounts.get(entry.thumbnail.toLowerCase()) ?? 0) > 1) return true;
+    const referrer = referencedBy.get(entry.id);
+    if (referrer !== undefined && referrer !== entry) return true;
+    return legacyStitchedRows.length > 0
+      && legacyStitchedRows.some(other => other !== entry && other.stitchedFrom.includes(entry.id));
+  };
+}
+
+function findRetireCandidate(history, entry, project, { replacementId, filmRetention, priorSlot, proof }) {
+  const entryFilename = entry.filename?.toLowerCase();
+  const entryThumbnail = entry.thumbnail?.toLowerCase();
+  const targetFormat = filmRetention
+    ? nativeFormatOf(priorSlot && proof?.previousRenderId === entry.id ? proof.entry : entry)
+    : null;
+  let candidate = null;
+  for (const other of history) {
+    if (other !== entry && (
+      other.id === entry.id
+      || (entryFilename && other.filename && other.filename.toLowerCase() === entryFilename)
+      || (entryThumbnail && other.thumbnail && other.thumbnail.toLowerCase() === entryThumbnail)
+      || other.upscaledFrom === entry.id
+      || other.stitchedFrom?.includes?.(entry.id)
+    )) return { shared: true, candidate: null };
+    if (filmRetention) {
+      if (targetFormat && (other.timelineProjectId === project.id || other.id === proof?.entry.id)
+        && nativeFormatOf(other) === targetFormat
+        && (!candidate || String(other.createdAt) > String(candidate.createdAt))) {
+        candidate = other;
+      }
+    } else if (replacementId && other?.timelineProjectId === project.id && other.id
+      && (!candidate || String(other.createdAt) > String(candidate.createdAt))) {
+      candidate = other;
+    }
+  }
+  return { shared: false, candidate };
+}
 
 // Keep older exports discoverable even after the user deliberately removed just the timeline.
 export async function earlierExports(projects) {
   const history = await readHistorySnapshot();
   const latest = latestTimelineRenders(history);
   const owners = new Map(projects.map(project => [project.id, project]));
+  const keptByProject = new Map(projects.map(project => [project.id, createKeptRenderMatcher(project.keptRenders)]));
   const reviews = new Set((await listExportReviews()).map(review => review.historyId));
   const { index } = await readUsage();
   const rows = [];
@@ -78,7 +157,7 @@ export async function earlierExports(projects) {
     const references = index[`video:${entry.id}`] ?? [];
     const reasons = new Set(references.map(ref => ref.label));
     if (reviews.has(entry.id)) reasons.add('Export review');
-    if (project?.keptRenders?.includes(entry.id)) reasons.add('Kept master');
+    if (project && keptByProject.get(project.id)?.(entry.id)) reasons.add('Kept master');
     rows.push({ id: entry.id, name: project?.name || entry.prompt || entry.filename, at: entry.createdAt,
       missingTimeline: !project, bytes: info?.isFile() ? info.size : null, reasons: [...reasons] });
   }
@@ -119,6 +198,30 @@ export async function renderInventory(project, replacementId = null, { earlierOn
       }
     }
     const active = JSON.stringify([...listJobs({ status: 'running' }), ...listJobs({ status: 'queued' })]);
+    const isKeptRender = createKeptRenderMatcher(project.keptRenders);
+    const blockingReviews = !filmRetention ? new Set(reviews.map(review => review.historyId)) : null;
+    const reviewsByHistoryId = filmRetention ? new Map() : null;
+    if (filmRetention) {
+      for (const review of reviews) {
+        const list = reviewsByHistoryId.get(review.historyId);
+        if (list) list.push(review);
+        else reviewsByHistoryId.set(review.historyId, [review]);
+      }
+    }
+    const ownCollectionId = collectionId(project);
+    const otherCollectionVideoIds = new Set();
+    for (const collection of collections) {
+      if (collection.id === ownCollectionId) continue;
+      if (typeof collection.coverKey === 'string' && collection.coverKey.startsWith('video:')) {
+        otherCollectionVideoIds.add(collection.coverKey.slice(6));
+      }
+      if (Array.isArray(collection.items)) {
+        for (const item of collection.items) {
+          if (item?.kind === 'video' && item.ref) otherCollectionVideoIds.add(item.ref);
+        }
+      }
+    }
+    const isShared = createHistoryShareIndex(history);
     for (const entry of exports) {
       const { id, filename, thumbnail } = entry;
       const path = filename && basename(filename) === filename && safeUnder(PATHS.videos, filename);
@@ -134,18 +237,18 @@ export async function renderInventory(project, replacementId = null, { earlierOn
         || !filename.startsWith(`timeline-${project.id.slice(0, 8)}-`) || !filename.endsWith('.mp4')
         || (thumbnail && thumbnail !== `${id}.jpg`)) reason = 'Unverified file or owner';
       else if (incomplete) reason = 'Incomplete reference check';
-      else if (project.keptRenders?.includes(id)) reason = 'Kept master';
+      else if (isKeptRender(id)) reason = 'Kept master';
       else if (proof && ownedNativeFilm(project, proof) && project.id !== proof.project.id && !proof.priorNativeIds.has(id)) reason = 'Independent native edit';
       else if (filmRetention && !priorSlot && latest.get(nativeFormatOf(entry))?.id === id) reason = 'Latest render for this format';
       else if (filmRetention && !replacement) reason = 'No verified replacement for this format';
-      else if (isExportReviewActive(id) || reviews.some(review => review.historyId === id && (
-        !filmRetention || !Array.isArray(review.items) || summarizeReview(review).unresolved.length > 0))) reason = filmRetention ? 'Active or unfinished export review' : 'Export review';
+      else if (isExportReviewActive(id) || (filmRetention
+        ? reviewsByHistoryId.get(id)?.some(review => !Array.isArray(review.items) || summarizeReview(review).unresolved.length > 0)
+        : blockingReviews.has(id))) reason = filmRetention ? 'Active or unfinished export review' : 'Export review';
       else if (active.includes(id) || active.includes(filename) || (filmRetention && releaseRefs(usage, id).some(ref => active.includes(ref)))) reason = 'Active job';
       else if (filmRetention && await pendingReleaseWork([`mp-${id}`, ...releaseRefs(usage, id)])) reason = 'Active publishing work';
-      else if (shared(history, entry)) reason = 'Shared media';
+      else if (isShared(entry)) reason = 'Shared media';
       else if (filmRetention && keys(entry).some(key => usage.candidates?.[key]?.length)) reason = 'Saved source or take';
-      else if (collections.some(c => c.id !== collectionId(project) && (c.coverKey === `video:${id}`
-        || c.items?.some(item => item.kind === 'video' && item.ref === id)))) reason = 'Saved in another collection';
+      else if (otherCollectionVideoIds.has(id)) reason = 'Saved in another collection';
       else {
         await assertMediaKeysDeletable(keys(entry), { ignoreHistoricalFilmRenders: filmRetention }).catch(error => {
           if (error.code !== 'MEDIA_IN_USE') throw error;
@@ -186,12 +289,13 @@ export async function retireRenders(project, { preview, replacementId, earlierOn
       await assertMediaKeysDeletable(keys(row), { ignoreHistoricalFilmRenders: filmRetention });
       const result = await deleteHistoryItem(row.id, { forgetInMusicVideos: !filmRetention, onlyIf: (entry, history) => {
         if (entry.timelineProjectId !== project.id || entry.filename !== row.filename || entry.pendingDelete) return false;
-        if (shared(history, entry) || sha256Text(JSON.stringify(entry)) !== row.identity) return false;
+        if (sha256Text(JSON.stringify(entry)) !== row.identity) return false;
+        const { shared: isShared, candidate } = findRetireCandidate(history, entry, project, {
+          replacementId, filmRetention, priorSlot: row.priorSlot, proof,
+        });
+        if (isShared) return false;
         if (filmRetention) {
-          const candidate = row.priorSlot && proof?.previousRenderId === entry.id
-            ? keepLatestByFormat(retentionHistory(history, project, proof)).get(nativeFormatOf(proof.entry))
-            : keepLatestByFormat(retentionHistory(history, project, proof)).get(nativeFormatOf(entry));
-          if (candidate?.id !== row.replacement?.id || candidate.id === entry.id || sha256Text(JSON.stringify(candidate)) !== row.replacement.identity) return false;
+          if (!candidate || candidate.id !== row.replacement?.id || candidate.id === entry.id || sha256Text(JSON.stringify(candidate)) !== row.replacement.identity) return false;
           // Inside the history writer, also fence both actual files. A manually
           // removed/replaced MP4 cannot be evidence for retiring another.
           const unchanged = (file, expected) => {
@@ -201,7 +305,7 @@ export async function retireRenders(project, { preview, replacementId, earlierOn
           };
           return unchanged(row.filename, row.file) && unchanged(candidate.filename, row.replacement.file);
         }
-        return !replacementId || latestTimelineRenders(history).get(project.id)?.id === replacementId;
+        return !replacementId || candidate?.id === replacementId;
       } });
       if (!result.ok) throw conflict();
     }));
