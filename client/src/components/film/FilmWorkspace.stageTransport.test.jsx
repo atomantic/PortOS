@@ -7,7 +7,7 @@ import { filmScript } from '../../lib/filmScript.js';
 const timeline = vi.hoisted(() => ({ props: null }));
 vi.mock('../../hooks/useSocketResource', () => ({ useSocketResource: () => ({ data: null }) }));
 vi.mock('../musicVideo/shot/ShotTimeline', () => ({ default: (props) => { timeline.props = props; return null; } }));
-vi.mock('./useFilmTakeShortfalls.js', () => ({ useFilmTakeFacts: () => ({ shortfalls: new Map(), models: new Map() }) }));
+vi.mock('./useFilmTakeShortfalls.js', () => ({ useFilmTakeFacts: () => ({ shortfalls: new Map(), models: new Map(), durations: new Map([['short.mp4', 3]]) }) }));
 vi.mock('./useFilmPromptCast.js', () => ({ default: () => ({}) }));
 vi.mock('./useFilmPrevizCatalog.js', () => ({ default: () => ({}) }));
 vi.mock('../../hooks/useFilmPlayheadFrame.js', () => ({ default: () => null }));
@@ -46,6 +46,44 @@ describe('Film Stage transport in one column (#27405)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Next shot' }));
     expect(screen.getByTestId('film-cut-incoming').style.visibility).toBe('hidden');
     expect(screen.getByRole('status', { name: 'Stage playhead time' })).toHaveTextContent('0:04 / 0:10');
+  });
+
+  // Selecting a shot lands on its first frame, half of which is the picture the shot before it ended on.
+  it.each([
+    ['clips from their start', 'one.mp4', {}, {}, '/data/video-poster-thumbnails/one.at-39.webp', '/data/video-thumbnails/two.jpg'],
+    ['a trimmed clip at half speed', 'one.mp4', { clipStartSec: 1, speedFps: -12 }, { clipStartSec: 2 }, '/data/video-poster-thumbnails/one.at-29.webp', '/data/video-poster-thumbnails/two.at-20.webp'],
+    ['a clip that holds its last frame', 'short.mp4', { holdLastFrame: true }, {}, '/data/video-poster-thumbnails/short.at-29.webp', '/data/video-thumbnails/two.jpg'],
+    ['reversed clips', 'one.mp4', { clipStartSec: 1.5, reverse: true }, { reverse: true }, '/data/video-poster-thumbnails/one.at-15.webp', '/data/video-poster-thumbnails/two.at-59.webp'],
+  ])('blends the pictures on both sides of a dissolve when seeking to it: %s', (_name, file, a, b, endedOn, startsOn) => {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(390);
+    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+    vi.spyOn(HTMLImageElement.prototype, 'complete', 'get').mockReturnValue(true);
+    vi.spyOn(HTMLImageElement.prototype, 'naturalWidth', 'get').mockReturnValue(320);
+    vi.spyOn(HTMLImageElement.prototype, 'naturalHeight', 'get').mockReturnValue(180);
+    vi.spyOn(HTMLCanvasElement.prototype, 'getBoundingClientRect').mockReturnValue({ width: 320, height: 180 });
+    const drawn = new Map();
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function () {
+      return { fillRect() {}, save() {}, restore() {}, translate() {}, scale() {}, drawImage: (source) => drawn.set(this, source) };
+    });
+    const body = `[[SHOT a 4s]]\n[[TAKE ${file}]]\nOne.\n\n[[SHOT b 6s]]\n[[TAKE two.mp4]]\nTwo.`;
+    render(
+      <MemoryRouter>
+        <FilmWorkspace workId="w1" title="T" body={body} plan={filmScript(body)} shotId={null} reading={false}
+          onReplaceBody={vi.fn()} onChange={vi.fn()} onSave={vi.fn()} onView={vi.fn()} takes={{}} setTakes={vi.fn()}
+          dockLayout={createDockPane('main', ['stage', 'timeline'], 'stage')} onDockLayoutChange={vi.fn()}
+          soundtrack={{ tracks: [], voices: {}, clearOverrun: vi.fn() }}
+          finishing={{ shots: { a: { ...a, cutEffect: { style: 'dissolve', overlapSec: 1 } }, b } }} />
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByRole('tab', { name: 'Timeline' }));
+    act(() => timeline.props.onPreview(3.6, false));
+    fireEvent.click(screen.getByRole('tab', { name: 'Stage' }));
+    expect(screen.getByTestId('film-cut-incoming')).toHaveAttribute('src', startsOn);
+    fireEvent.click(screen.getByRole('button', { name: 'Next shot' }));
+    const outgoing = screen.getByTestId('film-cut-outgoing');
+    expect(outgoing.style.visibility).toBe('visible');
+    expect(Number(outgoing.style.opacity)).toBeCloseTo(0.5, 5);
+    expect(drawn.get(drawn.get(outgoing)).getAttribute('src')).toBe(endedOn);
   });
 
   it('keeps the mobile Stage on the incoming cut while its video buffers and resumes the shared mix', () => {

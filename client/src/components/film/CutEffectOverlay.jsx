@@ -17,14 +17,15 @@ function filmCutEffects(scenes, { fps, endSec }) {
  * Film's cut effects (`fade-black`, `dissolve`, `beat-toggle`) over a stage driven by `clock`
  * (`{ read, playing }`). A dissolve is centred on the cut, as the MP4 renders it: the next shot's picture rises
  * to half before the cut, then the previous shot's last picture (`useHeldPicture`) falls from half.
+ * `posters` are the pictures the shots start on, `endPosters` the ones they end on.
  */
-export default function CutEffectOverlay({ scenes, posters = null, figureRef, clock, time, endSec = null, fps = 24 }) {
+export default function CutEffectOverlay({ scenes, posters = null, endPosters = null, figureRef, clock, time, endSec = null, fps = 24 }) {
   const blackRef = useRef(null);
   const incomingRef = useRef(null);
   const outgoingRef = useRef(null);
   const effects = useMemo(() => filmCutEffects(scenes, { fps, endSec }), [scenes, fps, endSec]);
   const dissolves = useMemo(() => effects.filter(({ style }) => style === 'dissolve'), [effects]);
-  const { stills, hold, heldPicture } = useHeldPicture({ scenes, cuts: dissolves, posters, figureRef });
+  const { stills, hold, heldPicture } = useHeldPicture({ scenes, cuts: dissolves, posters: endPosters, figureRef });
   useImagePreload(effects.filter(({ style }) => style === 'dissolve' || style === 'beat-toggle')
     .map(({ toSceneId }) => posters?.get(toSceneId)).filter(Boolean));
 

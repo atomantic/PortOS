@@ -2,7 +2,7 @@
  * Keep the outgoing shot's last picture through a cut, for the preview effects that still show it afterwards: wipes and Film's dissolves.
  *
  * The cut stays where it is: from it on, the figure already shows the incoming shot. The held picture is the
- * figure's own frame just before the cut, or the outgoing still when playback jumped straight in.
+ * figure's own frame just before the cut, or the outgoing shot's poster when playback jumped straight in.
  */
 
 import { useCallback, useEffect, useMemo, useRef } from 'react';

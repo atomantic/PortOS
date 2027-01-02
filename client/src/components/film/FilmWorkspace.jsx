@@ -456,7 +456,7 @@ export default function FilmWorkspace({
   const localUrl = useFileObjectUrl(take?.file);
   const src = take?.file ? localUrl : take?.src;
 
-  // Map each shot to its still image for Timeline strips, EffectThumb previews, WipeOverlay, CutEffectOverlay and FilmLookPreview.
+  // Map each shot to its still image for Timeline strips, EffectThumb previews and FilmLookPreview.
   const posters = useMemo(() => shotPosters(plan.scenes, shot, take, src, clipStarts), [plan.scenes, shot, take, src, clipStarts]);
 
   const activeStageLook = useMemo(
@@ -1365,7 +1365,7 @@ export default function FilmWorkspace({
           src={src}
           scenes={filmProject.scenes}
           duration={plan.duration}
-          posters={posters}
+          takeSeconds={takeSeconds}
           position={playback.position}
           read={playback.read}
           preview={playback.preview}

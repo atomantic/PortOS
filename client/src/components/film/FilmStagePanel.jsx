@@ -7,6 +7,7 @@ import { Box, ChevronLeft, ChevronRight, Orbit, Pause, Play } from '../icons';
 import FilmLookFrame from '../media/FilmLookFrame.jsx';
 import { frameRatio } from '../../../../server/lib/film/filmFrame.js';
 import CutEffectOverlay from './CutEffectOverlay.jsx';
+import { shotEdgePosters } from './filmTakes.js';
 import PreviewFilmLook from '../musicVideo/PreviewFilmLook.jsx';
 import TransitionGlitch from '../musicVideo/TransitionGlitch.jsx';
 import FilePickerButton from '../ui/FilePickerButton';
@@ -67,13 +68,14 @@ function StageTransport({ shot, scenes, duration, position, read, preview, onSel
 }
 
 export function FilmStagePanel({
-  shot, take, src, nextShot, nextTake, nextStartSec, scenes, duration, posters, position, read, onOpenEditor,
+  shot, take, src, nextShot, nextTake, nextStartSec, scenes, duration, takeSeconds = null, position, read, onOpenEditor,
   activeLook, lookEnabled, onToggleLook, textEffect, frameAspect,
   preview, onSelectShot, videoRef, stillRef, stageMediaRef, sync, error, setError, onTryFiles, previz3d, clipVolume = 0, clipStartSec = 0, speedFps = 0, reversed = false, mirrored = false, onClipLength = null,
 }) {
   const figureRef = useRef(null);
   const clock = useMemo(() => ({ read, playing: position.playing }), [read, position.playing]);
   const frameAt = useCallback(() => read().t * FILM_FPS, [read]);
+  const edges = useMemo(() => shotEdgePosters(scenes, shot, take, src, takeSeconds), [scenes, shot, take, src, takeSeconds]);
   const hasAnyLook = Boolean(activeLook);
   const ratio = frameRatio(frameAspect);
   const transport = <StageTransport shot={shot} scenes={scenes} duration={duration} position={position} read={read} preview={preview} onSelectShot={onSelectShot} />;
@@ -148,8 +150,8 @@ export function FilmStagePanel({
                     onClipLength={onClipLength} sync={sync} setError={setError}
                   />
                 </figure>
-                <TransitionGlitch scenes={scenes} figureRef={figureRef} clock={clock} posters={posters} time={position.t} endSec={duration} fps={FILM_FPS} />
-                <CutEffectOverlay scenes={scenes} figureRef={figureRef} posters={posters} clock={clock} time={position.t} endSec={duration} fps={FILM_FPS} />
+                <TransitionGlitch scenes={scenes} figureRef={figureRef} clock={clock} posters={edges.last} time={position.t} endSec={duration} fps={FILM_FPS} />
+                <CutEffectOverlay scenes={scenes} figureRef={figureRef} posters={edges.first} endPosters={edges.last} clock={clock} time={position.t} endSec={duration} fps={FILM_FPS} />
               </FilmLookFrame>
               {textEffect && <FilmShotTextOverlay effect={textEffect} startSec={shot.startSec} endSec={shot.endSec}
                 clock={clock} time={position.playing ? null : position.t} aspect={frameAspect} />}
