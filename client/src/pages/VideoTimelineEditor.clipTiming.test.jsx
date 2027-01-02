@@ -178,5 +178,5 @@ it.each([
   api.project.source = { kind: 'film', workId: 'w1', draftId: 'wr-draft-1', chapterId: null, ...extra };
   await open();
   select(/^take-c \d/);
-  expect(screen.getByText(note)).toBeInTheDocument();
+  for (const name of ['Clip timing', 'Clip effects']) expect(within(screen.getByRole('group', { name })).getByText(note)).toBeInTheDocument();
 });

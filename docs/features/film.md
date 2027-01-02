@@ -460,7 +460,8 @@ saved and never change the take in Media History.
 
 These keys work in Video Timeline while no field or menu has the focus. A
 focused ruler, playhead slider or trim handle keeps the arrows for itself; S, Q,
-W and Space still work there.
+W and Space still work there. A focused slider or checkbox under **Effects**
+keeps every key but Space.
 
 | Key | In the cut |
 | --- | --- |
@@ -530,6 +531,33 @@ takes it back:
 
 These edits change this timeline, not the film it came from. In Film, **Update
 cut** refreshes the timeline from the film and replaces them.
+
+### Change the effects of a clip
+
+Select a clip or still in Video Timeline and open **Effects** in the inspector.
+The controls are the ones in the shot editor.
+
+- **Effect in** and **Effect out** put a glitch or a wipe over the cut before or
+  after the clip, and **Into next shot** a dissolve or a fade through black. A
+  cut plays one effect. When two are set on it, a line says which one does not
+  play. A beat toggle plays as a cut, because a timeline has no beat grid.
+- **In-shot effects** are glitches at a time inside the clip.
+- **Film look** gives the clip its own look, or the look of the whole cut.
+- **Text** draws words over the clip. Leave **Ends at (s)** empty to keep them
+  until the cut. A designed title can be hidden or switched to the simple style
+  here. Change its design in Film.
+
+The player shows a change while you drag or type, and a paused playhead goes to
+an effect that it does not show yet. Each change is one edit, and one Undo takes
+it back. To remove an effect, choose **Off**, **Cut** or the look of the whole
+cut, or use **Remove text** or the cross of an in-shot effect.
+
+The last clip has no next clip, so it offers only a glitch at the end and a fade
+to black. The first clip offers a glitch at the start. A clip with an effect has
+a mark on its block, and the tooltip names its effects.
+
+As with speed, these edits do not change the film, and **Update cut** replaces
+them.
 
 ### Keep an overlay or sound with a clip
 

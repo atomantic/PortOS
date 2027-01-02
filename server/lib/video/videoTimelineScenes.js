@@ -51,7 +51,8 @@ export function planTimelineScenes(segments, { bounds, fps }) {
  * segment's end. The pass starts a look on the first frame at or after its time, so
  * an unrounded one could miss its own first frame.
  * A project with no segment looks (saved before they existed, or never graded
- * per shot) keeps its stored `finishing.scenes` windows untouched.
+ * per shot) keeps its stored `finishing.scenes` windows untouched. Once a segment
+ * gets a look or text of its own, the windows stay under what has none.
  */
 export function timelineFinishing(project, resolvedSegments, cutSecs) {
   const finishing = project?.finishing ?? null;
@@ -60,10 +61,13 @@ export function timelineFinishing(project, resolvedSegments, cutSecs) {
   const scenes = [];
   for (const [at, resolved] of resolvedSegments.entries()) {
     // `index` points back at the stored segment this resolved entry came from.
-    const { filmLook, textEffect } = stored[resolved.index] ?? {};
-    if (filmLook || textEffect) {
-      scenes.push({ startSec: cutSecs[at], endSec: cutSecs[at + 1], ...(filmLook ? { filmLook } : {}), ...(textEffect ? { textEffect } : {}) });
-    }
+    const { filmLook: ownLook, textEffect } = stored[resolved.index] ?? {};
+    const [startSec, endSec] = [cutSecs[at], cutSecs[at + 1]];
+    const windows = (finishing?.scenes ?? []).filter((window) => window.startSec < endSec && window.endSec > startSec)
+      .map((window) => ({ ...window, startSec: Math.max(startSec, window.startSec), endSec: Math.min(endSec, window.endSec) }));
+    if (!ownLook && !textEffect) { scenes.push(...windows); continue; }
+    const filmLook = ownLook ?? windows.find((window) => window.startSec === startSec)?.filmLook;
+    scenes.push({ startSec, endSec, ...(filmLook ? { filmLook } : {}), ...(textEffect ? { textEffect } : {}) });
   }
   return { filmLook: isFilmLookNeutral(finishing?.filmLook) ? null : finishing.filmLook, scenes };
 }

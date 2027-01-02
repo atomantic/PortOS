@@ -11,7 +11,6 @@ import { memo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, Music, Trash2 } from '../icons';
 import useFieldDraft, { REFUSED } from '../../hooks/useFieldDraft';
 import { clamp } from '../../lib/formatters';
-import { FILM_LOOK_PRESETS } from '../../lib/filmLook';
 import { MAX_AUDIO_TRACK_SEC, MAX_STILL_SEC, MAX_VOLUME } from '../../../../server/lib/video/videoTimelineConstraints.js';
 import { MIN_MEDIA_SEC } from '../../../../server/lib/video/videoTimelineSourceSpans.js';
 import { assetUrl, clampTrim, fitFadePatch, historySourceDuration, imageLabel, MAX_FADE_SEC, OVERLAY_PLACE, segmentDuration, trimRefusal } from '../../lib/videoTimelineModel';
@@ -144,21 +143,6 @@ export const FadeFields = memo(function FadeFields({ idPrefix, entry, duration, 
   );
 });
 
-/**
- * A segment's own Film Look from Film, read-only: editing looks stays in Film.
- * Clear drops it so the render grades that segment with the film-wide look only.
- */
-export const SegmentLookChip = memo(function SegmentLookChip({ look, onClear }) {
-  if (!look) return null;
-  const name = FILM_LOOK_PRESETS.find((preset) => preset.id === look.preset)?.label || 'Custom';
-  return (
-    <div className="flex items-center justify-between gap-2 rounded border border-port-border px-2 py-1 text-xs text-gray-300">
-      <span>Look: {name}</span>
-      <button type="button" onClick={onClear} aria-label="Clear this clip's look" className="px-1 text-gray-400 hover:text-white">Clear</button>
-    </div>
-  );
-});
-
 export const RemoveButton = memo(function RemoveButton({ label, onClick }) {
   return (
     <button
@@ -231,7 +215,7 @@ function StartField({ id, value, playheadRef, onCommit }) {
   );
 }
 
-export function VideoTimelineInspector({ ref, selected, lane, position, onStep, onMove, clipVolume, metaFor, imageFor, bedName, isSegmentMissing, playheadRef, linkPanel, timingPanel, patchLane, removeFromLane, updateLanes, segments, bedTools }) {
+export function VideoTimelineInspector({ ref, selected, lane, position, onStep, onMove, clipVolume, metaFor, imageFor, bedName, isSegmentMissing, playheadRef, linkPanel, timingPanel, effectsPanel, patchLane, removeFromLane, updateLanes, segments, bedTools }) {
   const selectedSegment = lane === 'segment' ? selected : null;
   const selectedOverlay = lane === 'overlay' ? selected : null;
   const selectedBed = lane === 'audio' ? selected : null;
@@ -305,7 +289,7 @@ export function VideoTimelineInspector({ ref, selected, lane, position, onStep, 
             hint={louderThanPreview((selectedSegment.volume ?? 1) * (clipVolume ?? 1))}
             onCommit={(n) => patchLane('segment', selectedSegment._key, () => ({ volume: n }), 'volume change')}
           />
-          <SegmentLookChip look={selectedSegment.filmLook} onClear={() => patchLane('segment', selectedSegment._key, () => ({ filmLook: undefined }), 'look change')} />
+          {effectsPanel}
         </>
       )}
 
@@ -324,7 +308,7 @@ export function VideoTimelineInspector({ ref, selected, lane, position, onStep, 
             duration={segmentDuration(selectedSegment)}
             onCommit={(patch) => patchLane('segment', selectedSegment._key, (s) => fitFadePatch(s, patch, segmentDuration(s)), 'fade change')}
           />
-          <SegmentLookChip look={selectedSegment.filmLook} onClear={() => patchLane('segment', selectedSegment._key, () => ({ filmLook: undefined }), 'look change')} />
+          {effectsPanel}
         </>
       )}
 

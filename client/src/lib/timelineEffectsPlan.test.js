@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { sceneWipeCuts } from '../../../server/lib/musicVideo/musicVideoTransitions.js';
 import fixture from '../../../server/lib/video/fixtures/timelineEffects.json' with { type: 'json' };
-import { effectsSecAt, finishingWindowAt, plainCutNote, timelineEffectsPlan } from './timelineEffectsPlan.js';
+import { effectsSecAt, finishingWindowAt, plainCutNote, timelineEffectsPlan, withEffectsDraft } from './timelineEffectsPlan.js';
 import { historySourceDuration, resolvePlaybackLanes, timelineFps } from './videoTimelineModel.js';
 
 // The player half of the effects parity fixture. server/services/videoTimeline/local.effects.test.js plans the same cut for the
@@ -108,6 +108,21 @@ describe('timelineEffectsPlan', () => {
     const plan = timelineEffectsPlan([clip('a')], { finishing, metaFor, fps: 24 });
     expect([0.52, 13 / 24, 0.99, 1].map((sec) => Boolean(finishingWindowAt(plan, sec)))).toEqual([false, true, true, false]);
   });
+});
+
+it.each([
+  ['the edge of a wipe', 1, { wipeOut: { style: 'iris', color: '#ff0000' } }],
+  ['the words of a text', 1, { textEffect: { text: 'Two' } }],
+  ['a first text on a clip with a look', 0, { textEffect: { text: 'One' } }],
+  ['a first text on a plain clip', 2, { textEffect: { text: 'Three' } }],
+])('shows %s while it changes as the saved cut will', (_, index, change) => {
+  const segments = [clip('a', { filmLook: look }), clip('b', { wipeOut: { style: 'iris' }, textEffect: { text: 'One' } }), clip('c')];
+  const planOf = (lane) => {
+    const { segments: _segments, ...plan } = timelineEffectsPlan(lane, { metaFor, fps: 24 });
+    return plan;
+  };
+  const shown = withEffectsDraft(planOf(segments), { sceneId: String(index), ...change });
+  expect(shown).toEqual(planOf(segments.map((segment, i) => (i === index ? { ...segment, ...change } : segment))));
 });
 
 it('names the clips whose beat toggle stays a cut', () => {

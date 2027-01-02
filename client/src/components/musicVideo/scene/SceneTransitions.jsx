@@ -1,6 +1,7 @@
 import { selectXsShrinkClass as FIELD } from '../controlClasses.js';
 import EffectPlacement from './EffectPlacement.jsx';
 import { useState } from 'react';
+import useFieldDraft from '../../../hooks/useFieldDraft.js';
 import { SIGNAL_EFFECT_HINTS } from '../../../lib/musicVideoShotEffects.js';
 import {
   MUSIC_VIDEO_TRANSITIONS, MUSIC_VIDEO_TRANSITION_GROUPS, MUSIC_VIDEO_TRANSITION_GROUP_LABELS, MUSIC_VIDEO_TRANSITION_LABELS,
@@ -15,19 +16,47 @@ const SIDES = Object.freeze([
   ['out', 'transitionOut', 'wipeOut', 'Effect out', 'An effect over the cut to the next shot: a glitch over the cut, or a wipe into the next shot. It adds no time: the cut stays where it is.'],
 ]);
 
+// The same sides where the cut starts or ends: a glitch plays there, and a wipe has no second picture.
+const END_SIDES = Object.freeze({
+  in: ['Glitch at the start', 'A glitch over the first frames of the video.'],
+  out: ['Glitch at the end', 'A glitch over the last frames of the video.'],
+});
+
 // How many shots "Vary wipes" covers, counting this one.
 const VARY_COUNTS = Object.freeze([4, 8, 16, 32]);
 // Hundredths of a second and the frames they cover at 24 fps.
 const lengthLabel = (sec) => `${sec.toFixed(2)} s · ${Math.max(1, Math.round(sec * 24))} f`;
+
+// The color saves as it changes. With `onPreview` it shows as it changes and saves when the field is left.
+function EdgeColor({ id, color, disabled, onSave, onPreview }) {
+  const draft = useFieldDraft(color, onSave);
+  return (
+    <>
+      <label htmlFor={id} className="text-port-text-muted">Edge</label>
+      <input id={id} type="color" value={draft.value || '#ffffff'} disabled={disabled}
+        title="A band of this color around the growing shape"
+        onChange={(e) => {
+          if (!onPreview) { onSave(e.target.value); return; }
+          draft.onChange(e);
+          onPreview(e.target.value);
+        }}
+        onBlur={onPreview ? () => { onPreview(null); draft.onBlur(); } : undefined}
+        className={`h-8 w-8 pointer-coarse:size-11 rounded border border-port-border bg-port-bg ${draft.value ? '' : 'opacity-40'}`} />
+    </>
+  );
+}
+
 /**
  * The effect over the cut into and out of a shot, Off by default: a glitch (a VHS,
  * film or camera look over the cut) or a wipe (the incoming picture taking over
  * the outgoing one), with a wipe's length and a shape wipe's edge color. It rides
  * on the cut in the animatic and the final render alike, and never moves a cut
  * or changes a lock. `onVaryWipes(count)` gives this shot and the next ones a
- * non-repeating run of wipes out.
+ * non-repeating run of wipes out. `noWipe` lists the sides (`'in'`, `'out'`) with no
+ * shot across them, where only glitches are offered. `onPreview(patch)` shows an edge
+ * color while it is picked, and `onPreview(null)` ends that.
  */
-export default function SceneTransitions({ fieldId, scene, onChange, onVaryWipes = null, isLast = false, disabled = false, defaults = null }) {
+export default function SceneTransitions({ fieldId, scene, onChange, onVaryWipes = null, isLast = false, disabled = false, defaults = null, noWipe = [], onPreview = null }) {
   const [varyCount, setVaryCount] = useState(VARY_COUNTS[1]);
   const [varying, setVarying] = useState(false);
   const vary = () => {
@@ -37,14 +66,16 @@ export default function SceneTransitions({ fieldId, scene, onChange, onVaryWipes
   return (
     <div className="space-y-1 text-xs" data-testid="scene-transitions">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        {SIDES.map(([side, glitchKey, wipeKey, label, title]) => {
+        {SIDES.map(([side, glitchKey, wipeKey, ...names]) => {
+          const noCut = noWipe.includes(side);
+          const [label, title] = noCut ? END_SIDES[side] : names;
           const placementKey = glitchKey + 'Placement';
           const wipe = MUSIC_VIDEO_WIPES.includes(scene[wipeKey]?.style) ? scene[wipeKey] : null;
           const explicit = MUSIC_VIDEO_TRANSITIONS.includes(scene[glitchKey]) ? scene[glitchKey] : null;
           // Absent inherits the camera. Null is Off and stays off.
           const inherited = scene[glitchKey] === undefined && !wipe && MUSIC_VIDEO_TRANSITIONS.includes(defaults?.[glitchKey]) ? defaults[glitchKey] : null;
           const value = wipe ? wipe.style : explicit || inherited || '';
-          const hint = value === 'signal-tune' ? 'A short vertical weave on the cut. Choose Signal tuning under In-shot effects to customize it.' : SIGNAL_EFFECT_HINTS[value];
+          const hint = noCut && wipe ? 'This wipe does not play: there is no shot on the other side.' : value === 'signal-tune' ? 'A short vertical weave on the cut. Choose Signal tuning under In-shot effects to customize it.' : SIGNAL_EFFECT_HINTS[value];
           const pick = (style) => {
             // A cut has a glitch or a wipe: choosing one clears the other when it is set.
             if (MUSIC_VIDEO_WIPES.includes(style)) {
@@ -69,17 +100,18 @@ export default function SceneTransitions({ fieldId, scene, onChange, onVaryWipes
                     {styles.map((style) => <option key={style} value={style}>{MUSIC_VIDEO_TRANSITION_LABELS[style]}</option>)}
                   </optgroup>
                 ))}
-                {Object.entries(MUSIC_VIDEO_WIPE_GROUPS).map(([group, styles]) => (
+                {!noCut && Object.entries(MUSIC_VIDEO_WIPE_GROUPS).map(([group, styles]) => (
                   <optgroup key={group} label={MUSIC_VIDEO_WIPE_GROUP_LABELS[group]}>
                     {styles.map((style) => <option key={style} value={style}>{MUSIC_VIDEO_WIPE_LABELS[style]}</option>)}
                   </optgroup>
                 ))}
+                {noCut && wipe && <option value={wipe.style}>{MUSIC_VIDEO_WIPE_LABELS[wipe.style]} wipe</option>}
               </select>
               {!wipe && value && (
                 <EffectPlacement placement={scene[placementKey]} label={label} disabled={disabled}
                   onCommit={placement => onChange({ [glitchKey]: value, [placementKey]: placement ?? null })} />
               )}
-              {wipe && (
+              {wipe && !noCut && (
                 <>
                   <label htmlFor={fieldId(`wipe-${side}-length`)} className="sr-only">{label} wipe length</label>
                   <select id={fieldId(`wipe-${side}-length`)} value={length} disabled={disabled} title="How long the wipe runs from the cut. It never runs past the incoming shot."
@@ -111,11 +143,9 @@ export default function SceneTransitions({ fieldId, scene, onChange, onVaryWipes
                   )}
                   {MUSIC_VIDEO_EDGED_WIPES.includes(wipe.style) && (
                     <span className="flex items-center gap-1">
-                      <label htmlFor={fieldId(`wipe-${side}-edge`)} className="text-port-text-muted">Edge</label>
-                      <input id={fieldId(`wipe-${side}-edge`)} type="color" value={wipe.color || '#ffffff'} disabled={disabled}
-                        title="A band of this color around the growing shape"
-                        onChange={(e) => onChange({ [wipeKey]: { ...wipe, color: e.target.value } })}
-                        className={`h-8 w-8 rounded border border-port-border bg-port-bg ${wipe.color ? '' : 'opacity-40'}`} />
+                      <EdgeColor id={fieldId(`wipe-${side}-edge`)} color={wipe.color} disabled={disabled}
+                        onSave={(color) => onChange({ [wipeKey]: { ...wipe, color } })}
+                        onPreview={onPreview && ((color) => onPreview(color && { [wipeKey]: { ...wipe, color } }))} />
                       {wipe.color && (
                         <button type="button" disabled={disabled} onClick={() => onChange({ [wipeKey]: { ...wipe, color: null } })}
                           className="min-h-[44px] rounded border border-port-border px-1 text-port-text-muted pointer-fine:sm:min-h-0">No edge</button>

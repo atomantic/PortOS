@@ -50,6 +50,28 @@ export function timelineEffectsPlan(segments, { finishing = null, metaFor, fps }
 }
 
 /**
+ * `plan` with a change to one clip that is being dragged or typed: `draft` is its `sceneId` and the changed effect fields.
+ * The player follows it without planning the whole cut for every move. TransitionGlitch reads a draft's `glitches` itself.
+ */
+export function withEffectsDraft(plan, draft) {
+  if (!plan || !draft) return plan;
+  const { sceneId, glitches: _glitches, textEffect, ...cut } = draft;
+  const edit = (scene) => (scene.sceneId === sceneId ? { ...scene, ...cut } : scene);
+  const next = Object.keys(cut).length ? { ...plan, scenes: plan.scenes.map(edit), cutScenes: plan.cutScenes.map(edit) } : plan;
+  if (!textEffect) return next;
+  const [startSec, endSec] = [0, 1].map((edge) => plan.bounds[Number(sceneId) + edge] / plan.fps);
+  const windows = plan.looks?.scenes ?? [];
+  const own = windows.find((entry) => entry.startSec === startSec && entry.endSec === endSec);
+  return {
+    ...next,
+    looks: {
+      filmLook: plan.looks?.filmLook ?? null,
+      scenes: [...windows.filter((entry) => entry !== own), { ...own, startSec, endSec, textEffect }].sort((a, b) => a.startSec - b.startSec),
+    },
+  };
+}
+
+/**
  * The playhead on the render's clock. A cut between two frames falls on a whole one there, so the time is kept inside
  * the frames of the segment on screen: an effect never runs a frame ahead of its picture or behind it.
  */

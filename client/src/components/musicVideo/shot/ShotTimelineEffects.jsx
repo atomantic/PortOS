@@ -282,7 +282,11 @@ function EffectStyleSwap({ glitch, index, onSwap, picture }) {
   );
 }
 
-export function ShotEffectFields({ scene, isLast, onChange, options = {}, selectedIndex = null, onPreviewGlitches = null, cutHint = null }) {
+/**
+ * `onPreviewGlitches(glitches, index)` (it must keep its identity) and `onPreviewCut(patch)` show a change while it is
+ * dragged, and get null when that ends. Without `onPreviewCut`, a wipe's edge color saves as it changes.
+ */
+export function ShotEffectFields({ scene, isLast, onChange, options = {}, selectedIndex = null, onPreviewGlitches = null, onPreviewCut = null, cutHint = null }) {
   // The Film drawer and timeline can edit the same shot at the same time.
   const id = useId();
   const fieldId = (field) => `${id}-${field}`;
@@ -294,8 +298,9 @@ export function ShotEffectFields({ scene, isLast, onChange, options = {}, select
           <span className="font-semibold">Transitions</span>
           {cutHint && <span className="text-port-text-muted">{cutHint}</span>}
         </div>
-        <SceneTransitions fieldId={fieldId} scene={scene} defaults={camera?.cuts || null} onChange={onChange} isLast={isLast} disabled={!onChange} />
-        <SceneCutEffect fieldId={fieldId} scene={scene} isLast={isLast} onChange={onChange} planned={options.planned?.get(scene.sceneId)} dissolveTitle={options.dissolveTitle} previewOnly={options.previewOnlyCuts} disabled={!onChange} />
+        <SceneTransitions fieldId={fieldId} scene={scene} defaults={camera?.cuts || null} onChange={onChange} isLast={isLast} disabled={!onChange}
+          noWipe={options.noWipe} onPreview={onPreviewCut} />
+        <SceneCutEffect fieldId={fieldId} scene={scene} isLast={isLast} onChange={onChange} planned={options.planned?.get(scene.sceneId)} dissolveTitle={options.dissolveTitle} previewOnly={options.previewOnlyCuts} previewOnlyLabel={options.previewOnlyLabel} disabled={!onChange} />
       </div>
       <SceneGlitches beatTrack={options.beatTrack} key={scene.sceneId} fieldId={fieldId} scene={scene} onChange={onChange} onPreview={onPreviewGlitches} disabled={!onChange} renderMode={options.renderMode} selectedIndex={selectedIndex} />
     </>

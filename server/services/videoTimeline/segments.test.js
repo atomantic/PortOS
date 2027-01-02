@@ -366,6 +366,18 @@ describe('segment filmLook and timelineFinishing', () => {
     const legacy = { segments: validateSegments([clip(CLIP_A)]), finishing: { filmLook: null, scenes: [{ startSec: 0, endSec: 1, filmLook: look('polaroid') }] } };
     expect(finish(legacy)).toBe(legacy.finishing);
   });
+
+  it('keeps the other looks of a legacy project once one clip gets a look or a text', () => {
+    const windows = [{ startSec: 0, endSec: 3, filmLook: look('polaroid') }, { startSec: 5, endSec: 6, filmLook: look('kodak-double-x') }];
+    const project = (...extras) => ({ finishing: { filmLook: null, scenes: windows }, segments: validateSegments(extras.map((extra) => ({ ...clip(CLIP_A), ...extra }))) });
+    expect(finish(project({}, { filmLook: look('super8') }, {})).scenes).toEqual([
+      { startSec: 0, endSec: 2, filmLook: look('polaroid') }, { startSec: 2, endSec: 4, filmLook: look('super8') }, windows[1],
+    ]);
+    const textEffect = { text: 'Later', position: 'center' };
+    expect(finish(project({ textEffect }, {}, {})).scenes).toMatchObject([
+      { startSec: 0, endSec: 2, filmLook: look('polaroid'), textEffect }, { startSec: 2, endSec: 3, filmLook: look('polaroid') }, windows[1],
+    ]);
+  });
 });
 
 describe('segment cut effects', () => {
