@@ -3,11 +3,12 @@
  * sandboxed document runtime source.
  */
 
+import { effectBox } from './effectPlacement.js';
 import { paintSignalTuning } from './signalTuningCanvas.js';
 import { blockBox, crtRasterBox, edgeGlows } from './musicVideoTransitions.js';
 
 /** Create a deterministic painter for a selected transition or in-shot effect. */
-export function createMusicVideoGlitchPainter({ blockBox, crtRasterBox, edgeGlows, tune = paintSignalTuning }) {
+export function createMusicVideoGlitchPainter({ blockBox, crtRasterBox, edgeGlows, boxFor = effectBox, tune = paintSignalTuning }) {
   const scratchCanvas = (() => {
     const pool = new Map();
     return (key, width, height) => {
@@ -180,6 +181,23 @@ export function createMusicVideoGlitchPainter({ blockBox, crtRasterBox, edgeGlow
     const height = canvas.height;
     const out = canvas.getContext('2d');
     if (!out || !width || !height) return false;
+    if (params.placement) {
+      const { placement, ...layer } = params;
+      const { x, y, w, h, left, top, right, bottom } = boxFor(placement, width, height);
+      const region = scratchCanvas('placement', w, h);
+      const ctx = region.getContext('2d', { willReadFrequently: true });
+      ctx.clearRect(0, 0, w, h);
+      ctx.drawImage(canvas, -x, -y);
+      // Extend the last visible row/column like FFmpeg fillborders. Only
+      // the intersection is copied back, at its original picture coordinates.
+      if (left) ctx.drawImage(region, left, 0, 1, h, 0, 0, left, h);
+      if (right) ctx.drawImage(region, w - right - 1, 0, 1, h, w - right, 0, right, h);
+      if (top) ctx.drawImage(region, 0, top, w, 1, 0, 0, w, top);
+      if (bottom) ctx.drawImage(region, 0, h - bottom - 1, w, 1, 0, h - bottom, w, bottom);
+      if (!paint(region, layer, frame)) return false;
+      out.drawImage(region, x, y);
+      return true;
+    }
     if (params.treatment) {
       tune(out, width, height, params.treatment);
       return true;
@@ -387,5 +405,5 @@ export function createMusicVideoGlitchPainter({ blockBox, crtRasterBox, edgeGlow
 
 /** Inline the same painter into the sandboxed document host, without a network import. */
 export function musicVideoGlitchRuntime() {
-  return `globalThis.__portosMusicVideoGlitch = (${createMusicVideoGlitchPainter.toString()})({ tune: ${paintSignalTuning.toString()}, blockBox: (() => { const even = n => Math.round(n / 2) * 2; return ${blockBox.toString()}; })(), crtRasterBox: ${crtRasterBox.toString()}, edgeGlows: ${edgeGlows.toString()} });`;
+  return `globalThis.__portosMusicVideoGlitch = (${createMusicVideoGlitchPainter.toString()})({ boxFor: ${effectBox.toString()}, tune: ${paintSignalTuning.toString()}, blockBox: (() => { const even = n => Math.round(n / 2) * 2; return ${blockBox.toString()}; })(), crtRasterBox: ${crtRasterBox.toString()}, edgeGlows: ${edgeGlows.toString()} });`;
 }

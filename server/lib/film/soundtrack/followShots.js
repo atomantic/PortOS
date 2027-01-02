@@ -13,6 +13,8 @@ export const FOLLOW_PIECES_MAX = 5000;
 // Two parts this close to continuous in the source are one part: saved times are rounded to the millisecond.
 const CONTIGUOUS_SEC = 0.0015;
 const MIN_PART_SEC = 0.001;
+// Two shots' parts this far apart in the source, a frame at 24 fps, still join on a merge.
+const JOIN_SEC = 1 / 24;
 
 /** Only a film-wide score or effects sound can follow its shots; an anchored cue already moves with one. */
 export const canFollowShots = (track) => (track.role === 'score' || track.role === 'effects') && !track.anchorShotId;
@@ -87,6 +89,59 @@ export function followShotsLayout(plan, finishing, followShots) {
 /** The track that plays: the built file from the film's start, in place of the source and its own placement. */
 export function followShotsTrack({ followShots: _follow, endSec: _end, fullEndSec: _full, ...track }, filename) {
   return { ...track, filename, offsetSec: 0 };
+}
+
+/**
+ * The opposite of `splitFollowPiece`: one piece under `keptId` for two shots joined into `merged`. `first` and `second`
+ * are `{ shot, entry }` as they were, `merged` the same after the merge, and `ownerId` the shot whose clip `merged` plays.
+ * Two parts where the second starts in the source where the first ends join up. Otherwise the owner's piece (the other's
+ * when it has none) keeps what its shot played, at its film time, the rest is silent, and `silenced` says that a part
+ * was left out. `followShots` is the same object when neither shot has a piece.
+ */
+export function mergeFollowPiece(followShots, { first, second, merged, keptId, removedId, ownerId }) {
+  // `from` is the source second that would play at the merged shot's start.
+  const read = ({ shot, entry }, offsetSec) => {
+    const piece = followShots.pieces?.find((item) => item.shotId === shot.sceneId);
+    if (!piece) return piece;
+    const own = piece.inSec + pieceShift(shot, filmShotSourceWindow(shot, entry), piece);
+    // `playedEnd` is where the shot itself stopped in the source, short of the piece's end when it was trimmed.
+    return { piece, from: own - offsetSec, end: piece.inSec + piece.durationSec, playedEnd: own + lengthOf(shot) };
+  };
+  const a = read(first, 0);
+  const b = read(second, lengthOf(first.shot));
+  const lead = (ownerId === second.shot.sceneId ? b : a) ?? a ?? b;
+  const unchanged = { followShots, silenced: false };
+  if (!lead) return unchanged;
+  // Both pieces are of this track's one source. Their picture takes may differ: each shot has its own clip.
+  // They join when both would play the same source second at the merged start, with no source missing between them.
+  const joined = Boolean(a && b) && Math.abs(a.from - b.from) <= JOIN_SEC && b.piece.inSec <= a.end + JOIN_SEC;
+  const base = joined ? a : lead;
+  // The piece starts at what the merged shot plays, and never before the base piece's own start.
+  const inSec = Math.max(base.piece.inSec, round3(base.from));
+  // Zero, or negative for a silent lead; the clip start below carries it.
+  const shift = Math.min(0, base.from - inSec);
+  const totalSec = lengthOf(merged.shot);
+  const clip = filmShotSourceWindow(merged.shot, merged.entry);
+  // A part that does not join stops where its own shot did, so the rest of the merged shot is silent.
+  let durationSec = (joined ? Math.max(a.end, b.end) : Math.min(base.end, base.playedEnd)) - inSec;
+  // A reversed clip counts from the shot's end, so a piece longer than what can play would need a clip start before the take.
+  if (clip.reversed) durationSec = Math.min(durationSec, totalSec + shift);
+  durationSec = round3(durationSec);
+  if (durationSec < MIN_PART_SEC) return unchanged;
+  const take = filmDefaultTake(merged.shot)?.filename;
+  // An unmoved piece measured from another take than the one the shot plays keeps saying so.
+  const anchor = Math.abs(shift) < CONTIGUOUS_SEC && lead.piece.take !== take && base.piece.take !== take
+    ? { clipStartSec: base.piece.clipStartSec, ...(base.piece.take ? { take: base.piece.take } : {}) }
+    : {
+      clipStartSec: Math.max(0, round3(clipAnchor(clip, totalSec, durationSec) - (clip.reversed ? -shift : shift) * clip.rate)),
+      ...(take ? { take } : {}),
+    };
+  return {
+    followShots: { ...followShots, pieces: [...followShots.pieces.filter((item) => item.shotId !== keptId && item.shotId !== removedId), {
+      shotId: keptId, inSec, durationSec, ...anchor,
+    }] },
+    silenced: Boolean(a && b) && !joined,
+  };
 }
 
 /**

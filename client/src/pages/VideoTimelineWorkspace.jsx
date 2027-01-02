@@ -70,7 +70,7 @@ const OverlayPicture = memo(function OverlayPicture({ overlay, src, opacity, sel
 export default function VideoTimelineWorkspace({
   visible, lanes, playSegments, playTracks, total, canvasAspect, playheadRef, playersRef, reportBedDuration,
   metaFor, imageFor, selection, setSelection, patchLane, removeFromLane, moveSegment, cutSegment,
-  isSegmentMissing, isOverlayMissing, isBedMissing, bedName, renderOnly = [], onMatchFrame,
+  isSegmentMissing, isOverlayMissing, isBedMissing, bedName, bedDurationFor, renderOnly = [], onMatchFrame,
 }) {
   const { segments, overlays, audio } = lanes;
   const [laneRef, lanesWidth] = useContainerWidth();
@@ -430,6 +430,7 @@ export default function VideoTimelineWorkspace({
         isOverlayMissing={isOverlayMissing}
         isBedMissing={isBedMissing}
         bedName={bedName}
+        bedDurationFor={bedDurationFor}
         total={total}
         pxPerSec={pxPerSec}
         playheadSec={playheadSec}

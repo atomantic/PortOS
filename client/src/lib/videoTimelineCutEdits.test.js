@@ -61,10 +61,10 @@ describe('slip', () => {
     expect(slip([clip(0, 4)], 1, 0, { isMissing: () => true }).reason).toBe('Its source is missing.');
   });
 
-  it('refuses a slip that would turn a dissolve into a hard cut', () => {
+  it('slips to the ends of the source under a dissolve, which needs no footage past the trims', () => {
     const dissolved = [clip(2, 6, { cutEffect: { style: 'dissolve', overlapSec: 1 } }), clip(2, 5)];
-    expect(slip(dissolved, 84).refusal).toBeNull();
-    expect(slip(dissolved, 85).refusal).toMatch(/drop or shorten the dissolve between clips 1 and 2/);
+    expect(slip(dissolved, 96)).toMatchObject({ delta: 96, refusal: null });
+    expect(slip(dissolved, -48, 1)).toMatchObject({ delta: -48, refusal: null });
   });
 });
 
@@ -187,9 +187,12 @@ describe('roll', () => {
 
   it('refuses to drop or shorten an effect on a cut', () => {
     const dissolve = { cutEffect: { style: 'dissolve', overlapSec: 1 } };
-    // The dissolve reads 12 frames past the first Out point; 10 s of source leaves none at frame 240.
-    expect(roll([clip(2, 9, dissolve), clip(2, 5)], 60).refusal).toMatch(/dissolve between clips 1 and 2/);
-    expect(roll([clip(2, 9, dissolve), clip(2, 5)], 12).refusal).toBeNull();
+    // Half of the 24-frame dissolve plays on the second clip, which 60 frames later has 12 frames left. Where the
+    // files end makes no difference.
+    expect(roll([clip(2, 5, dissolve), clip(0, 3)], 60).refusal).toBeNull();
+    expect(roll([clip(2, 5, dissolve), clip(0, 3)], 61).refusal).toMatch(/drop or shorten the dissolve between clips 1 and 2/);
+    expect(roll([clip(2, 9, dissolve), clip(2, 5)], 24).refusal).toBeNull();
+    expect(roll([still(3, dissolve), still(3)], 61).refusal).toMatch(/dissolve between clips 1 and 2/);
     const wiped = [clip(2, 5, { wipeOut: { style: 'iris', lengthSec: 1 } }), clip(1, 4)];
     expect(roll(wiped, 48).refusal).toBeNull();
     expect(roll(wiped, 49).refusal).toMatch(/shorten the wipe between clips 1 and 2/);

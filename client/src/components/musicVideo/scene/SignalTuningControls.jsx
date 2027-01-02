@@ -1,6 +1,6 @@
 /** Tune a travelling band of tape distortion and color on one shot effect. */
 import { useId, useRef, useState } from 'react';
-import { SIGNAL_PRESETS, TUNING_AXES, TUNING_RANGES, normalizeSignalTuning } from '../../../../../server/lib/musicVideo/signalTuning.js';
+import { DAMAGE_DEFAULTS, SIGNAL_PRESETS, TUNING_AXES, TUNING_RANGES, normalizeSignalTuning } from '../../../../../server/lib/musicVideo/signalTuning.js';
 import { formatCount } from '../../../lib/formatters.js';
 import { selectXsShrinkClass } from '../controlClasses.js';
 
@@ -8,7 +8,7 @@ const SWATCHES = { Blue: '#1558ff', Green: '#16ed83', Cyan: '#00dbff', Red: '#f0
 const AXES = { vertical: 'Vertical', horizontal: 'Horizontal' };
 const TICKS = Array.from({ length: 13 }, (_, i) => i / 12);
 const STEPS = { waves: 0.25, speed: 0.05 };
-const UNITS = { waves: '', speed: ' Hz', phase: '°', density: '' };
+const UNITS = { waves: '', speed: ' Hz', phase: '°', density: '', strips: '', thickness: ' px', cadence: ' f' };
 
 function BandGuide({ tuning: { axis, position, width, travel, amount, waves, phase } }) {
   // Sketch the main bend at its starting phase. Sample the band, even when it is very narrow.
@@ -122,7 +122,7 @@ export default function SignalTuningControls({ glitch, index, disabled, onCommit
     else apply(edit.patch);
   };
   const range = (field, label, hint) => (
-    <TuningRange field={field} label={label} hint={hint} prefix={prefix} value={tuning[field]}
+    <TuningRange field={field} label={label} hint={hint} prefix={prefix} value={tuning[field] ?? DAMAGE_DEFAULTS[field]}
       preview={preview} finish={() => finish(field)} cancel={() => finish(field, true)} />
   );
   const pickColor = color => apply({ color, mix: tuning.mix || 90 });
@@ -203,6 +203,22 @@ export default function SignalTuningControls({ glitch, index, disabled, onCommit
           {range('density', 'Density', 'Number of ripples across the frame')}
           {range('fringe', 'Fringe', 'Shift the color channels in either direction')}
           {range('lines', 'Scan lines')}
+          <details className="mt-2 border-t border-port-border pt-2">
+            <summary className="cursor-pointer font-medium">Tape damage</summary>
+            <p className="my-1 text-port-text-muted">Use the band above to place and move the damage. Stack narrow bands to move strips independently.</p>
+            {range('dropouts', 'Dropouts', 'Density of broken horizontal streaks')}
+            {range('streakLength', 'Length')}
+            {range('thickness', 'Thickness', 'Pixels at 1080p')}
+            {range('brightness', 'Brightness')}
+            {range('slip', 'Slip', 'Shift alternate strips in opposite directions')}
+            {range('strips', 'Strips')}
+            {range('rowHold', 'Row hold', 'Stretch the source row across the band')}
+            {range('sourceRow', 'Source row', 'Position from the top of the picture')}
+            {range('cellWidth', 'Block width')}
+            {range('cellHeight', 'Block height')}
+            {range('cadence', 'Hold', 'Frames between changes of the damage pattern')}
+            {range('recovery', 'Recovery', 'Percentage of the pass spent returning to a clean picture')}
+          </details>
         </div>
       </div>
     </fieldset>

@@ -152,6 +152,14 @@ describe('buildPublishPayload (#9282)', () => {
       existingUrls: ['https://www.tiktok.com/@me/video/111111'],
     });
     expect(buildPublishPayload('instagram', project({}, excerpts)).caption).toBe('made with portos and suno');
+    const instagram = buildPublishPayload('instagram', project({}, excerpts));
+    expect(instagram.instagramShareToFacebook).toBe(true);
+    expect(publishPreviewParts('instagram', project({}, excerpts), instagram)).toContainEqual({ label: 'Share to Facebook', text: expect.stringContaining('On, if connected') });
+    const saved = project({ postOptions: { instagram: { instagramShareToFacebook: false } } }, excerpts);
+    expect(buildPublishPayload('instagram', saved).instagramShareToFacebook).toBe(false);
+    expect(buildPublishPayload('instagram', saved, { instagramShareToFacebook: true }).instagramShareToFacebook).toBe(true);
+    expect(buildPublishPayload('instagram', project({}, excerpts), { instagramShareToFacebook: false }).instagramShareToFacebook).toBe(false);
+    expect(publishPreviewParts('instagram', saved, buildPublishPayload('instagram', saved))).toContainEqual({ label: 'Share to Facebook', text: expect.stringContaining('Off for this reel') });
     expect(() => buildPublishPayload('tiktok', project({}, []))).toThrow(/9:16 social cut in the Final render step/);
   });
 

@@ -3,6 +3,7 @@ import { flushSync } from 'react-dom';
 import { BackLink, Link, Navigate, useNavigate, useParams, useSearchParams } from '../lib/router/index.js';
 import { ArrowLeft, Clapperboard, Loader2, Save, Settings as SettingsIcon, Sparkles, Undo2 } from '../components/icons';
 import TimelineFilmAdoption from '../components/media/TimelineFilmAdoption.jsx';
+import TimelineDuplicate from '../components/media/TimelineDuplicate.jsx';
 import RenderDownloads from '../components/media/RenderDownloads.jsx';
 import VideoTimelineRedoButton from '../components/media/VideoTimelineRedoButton.jsx';
 import MediaSettingsDrawer from '../components/settings/MediaSettingsDrawer';
@@ -273,7 +274,7 @@ function TimelineProjectEditor({ projectId, workId }) {
                 </span>
                 {(project.source?.kind === 'film' || project.finishing) && (
                   <div className="flex flex-wrap items-center gap-2 basis-full sm:basis-auto">
-                    {project.source?.kind === 'film' && (
+                    {project.source?.kind === 'film' && !project.source.adoptedTimeline && (
                       <Link className="sm:shrink-0 text-xs text-port-accent hover:underline" to={`/film/${encodeURIComponent(project.source.workId)}`}>
                         From film: {filmTitle || 'Film'}
                       </Link>
@@ -317,6 +318,7 @@ function TimelineProjectEditor({ projectId, workId }) {
                 >
                   <Sparkles className="w-3.5 h-3.5" aria-hidden="true" /> Suggest edits
                 </button>
+                <TimelineDuplicate projectId={projectId} flush={flushForRender} className="px-2 py-1.5 text-xs text-port-text-muted hover:text-port-text border border-port-border rounded-md pointer-coarse:min-h-11 disabled:opacity-40">Duplicate</TimelineDuplicate>
                 <button
                   type="button"
                   onClick={toggleLibrary}
@@ -430,6 +432,7 @@ function TimelineProjectEditor({ projectId, workId }) {
             isOverlayMissing={isOverlayMissing}
             isBedMissing={isBedMissing}
             bedName={bedName}
+            bedDurationFor={(track) => bedDurations[bedAssetId(track)]}
             imageFor={imageFor}
             renderOnly={ready ? renderOnlyEffects(segments, project.finishing) : undefined}
             onMatchFrame={matchFrameInSource}

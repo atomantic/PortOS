@@ -19,5 +19,7 @@ describe('FilmGalleryPick', () => {
     expect(picker).toHaveBeenLastCalledWith(expect.objectContaining({ open: true, moodBoardId: 'mb-1' }));
     fireEvent.click(screen.getByRole('button', { name: 'Pick neon' }));
     expect(onPick).toHaveBeenCalledWith('neon.png');
+    // Without `onPickClip` (Scene Study references) only pictures are offered.
+    expect(screen.queryByRole('button', { name: 'Clip from gallery' })).not.toBeInTheDocument();
   });
 });

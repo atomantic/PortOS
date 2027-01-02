@@ -10,6 +10,7 @@ import { ERROR_CODES_BY_STATUS } from '../../../lib/errorHandler.js';
 import { FILM_CLIP_LANES } from '../../../lib/film/filmClipLanes.js';
 import { guardCorpus, readText, REPO_ROOT, trackedFiles } from '../../../../scripts/lib/guardCorpus.js';
 import { resolveImportGrowthBase } from '../../../../scripts/lib/importGrowth.js';
+import { collectDocsPathFindings } from '../../../../scripts/audit/docsPaths.js';
 import { discoverWorkspaces, workspaceDir } from '../../../../scripts/trusted-rebuilds.js';
 
 const GUARD_PATH = 'server/test/guards/repo/docsIntegrity.test.js';
@@ -344,6 +345,13 @@ describe('Film skill clip lanes (#25493)', () => {
     const list = /`lane` is ([^;]+);/.exec(readDoc('.agents/skills/portos-film/SKILL.md'))?.[1] ?? '';
     const documented = [...list.matchAll(/`([^`]+)`/g)].map((match) => match[1]);
     expect(documented.sort()).toEqual([...FILM_CLIP_LANES].sort());
+  });
+});
+
+// The maintainer map is only useful while its full paths resolve; the basename check below lets a moved file pass.
+describe('Film shot and cut effects map (#28393)', () => {
+  it('names only paths that exist', () => {
+    expect(collectDocsPathFindings({ files: ['docs/internal/film-implementation.md'] }).findings).toEqual([]);
   });
 });
 

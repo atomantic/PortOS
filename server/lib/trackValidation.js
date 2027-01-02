@@ -78,6 +78,8 @@ export const attachSchema = z.object({
   filename: z.string().trim().min(1).max(tracks.AUDIO_FILENAME_MAX),
 });
 
+export const trackBeatsQuerySchema = attachSchema.strict();
+
 // Text fields riding a per-track audio upload. `source` is the take's
 // provenance: a plain file, or a song exported from Suno. prompt/lyrics describe
 // that take on its render card (for Suno: the style prompt and lyrics used there).

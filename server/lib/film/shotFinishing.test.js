@@ -63,6 +63,20 @@ describe('mergeShotEffects', () => {
     }
   });
 
+  it.each([false, true])('restores outer transition placement after split/merge (keepSecond=%s)', keepSecond => {
+    const top = { y: -30, height: 40 }, side = { x: 25, width: 50 };
+    const shot = { transitionIn: 'shutter', transitionInPlacement: top, transitionOut: 'vhs-tear', transitionOutPlacement: side };
+    const [first, second] = splitShotEffects(shot, 2);
+    expect(cleanShotFinishing({ ...(keepSecond ? second : first), ...mergeShotEffects(first, second, 2, { keepSecond }) })).toEqual(shot);
+    // Inner placements may exist on independently edited neighboring shots; neither can survive as an outer placement.
+    const innerA = { transitionIn: 'shutter', transitionOut: 'vhs-tear', transitionOutPlacement: side };
+    const innerB = { transitionIn: 'shutter', transitionInPlacement: top, transitionOut: 'vhs-tear' };
+    const merged = mergeShotEffects(innerA, innerB, 2, { keepSecond });
+    expect(merged).toHaveProperty('transitionInPlacement', undefined);
+    expect(merged).toHaveProperty('transitionOutPlacement', undefined);
+    expect(cleanShotFinishing({ ...(keepSecond ? innerB : innerA), ...merged })).toEqual({ transitionIn: 'shutter', transitionOut: 'vhs-tear' });
+  });
+
   it('keeps what the first shot held past its end out of the second part', () => {
     const first = { textEffect: words({ startSec: 5 }), glitches: [{ style: 'glitch', atSec: 6 }] };
     for (const keepSecond of [false, true]) {
@@ -101,6 +115,17 @@ describe('Film signal treatments', () => {
     const [first, second] = splitShotEffects(cleanShotFinishing(parsed.shots.A1), 1);
     expect(first.glitches).toEqual([signal]);
     expect(second.glitches).toEqual([signal, { ...timed, atSec: 1 }]);
+  });
+
+  it('keeps placement on the outer cuts when splitting a shot and on both copies of a whole-shot effect', () => {
+    const top = { y: -30, height: 40 };
+    const side = { x: 25, width: 50 };
+    const placed = { ...signal, placement: side };
+    const shot = { transitionIn: 'shutter', transitionInPlacement: top, transitionOut: 'vhs-tear', transitionOutPlacement: side, glitches: [placed] };
+    const parsed = writersRoomFinishingSchema.parse({ baseRevision: null, shots: { A1: shot } });
+    const [first, second] = splitShotEffects(cleanShotFinishing(parsed.shots.A1), 1).map(cleanShotFinishing);
+    expect(first).toEqual({ transitionIn: 'shutter', transitionInPlacement: top, glitches: [placed] });
+    expect(second).toEqual({ transitionOut: 'vhs-tear', transitionOutPlacement: side, glitches: [placed] });
   });
 
   it('accepts each dial at both limits and refuses invalid or unknown settings', () => {

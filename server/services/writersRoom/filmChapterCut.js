@@ -69,6 +69,8 @@ const shotFinish = (frame, settings, pictureOnly) => {
     ...(filmLook ? { filmLook } : {}),
     ...(visibleText ? { textEffect: visibleText } : {}),
     ...(cutEffect ? { cutEffect } : {}), ...(transitionIn ? { transitionIn } : {}),
+    ...(transitionIn && settings.transitionInPlacement ? { transitionInPlacement: settings.transitionInPlacement } : {}),
+    ...(transitionOut && settings.transitionOutPlacement ? { transitionOutPlacement: settings.transitionOutPlacement } : {}),
     ...(wipeIn ? { wipeIn } : {}), ...(wipeOut ? { wipeOut } : {}),
     ...(transitionOut ? { transitionOut } : {}), ...(glitches ? { glitches } : {}),
   };
@@ -268,6 +270,7 @@ export async function updateFilmChapterCut(workId, projectId, { expectedUpdatedA
   const source = existing?.source;
   if (source?.adoptedTimeline) throw invalid('This independent edit is owned by its original timeline. Edit the cut directly.', 409);
   if (source?.kind !== 'film' || source.workId !== workId) throw invalid('This cut is not part of this film.', 404);
+  if (source.copy) throw invalid('This cut is a copy to edit by hand. Edit it in its timeline.', 409);
   if (existing.updatedAt !== expectedUpdatedAt) throw invalid(STALE_WRITE, 409);
   const input = { ...snapshot, target: source.chapterId ? 'chapter' : 'film', ...(source.chapterId ? { chapterId: source.chapterId } : {}) };
   const { lanes, shotIds, history, unversionedName, render, finishingRevision } = await resolveFilmCut(workId, input, { projectId });
@@ -326,6 +329,7 @@ export async function listFilmCuts(workId) {
     projectId: project.id, name: project.name, chapterId: project.source.chapterId ?? null,
     ...(project.source.managed && { managed: true }),
     ...(project.source.independent && { independent: true }),
+    ...(project.source.copy && { copy: true }),
     ...(activeTimelineJob(project.id) && { activeRenderJobId: activeTimelineJob(project.id) }),
     draftId: project.source.draftId, contentHash: project.source.contentHash,
     ...(project.source.soundtrackRevision !== undefined ? { soundtrackRevision: project.source.soundtrackRevision } : {}),

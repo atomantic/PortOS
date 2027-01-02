@@ -603,6 +603,9 @@ export const createTimelineProject = (name, options = {}) => request('/video-tim
   body: JSON.stringify({ name }),
   ...options,
 });
+export const duplicateTimelineProject = (id, options = {}) => request(`/video-timeline/projects/${encodeURIComponent(id)}/duplicate`, {
+  ...options, method: 'POST',
+});
 export const updateTimelineProject = (id, patch, options = {}) => request(`/video-timeline/projects/${encodeURIComponent(id)}`, {
   method: 'PATCH',
   body: JSON.stringify(patch),

@@ -9,6 +9,14 @@ export function paintSignalTuning(ctx, width, height, t) {
   const wave = turns => Math.sin(tau * turns);
   const time = t.phase + t.advance * t.age;
   const center = t.center + t.step * t.age;
+  const fx = t.damage;
+  const tick = fx ? Math.floor(t.age / fx.cadence) : 0;
+  const recovery = fx?.release ? Math.min(1, (1 - t.age / fx.frames) / fx.release) : 1;
+  const snapped = (pixel, extent, cell, offset) => {
+    if (!cell) return pixel;
+    const size = Math.max(1, Math.round(extent * cell));
+    return Math.min(extent - 1, Math.floor(pixel / size) * size + Math.floor(size * offset));
+  };
   const along = t.vertical ? width : height;
   const across = t.vertical ? height : width;
   // Compute the costly sines once per row/column. The RF carrier ripples across the band,
@@ -28,6 +36,8 @@ export function paintSignalTuning(ctx, width, height, t) {
       shift: Math.round(-across * bend), carrier: t.carrier * band,
       sin: wave(phi), cos: Math.cos(tau * phi), split: Math.round(width * t.fringe * band),
       zone: t.bandOnly ? band : 1,
+      damage: fx && Math.abs(d) < 0.5 ? fx.weight * recovery : 0,
+      sign: fx && Math.floor((d + 0.5) * fx.strips) % 2 ? -1 : 1,
     };
   });
   const level = i => 0.2126 * src[i] + 0.7152 * src[i + 1] + 0.0722 * src[i + 2];
@@ -37,8 +47,25 @@ export function paintSignalTuning(ctx, width, height, t) {
       const a = bands[t.vertical ? x : y];
       const b = rows[t.vertical ? y : x];
       const warp = Math.round(-along * 0.009 * a.carrier * b.skew);
-      const sx = (width + x + (t.vertical ? warp : a.shift)) % width;
-      const sy = (height + y + (t.vertical ? a.shift : warp)) % height;
+      let sx = (width + x + (t.vertical ? warp : a.shift)) % width;
+      let sy = (height + y + (t.vertical ? a.shift : warp)) % height;
+      let streak = 0;
+      if (a.damage) {
+        const sign = tick % 2 && fx.strips > 1 ? -a.sign : a.sign;
+        const shift = Math.round(across * fx.slip * sign * a.damage);
+        sx = (width + sx - (t.vertical ? 0 : shift)) % width;
+        sy = (height + sy - (t.vertical ? shift : 0)) % height;
+        sx = snapped(sx, width, fx.cellX * a.damage, (tick * 7 % 13) / 13);
+        sy = snapped(sy, height, fx.cellY * a.damage, (tick * 5 % 11) / 11);
+        sy = Math.round(sy + ((height - 1) * fx.source - sy) * fx.hold * a.damage);
+        if (fx.dropout) {
+          // Hash a scanline and a staggered cell, independent of playback order.
+          const row = Math.floor(y / Math.max(1, Math.round(fx.thickness * height / 1080)));
+          const cell = Math.floor(x / width / fx.length + (row * 17 % 31) / 31);
+          const hash = ((row * 73 + cell * 217 + tick * 197) % 997) ** 2 % 991;
+          if (hash < fx.dropout * 160) streak = a.damage;
+        }
+      }
       const sample = 4 * (sy * width + sx);
       const lum = Math.min(1, Math.max(0, (level(sample) / 255 - 0.5) * (1 + (t.gain - 1) * a.zone) + 0.5));
       const mix = t.mix * a.zone;
@@ -47,15 +74,16 @@ export function paintSignalTuning(ctx, width, height, t) {
       const phase = a.sin * b.cos + a.cos * b.sin;
       const ripple = a.carrier * phase;
       const adjusted = (lum + t.inkY * ink) * line * (1 - 0.27 * ripple * (3 - 4 * phase * phase));
-      const light = Math.min(255, Math.max(0, 255 * adjusted));
+      const sourceLight = Math.min(255, Math.max(0, 255 * adjusted));
+      const light = streak ? sourceLight + (255 * fx.light - sourceLight) * streak : sourceLight;
       const blue = sample + 4 * Math.max(-sx, Math.min(width - sx - 1, a.split));
       const red = sample + 4 * Math.max(-sx, Math.min(width - sx - 1, -a.split));
       const cb = Math.min(112, Math.max(-112, (src[blue + 2] - level(blue)) / 2.1124 * scale + t.inkU * ink + 21 * ripple));
       const cr = Math.min(112, Math.max(-112, (src[red] - level(red)) / 1.7927 * scale + t.inkV * ink - 14 * ripple));
       const i = 4 * (y * width + x);
-      dst[i] = light + 1.7927 * cr;
-      dst[i + 1] = light - 0.2132 * cb - 0.5329 * cr;
-      dst[i + 2] = light + 2.1124 * cb;
+      dst[i] = light + (1 - streak) * 1.7927 * cr;
+      dst[i + 1] = light - (1 - streak) * (0.2132 * cb + 0.5329 * cr);
+      dst[i + 2] = light + (1 - streak) * 2.1124 * cb;
     }
   }
   ctx.putImageData(image, 0, 0);
