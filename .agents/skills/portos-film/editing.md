@@ -84,8 +84,12 @@ The other finishing fields (prompts, references, end frame, camera) shape the ne
 ## 5. Check
 
 1. `GET .../works/:id/versions/:draftId/changes` lists what differs from the version it was made from. It must show only what was asked.
-2. Render (step 11 in [SKILL.md](SKILL.md)).
-3. Watch the file by following [portos-review-cut](../portos-review-cut/SKILL.md).
+2. After changing an effect, look at it: `POST .../works/:id/film/preview` with `{"draftId","contentHash","finishingRevision","startShotId":"<shotId>"}`, the revisions from step 2. It draws the shot with its look, text and effects as the MP4 will have them, plus the edge of the shots before and after so the cuts show. There is no sound, no model call and no change to the last export.
+   - Open `files.sheet` in the answer. It is one picture of the moments in `timesSec` (seconds from the shot's start), in reading order. `"atSec":[1.5]` picks the moments, 12 at most; one alone comes at full size. `files.video` is the clip.
+   - `endShotId` adds the shots up to it, 20 seconds in all. Any version works, so preview the one to go back to for a before and after.
+   - `notes` lists what it could not draw. `409 RENDER_IN_PROGRESS` means an export is running: ask again when it is done. The files go a day after the last request.
+3. Render (step 11 in [SKILL.md](SKILL.md)).
+4. Watch the file by following [portos-review-cut](../portos-review-cut/SKILL.md).
 
 ## 6. Report
 

@@ -54,8 +54,9 @@ function restoreSlot(state, { finishing = {}, film }, direction) {
 }
 
 /**
- * `onRecord({ finishing, film })` runs once for each edit by hand that changed a setting, for the page's undo list. `onPrune(ids)`
- * runs when the settings of shots that left the script are dropped for good.
+ * `onRecord({ finishing, film })` runs once for each edit by hand that changed a setting, for the page's undo list. An edit that
+ * is to show its own Undo has `announce: true` with them. `onPrune(ids)` runs when the settings of shots that left the script are
+ * dropped for good.
  */
 export default function useFilmFinishing({ work, onChange, onConflict, onRecord, onPrune }) {
   const draftId = work.activeDraftVersionId;
@@ -83,14 +84,14 @@ export default function useFilmFinishing({ work, onChange, onConflict, onRecord,
   };
 
   // An edit by hand: one commit, and one undo step when it changed something.
-  const commitStep = (transform) => {
+  const commitStep = (transform, { announce = false } = {}) => {
     let changes = {};
     commit((state) => {
       const next = transform(state);
       if (next !== state) changes = undoableChanges(state, next);
       return next;
     });
-    if (changes.finishing || changes.film) onRecord?.(changes);
+    if (changes.finishing || changes.film) onRecord?.(announce ? { ...changes, announce } : changes);
   };
 
   const setFilmLookLocal = useCallback((nextLook) => {
@@ -160,6 +161,12 @@ export default function useFilmFinishing({ work, onChange, onConflict, onRecord,
     commitStep((state) => ({ ...state, shots: ids.reduce((shots, id) => applyShotPatch(shots, id, { holdLastFrame: true }), state.shots) }));
     return true;
   }, [commit, pending, serverShots]);
+
+  // Changes several shots in one save and one undo step, which offers its Undo at once. `patches` is `{ [sceneId]: patch }`, as what
+  // one shot can take differs from the next (apply/shotSettingGroups.js).
+  const applyToShots = useCallback((patches) => {
+    commitStep(withShots((shots) => applyShotPatches(shots, patches)), { announce: true });
+  }, [commit]);
 
   // Splitting a shot at `firstSec` moves what belonged to its end onto `toId` and copies what belonged to the whole shot.
   // A video take's source window is `[clipStartSec, clipStartSec + lengthSec × rate]`, read backwards when reversed,
@@ -297,6 +304,7 @@ export default function useFilmFinishing({ work, onChange, onConflict, onRecord,
     canRestore,
     editCameras,
     holdShots,
+    applyToShots,
     splitShot,
     rollShotStart,
     mergeShot,

@@ -45,7 +45,7 @@ Maintainer map for the Film editor. The user-facing behavior is in [features/fil
 ## Suggestions to accept
 
 - Director reviews hold them (`server/services/projectReview/`), on the work as `directorReviews`. An agent run reports to `.../:reviewId/report`; `POST /api/project-reviews/:kind/:targetId/suggestions` keeps the findings of a session outside any run as a finished review with `origin: 'session'`.
-- A `shot-settings` edit is checked when it is filed, with the schemas of the finishing PATCH, and stored as `{ shotId, set, before }` (`server/lib/projectReview/shotSettingsEdit.js`). Accepting goes through `updateDraftShotFinishing` on the version that is active then, and is refused with `DIRECTOR_REVIEW_EDIT_STALE` when a named field no longer equals `before` or the shot left the script. `SHOT_SETTING_FIELDS` (`shotSettingFields.js`) lists what may be suggested; a new finishing field that changes the cut goes there too, and its words in `client/src/components/projectReview/shotSettingLines.js`.
+- A `shot-settings` edit is checked when it is filed, with the schemas of the finishing PATCH, and stored as `{ shotId, set, before }` (`server/lib/projectReview/shotSettingsEdit.js`). Accepting goes through `updateDraftShotFinishing` on the version that is active then, and is refused with `DIRECTOR_REVIEW_EDIT_STALE` when a named field no longer equals `before` or the shot left the script. `SHOT_SETTING_FIELDS` (`shotSettingFields.js`) lists what may be suggested; a new finishing field that changes the cut goes there too, and its words in `client/src/components/film/shotSettingLines.js`.
 - An open Film page gets the accepted settings from `work-changed`, so they are not on its Undo list.
 
 ## Cut handoff to the Video Timeline
@@ -91,6 +91,7 @@ Per-shot fields live in `finishing.shots[<shot ID>]`, are cleaned by `server/lib
 - **A move and the cuts.** The move follows film time, not the take's: it runs once over the whole shot, whatever the speed, and stands still at its ends under a dissolve. A split or an edit at the playhead keeps every picture as it was: each half gets `part`, the stretch of the whole soft move it plays (`splitFraming`, `joinFraming`). A new shot length plays the move over the new length.
 - **Why a move uses `perspective`.** ffmpeg's `scale` and `crop` place the picture on whole pixels, which shakes a slow move by about a pixel. `perspective` places each frame within 1/256 of a pixel.
 - **Older paired machines.** `finishingShotVersion` in `server/lib/film/soundtrack/wireVersion.js` is a hand-written list of what an older peer would erase, paired with `writersRoomWorks` in `server/lib/schemaVersions/storyCanon.js`.
+- **Shot preview for agents.** `POST /api/writers-room/works/:id/film/preview` draws some shots through the export's own two passes, so an effect added to the export is in it. `server/services/writersRoom/film/previewPlan.js` adds the neighbours a cut effect needs and keeps the film's frame numbers. An effect that reaches more than 2 seconds into a shot needs its `NEIGHBOUR_SEC` raised. `preview.js` runs one at a time and never beside an export. Raise `PREVIEW_VERSION` when a change makes the same settings draw differently.
 
 To add a glitch style:
 

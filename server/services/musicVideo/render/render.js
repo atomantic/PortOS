@@ -387,6 +387,10 @@ export async function recoverStuckMusicVideoRenders() {
   await import('./shotSegmentPaths.js').then(({ sweepPartialSegments }) => sweepPartialSegments()).catch((err) => {
     console.warn(`⚠️ Music Video recovery: could not remove partial shot segments: ${err.message}`);
   });
+  // Nor Film shot previews nobody asked for in a day.
+  await import('../../writersRoom/film/previewFiles.js').then(({ pruneFilmPreviews }) => pruneFilmPreviews()).catch((err) => {
+    console.warn(`⚠️ Music Video recovery: could not remove old Film previews: ${err.message}`);
+  });
   const instanceId = await ensureInstanceId();
   const projects = await listProjects();
   const interrupted = (p) => p?.status === 'rendering'

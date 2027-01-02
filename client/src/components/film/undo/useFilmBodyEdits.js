@@ -105,8 +105,31 @@ export default function useFilmBodyEdits({ draft, workId, activeDraftVersionId, 
       replaceBodyRaw(before);
     } });
   const { record, amend, undo, newerThan, drop } = bodyUndo;
-  /** Lists a change of saved settings made without the script: `{ finishing, film }` from useFilmFinishing. */
-  const recordSettings = (settings) => {
+  // A toast with Undo for the entry `id`. `left` is the text a script edit left; a settings entry has none.
+  const offerUndo = useCallback((id, label, left) => showBoardUndoToast(label, async () => {
+    if (undo(id)) return true;
+    if (switching.current) {
+      toast('A version is still being made or opened. Choose Undo again in a moment.', { icon: 'ℹ️' });
+      return false;
+    }
+    // Undoing the newer changes brings this edit within reach again, unless the script was typed in since.
+    const newer = newerThan(id);
+    const script = newer?.findLast((value) => !isSettingEdit(value))?.after ?? left;
+    const waiting = newer?.length > 0 && (script === undefined || bodyRef.current === script);
+    toast(waiting ? 'Undo your newer changes first.' : 'That edit can no longer be undone.', { icon: 'ℹ️' });
+    return false;
+  }), [undo, newerThan, bodyRef]);
+  /**
+   * Lists a change of saved settings made without the script: `{ finishing, film }` from useFilmFinishing. With `announce` it
+   * also shows a toast with Undo, and no other step joins it, so that Undo takes back what the toast names.
+   */
+  const recordSettings = ({ announce = false, ...settings }) => {
+    if (announce) {
+      const label = settingLabel(settings, scenes);
+      joinable.current = null;
+      offerUndo(record(label, { visit: base.visit, settings }), label);
+      return;
+    }
     const key = settingsKey(settings);
     const at = Date.now();
     const last = joinable.current;
@@ -124,20 +147,8 @@ export default function useFilmBodyEdits({ draft, workId, activeDraftVersionId, 
     if (next === bodyRef.current && !settings) return;
     if (settings && next !== bodyRef.current) track(settings, true, next);
     const id = record(label, { before: bodyRef.current, after: next, saves, settings });
-    if (announce) showBoardUndoToast(label, async () => {
-      if (undo(id)) return true;
-      if (switching.current) {
-        toast('A version is still being made or opened. Choose Undo again in a moment.', { icon: 'ℹ️' });
-        return false;
-      }
-      // Undoing the newer changes brings this edit within reach again, unless the script was typed in since.
-      const newer = newerThan(id);
-      const script = newer?.findLast((value) => !isSettingEdit(value))?.after ?? next;
-      const waiting = newer?.length > 0 && bodyRef.current === script;
-      toast(waiting ? 'Undo your newer changes first.' : 'That edit can no longer be undone.', { icon: 'ℹ️' });
-      return false;
-    });
-  }, [record, undo, newerThan, bodyRef, track]);
+    if (announce) offerUndo(id, label, next);
+  }, [record, offerUndo, bodyRef, track]);
   // Only typing passes no label. Stable, because the script editor's keystrokes go through it.
   const editBody = useCallback((next, label, { announce = true, settings } = {}) => {
     if (label) { recordEdit(next, label, announce, true, settings); savesItself(next); }

@@ -237,7 +237,7 @@ export default function FilmShotEditor({
   cutAudio = null, clipMuted = false,
   finishingSaving = false, finishingError = null, onRetryFinishing,
   repairOwner = null, finishingShots = {},
-  onPatchFinishing = null, onPreviewFinishing = null, onSettleFinishing = null,
+  onPatchFinishing = null, onPreviewFinishing = null, onSettleFinishing = null, onApplySettings = null,
   onTrimTake = null, onStartFrame = null, onEndFrame = null, onNote = null, onRejectUnused = null, onStoryboardTake = null, moodBoardId = null, startFromPrevious = null,
   posterFile = '', onSetPoster = null, onGenerate = null, generateBlocked = false, promptContext = null,
   onAddNote = null, onDoneNote = null, inlineRender = null, versionCompare = null, editStill = null,
@@ -345,6 +345,8 @@ export default function FilmShotEditor({
     enabledInDialog: true,
     onKeyDown: (event) => {
       if (event.code !== 'Space' || event.metaKey || event.ctrlKey || event.altKey) return false;
+      // A drawer over the editor makes it inert. Its keys are not for the clip behind it.
+      if (groupRef.current?.closest('[inert]')) return false;
       // A still plays too while its crop moves.
       const plays = isMovingCrop(shot.crop) || (comparing ? left?.video || right?.video : preview?.video);
       if (!event.repeat && plays) playRef.current?.();
@@ -416,6 +418,7 @@ export default function FilmShotEditor({
               : null}
           />
         )}
+        {onApplySettings && <button type="button" className="port-studio-btn" onClick={() => onApplySettings(shot.sceneId)}>Apply settings to other shots…</button>}
         <button type="button" className="port-studio-btn" aria-pressed={comparing}
           disabled={compareChoices.length < 2} onClick={toggleCompare}>Compare</button>
         <button type="button" className="port-studio-btn" onClick={onClose}>Close</button>

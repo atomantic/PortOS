@@ -120,6 +120,20 @@ describe('useFilmBodyEdits with changes of settings alone (#28323)', () => {
     expect(vi.mocked(toast).mock.lastCall[0]).toBe('That edit can no longer be undone.');
   });
 
+  it('shows a message with Undo for an announced change, which no later one joins (#28329)', async () => {
+    const { page, run } = mountSettings();
+    vi.mocked(showBoardUndoToast).mockClear();
+    run((p) => p.recordSettings({ ...change({ speedFps: 12 }), announce: true }));
+    expect(vi.mocked(showBoardUndoToast).mock.lastCall[0]).toBe('Change speed of shot a');
+    run((p) => p.recordSettings(change({ speedFps: 13 })));
+    expect(showBoardUndoToast).toHaveBeenCalledOnce();
+    expect(await pressInMessage()).toBe(false);
+    expect(vi.mocked(toast).mock.lastCall[0]).toBe('Undo your newer changes first.');
+    run((p) => p.lastEdit.undo());
+    expect(await pressInMessage()).toBe(true);
+    expect(page().lastEdit).toBeNull();
+  });
+
   it('says in the message to wait while a version is being made, and undoes the edit after that (#28448)', async () => {
     const { page, run } = mountSettings();
     run((p) => p.replaceBody(merged, 'Merge with next shot'));
