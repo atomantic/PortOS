@@ -4,6 +4,8 @@
 import { createHash } from 'node:crypto';
 import { findFfmpeg, findFfprobe, runFfmpegProcess, FFMPEG_SCAN_TIMEOUT_MS } from '../../lib/ffmpeg.js';
 import { portraitError } from './portraitDesignRender.js';
+import { readMp4TrackSize } from '../../lib/video/mp4TrackSize.js';
+import { PORTRAIT_WIDTH, PORTRAIT_HEIGHT } from '../../lib/film/portraitDesign.js';
 
 async function decodedFrameDigest(path, count) {
   const bin = await findFfmpeg();
@@ -35,13 +37,13 @@ async function clocks(path) {
   const bin = await findFfprobe();
   if (!bin) throw portraitError('FFprobe is required to verify authored video timing.');
   let output = '';
-  const streams = await runFfmpegProcess({ bin, args: ['-v','error','-show_entries','stream=index,codec_type,codec_name,pix_fmt,color_range,color_space,color_transfer,color_primaries,chroma_location,field_order:stream_disposition=attached_pic,default:stream_side_data=rotation','-of','json',path],
+  const streams = await runFfmpegProcess({ bin, args: ['-v','error','-show_entries','stream=index,codec_type,codec_name,pix_fmt,width,height,color_range,color_space,color_transfer,color_primaries,chroma_location,field_order:stream_disposition=attached_pic,default:stream_side_data=side_data_type,rotation','-of','json',path],
     timeoutMs: FFMPEG_SCAN_TIMEOUT_MS, onStdout: chunk => { output += chunk.toString(); } });
   let layout;
   try { layout = JSON.parse(output).streams; } catch { /* refusal below */ }
   if (!streams.ok || !Array.isArray(layout) || layout.filter(stream => stream.codec_type === 'video').length !== 1
       || layout.some(stream => !['video','audio'].includes(stream.codec_type) || stream.disposition?.attached_pic
-        || stream.side_data_list?.some(data => data.rotation !== undefined && data.rotation !== 0))) throw portraitError('Authored portrait verification requires one ordinary video stream and only its original audio streams.');
+        || stream.side_data_list?.some(data => /display matrix/i.test(data.side_data_type || '') || (data.rotation !== undefined && data.rotation !== 0)))) throw portraitError('Authored portrait verification requires one ordinary video stream and only its original audio streams.');
   const frames = new Map(layout.map(stream => [stream.index, { type: stream.codec_type, times: [] }]));
   let pending = '', failed = false;
   const consume = line => {
@@ -65,7 +67,7 @@ async function clocks(path) {
   if (!result.ok || failed || [...frames.values()].some(row => !row.times.length)) throw portraitError('Cannot establish exact source and authored presentation clocks.');
   const ordered = [...frames.values()].sort((a,b) => b.type.localeCompare(a.type));
   const display = layout.filter(stream => stream.codec_type === 'video').map(stream => ({
-    codec: stream.codec_name, format: stream.pix_fmt, range: stream.color_range, space: stream.color_space,
+    codec: stream.codec_name, format: stream.pix_fmt, width: stream.width, height: stream.height, range: stream.color_range, space: stream.color_space,
     transfer: stream.color_transfer, primaries: stream.color_primaries, location: stream.chroma_location, field: stream.field_order
   }))[0];
   const defaults = layout.filter(stream => stream.codec_type === 'audio').map(stream => stream.disposition?.default ?? 0);
@@ -89,12 +91,23 @@ function compareClocks(source, candidate, frames) {
 }
 
 export async function verifyAuthoredPortrait({ sourcePath, candidatePath, referencePath, frameCount }) {
+  // A tkhd header can scale or transform the displayed video without changing
+  // any decoded sample or timestamp. Check both containers before decoding.
+  const displayTracks = await Promise.all([candidatePath, referencePath].map(path => readMp4TrackSize(path, { strictIdentity: true }).catch(() => null)));
+  if (displayTracks.some(track => track?.width !== PORTRAIT_WIDTH || track?.height !== PORTRAIT_HEIGHT)) {
+    throw portraitError('The authored portrait or replay has unexpected MP4 track display geometry or transform.');
+  }
   // At most two concurrent decoders on a workstation, even for long masters.
   const [referenceDigest, candidateDigest] = await Promise.all([
     decodedFrameDigest(referencePath, frameCount), decodedFrameDigest(candidatePath, frameCount),
   ]);
   const [sourceClock, candidateClock] = await Promise.all([clocks(sourcePath), clocks(candidatePath)]);
   const referenceClock = await clocks(referencePath);
+  const sourceTrack = await readMp4TrackSize(sourcePath, { strictIdentity: true }).catch(() => null);
+  if (!sourceTrack || sourceTrack.width !== sourceClock.display.width || sourceTrack?.height !== sourceClock.display.height
+    || candidateClock.display.width !== PORTRAIT_WIDTH || candidateClock.display.height !== PORTRAIT_HEIGHT) {
+    throw portraitError('The exact source or authored portrait has mismatched display and decoded raster geometry.');
+  }
   if (candidateClock.display.codec !== 'h264' || candidateClock.display.format !== 'yuv420p'
     || JSON.stringify(candidateClock.display) !== JSON.stringify(referenceClock.display)
     || JSON.stringify(candidateClock.defaults) !== JSON.stringify(sourceClock.defaults)) throw portraitError('The authored portrait changed display interpretation or audio selection.');

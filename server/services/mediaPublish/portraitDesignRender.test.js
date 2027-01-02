@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { join } from 'node:path';
-import { mkdir, mkdtemp, rm, symlink } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, symlink, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import sharp from 'sharp';
 import { portraitDesignInputSchema, portraitGeometry, portraitPlanSchema, portraitBandSvg } from '../../lib/film/portraitDesign.js';
@@ -91,6 +91,39 @@ describe.skipIf(!bin || !probe)('real FFmpeg portrait proof', () => {
     const rotated=join(fixture,'rotated.mp4');
     expect((await runFfmpegProcess({bin,args:['-v','error','-display_rotation','90','-i',omitted,'-c','copy','-n',rotated]})).ok).toBe(true);
     await expect(portraitMediaFacts(rotated,{canonicalCanvas:canvas})).rejects.toThrow(/square pixels/);
+  },60_000);
+
+  it('rejects altered MP4 display dimensions or matrices even when the video raster and decoded samples remain unchanged', async () => {
+    const { verifyAuthoredPortrait } = await import('./portraitImportProof.js');
+    const { readMp4TrackSize } = await import('../../lib/video/mp4TrackSize.js');
+    const directory=join(fixture,'authored-display'); await mkdir(directory);
+    const facts=await portraitMediaFacts(source);
+    const reference=join(directory,'reference.mp4');
+    await renderPortraitPresentation({sourcePath:source,source:facts,plan,directory,output:reference});
+    expect(await readMp4TrackSize(reference,{strictIdentity:true})).toEqual({width:1080,height:1920});
+    const original=await readFile(reference);
+    // FFmpeg writes the video track first. Assert the exact header and fixed
+    // point dimensions before mutating only its presentation metadata.
+    const body=original.indexOf(Buffer.from('tkhd'))+4;
+    expect(body).toBeGreaterThan(4);
+    const base=body+(original[body]===1?12:0);
+    expect(original.readUInt32BE(base+76)).toBe(1080*65536);
+    expect(original.readUInt32BE(base+80)).toBe(1920*65536);
+    for(const [name,patch] of [
+      ['half-width', bytes=>bytes.writeUInt32BE(540*65536,base+76)],
+      ['fractional-width', bytes=>bytes.writeUInt32BE(1080*65536+1,base+76)],
+      ['scale', bytes=>bytes.writeInt32BE(32768,base+40)],
+      ['mirror', bytes=>bytes.writeInt32BE(-65536,base+40)],
+      ['translate', bytes=>bytes.writeInt32BE(65536,base+64)],
+    ]){
+      const candidate=join(directory,`${name}.mp4`);
+      const bytes=Buffer.from(original); patch(bytes); await writeFile(candidate,bytes);
+      if(name==='half-width'){
+        expect(await readMp4TrackSize(candidate)).toEqual({width:540,height:1920});
+        expect(await portraitMediaFacts(candidate)).toMatchObject({width:1080,height:1920,frames:24,audio:facts.audio});
+      }
+      await expect(verifyAuthoredPortrait({sourcePath:source,candidatePath:candidate,referencePath:reference,frameCount:facts.frames})).rejects.toThrow(/track display geometry or transform/);
+    }
   },60_000);
 
 });

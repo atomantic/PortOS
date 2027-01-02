@@ -61,7 +61,7 @@ async function omittedCanonicalSquarePixels(path, canvas, info) {
       const parts = /^(\d+):(\d+)$/.exec(dar || '');
       if (!parts || Number(parts[1]) <= 0 || Number(parts[2]) <= 0 || Number(parts[1]) * canvas.height !== Number(parts[2]) * canvas.width) return false;
     }
-    const track = await readMp4TrackSize(path);
+    const track = await readMp4TrackSize(path, { strictIdentity: true });
     return track?.width === canvas.width && track?.height === canvas.height;
   } catch { return false; }
 }
