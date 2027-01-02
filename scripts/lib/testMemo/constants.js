@@ -44,6 +44,7 @@ export const TEST_MEMO_ENV = Object.freeze([
   'PGDATABASE',
   'PORTOS_BROWSER_TEST_PROFILE',
   'PORTOS_CI_BROWSER_OWNER',
+  'PORTOS_INBOX_BENCHMARK',
   'PORTOS_REQUIRE_BROWSER_SUITES',
   'PORTOS_REQUIRE_DB',
   'PORTOS_REQUIRE_LINUX_CONTAINMENT',
@@ -52,6 +53,23 @@ export const TEST_MEMO_ENV = Object.freeze([
   'TZ',
   'VITEST_FAST',
 ]);
+
+/**
+ * Opt-in environment variables that point mixed suites at live runtimes,
+ * external files, or unversioned local binaries outside the memo key.
+ * When any variable listed here is set to a non-empty value, the analyzer
+ * refuses to memoize (`declared: true`) so repeat opt-in runs always execute
+ * fresh against the current external state; when unset or empty, default runs
+ * remain memoizable.
+ */
+export const TEST_MEMO_NEVER_ENV = Object.freeze({
+  ASSET_REFERENCE_TEST_WEBKIT: 'external WebKit executable via ASSET_REFERENCE_TEST_WEBKIT',
+  PORTOS_AUDIT_CDP: 'live browser session via PORTOS_AUDIT_CDP',
+  PORTOS_H3_TEST_PYTHON: 'external Python venv via PORTOS_H3_TEST_PYTHON',
+  PORTOS_TEST_AVATAR_PORT: 'live loopback voice runtime via PORTOS_TEST_AVATAR_PORT',
+  PORTOS_TEST_AVATAR_WAV: 'external WAV file via PORTOS_TEST_AVATAR_WAV',
+  SPRITE_WALK_PARITY_RUN: 'external parity video/manifest via SPRITE_WALK_PARITY_RUN',
+});
 
 /**
  * External programs whose version is part of a key when a member reaches
