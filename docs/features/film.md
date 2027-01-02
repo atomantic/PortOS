@@ -48,8 +48,10 @@ I used to count the carriages.
 7. **Render.** Open **Render & export** in Film and choose **Render MP4**.
    Watch progress, cancel or play the finished movie here. Film reuses one
    working cut per film and one per chapter. **Check or rebuild MP4** verifies
-   the file against the saved Film. **Timeline options → Prepare full-film cut**
-   makes an independent editing copy. Choose **Render chapter** for a named chapter.
+   the file against the saved Film. An MP4 from before January 2027 can play a
+   dissolve as a hard cut, so a film with a dissolve then renders once more.
+   **Timeline options → Prepare full-film cut** makes an independent editing
+   copy. Choose **Render chapter** for a named chapter.
 8. **Check the export.** See [Review an exported cut](#review-an-exported-cut).
 
 In the 3D Stage, a character linked from Cast uses its attached Mixamo or CC3
@@ -210,6 +212,10 @@ Film**. This creates an independent Film project that opens directly in the
 same cut editor. It does not create screenplay shots, rerender media, copy
 assets, change release links, or remove the older Timeline gallery. Existing
 Timeline bookmarks still open the cut.
+
+The adopted Film follows its timeline. Renaming the cut renames the Film, and
+deleting the timeline also removes the Film from the library. A Film left
+behind by an earlier delete offers **Remove** on its library card.
 
 The editable cut and its Film owner stay on this instance and are included in
 normal local backups. Film's portable project bundle does not yet support
@@ -441,7 +447,7 @@ shortened to fit. These are not offered or are refused, with the reason shown:
 
 - slipping a still, or a clip whose source length is unknown
 - rolling past a clip that holds its last frame (the clip after it can hold one)
-- an offset that would drop or shorten a dissolve, wipe or fade through black
+- a roll that leaves a clip too short for a dissolve, wipe or fade through black
 
 ### Keep an overlay or sound with a clip
 
@@ -523,8 +529,10 @@ volumes in the timeline. It gets no picture and no sound.
 The answer waits for your review and the timeline stays as it is. The panel
 lists every edit and what else it reaches: overlays, audio tracks and scene looks
 that now play over another picture or past the end, those that move with the clip
-they are attached to, and cut effects that join another clip. **Original** and **Proposed** switch the preview between the two
-cuts at the same time. The same two buttons beside an edit play each cut from a
+they are attached to, and cut effects that join another clip. A removed clip, or
+removed part of a split clip, is listed as **Removed** with its name and where it
+played in the original cut. Its file stays in the library. **Original** and
+**Proposed** switch the preview between the two cuts at the same time. The same two buttons beside an edit play each cut from a
 second before the edit to a second after it.
 
 **Apply edits** makes all of them one edit of the timeline, and one Undo takes
@@ -683,12 +691,12 @@ still or take. It only reads and calls no model.
 - In the Video Timeline, Undo and Redo go back and forth over 30 edits of the
   cut, saved ones too. **Update cut** in Film, or a save from another tab, clears
   both.
-- **Suggest edits** can move, trim and split clips, and change their volume and
-  fades. It cannot add, replace or remove a clip, or change overlays, audio
+- **Suggest edits** can move, trim, split and remove clips, and change their
+  volume and fades. It cannot add or replace a clip, or change overlays, audio
   tracks, looks and effects. One edit that breaks a rule, such as a trim past the
-  end of its source, rejects the whole answer. So does one that cuts out the
-  moment an overlay or sound is attached to: detach it first, or ask for edits
-  that keep that moment.
+  end of its source or the removal of every clip, rejects the whole answer. So
+  does one that cuts out or removes the moment an overlay or sound is attached
+  to: detach it first, or ask for edits that keep that moment.
 - Suggested edits need an API provider, or a command-line provider that can run
   without tools. PortOS sends no second request when an answer cannot be used.
 - The newest five suggestions of a timeline are kept, only on this machine.
@@ -711,8 +719,11 @@ still or take. It only reads and calls no model.
   skipped, so split it.
 - A clip shorter than its shot blocks the cut unless you hold its last frame.
   A hold covers 30 seconds at most.
-- In the MP4, a dissolve needs spare footage on both sides or it becomes a hard
-  cut. Wipes fit inside the incoming shot and need no spare footage.
+- A dissolve plays half its length on each side of the cut. In the MP4 a clip
+  keeps moving through it when its file has enough footage past the cut. A still,
+  a clip without that footage, and one that is retimed, reversed or holding its
+  last frame show their picture at the cut instead. The Stage always shows held
+  pictures. Wipes fit inside the incoming shot and need no spare footage.
 - The editable timeline export leaves out looks, fades and other effects.
 - A soundtrack upload is at most 256 MB, and a track keeps up to 24 alternative
   takes. A development file is at most 512 MiB.

@@ -289,7 +289,16 @@ function TargetOptions({ target, kit, project, options, setOption, commitOption,
       </div>
     );
   }
-  if (vertical) return <div className="grid @sm:grid-cols-2 gap-2 items-end">{cutPicker()}{fitted}</div>;
+  if (vertical) return <div className="grid @sm:grid-cols-2 gap-2 items-end">{cutPicker()}{fitted}
+    {target === 'instagram' && <div className="@sm:col-span-2 space-y-1">
+      <label htmlFor={idFor('instagramShareToFacebook')} className="flex min-h-11 items-center gap-2 text-xs">
+        <input id={idFor('instagramShareToFacebook')} type="checkbox" checked={options.instagramShareToFacebook !== false}
+          aria-describedby={idFor('instagramShareToFacebookHelp')} onChange={e => setOption('instagramShareToFacebook', e.target.checked)} />
+        Also share this reel to Facebook
+      </label>
+      <p id={idFor('instagramShareToFacebookHelp')} className="text-[11px] text-port-text-muted">Uses your connected Facebook destination in Instagram, without a second upload. Verify the destination before sharing; record the Facebook link separately afterward.</p>
+    </div>}
+  </div>;
   if (target === 'sunoHook') {
     return (
       <div className="grid @sm:grid-cols-2 gap-2 items-end">
@@ -919,11 +928,11 @@ function TargetRow({ verticalRows, project, kit, entry, publishing, excerpts, so
           <div className="flex items-center gap-1">{error.code === 'PUBLISH_LOGIN_REQUIRED' && <LogIn size={11} />}{error.message}</div>
           {error.url && <div className="text-port-text-muted break-all">Sign-in page: {error.url}</div>}
           <OpenTabLink path={error.livePath} />
-          {/* A failed fill left an upload on the platform: a retry uploads another copy, so it is a deliberate click. */}
+          {/* A failed fill may leave a draft or upload on the platform. Retrying requires a deliberate separate click. */}
           {error.code === 'PUBLISH_PARTIAL_FILL' && (
             <button type="button" onClick={() => fill({ uploadAgain: true })} disabled={fillBlocked}
               className="mt-1 border border-port-border disabled:opacity-50 rounded px-2 py-1.5 text-xs text-port-text min-h-[44px] pointer-fine:sm:min-h-0">
-              Upload again anyway
+              {error.uploaded === false ? 'Create another draft anyway' : 'Upload again anyway'}
             </button>
           )}
         </div>

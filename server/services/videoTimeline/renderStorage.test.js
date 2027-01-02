@@ -98,7 +98,7 @@ function baselineClassify(project, history, collections, reviews, jobs, { incomp
     || other.upscaledFrom === entry.id
     || other.stitchedFrom?.includes?.(entry.id)
   ));
-  const ownColId = project.source?.workId ? `film-${project.source.workId}` : `timeline-${project.id}`;
+  const ownColIds = [`timeline-${project.id}`, `film-${project.source?.workId}`];
   const active = JSON.stringify([...(jobs.running ?? []), ...(jobs.queued ?? [])]);
   const exports = history.filter(row => row.timelineProjectId === project.id);
   return exports.map(entry => {
@@ -113,7 +113,7 @@ function baselineClassify(project, history, collections, reviews, jobs, { incomp
     else if (reviews.some(review => review.historyId === id)) reason = 'Export review';
     else if (active.includes(id) || active.includes(filename)) reason = 'Active job';
     else if (baselineShared(entry)) reason = 'Shared media';
-    else if (collections.some(c => c.id !== ownColId && (c.coverKey === `video:${id}`
+    else if (collections.some(c => !ownColIds.includes(c.id) &&(c.coverKey === `video:${id}`
       || c.items?.some(item => item.kind === 'video' && item.ref === id)))) reason = 'Saved in another collection';
     else {
       const err = deletableErrorByKey.get(`video:${id}`);
@@ -388,6 +388,30 @@ describe('retireRenders concurrency and replacement checks', () => {
     await retireRenders(project, { replacementId: replacement.id });
     expect(state.deleteHistoryItem).toHaveBeenCalledTimes(1);
     expect(state.bulkUpdateCollectionItems).toHaveBeenCalledWith(`timeline-${PROJECT_ID}`, { remove: ['video:exp-old'] });
+  });
+});
+
+describe('an adopted timeline', () => {
+  it('retires exports filed before and after "Move to Film" and keeps one the user collected', async () => {
+    const project = makeProject({ source: { kind: 'film', workId: 'film-work', independent: true, adoptedTimeline: true } });
+    const [before, after, saved] = ['exp-before', 'exp-after', 'exp-saved'].map(id => makeExport(id));
+    for (const entry of [before, after, saved]) await createVideoFile(entry.filename);
+    state.history = [before, after, saved];
+    const item = ref => ({ kind: 'video', ref });
+    state.collections = [
+      { id: `timeline-${PROJECT_ID}`, items: [item('exp-before'), item('exp-saved')] },
+      { id: 'film-film-work', items: [item('exp-after')] },
+      { id: 'user-picks', items: [item('exp-saved')] },
+    ];
+    state.deleteHistoryItem.mockImplementation(async () => ({ ok: true }));
+
+    const { rows, preview } = await renderInventory(project);
+    expect(rows.map(row => [row.id, row.reason])).toEqual([
+      ['exp-before', null], ['exp-after', null], ['exp-saved', 'Saved in another collection'],
+    ]);
+    await retireRenders(project, { preview });
+    expect(state.deleteHistoryItem.mock.calls.map(([id]) => id)).toEqual(['exp-before', 'exp-after']);
+    expect(state.bulkUpdateCollectionItems).toHaveBeenCalledWith(`timeline-${PROJECT_ID}`, { remove: ['video:exp-before'] });
   });
 });
 

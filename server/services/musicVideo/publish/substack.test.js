@@ -8,11 +8,16 @@ import { substackAdapter } from './substack.js';
 
 function fakePage({ embedded = true, url = 'https://example.substack.com/publish/post' } = {}) {
   const log = [];
+  const values = new Map();
   const element = (sel) => ({
     first: () => element(sel),
+    filter: () => element(sel),
     count: async () => 1,
     waitFor: async () => {},
-    fill: async (value) => { log.push(['fill', sel, value]); },
+    fill: async (value) => { values.set(sel, value); log.push(['fill', sel, value]); },
+    inputValue: async () => values.get(sel),
+    evaluate: async (_fn, value) => { values.set(sel, value); log.push(['paste', value]); },
+    innerText: async () => values.get(sel) || '',
     click: async () => { log.push(['click', sel]); },
   });
   const page = {
@@ -54,31 +59,38 @@ describe('Substack adapter', () => {
 });
 
 describe('native Substack video draft', () => {
-  function nativePage({ url = 'https://example.substack.com/publish', trusted = true, titleFails = false } = {}) {
+  function nativePage({ url = 'https://example.substack.com/publish', trusted = true, titleFails = false, chooserFails = false, changedDraft = false } = {}) {
+    let currentUrl = url;
     const page = fakePage({ url });
+    page.url = () => currentUrl;
     const control = (name) => ({
-      first: () => control(name), or: () => control(name), count: async () => 1,
-      waitFor: async () => {}, click: async () => page.log.push(['click', name]),
+      first: () => control(name), or: () => control(name), filter: () => control(name), count: async () => 1,
+      waitFor: async () => { if (chooserFails && name === 'Choose a video or audio file to upload') throw new Error('missing upload control'); },
+      click: async () => {
+        page.log.push(['click', name]);
+        if (name === 'Video') currentUrl += '/post/123?mediaType=video';
+      },
     });
     page.getByRole = (_role, { name }) => control(name);
     page.getByText = control;
     page.waitForEvent = async (event) => {
       page.log.push([event]);
+      if (changedDraft) currentUrl = currentUrl.replace('/post/123', '/post/456');
       return {
         element: () => ({ evaluate: async () => trusted }),
         setFiles: async (path) => page.log.push(['file', path]),
       };
     };
     if (titleFails) {
-      page.locator = () => ({ first: () => ({ waitFor: async () => { throw new Error('missing title'); } }) });
+      page.locator = () => ({ filter: () => ({ first: () => ({ waitFor: async () => { throw new Error('missing title'); } }) }) });
     }
     return page;
   }
   const videoPayload = { ...payload, substackFormat: 'video', video: { name: 'master.mp4', path: '/test/master.mp4' } };
-  it('follows Create, Video, Select file and only fills a draft', async () => {
+  it('follows Create, Video, native uploader and only fills a draft', async () => {
     const page = nativePage();
     expect(await substackAdapter.prepare(page, videoPayload)).toMatchObject({ video: 'Native video selected: master.mp4' });
-    expect(page.log.filter(([type]) => type === 'click')).toEqual([['click', 'Create'], ['click', 'Video'], ['click', 'Select file']]);
+    expect(page.log.filter(([type]) => type === 'click').slice(0, 3)).toEqual([['click', 'Create'], ['click', 'Video'], ['click', 'Choose a video or audio file to upload']]);
     expect(page.log).toContainEqual(['file', '/test/master.mp4']);
     expect(page.log.filter(([type]) => type === 'paste')).toEqual([['paste', payload.body]]);
   });
@@ -86,8 +98,14 @@ describe('native Substack video draft', () => {
     const redirect = nativePage({ url: 'https://other.substack.com/publish' });
     await expect(substackAdapter.prepare(redirect, videoPayload)).rejects.toMatchObject({ code: 'PUBLISH_WRONG_ACCOUNT' });
     const embedded = nativePage({ trusted: false });
-    await expect(substackAdapter.prepare(embedded, videoPayload)).rejects.toMatchObject({ code: 'PUBLISH_WRONG_ACCOUNT' });
+    await expect(substackAdapter.prepare(embedded, videoPayload)).rejects.toMatchObject({ code: 'PUBLISH_PARTIAL_FILL', context: { cause: 'PUBLISH_WRONG_ACCOUNT', uploaded: false } });
     expect(embedded.log.some(([type]) => type === 'file')).toBe(false);
-    await expect(substackAdapter.prepare(nativePage({ titleFails: true }), videoPayload)).rejects.toMatchObject({ code: 'PUBLISH_PARTIAL_FILL' });
+    await expect(substackAdapter.prepare(nativePage({ titleFails: true }), videoPayload)).rejects.toMatchObject({ code: 'PUBLISH_PARTIAL_FILL', context: { uploaded: true } });
+    const beforeUpload = nativePage({ chooserFails: true });
+    await expect(substackAdapter.prepare(beforeUpload, videoPayload)).rejects.toMatchObject({ code: 'PUBLISH_PARTIAL_FILL', context: { uploaded: false } });
+    expect(beforeUpload.log.some(([type]) => type === 'file')).toBe(false);
+    const navigated = nativePage({ changedDraft: true });
+    await expect(substackAdapter.prepare(navigated, videoPayload)).rejects.toMatchObject({ code: 'PUBLISH_PARTIAL_FILL', context: { cause: 'PUBLISH_WRONG_ACCOUNT', uploaded: false } });
+    expect(navigated.log.some(([type]) => type === 'file')).toBe(false);
   });
 });

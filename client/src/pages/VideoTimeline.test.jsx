@@ -169,6 +169,14 @@ describe('VideoTimeline page', () => {
     expect(deleteTimelineProject).toHaveBeenCalledExactlyOnceWith('proj-1', { silent: true, preview: 'verified' });
   });
 
+  it('says that deleting an adopted timeline also removes its Film', async () => {
+    listTimelineProjects.mockResolvedValue([{ id: 'proj-1', name: 'Adopted cut', filmWorkId: 'wr-work-f11e-example', independent: true }]);
+    render(<MemoryRouter><VideoTimeline /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete project Adopted cut' }));
+    expect(screen.getByText('This also removes its Film from the Film library.')).toBeInTheDocument();
+    expect(await screen.findByText('Source footage stays in your library.')).toBeInTheDocument();
+  });
+
   it('renders projects and duration when loaded', async () => {
     listTimelineProjects.mockResolvedValueOnce([
       { id: 'proj-1', name: 'Cyberpunk Chase', updatedAt: '2026-03-05T09:07:00', clips: [{ id: 'clip-1', type: 'clip', clipId: 'clip-1', durationSec: 10 }] },

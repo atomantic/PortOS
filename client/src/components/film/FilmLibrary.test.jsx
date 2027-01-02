@@ -11,10 +11,12 @@ const libraryQueries = [];
 const harbor = { id: 'work-1', title: 'Harbor', kind: 'screenplay', wordCount: 10, draftCount: 1, status: 'draft', updatedAt: '2026-01-01T00:00:00Z' };
 const film = { shots: 12, runtimeSec: 75, poster: 'door.png', byStatus: { none: 4, still: 5, 'still-approved': 2, clip: 0, 'clip-approved': 1 } };
 let libraryItems = [harbor];
+const removeItem = vi.fn();
 vi.mock('../../hooks/useWritingLibrary', () => ({
   default: (query) => (libraryQueries.push(query), {
     items: libraryItems,
     total: 1, loaded: true, error: null,
+    removeItem, replaceFirst: vi.fn(),
   }),
 }));
 const resourceOptions = [];
@@ -25,6 +27,9 @@ vi.mock('../../hooks/useSocketResource', () => ({
     ? { data: { threads: openThreads }, error: null, refetch: vi.fn() }
     : { data: featured, error: null, refetch: vi.fn() }),
 }));
+const remove = vi.hoisted(() => vi.fn(async () => ({ ok: true })));
+vi.mock('../../services/apiWritersRoom', () => ({ getWritersRoomWork: vi.fn(), deleteWritersRoomWork: remove }));
+vi.mock('../../hooks/useSocketEvent', () => ({ useSocketEvent: vi.fn() }));
 vi.mock('../../lib/filmScript.js', async (importOriginal) => {
   const actual = await importOriginal();
   return {
@@ -197,6 +202,19 @@ it('lists an edit-first Film without screenplay coverage and opens its owned cut
   expect(row).toHaveTextContent('Independent cut · Local only');
   expect(row.querySelector('a')).toHaveAttribute('href', '/film/work-1/cut/cut-1');
   expect(row).not.toHaveTextContent('with picture');
+  libraryItems = [harbor];
+});
+
+it('offers Remove, not Edit cut, for a Film whose timeline is gone', async () => {
+  libraryItems = [{ ...harbor, title: 'Orphan edit', timelineImport: { projectId: 'cut-1', missing: true } }];
+  renderAt('/film');
+  fireEvent.click(screen.getByRole('button', { name: 'More actions for Orphan edit' }));
+  expect(screen.queryByRole('menuitem', { name: 'Edit cut' })).toBeNull();
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Remove' }));
+  expect(remove).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: /^Remove/ }));
+  await waitFor(() => expect(removeItem).toHaveBeenCalledWith('work-1'));
+  expect(remove).toHaveBeenCalledWith('work-1', { silent: true });
   libraryItems = [harbor];
 });
 

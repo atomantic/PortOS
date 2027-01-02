@@ -250,6 +250,15 @@ describe('accepting and dismissing', () => {
       expect(body.project.audio).toEqual(proposal.audio);
     });
 
+    it('refuse the removal of the clip they are attached to', async () => {
+      const before = projectBytes();
+      answerWith({ reason: 'Shorter.', operations: [{ op: 'remove', ...on(2) }] });
+      const { status, body } = await ask();
+      expect([status, body.code]).toEqual([502, 'INVALID_PROPOSAL']);
+      expect(body.error).toContain('Overlay 1 is attached to a moment of clip 3 that the edits cut out.');
+      expect(projectBytes()).toBe(before);
+    });
+
     it('follow their moment into the second part of a split', async () => {
       answerWith({ reason: 'Two halves.', operations: [
         { op: 'split', ...on(2), atSec: 0.5 }, { op: 'move', ...on(2), part: 'second', after: null },
@@ -274,6 +283,17 @@ describe('accepting and dismissing', () => {
       expect(await list()).toEqual([]);
       expect(projectBytes()).toBe(before);
     });
+  });
+
+  it('names a removal by clip, and saves it only on accept', async () => {
+    answerWith({ reason: 'Drops the second shot.', operations: [{ op: 'remove', ...on(1) }] });
+    const before = projectBytes();
+    const { body: proposal } = await ask();
+    expect(proposal.changes).toEqual([expect.objectContaining({ kind: 'remove', index: 1, part: null })]);
+    expect(projectBytes()).toBe(before);
+    await accept(proposal.id);
+    expect(storedProject().segments).toEqual([SHOTS[0], SHOTS[2]]);
+    expect(library.history).toHaveLength(3);
   });
 
   it('applies a double accept once', async () => {

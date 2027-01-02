@@ -249,6 +249,84 @@
           "volume": 1
         }
       ]
+    },
+    "tighten": {
+      "operations": [
+        {
+          "op": "split",
+          "index": 1,
+          "atSec": 2,
+          "fingerprint": "781df170f767"
+        },
+        {
+          "op": "remove",
+          "index": 1,
+          "part": "second",
+          "fingerprint": "781df170f767"
+        },
+        {
+          "op": "remove",
+          "index": 2,
+          "fingerprint": "cefd38a73dfe"
+        }
+      ],
+      "originalSec": 12,
+      "proposedSec": 6,
+      "changes": [
+        {
+          "kind": "split",
+          "index": 1,
+          "part": null,
+          "text": "Splits after 2 s",
+          "originalAtSec": 6,
+          "proposedAtSec": 6
+        },
+        {
+          "kind": "remove",
+          "index": 1,
+          "part": "second",
+          "text": "Removed. It played from 6 s to 8 s of the original cut",
+          "originalAtSec": 6,
+          "proposedAtSec": 6
+        },
+        {
+          "kind": "remove",
+          "index": 2,
+          "part": null,
+          "text": "Removed. It played from 8 s to 12 s of the original cut",
+          "originalAtSec": 8,
+          "proposedAtSec": 6
+        }
+      ],
+      "affected": [
+        {
+          "lane": "overlay",
+          "index": 0,
+          "kind": "past-end",
+          "text": "Starts at 9 s, after the end of the proposed cut, so it no longer plays",
+          "atSec": 6
+        }
+      ],
+      "candidate": [
+        {
+          "type": "clip",
+          "clipId": "11111111-1111-4111-8111-111111111111",
+          "inSec": 0,
+          "outSec": 4,
+          "fadeInSec": 0,
+          "fadeOutSec": 0,
+          "volume": 1
+        },
+        {
+          "type": "clip",
+          "clipId": "22222222-2222-4222-8222-222222222222",
+          "inSec": 0,
+          "outSec": 2,
+          "fadeInSec": 0,
+          "fadeOutSec": 0,
+          "volume": 1
+        }
+      ]
     }
   }
 }

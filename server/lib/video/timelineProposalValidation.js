@@ -39,6 +39,7 @@ export const timelineOperationSchema = z.discriminatedUnion('op', [
     durationSec: z.number().gt(0).max(MAX_STILL_SEC).optional(),
   }).refine(...someOf('inSec', 'outSec', 'durationSec')),
   operation('split', { atSec: z.number().gt(0).max(MAX_SOURCE_SEC) }),
+  operation('remove', {}),
   operation('volume', { volume: z.number().min(0).max(MAX_VOLUME) }),
   operation('fades', {
     fadeInSec: z.number().min(0).max(MAX_FADE_SEC).optional(),
