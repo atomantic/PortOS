@@ -24,6 +24,9 @@ vi.mock('../lib/fileUtils.js', () => ({
 
 const resolveContribution = vi.hoisted(() => vi.fn());
 vi.mock('./managedAppRepositories.js', () => ({ resolveAppContributionTarget: resolveContribution }));
+const claimScreen = vi.hoisted(() => vi.fn());
+const issueScreen = vi.hoisted(() => vi.fn());
+vi.mock('./upstreamScreening.js', () => ({ assertUpstreamClaimClear: claimScreen, assertUpstreamIssueClear: issueScreen }));
 
 import { homedir } from 'node:os';
 import { fileForgeIssue, listAppIssues, markAppIssueClaimed, prepareAppIssueClaim, probeForgeReachability, releaseAppIssueClaim, scrubForgeIssueText } from './appIssues.js';
@@ -1126,6 +1129,15 @@ describe('verified upstream contribution issues', () => {
     });
     const pin = { originRepo: 'github.com/acme/widget', upstreamRepo: upstream.repoSpec, originId: 1, upstreamId: 2, baseBranch: 'main' };
     expect(await prepareAppIssueClaim(fork, '42', 'github')).toEqual({ epic: false });
+    expect(claimScreen).toHaveBeenCalledWith(expect.objectContaining({
+      app: fork, target: expect.objectContaining({ fullName: 'friend/widget' }), issue: expect.objectContaining({ number: 42 }), comments: [],
+    }));
+    claimScreen.mockRejectedValueOnce(Object.assign(new Error('needs your review'), { status: 409, code: 'UPSTREAM_SCREEN_HELD' }));
+    await expect(prepareAppIssueClaim(fork, '42', 'github')).rejects.toMatchObject({ code: 'UPSTREAM_SCREEN_HELD' });
+    claimScreen.mockClear();
+    await prepareAppIssueClaim(fork, '42', 'github', { readOnly: true });
+    expect(claimScreen).not.toHaveBeenCalled();
+    expect(issueScreen).toHaveBeenCalledWith(expect.objectContaining({ app: fork, issue: expect.objectContaining({ number: 42 }) }));
     let receipt;
     await markAppIssueClaimed(fork, '42', { expectedContributionTarget: pin, persistUpstreamReceipt: async value => { receipt = value; } });
     expect(receipt).toMatchObject({ commentId: 90, verified: true, actorId: 3, issueId: 10 });

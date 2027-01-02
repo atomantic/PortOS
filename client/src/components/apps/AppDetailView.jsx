@@ -48,6 +48,7 @@ const GitTab = lazyWithReload(() => import('./tabs/GitTab'));
 const IssuesTab = lazyWithReload(() => import('./tabs/IssuesTab'));
 const PullRequestsTab = lazyWithReload(() => import('./tabs/PullRequestsTab'));
 const UpstreamContributions = lazyWithReload(() => import('./tabs/UpstreamContributions'));
+const UpstreamScreenPanel = lazyWithReload(() => import('./tabs/UpstreamScreenPanel'));
 const JiraTab = lazyWithReload(() => import('./tabs/JiraTab'));
 const ProcessesTab = lazyWithReload(() => import('./tabs/ProcessesTab'));
 const QualityTab = lazyWithReload(() => import('./tabs/QualityTab'));
@@ -388,7 +389,7 @@ function AppDetail() {
         return <GitTab appId={appId} app={app} appName={app.name} repoPath={app.repoPath} onRefresh={refetch} />;
       case 'issues':
         return app.contributionMode === 'upstream' ? <RepositoryGroups key={`${appId}:issues`}
-          upstream={<IssuesTab appId={appId} appName={app.name} repositoryScope="upstream" />}
+          upstream={<><UpstreamScreenPanel appId={appId} /><IssuesTab appId={appId} appName={app.name} repositoryScope="upstream" /></>}
           fork={<IssuesTab appId={appId} appName={app.name} repositoryScope="origin" />} /> : <IssuesTab appId={appId} appName={app.name} />;
       case 'pull-requests':
         return (

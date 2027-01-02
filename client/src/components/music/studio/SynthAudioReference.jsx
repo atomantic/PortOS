@@ -92,7 +92,7 @@ export default function SynthAudioReference({ summary, onChange, disabled }) {
           {job.active && <button type="button" className={GHOST_BTN} onClick={job.cancel}>Cancel import</button>}
           {track && <StudioButton off={busy || disabled} onClick={clear}>Remove reference</StudioButton>}
         </div>
-        <p className="text-xs text-port-text-muted">Use audio you have permission to use. PortOS saves YouTube imports in Tracks and analyzes up to ten minutes of audio locally. Only the measurements go to the selected model. The new score does not sample the audio.</p>
+        <p className="text-xs text-port-text-muted">Use audio you have permission to use. PortOS saves YouTube imports in your music library and analyzes up to ten minutes of audio locally. Only the measurements go to the selected model. The new score does not sample the audio.</p>
         <TrackImportStatus job={job} className="text-sm" />
         {analyzing && <p role="status">Measuring tempo, energy and pitch clues…</p>}
         {error && <div role="alert" className="text-sm">

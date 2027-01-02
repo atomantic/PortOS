@@ -87,7 +87,7 @@ export async function finalRenderFile(project) {
 const staleCropPreview = () => kitError(409, 'PUBLISH_CROP_PREVIEW_STALE', 'The master or hook window changed. Refresh the crop preview before building.');
 const readPublishPlatforms = async () => (await import('./publish/platforms.js')).getPublishPlatforms().catch(() => null);
 // The final's cold open (`songStartSec`) and song length, as its history entry recorded them.
-const finalLeadSec = (entry) => (Number.isFinite(entry?.songStartSec) && entry.songStartSec > 0 ? entry.songStartSec : 0);
+export const finalLeadSec = (entry) => (Number.isFinite(entry?.songStartSec) && entry.songStartSec > 0 ? entry.songStartSec : 0);
 const finalSongSec = (entry) => (Number.isFinite(entry?.songDurationSec) && entry.songDurationSec > 0 ? entry.songDurationSec : null);
 // The choices this build used, so the next Rebuild starts from them. Frame text is kept only where
 // it differs from the project's defaults, so a header nobody edited keeps following the title.

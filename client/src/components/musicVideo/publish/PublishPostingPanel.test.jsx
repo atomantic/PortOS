@@ -381,6 +381,19 @@ describe('PublishPostingPanel (#9282)', () => {
     expect(publishing.prepare).toHaveBeenCalledWith('tiktok', { cutId: 'full' });
   });
 
+  it('asks for either length when the final differs from the song, and names each cut by what it covers', () => {
+    const publishing = hook({ enabledTargets: ['shorts'], saveDestinations: vi.fn(), uploadVertical: vi.fn() });
+    const cut = { status: 'complete', aspect: '9:16', startSec: 0, dependencyState: { status: 'current' } };
+    const p = { ...project(), renderHistoryId: 'final', audioAnalysis: { durationSec: 180 },
+      excerpts: [{ ...cut, id: 'whole', filename: 'whole.mp4', endSec: 222, leadSec: 12 }, { ...cut, id: 'song', filename: 'song.mp4', endSec: 180 }] };
+    p.publishKit.master = { renderHistoryId: 'final', durationSec: 222 };
+    render(<PublishPostingPanel project={p} publishing={publishing} />);
+    expandAll();
+    expect(screen.getByLabelText(/Import full edit/).closest('label')).toHaveTextContent('the whole video 3:42, or the song alone 3:00');
+    const options = within(screen.getByLabelText('Shared vertical cut')).getAllByRole('option').map(o => o.textContent);
+    expect(options).toEqual(expect.arrayContaining([expect.stringMatching(/^Full video · Social cut 0:00-3:42/), expect.stringMatching(/^Song only · Social cut 0:00-3:00/)]));
+  });
+
   it('defaults Shorts to the eligible original master and allows an explicit vertical cut', () => {
     const publishing = hook({ enabledTargets: ['shorts', 'tiktok'] });
     const p = { ...project({ master: { filename: 'main.mp4', renderHistoryId: 'r1' }, exports: [{ kind: 'vertical-9x16', filename: 'v.mp4', layout: 'crop', startSec: 0, endSec: 30 }] }),

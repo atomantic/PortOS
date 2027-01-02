@@ -482,9 +482,16 @@ export async function prepareAppIssueClaim(app, issueNumber, tracker, { includeP
   if (changeNumbers.has(Number(issueNumber))) {
     throw new ServerError('An open PR/MR already covers this issue', { status: 409, code: 'ISSUE_IN_FLIGHT' });
   }
+  let evidence = null;
   if (target.contributionMode === 'upstream') {
     const { verifyUpstreamIssueAvailable } = await import('./upstreamIssueClaim.js');
-    await verifyUpstreamIssueAvailable(target, issueNumber, args => execGh(args, undefined, { cwd, env }));
+    evidence = await verifyUpstreamIssueAvailable(target, issueNumber, args => execGh(args, undefined, { cwd, env }));
+    // Callers refuse an upstream epic, so its text never reaches an agent. At launch the repository was
+    // just checked at the exact commit the agent starts from; only the issue can have changed.
+    if (!epic) {
+      const { assertUpstreamClaimClear, assertUpstreamIssueClear } = await import('./upstreamScreening.js');
+      await (readOnly ? assertUpstreamIssueClear({ app, ...evidence }) : assertUpstreamClaimClear({ app, target, ...evidence }));
+    }
   }
   // Launch admission reuses exactly the same evidence, but never edits labels
   // or imports the issue description into the already-pinned task.
@@ -510,10 +517,12 @@ export async function prepareAppIssueClaim(app, issueNumber, tracker, { includeP
 
   const rawBody = tracker === 'github' ? lastIssue?.body : lastIssue?.description;
   const rawUrl = tracker === 'github' ? lastIssue?.url : lastIssue?.web_url;
+  // The agent is handed exactly the upstream text that was checked, not an earlier read of it.
+  const issueText = evidence ? { title: evidence.issue.title, body: evidence.issue.body } : { title: lastIssue?.title, body: rawBody };
   const candidateContext = {
     number: Number(issueNumber),
-    title: typeof lastIssue?.title === 'string' ? lastIssue.title : '',
-    body: typeof rawBody === 'string' ? rawBody : '',
+    title: typeof issueText.title === 'string' ? issueText.title : '',
+    body: typeof issueText.body === 'string' ? issueText.body : '',
     ...(typeof rawUrl === 'string' && rawUrl ? { url: rawUrl } : {}),
   };
   const issueContext = isCompleteIssueContext(candidateContext) ? candidateContext : null;

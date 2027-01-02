@@ -29,7 +29,7 @@ vi.mock('./useFilmPlayback', () => ({
 }));
 vi.mock('./FilmLookStudioPanel.jsx', () => ({ default: () => null }));
 vi.mock('./FilmPrevizPanel.jsx', () => ({ default: () => null }));
-vi.mock('./useFilmTakeShortfalls.js', () => ({ default: () => new Map(), useFilmTakeFacts: () => ({ shortfalls: new Map(), models: new Map() }) }));
+vi.mock('./useFilmTakeShortfalls.js', () => ({ useFilmTakeFacts: () => ({ shortfalls: new Map(), models: new Map() }) }));
 vi.mock('./useFilmPromptCast.js', () => ({ default: () => ({}) }));
 vi.mock('./useFilmPrevizCatalog.js', () => ({ default: previzCatalogSpy }));
 vi.mock('../../hooks/useFilmPlayheadFrame.js', () => ({ default: playheadFrameSpy }));

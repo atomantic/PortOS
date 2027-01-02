@@ -14,6 +14,8 @@ import { UNKNOWN_STATUS_BLOCKED_CATEGORY } from './taskParser.js';
 
 /** A PERMANENT provider-config failure: the task's resolved provider can't run an agent at all (an `api`-type provider has no file-writing harness). Stamped by `runAgentSpawn` (services/agent/agentLifecycle.js) and read by both sets below, so it lives here, not as a third literal. */
 export const PROVIDER_CONFIG_BLOCKED_CATEGORY = 'provider-config';
+/** An upstream repository has findings the operator has not allowed yet (services/upstreamScreening.js). */
+export const UPSTREAM_SCREEN_BLOCKED_CATEGORY = 'upstream-screen-held';
 export const TASK_BLOCKED_WAIT_CATEGORY = 'task-blocked-wait';
 
 /**
@@ -41,6 +43,7 @@ export const PAUSED_BLOCKED_CATEGORIES = new Set([
   'deep-audit-partial', // Explicit resume only; keep retained remediation and never auto-expire.
   'app-unresolved',    // the task's app has no usable Repository Path
   'workspace-invalid', // the resolved workspace isn't a usable directory
+  UPSTREAM_SCREEN_BLOCKED_CATEGORY,
   // A CONFIG pause, NOT timed: nothing stamps a `cooldownUntil` and no sweeper revives it (the user adds a CLI provider or re-pins the task and unblocks by hand). It belongs here and in the user-decision set, never in TIMED_COOLDOWN_BLOCKED_CATEGORIES;
   // without this membership the revived task restarts on a fresh branch and orphans the worktree its dead agent left.
   PROVIDER_CONFIG_BLOCKED_CATEGORY
@@ -60,6 +63,7 @@ export const USER_DECISION_BLOCKED_CATEGORIES = new Set([
   'deep-audit-partial', // Explicit resume only; keep retained remediation and never auto-expire.
   'app-unresolved',
   'workspace-invalid',
+  UPSTREAM_SCREEN_BLOCKED_CATEGORY,
   // A task the markdown store couldn't represent, parked by generateTasksMarkdown's repair instead of deleted (#7239): its real status is unknown, so auto-expiring to `completed` would retire (and federate as done) the work the repair rescued.
   UNKNOWN_STATUS_BLOCKED_CATEGORY,
   // A config error only the user can clear: exempt from the 14-day `sweepResolvedFailureTasks` auto-expiry (cosTaskStore.js), which would flip it to `completed` / `auto-expired` and federate that false `completed` to every peer.

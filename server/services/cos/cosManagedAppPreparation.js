@@ -279,6 +279,8 @@ function applyProviderModelPins(metadata, interval, appPin, hookOverride, reques
 const skipped = (gate, { reason = null, cli = null, remedy = null, detail = null } = {}) =>
   ({ task: null, pendingPerpetualDispatch: null, skip: { gate, reason, cli, remedy, detail } });
 
+const UPSTREAM_SCREEN_CODES = new Set(['UPSTREAM_SCREEN_HELD', 'UPSTREAM_SCREEN_UNAVAILABLE']);
+
 const CUSTOM_CLAIM_PROMPT_REMEDY = 'Use the built-in claim prompt for upstream contributions.';
 
 /**
@@ -546,9 +548,11 @@ export async function prepareManagedAppImprovementTask(taskType, app, state, {
       return skipUpstreamClaim('no-upstream-candidate', `No eligible upstream issue to claim (${why}).`);
     }
   }
-  const scheduledPreflight = canPreflightIssue && candidates?.length
-    ? await preflightScheduledClaimCandidate({ app, promptTaskType, metadata, candidates })
-    : null;
+  const { withheld = null, ...claimPreflight } = canPreflightIssue && candidates?.length
+    ? await preflightScheduledClaimCandidate({ app, promptTaskType, metadata, candidates }) ?? {}
+    : {};
+  const scheduledPreflight = claimPreflight.target ? claimPreflight : null;
+  if (upstreamClaim && withheld) return skipUpstreamClaim(withheld.reason, withheld.message);
 
   if (upstreamClaim && (!scheduledPreflight?.serverCheckout || !scheduledPreflight?.forgeContext?.contributionTargetAtQueue)) {
     return skipUpstreamClaim('upstream-claim-preflight', 'Upstream contribution needs an individually verified non-epic issue and the built-in claim prompt.');
@@ -634,11 +638,13 @@ export async function prepareManagedAppImprovementTask(taskType, app, state, {
  * detector already fetched: pre-pin and preflight the oldest eligible issue so
  * PortOS provisions its worktree/markers and injects its content instead of
  * making the agent repeat Phase 1's 500-issue scan. Returns `null` when no
- * candidate could be preflighted.
+ * candidate could be preflighted, or `{ withheld }` when the upstream safety
+ * check is what stopped them.
  */
 async function preflightScheduledClaimCandidate({ app, promptTaskType, metadata, candidates }) {
   const tracker = promptTaskType === 'claim-issue-gitlab' ? 'gitlab' : 'github';
   const { prepareAppIssueClaim } = await import('../appIssues.js');
+  let withheld = null;
   for (const candidate of candidates) {
     if (app.contributionMode === 'upstream' && !candidate.contributionTargetAtQueue) continue;
     const targetRef = String(candidate.number);
@@ -664,6 +670,12 @@ async function preflightScheduledClaimCandidate({ app, promptTaskType, metadata,
         linkedItems: preflight.linkedItems || null,
       };
     } catch (err) {
+      if (UPSTREAM_SCREEN_CODES.has(err?.code)) {
+        withheld ??= { reason: err.code === 'UPSTREAM_SCREEN_HELD' ? 'upstream-screen-held' : 'upstream-screen-unavailable', message: err.message };
+        // One flagged issue says nothing about the next. The repository or a guard that cannot run stops them all.
+        if (err.context?.scope === 'issue') continue;
+        return { withheld };
+      }
       // An in-flight issue is someone else's; try the next candidate. Any other
       // failure ends probing and leaves the agent to claim on its own.
       if (err?.code === 'ISSUE_IN_FLIGHT' || err?.status === 409) continue;
@@ -672,7 +684,7 @@ async function preflightScheduledClaimCandidate({ app, promptTaskType, metadata,
       return null;
     }
   }
-  return null;
+  return withheld && { withheld };
 }
 
 /**

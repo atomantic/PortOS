@@ -171,6 +171,17 @@ export async function countSketches({ source, sourceId, day: { startDate, endDat
   return count;
 }
 
+/**
+ * The media every commission idea came to, and what the user said about it. Text ideas have none. A deleted idea
+ * is left out unless `includeDeleted`: its media is still a commission's and must not count as the user's own.
+ */
+export async function listCommissionSketchOutputs({ since = null, includeDeleted = false } = {}) {
+  const { rows } = await query(`SELECT run_id, created_at, media_key, rating, note FROM creative_sketches
+    WHERE instance_id = $1 AND source = 'commission' AND media_key IS NOT NULL AND status <> 'failed'
+      AND ($2::boolean OR status <> 'deleted') AND ($3::timestamptz IS NULL OR created_at >= $3)`, [await owner(), includeDeleted, since]);
+  return rows;
+}
+
 /** Bounded internal evidence for the Digital Twin. Deleted commission output is not
  * readable via the sketch API, but explicit ratings/notes still teach the Twin.
  */
