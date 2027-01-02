@@ -272,8 +272,9 @@ describe('portless / desktop apps (#2991)', () => {
 
   it('preserves explicit contribution mode and leaves ordinary defaults absent', async () => {
     readJSONFile.mockResolvedValue({ apps: { [PORTOS_APP_ID]: { name: 'PortOS' } } });
-    const created = await createApp({ name: 'Fork', repoPath: '/example/fork', contributionMode: 'upstream' });
+    const created = await createApp({ name: 'Fork', repoPath: '/example/fork', contributionMode: 'upstream', sandbox: 'off' });
     expect(atomicWrite.mock.calls.at(-1)[1].apps[created.id].contributionMode).toBe('upstream');
+    expect(atomicWrite.mock.calls.at(-1)[1].apps[created.id].sandbox).toBe('off');
     const ordinary = await createApp({ name: 'Ordinary', repoPath: '/example/ordinary' });
     expect(ordinary).not.toHaveProperty('contributionMode');
     expect((await updateApp(created.id, { name: 'Renamed' })).contributionMode).toBe('upstream');

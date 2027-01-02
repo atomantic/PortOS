@@ -4,7 +4,7 @@
  * `resolveDockerCli` / `probeDocker` unchanged; the containment profile uses
  * `resolveDockerEngine`, which also chooses and pins an endpoint.
  *
- * PortOS never installs, starts or reconfigures Docker. Only local endpoints
+ * This module never installs, starts or reconfigures Docker (`dockerEngineStart.js` starts it). Only local endpoints
  * (`unix://`, `npipe://`) are accepted: a `tcp://` or `ssh://` context would
  * ship a worktree to another machine.
  *
