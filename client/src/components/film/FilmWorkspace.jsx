@@ -168,8 +168,10 @@ export default function FilmWorkspace({
   const [creditEditor, setCreditEditor] = useState(null);
   // The version comparison the shot editor was opened for, if any (#25769).
   const [versionCompare, setVersionCompare] = useState(null);
-  // The saved clip take Edit clip is open for (#25120).
+  // The saved clip take Edit clip is open for (#25120), with the `use` it starts on.
   const [refining, setRefining] = useState(null);
+  // The still that the next clip form starts from, `{ shotId, filename }`, until that form opens.
+  const [clipStart, setClipStart] = useState(null);
   // The still the shot editor was opened to edit, if any.
   const [editingStill, setEditingStill] = useState(null);
   // The id of the shot whose settings are being copied to others.
@@ -197,7 +199,8 @@ export default function FilmWorkspace({
   const frameBlock = finishing.framePending
     ? (finishing.error ? 'Retry the frame save in Project.' : 'Saving the project frame…')
     : null;
-  const renderBlock = action => dirty || saving || disabled || !stillsRevision?.contentHash ? `Save the script before ${action}.` : frameBlock;
+  const unsaved = dirty || saving || disabled || !stillsRevision?.contentHash;
+  const renderBlock = action => unsaved ? `Save the script before ${action}.` : frameBlock;
   const ready = !plan.issues.length && !!plan.scenes.length;
   const selected = plan.scenes.find((item) => item.sceneId === shotId);
   const staleShot = !reading && ready && Boolean(shotId) && !selected;
@@ -660,6 +663,23 @@ export default function FilmWorkspace({
     onSaved: onDraftSaved,
     onPromoteShot: canPromote && shot.estimated ? promoteShot : null,
     onOpenScript: openShotInScript,
+    startWith: clipStart?.shotId === shot.sceneId ? clipStart : null,
+    onStartedWith: () => setClipStart(null),
+  };
+  // Stop on this shot: during playback the panel and the form would follow the next one.
+  const pauseHere = () => playback.preview(playback.read().t);
+  const blockingSave = workId && stillsRevision && {
+    workId,
+    revision: stillsRevision,
+    blocked: unsaved ? 'Save the screenplay to draw this blocking.' : frameBlock,
+    onStart: pauseHere,
+    onUseLayout: (id, filename) => {
+      pauseHere();
+      finishing.patchShot(id, { startFrameLayout: true });
+      setClipStart({ shotId: id, filename });
+      showPanel('takes');
+    },
+    onBorrowMotion: (id, source) => setRefining({ shotId: id, source, use: 'motion' }),
   };
 
   const coverageRanges = useMemo(() => [
@@ -786,6 +806,7 @@ export default function FilmWorkspace({
             busy={previz.busy}
             error={previz.error}
             onRetry={previz.retry}
+            save={blockingSave}
             loop={loopShot}
             onToggleLoop={() => setLoopShot((on) => !on)}
             // Stop just inside the shot: its end instant belongs to the next shot.
@@ -1195,7 +1216,7 @@ export default function FilmWorkspace({
       {refining && workId && (
         <Suspense fallback={null}>
           <FilmClipRefinement key={JSON.stringify([workId, refining.shotId, refining.source])} workId={workId}
-            shotId={refining.shotId} source={refining.source} note={refining.note} moodBoardId={moodBoardId} onClose={() => setRefining(null)}
+            shotId={refining.shotId} source={refining.source} note={refining.note} initialUse={refining.use} moodBoardId={moodBoardId} onClose={() => setRefining(null)}
             cut={{ shotId: refining.shotId, ...takeRepairNeighbors(filmProject.scenes, refining.shotId), settings: finishing.shots ?? {} }} />
         </Suspense>
       )}

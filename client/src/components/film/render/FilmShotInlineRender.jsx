@@ -1,6 +1,6 @@
 // Preview and queue a single still, end frame or clip, or make a frame loop, from the Film inspector and shot editor.
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useAsyncAction } from '../../../hooks/useAsyncAction.js';
 import { collectPaidMediaJob } from '../../../services/apiMediaJobs.js';
 import FfmpegSettingsLink from '../../ui/FfmpegSettingsLink.jsx';
@@ -15,14 +15,25 @@ import RenderPracticeOffer from '../../meatspace/post/RenderPracticeOffer.jsx';
  * `entry` is the shot's saved finishing and `onPatch(patch)` saves into it; without `onPatch` the shot's own references
  * and end frame are not offered. `cast` is `useFilmPromptCast`'s answer, read once `onOpen` says a form is showing.
  * `onSaved(work, base)` takes the script a finished loop was filed in. `onEdit` opens the edit of the take on screen, and `editBlocked` says why it can't yet.
+ * `startWith: { filename }` is a still sent here from elsewhere on the page: it opens the clip form once, then `onStartedWith()` is called.
  */
-export default function FilmShotInlineRender({ workId, shot, revision, take, videoRef, onKeep, onSave, savedMotion, onSaveMotion, stable = false, blocked = null, stillJobs = null, clipJobs = null, entry = null, onPatch = null, cast = null, moodBoardId = null, onOpen, onSaved, onEdit = null, editBlocked = null, onPromoteShot = null, onOpenScript = null }) {
+export default function FilmShotInlineRender({ workId, shot, revision, take, videoRef, onKeep, onSave, savedMotion, onSaveMotion, stable = false, blocked = null, stillJobs = null, clipJobs = null, entry = null, onPatch = null, cast = null, moodBoardId = null, onOpen, onSaved, onEdit = null, editBlocked = null, onPromoteShot = null, onOpenScript = null, startWith = null, onStartedWith = null }) {
   const [panel, setPanel] = useState(null);
   const [retrySeed, setRetrySeed] = useState(null);
+  const [startStill, setStartStill] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const target = useFilmClipRenderer();
-  const show = (next) => { if (next !== 'clip' || panel !== 'clip') setRetrySeed(null); setPanel(next); if (next) onOpen?.(); };
-  const closeClip = () => { setRetrySeed(null); setPanel(null); target.pickLane(''); };
+  const forgetStart = () => { setRetrySeed(null); setStartStill(null); };
+  const show = (next) => { if (next !== 'clip' || panel !== 'clip') forgetStart(); setPanel(next); if (next) onOpen?.(); };
+  const closeClip = () => { forgetStart(); setPanel(null); target.pickLane(''); };
+  useEffect(() => {
+    if (!startWith) return;
+    setRetrySeed(null);
+    setStartStill(startWith.filename);
+    setPanel('clip');
+    onOpen?.();
+    onStartedWith?.();
+  }, [startWith]);
   const retryWithEdits = (seed) => {
     target.pickLane(seed.lane);
     target.setModel(seed.model ?? '');
@@ -115,7 +126,7 @@ export default function FilmShotInlineRender({ workId, shot, revision, take, vid
           revisionKey={JSON.stringify([revision?.id, revision?.contentHash, revision?.finishing?.revision])} disabled={Boolean(reason) || clipRendering || submitting} onRetry={retryWithEdits} />
       )}
       {panel === 'clip' && (
-        <FilmClipForm key={`${workId}:${shot.sceneId}:${retrySeed?.startStill ?? ''}`} retrySeed={retrySeed} workId={workId} shot={shot} revision={revision} target={target}
+        <FilmClipForm key={`${workId}:${shot.sceneId}:${retrySeed ? `retry:${retrySeed.startStill}` : startStill ?? ''}`} retrySeed={retrySeed} startWith={startStill} workId={workId} shot={shot} revision={revision} target={target}
           take={take} videoRef={videoRef} onKeep={stable ? onKeep : null} onSave={stable ? onSave : null}
           savedMotion={savedMotion} onSaveMotion={onSaveMotion} onSaved={onSaved}
           entry={entry} onPatch={stable ? onPatch : null} cast={cast} moodBoardId={moodBoardId}

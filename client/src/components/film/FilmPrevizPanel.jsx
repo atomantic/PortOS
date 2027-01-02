@@ -7,6 +7,7 @@ import InlineConfirmRow from '../ui/InlineConfirmRow.jsx';
 import { PREVIZ_PAWN_COLORS } from '../../../../server/lib/musicVideo/musicVideoPrevizLimits.js';
 import { FILM_PREVIZ_HAND_SIDES, FILM_PREVIZ_LIMITS, FILM_PREVIZ_POSES, FILM_PREVIZ_SETS } from '../../../../server/lib/film/filmPrevizVocabulary.js';
 import FilmCopyBlocking from './apply/FilmCopyBlocking.jsx';
+import FilmBlockingSave from './FilmBlockingSave.jsx';
 import FilmSaveError from './FilmSaveError.jsx';
 import { filmShotLabel } from './filmShotLabel.js';
 import { cameraKeysFull, marksFull } from './stage/stageBlocking.js';
@@ -476,7 +477,7 @@ function CopyBlocking({ scene, listScenes, stableIds, previz, commit }) {
   );
 }
 
-export default function FilmPrevizPanel({ scenes, listScenes = scenes, stableIds, scene, previz, catalog, problems, at, selected = null, frameCamera, commit, available, busy, error, onRetry, loop, onToggleLoop, onSeek }) {
+export default function FilmPrevizPanel({ scenes, listScenes = scenes, stableIds, scene, previz, catalog, problems, at, selected = null, frameCamera, commit, available, busy, error, onRetry, loop, onToggleLoop, onSeek, save = null }) {
   if (!available) return <p className="text-xs text-port-text-muted">Save the screenplay to block its shots in 3D.</p>;
   const blockedCount = [...stableIds].filter((id) => Object.hasOwn(previz.shots, id)).length;
   const names = filmPrevizInstanceNames(previz.cast);
@@ -511,6 +512,7 @@ export default function FilmPrevizPanel({ scenes, listScenes = scenes, stableIds
             )}
             {stable && <CopyBlocking scene={scene} listScenes={listScenes} stableIds={stableIds} previz={previz} commit={commit} />}
           </div>
+          {shot && save && <FilmBlockingSave key={`${save.revision.id}:${scene.sceneId}`} {...save} shot={scene} at={at} waiting={busy} />}
           {stable && !shot && problems.unresolvedShotIds.length > 0 && (
             <RelinkBlocking key={scene.sceneId} ids={problems.unresolvedShotIds}
               onRelink={(from) => commit((current) => relinkFilmPrevizShot(current, scenes, from, scene.sceneId))} />

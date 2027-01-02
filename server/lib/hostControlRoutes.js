@@ -391,6 +391,9 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/writers-room/works/:id/film/start-check',
   // Runs uncached sharp/SVG/blur image-treatment rendering on every request.
   'GET /api/writers-room/works/:id/film/shots/:shotId/image-treatment',
+  // Active local render of a shot's 3D blocking and its progress.
+  'GET /api/writers-room/works/:id/film/shots/:shotId/blocking-render',
+  'GET /api/writers-room/works/:id/film/shots/:shotId/blocking-render/:jobId/events',
   'GET /api/code-animation/films/:id/bundle-stream',
   'GET /api/code-animation/films/:id/video-history',
   'GET /api/music-video/:id/bundle-check',

@@ -45,7 +45,7 @@ app.use(errorMiddleware);
 afterAll(() => rm(lazyTempDataRoot('portos-film-treat-'), { recursive: true, force: true }));
 
 const api = '/api/writers-room/works';
-const SCRIPT = ['INT. ROOM - DAY', '[[SHOT A1 2s]]', '[[TAKE wide.png]]', '[[TAKE no.png | Still | rejected]]', '[[TAKE gone.png]]', '[[TAKE sheet.png]]', 'Action.'].join('\n');
+const SCRIPT = ['INT. ROOM - DAY', '[[SHOT A1 2s]]', '[[TAKE wide.png]]', '[[TAKE no.png | Still | rejected]]', '[[TAKE layout.png | 3D rehearsal 1 #rehearsal | rejected]]', '[[TAKE gone.png]]', '[[TAKE sheet.png]]', 'Action.'].join('\n');
 const treatment = (over = {}) => ({ ...imageTreatmentDefaults('print', 'wide.png'), date: '1984-07-04', ...over });
 
 describe('Film still treatment', () => {
@@ -109,6 +109,7 @@ describe('Film still treatment', () => {
       expect((await treat(treatment({ imageId }))).body.code).toBe('FILM_TREATMENT_SOURCE');
       expect((await preview(treatment({ imageId }))).status).toBe(422);
     }
+    expect((await treat(treatment({ imageId: 'layout.png' }))).body.error).toBe('layout.png is a 3D rehearsal, not a still of the film.');
     expect((await treat(treatment({ date: '' }))).status).toBe(400);
     expect((await treat(treatment(), { expectedContentHash: 'a'.repeat(64) })).status).toBe(409);
     expect((await treat(treatment(), {}, 'Z9')).status).toBe(404);

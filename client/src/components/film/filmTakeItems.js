@@ -14,6 +14,7 @@ export const filmTakeItems = ({ choices, activeTake, previewing, frameRoles, pos
     active: Boolean(!item.file && activeTake?.src && item.src === activeTake.src),
     previewing: item === previewing,
     review: item.review ?? null,
+    rehearsal: Boolean(item.rehearsal),
     local: Boolean(item.file),
     poster: Boolean(posterFile && item.filename === posterFile),
     roles: takeRoles(item, frameRoles),

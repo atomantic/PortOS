@@ -22,7 +22,21 @@ async function capture(scene, shot) {
 /** Stream fixed-time frames through one owned browser, awaiting each write. */
 export const renderGreyboxFrames = (frames, onFrame, { signal } = {}) => renderQueue('browser', () => captureFrames(frames, onFrame, signal));
 
-async function captureFrames(frames, onFrame, signal) {
+/**
+ * The same for frames of a film shot's 3D blocking (`filmPrevizFrameAt`), each drawn at `width` by `height`.
+ * `onStart()` runs when the browser is free and the drawing begins.
+ */
+export const renderPrevizFrames = (frames, onFrame, { width, height, signal, onStart }) => renderQueue('browser', () => {
+  onStart?.();
+  return captureFrames(frames, onFrame, signal, (frame) => ({ width, height, call: `capturePreviz(${JSON.stringify(frame)})` }));
+});
+
+const greyboxCall = ({ scene, shot }) => {
+  const { width, height } = greyboxCaptureSettings(shot);
+  return { width, height, call: `captureGreybox(${JSON.stringify(scene)}, ${JSON.stringify(shot)})` };
+};
+
+async function captureFrames(frames, onFrame, signal, callFor = greyboxCall) {
   signal?.throwIfAborted();
   const { html, script } = await getGreyboxCapturePage();
   const { openComposition } = await import('./htmlComposition/browser.js');
@@ -38,11 +52,11 @@ async function captureFrames(frames, onFrame, signal) {
       signal: signal || AbortSignal.timeout(45_000), lockLoopback: true,
     });
     let index = 0;
-    for (const { scene, shot } of frames) {
+    for (const frame of frames) {
       signal?.throwIfAborted();
-      const { width, height } = greyboxCaptureSettings(shot);
+      const { width, height, call } = callFor(frame);
       await page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
-      const png = await page.evaluate(`globalThis.captureGreybox(${JSON.stringify(scene)}, ${JSON.stringify(shot)})`, 'greybox capture');
+      const png = await page.evaluate(`globalThis.${call}`, 'greybox capture');
       if (typeof png !== 'string' || !png.startsWith('data:image/png;base64,') || png.length > 32 * 1024 * 1024) {
         throw new Error('Greybox viewer did not return a PNG');
       }

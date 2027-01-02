@@ -428,6 +428,16 @@ export const writersRoomFilmLoopSchema = z.object({
   layouts: z.array(photoLayoutSchema).max(FRAME_LOOP_FRAMES.max).optional(),
 }).strict().refine((loop) => !loop.layouts || loop.layouts.length <= loop.frames.length, { message: 'A layout needs its picture', path: ['layouts'] });
 
+// A shot's 3D blocking as a still of one moment (`at`, 0 to 1 of the shot) or as a clip (services/writersRoom/film/blockingRender.js).
+// `expectedPrevizRevision` is the blocking on screen; without it the saved blocking is taken as it is.
+export const writersRoomFilmBlockingRenderSchema = z.object({
+  what: z.enum(['still', 'clip']),
+  at: z.number().min(0).max(1).optional(),
+  draftVersionId: z.string().regex(/^wr-draft-[0-9a-f-]+$/i),
+  expectedContentHash: z.string().regex(/^[a-f0-9]{64}$/),
+  expectedPrevizRevision: z.string().max(128).nullable().optional(),
+}).strict();
+
 // An image treatment such as a date stamp on one of the shot's stills (services/writersRoom/film/stillTreatment.js).
 export const writersRoomFilmTreatmentPreviewSchema = z.object({ treatment: imageTreatmentQueryField }).strict();
 export const writersRoomFilmTreatmentSchema = z.object({

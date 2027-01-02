@@ -106,7 +106,10 @@ const inGallery = (filename) => Boolean(resolveGalleryImage(filename) || resolve
 
 /** Why `source` is not a still of this shot that can be edited or checked, or null. */
 export function filmStillSourceProblem(shot, source) {
-  if (!shot.takes.some(take => !take.video && take.filename === source && take.review !== 'rejected')) return 'Choose a still of this shot that is not rejected.';
+  const stills = shot.takes.filter(take => !take.video && take.filename === source);
+  if (stills.every(take => take.review === 'rejected')) {
+    return stills.some(take => take.rehearsal) ? `${source} is a 3D rehearsal, not a still of the film.` : 'Choose a still of this shot that is not rejected.';
+  }
   return inGallery(source) ? null : 'That still is no longer in the gallery.';
 }
 

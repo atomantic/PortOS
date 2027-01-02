@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { isRejectedFilmTake } from '../../lib/filmScript.js';
 import TakeReasonChips from '../media/TakeReasonChips.jsx';
 
 /**
@@ -9,14 +10,14 @@ export function useFilmTakeReasons(choices, onReview, scopeKey = null) {
   const [lastRejected, setLastRejected] = useState(null);
   if (lastRejected && lastRejected.scope !== scopeKey) setLastRejected(null);
   const last = lastRejected && lastRejected.scope === scopeKey
-    ? choices.find((item) => !item.file && item.review === 'rejected' && item.src === lastRejected.src) ?? null
+    ? choices.find((item) => !item.file && isRejectedFilmTake(item) && item.src === lastRejected.src) ?? null
     : null;
   return {
     review: onReview && ((take, review, ...reasons) => {
       setLastRejected(review === 'rejected' ? { src: take.src, scope: scopeKey } : null);
       onReview(take, review, ...reasons);
     }),
-    reasonTake: (shown) => (shown && !shown.file && shown.review === 'rejected' ? shown : last),
+    reasonTake: (shown) => (shown && !shown.file && isRejectedFilmTake(shown) ? shown : last),
   };
 }
 

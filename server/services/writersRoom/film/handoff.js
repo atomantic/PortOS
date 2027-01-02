@@ -14,7 +14,7 @@ import { probeVideoGeometry, safeUnder } from '../../../lib/ffmpeg.js';
 import {
   filmDefaultTake, filmScript, insertFilmTake, moveFilmTakeFirst, setFilmStartStill, stableFilmShotIds,
 } from '../../../lib/film/filmScript.js';
-import { shotEndFrame } from '../../../lib/film/shotFrames.js';
+import { FILM_LAYOUT_JOIN_REFUSAL, shotEndFrame } from '../../../lib/film/shotFrames.js';
 import { resolveGalleryImage } from '../../../lib/pathSafety.js';
 import { filmShotSourceWindow } from '../../../lib/film/retime/shotSourceWindow.js';
 import { extractHandoffFrame, flipHandoffStill } from '../../../lib/video/handoffFrame.js';
@@ -93,6 +93,9 @@ function filableShot(body, shotId) {
 
 const saved = (filename, { manifest, body }) => ({ filename, work: { ...manifest, activeDraftBody: body } });
 
+// A 3D rehearsal is a guide for a generator, not a frame to join shots with.
+const refuseLayout = (take) => { if (take?.rehearsal) throw refuse(FILM_LAYOUT_JOIN_REFUSAL, 'FILM_HANDOFF_LAYOUT'); };
+
 /**
  * List the first picture the next shot shows in the cut as a still take of `shotId`, and end this shot's clip on it.
  * The still goes after the existing takes, so the cut and the start still stay. Resolves `{ filename, work }`.
@@ -102,9 +105,10 @@ export async function setFilmEndFrameFromNextShot(workId, shotId, input) {
   const { scenes } = filmScript(body);
   const index = savedShot(scenes, shotId);
   // Without a start still of its own, the new frame would become both ends.
-  if (!filmDefaultTake(filableShot(body, shotId), { kind: 'still' })) {
-    throw refuse('Give this shot a start frame first.', 'FILM_HANDOFF_NO_START_STILL');
-  }
+  const own = filableShot(body, shotId);
+  const start = filmDefaultTake(own, { kind: 'still' });
+  refuseLayout(start ?? own.takes.find(item => !item.video && item.rehearsal));
+  if (!start) throw refuse('Give this shot a start frame first.', 'FILM_HANDOFF_NO_START_STILL');
   const next = scenes[index + 1];
   if (!next) throw refuse('This is the last shot, so there is no next shot to end on.', 'FILM_HANDOFF_NO_NEXT_SHOT');
   if (next.creditsCard) throw refuse(`Shot ${next.sceneId} is a credits card, so it has no frame to end on.`, 'FILM_HANDOFF_NEXT_CREDITS');
@@ -115,7 +119,9 @@ export async function setFilmEndFrameFromNextShot(workId, shotId, input) {
   return saved(filename, await saveDraftShotTakes(workId, shotId, input, (current, entry) => {
     const listedBody = insertFilmTake(current, shotId, filename, 'From next shot');
     const shot = filableShot(listedBody, shotId);
-    if (shot.takes.find(item => item.filename === filename)?.review === 'rejected') {
+    const listed = shot.takes.find(item => item.filename === filename);
+    refuseLayout(listed);
+    if (listed?.review === 'rejected') {
       throw refuse('You rejected this picture on this shot. Clear its rejection first.', 'FILM_HANDOFF_FRAME_REJECTED');
     }
     if (filmDefaultTake(shot, { kind: 'still' }).filename === filename) {
@@ -135,7 +141,9 @@ export async function tradeFilmShotFrames(workId, shotId, { startStill, ...input
     const shot = filableShot(body, shotId);
     const end = shotEndFrame(shot, entry);
     if (!end) throw refuse('Choose an end frame first.', 'FILM_TRADE_NO_END_FRAME');
-    const start = shot.takes.find(item => !item.video && item.filename === startStill && item.review !== 'rejected');
+    const stills = shot.takes.filter(item => !item.video && item.filename === startStill);
+    const start = stills.find(item => item.review !== 'rejected');
+    refuseLayout(start ?? stills[0]);
     if (!start) throw refuse('The start frame is missing or rejected on this shot.', 'FILM_TRADE_NO_START_STILL');
     if (start.filename === end.filename) throw refuse('The start and end frames are the same picture.', 'FILM_TRADE_SAME_FRAME');
     const missing = [start, end].find(item => !resolveGalleryImage(item.filename));
