@@ -23,7 +23,7 @@ import { isProcessProvider } from '../../lib/provider/providerTypes.js';
 import { PORTOS_APP_ID } from '../../lib/appIdentity.js';
 import { PORTOS_API_URL_TOKEN } from '../../lib/portosUrls.js';
 import { catalogMetaHumanInputs } from '../../lib/catalog/catalogMetaHumanInputs.js';
-import { CAST_METAHUMAN_BUILD_STALE, CAST_METAHUMAN_BUILD_TASK, castMetaHumanBuildTaskId, hasCastMetaHumanBuildBinding } from '../../lib/catalog/catalogMetaHumanBuildContract.js';
+import { CAST_METAHUMAN_BUILD_STALE, CAST_METAHUMAN_BUILD_TASK, castMetaHumanBuildTaskId, hasCastMetaHumanBuildBinding, isCastMetaHumanBuildTask } from '../../lib/catalog/catalogMetaHumanBuildContract.js';
 import { comparisonInstructions, prepareCastMetaHumanComparison } from './catalogMetaHumanComparison.js';
 import { castLikenessTarget, assessCastLikeness, CAST_LIKENESS_GUIDANCE } from '../../lib/catalog/catalogMetaHumanLikeness.js';
 import { castQualityReport, describeSurfaceFailures, settleSurface } from '../../lib/catalog/catalogMetaHumanQuality.js';
@@ -32,17 +32,20 @@ import { catalogMetaHumanBuildRunSchema } from '../../lib/catalog/catalogMetaHum
 import { assertCatalogIdentityWritable } from '../catalogDB/identityAccess.js';
 import { getIngredient } from '../catalogDB/ingredients.js';
 import { listMediaForIngredient } from '../catalogDB/media.js';
+import { emitToOperators } from '../socketIo.js';
 
 const MAX_INPUT_BYTES = 512 * 1024 * 1024;
 const MAX_MANIFEST_BYTES = 2 * 1024 * 1024;
 const runQueue = createRecordWriteQueue();
+const pendingReservations = new Map();
 const modelFilename = 'candidate.glb';
 const manifestFilename = 'manifest.json';
 const baseFilename = 'base.glb';
 const cleanFilename = 'clean.glb';
 const runRoot = () => join(PATHS.data, 'humanoid-avatar-builds');
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
-const fail = (message, status = 422, code = 'CAST_METAHUMAN_BUILD') => new ServerError(message, { status, code });
+const fail = (message, status = 422, code = 'CAST_METAHUMAN_BUILD', context) =>
+  new ServerError(message, { status, code, ...(context && { context }) });
 
 const localDeps = {
   writable: assertCatalogIdentityWritable,
@@ -60,6 +63,8 @@ const localDeps = {
   instance: async () => (await import('../instanceIdentity.js')).getInstanceId(),
   addTask: async (...args) => (await import('../cos/cosTaskStore.js')).addTask(...args),
   task: async id => (await import('../cos/cosTaskViews.js')).getTaskById(id),
+  activeTask: async predicate => (await import('../cos/cosTaskViews.js')).findActiveTask(predicate),
+  emit: payload => emitToOperators('catalog:metahuman-build-changed', payload),
   git: execGit,
   prepareComparison: prepareCastMetaHumanComparison,
   check: async (...args) => (await import('../blenderChecks/checks.js')).startBlenderCheckOfFile(...args),
@@ -147,6 +152,28 @@ PortOS says below whether this run can start Blender itself. Where it cannot, an
 When the model is actually ready, POST to ${api}/complete using PORTOS_API_TOKEN as Bearer authentication on this local PortOS API (never print the token). JSON body: {"report":"Concise design, measured fitting results or reason unavailable, reference alignment, visual and rig test results, limitations, and relative paths of editable sources and proof renders."}. Include the optional fitEvidence object described above if reporting structured evidence; omit it if only prose is available. Include qualityChecks as described above. A native validator checks and imports the exact GLB, registers it on this Cast, and exposes it for film and Voice Call selection (does not activate a call). If validation fails, fix the local candidate and retry. If a faithful and usable rig cannot be achieved, leave work and concrete blockers in the workspace, report failure honestly, and do not call complete. Your success requires the returned avatar and attached media keys, not just a plan.`;
 }
 
+/** Return the active pending, in_progress, blocked, or staging MetaHuman build for this Cast, or null when idle. */
+export async function getActiveCatalogMetaHumanBuild(ingredientId, { deps = localDeps } = {}) {
+  if (typeof ingredientId !== 'string' || !ingredientId) return null;
+  const task = await deps.activeTask(
+    candidate => isCastMetaHumanBuildTask(candidate) && candidate?.metadata?.castIngredientId === ingredientId,
+  );
+  if (task?.id) {
+    return {
+      taskId: task.id,
+      runId: task.metadata?.castMetaHumanBuildRunId || null,
+      status: task.status,
+    };
+  }
+  const reserved = pendingReservations.get(ingredientId);
+  if (!reserved) return null;
+  return {
+    taskId: null,
+    runId: reserved.runId,
+    status: reserved.status,
+  };
+}
+
 export async function startCatalogMetaHumanBuild(ingredientId, { baseAvatarId, direction, provider, model, effort, refinement, likenessTarget }, { deps = localDeps, dataRoot = runRoot() } = {}) {
   await deps.writable(ingredientId);
   const item = await deps.ingredient(ingredientId);
@@ -163,52 +190,66 @@ export async function startCatalogMetaHumanBuild(ingredientId, { baseAvatarId, d
   if (!selectedProvider || selectedProvider.enabled === false || !isProcessProvider(selectedProvider)) {
     throw fail('Choose an enabled agent provider with local modeling tools (not a direct API model)', 409);
   }
-  const basePath = await deps.avatarPath(baseAvatarId);
-  const baseBytes = await readBounded(await directFile(basePath, dirname(basePath), MAX_VOICE_RIG_BYTES), MAX_VOICE_RIG_BYTES);
-  let parent = null;
-  if (refinement) {
-    const attached = media.find(row => !row.deleted && !row.readOnly && row.kind === 'model' && row.mediaKey === refinement.mediaKey
-      && row.library?.humanoidAvatar?.avatarId === avatar.id && row.library.humanoidAvatar.backend === 'metahuman');
-    if (!attached || avatar.spec?.castIngredientId !== item.id || avatar.castMediaKey !== refinement.mediaKey
-      || humanoidModelRevision(avatar) !== refinement.revision) {
-      throw fail('The selected Cast model or avatar revision has changed. Reload the saved model before refining.', 409);
-    }
-    const attachedBytes = await readBounded(await directFile(join(PATHS.models, attached.mediaKey), PATHS.models, MAX_VOICE_RIG_BYTES), MAX_VOICE_RIG_BYTES);
-    if (hash(attachedBytes) !== hash(baseBytes)) throw fail('The selected Cast GLB no longer matches the native avatar revision. Reconcile the attachment before refining.', 409);
-    const current = await deps.avatar(avatar.id);
-    if (humanoidModelRevision(current) !== refinement.revision || current.castMediaKey !== refinement.mediaKey
-      || current.spec?.castIngredientId !== item.id) {
-      throw fail('The selected avatar changed while its input was being copied. Reload the saved model before refining.', 409);
-    }
-    const prior = avatar.build.castReferenceBuild;
-    parent = {
-      avatarId: avatar.id, revision: refinement.revision, mediaKey: attached.mediaKey, sha256: hash(baseBytes),
-      rootAvatarId: prior?.refinement?.rootAvatarId || prior?.baseAvatarId || avatar.id,
-      // The first pass recorded the hash of the original it started from; later passes carry it along.
-      rootSha256: (prior?.refinement ? prior.refinement.rootSha256 : prior?.baseSha256) ?? (prior ? undefined : hash(baseBytes)),
-      iteration: (prior?.refinement?.iteration || 0) + 1,
-      ...(prior?.runId && { runId: prior.runId }),
-      ...(prior?.report && { report: prior.report }),
-      builtFrom: attached.library?.builtFrom || {},
-    };
-  }
-  let baseRig, baseAppearance;
-  try {
-    baseRig = rigFacts(normalizeMetaHumanGlb(baseBytes));
-    baseAppearance = glbAppearanceFingerprint(baseBytes);
-  } catch (error) {
-    throw fail(`The selected base MetaHuman could not be validated: ${error.message}`);
-  }
-  if (baseRig.mappedJointCount < 10 || !baseRig.voiceLipSyncReady) {
-    throw fail('The selected base needs a working humanoid skeleton and speech morphs. Import a voice-ready MetaHuman first.', 409);
+  const existingReservation = pendingReservations.get(item.id);
+  if (existingReservation) {
+    throw fail(
+      'A modeling task for this Cast is already being prepared. Wait for it to finish queueing.',
+      409,
+      'CAST_METAHUMAN_BUILD_ACTIVE',
+      { taskId: null, runId: existingReservation.runId, status: existingReservation.status },
+    );
   }
   const runId = randomUUID();
   const taskId = castMetaHumanBuildTaskId(runId);
-  const targetInstanceId = await deps.instance();
-  const directory = join(dataRoot, runId);
-  await mkdir(dataRoot, { recursive: true });
-  await mkdir(directory);
+  pendingReservations.set(item.id, { runId, status: 'staging' });
+  deps.emit({ ingredientId: item.id, runId, phase: 'staging' });
+  let stagedDirectory = null;
+  let queued = false;
   try {
+    const basePath = await deps.avatarPath(baseAvatarId);
+    const baseBytes = await readBounded(await directFile(basePath, dirname(basePath), MAX_VOICE_RIG_BYTES), MAX_VOICE_RIG_BYTES);
+    let parent = null;
+    if (refinement) {
+      const attached = media.find(row => !row.deleted && !row.readOnly && row.kind === 'model' && row.mediaKey === refinement.mediaKey
+        && row.library?.humanoidAvatar?.avatarId === avatar.id && row.library.humanoidAvatar.backend === 'metahuman');
+      if (!attached || avatar.spec?.castIngredientId !== item.id || avatar.castMediaKey !== refinement.mediaKey
+        || humanoidModelRevision(avatar) !== refinement.revision) {
+        throw fail('The selected Cast model or avatar revision has changed. Reload the saved model before refining.', 409);
+      }
+      const attachedBytes = await readBounded(await directFile(join(PATHS.models, attached.mediaKey), PATHS.models, MAX_VOICE_RIG_BYTES), MAX_VOICE_RIG_BYTES);
+      if (hash(attachedBytes) !== hash(baseBytes)) throw fail('The selected Cast GLB no longer matches the native avatar revision. Reconcile the attachment before refining.', 409);
+      const current = await deps.avatar(avatar.id);
+      if (humanoidModelRevision(current) !== refinement.revision || current.castMediaKey !== refinement.mediaKey
+        || current.spec?.castIngredientId !== item.id) {
+        throw fail('The selected avatar changed while its input was being copied. Reload the saved model before refining.', 409);
+      }
+      const prior = avatar.build.castReferenceBuild;
+      parent = {
+        avatarId: avatar.id, revision: refinement.revision, mediaKey: attached.mediaKey, sha256: hash(baseBytes),
+        rootAvatarId: prior?.refinement?.rootAvatarId || prior?.baseAvatarId || avatar.id,
+        // The first pass recorded the hash of the original it started from; later passes carry it along.
+        rootSha256: (prior?.refinement ? prior.refinement.rootSha256 : prior?.baseSha256) ?? (prior ? undefined : hash(baseBytes)),
+        iteration: (prior?.refinement?.iteration || 0) + 1,
+        ...(prior?.runId && { runId: prior.runId }),
+        ...(prior?.report && { report: prior.report }),
+        builtFrom: attached.library?.builtFrom || {},
+      };
+    }
+    let baseRig, baseAppearance;
+    try {
+      baseRig = rigFacts(normalizeMetaHumanGlb(baseBytes));
+      baseAppearance = glbAppearanceFingerprint(baseBytes);
+    } catch (error) {
+      throw fail(`The selected base MetaHuman could not be validated: ${error.message}`);
+    }
+    if (baseRig.mappedJointCount < 10 || !baseRig.voiceLipSyncReady) {
+      throw fail('The selected base needs a working humanoid skeleton and speech morphs. Import a voice-ready MetaHuman first.', 409);
+    }
+    const targetInstanceId = await deps.instance();
+    const directory = join(dataRoot, runId);
+    await mkdir(dataRoot, { recursive: true });
+    await mkdir(directory);
+    stagedDirectory = directory;
     await writeFile(join(directory, baseFilename), baseBytes, { flag: 'wx' });
     const copied = new Map();
     let remaining = MAX_INPUT_BYTES - baseBytes.length;
@@ -261,13 +302,26 @@ export async function startCatalogMetaHumanBuild(ingredientId, { baseAvatarId, d
       prompt: buildCatalogMetaHumanPrompt({ directory, ingredientId: item.id, runId, refinement: Boolean(parent) }),
       metadata: { analysisType: CAST_METAHUMAN_BUILD_TASK, castIngredientId: item.id, castMetaHumanBuildRunId: runId, castMetaHumanBuildManifestSha256: manifestSha256 },
     }, 'user');
-    if (task?.duplicate) throw fail('A modeling task for this Cast is already queued or running. Open it in Chief of Staff.', 409, 'CAST_METAHUMAN_BUILD_ACTIVE');
+    if (task?.duplicate) {
+      throw fail(
+        'A modeling task for this Cast is already queued or running. Open it in Chief of Staff.',
+        409,
+        'CAST_METAHUMAN_BUILD_ACTIVE',
+        { taskId: task.id, status: task.status },
+      );
+    }
     if (!task?.id) throw fail(task?.error || 'Could not queue modeling agent', 503);
     if (task.id !== taskId) throw fail('Modeling task identity did not match its workspace', 409);
+    queued = true;
     return { taskId: task.id, runId };
   } catch (error) {
-    await rm(directory, { recursive: true, force: true });
+    if (stagedDirectory) await rm(stagedDirectory, { recursive: true, force: true });
     throw error;
+  } finally {
+    if (pendingReservations.get(item.id)?.runId === runId) {
+      pendingReservations.delete(item.id);
+      deps.emit({ ingredientId: item.id, runId, phase: queued ? 'queued' : 'released' });
+    }
   }
 }
 
