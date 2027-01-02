@@ -70,6 +70,7 @@ import { modelLifecycleEvents } from '../modelLifecycleEvents.js';
 import { writersRoomEvents } from '../writersRoomEvents.js';
 import { trackedRenderMap } from '../renderActivity.js';
 import { videoTimelineEditMap } from '../../lib/video/exportReviewMap.js';
+import { nativeFilmContentHash } from '../../lib/film/filmNativeRenderProof.js';
 import { timelineFinishingSchema, timelineSourceSchema } from '../../lib/video/videoTimelineValidation.js';
 import { timelineCanvasDiffers, timelineFitFilter, timelinePictureFields, validTimelineCanvas, DEFAULT_CANVAS } from '../../lib/video/videoTimelineConstraints.js';
 import { uniqueFilmCutName } from '../../lib/video/filmCutNames.js';
@@ -215,6 +216,7 @@ async function createProjectNow(name, { segments: input, overlays: overlayInput,
     ...(validTimelineCanvas(canvas) ? { canvas: { width: canvas.width, height: canvas.height } } : {}),
     ...(source ? { source: { ...source, namedByFilm: true } } : {}),
   };
+  if (project.source?.nativeReleaseId) project.source.nativeContentHash = nativeFilmContentHash(project);
   await checkAudioTrackGrowth(0, project.audio.tracks.length);
   projects.unshift(project);
   await saveProjects(projects);

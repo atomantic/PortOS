@@ -174,6 +174,8 @@ export const timelineSourceSchema = z.object({
   // Whether Film gave the cut its name: false once the user typed one, absent on cuts made before this was recorded.
   managed: z.boolean().optional(),
   independent: z.boolean().optional(),
+  nativeReleaseId: z.string().regex(/^mp-[a-zA-Z0-9_-]{1,128}$/).optional(),
+  nativeContentHash: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   adoptedTimeline: z.boolean().optional(),
   namedByFilm: z.boolean().optional(),
   // The music files Film placed, so an update can take them out again; absent on cuts made before they were recorded.

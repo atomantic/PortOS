@@ -1,5 +1,4 @@
 import { ArrowRight, Bookmark } from '../icons';
-import ReleaseNativeRenders from './ReleaseNativeRenders.jsx';
 import OtioExportPanel from '../musicVideo/OtioExportPanel.jsx';
 import DcpPanel from '../musicVideo/DcpPanel.jsx';
 import FestivalPacketPanel from '../musicVideo/FestivalPacketPanel.jsx';
@@ -30,7 +29,6 @@ export default function MediaPublishManager({ board }) {
   const makingOfPosts = project?.makingOfStory?.posts?.length || 0;
   return (
     <fieldset id="mv-publish-kit" disabled={locked} className="min-w-0 space-y-3">
-      {project?.source?.timelineId && <ReleaseNativeRenders project={project} replaceProject={board.replaceProject} />}
       <PublishKitPanel project={project} publishKit={publishKit} enabledTargets={publishing?.enabledTargets}>
         {publishing && (save => (
           <PublishPostingPanel project={project} publishing={publishing} excerpts={excerpts} copySaving={!!publishKit.saving}>

@@ -12,7 +12,7 @@ const portrait = { ...timeline, canvas: { width: 1080, height: 1920 }, segments:
 const expectedContentHash = nativeFilmContentHash(timeline);
 const proofOf = (cut, revision = active, overrides = {}) => ({
   timeline: cut, expectedContentHash, activeDraft: revision, expectedWorkId: 'fictional',
-  entry: { id: 'render', timelineProjectId: cut.id, width: cut.canvas.width, height: cut.canvas.height, timelineCutHash: timelineCutHash(cut), ...overrides },
+  entry: { id: 'render', timelineProjectId: cut.id, width: cut.canvas.width, height: cut.canvas.height, durationSec: 5, fps: 24, timelineCutHash: timelineCutHash(cut), ...overrides },
 });
 
 describe('native Film full-cut format proof', () => {
@@ -36,5 +36,6 @@ describe('native Film full-cut format proof', () => {
     }
     expect(nativeFilmRenderMatches(proofOf(portrait, active, { timelineCutHash: 'stale' }))).toBe(false);
     expect(nativeFilmRenderMatches(proofOf(portrait, active, { width: 1920, height: 1080 }))).toBe(false);
+    expect(nativeFilmRenderMatches(proofOf(portrait, active, { durationSec: 2 }))).toBe(false);
   });
 });

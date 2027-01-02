@@ -11,7 +11,7 @@ const { chromium } = createRequire(import.meta.url)('playwright-core');
 const executablePath = resolveTestChrome();
 describe.skipIf(!executablePath)('Native release render browser flow', () => {
   let fixture;
-  const master = { id: 'mp-synthetic', renderHistoryId: 'master', name: 'Example release',
+  const master = { filmVersion: { canPublish: true, currentRenders: [{ renderHistoryId: 'master', filename: 'master.mp4', timelineId: 'wide', width: 1920, height: 1080 }, { renderHistoryId: 'portrait', filename: 'portrait.mp4', timelineId: 'tall', width: 1080, height: 1920 }] }, id: 'mp-synthetic', renderHistoryId: 'master', name: 'Example release',
     source: { timelineId: 'wide', filename: 'master.mp4' }, renderMedia: { width: 1920, height: 1080, durationSec: 100 },
     publishKit: { builtAt: '2026-01-01T00:00:00Z' } };
   const portrait = { name: 'Portrait edit', kind: 'native', renderHistoryId: 'portrait',
@@ -70,13 +70,13 @@ describe.skipIf(!executablePath)('Native release render browser flow', () => {
     const page = await fixture.browser.newPage({ viewport: { width: 390, height: 844 } });
     try {
       await page.goto(fixture.origin);
-      await page.getByLabel(/Horizontal.*Original master/).waitFor();
+      await page.getByLabel(/Original master.*1920/).waitFor();
       await page.getByRole('button', { name: 'Find another native render' }).click();
       await page.getByLabel('Finished timeline render').selectOption('portrait');
       expect(await page.getByLabel('Candidate native render').getAttribute('src')).toBe('/data/videos/portrait.mp4');
       expect(calls.some(([method]) => method === 'POST')).toBe(false);
       await page.getByRole('button', { name: 'Attach this exact render' }).click();
-      await page.getByLabel(/Vertical.*Attached native edit/).waitFor();
+      await page.getByLabel(/Attached native edit.*1080/).waitFor();
       const short = page.locator('li').filter({ has: page.getByRole('button', { name: /YouTube Shorts/ }) }).last();
       const picker = short.getByLabel('Video format and render');
       if (!await picker.isVisible()) await short.getByRole('button', { name: /YouTube Shorts/ }).click();
@@ -84,7 +84,7 @@ describe.skipIf(!executablePath)('Native release render browser flow', () => {
       expect(await short.getByLabel('Selected native video').getAttribute('src')).toBe('/data/videos/portrait.mp4');
       await short.getByRole('button', { name: 'Fill draft' }).click();
       expect(await page.evaluate(() => window.prepared)).toMatchObject({ target: 'shorts', options: { releaseRenderId: 'portrait' } });
-      expect(await page.getByLabel(/Horizontal.*Original master/).getAttribute('src')).toBe('/data/videos/master.mp4');
+      expect(await page.getByLabel(/Original master.*1920/).getAttribute('src')).toBe('/data/videos/master.mp4');
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     } finally { await page.close(); }
   });

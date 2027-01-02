@@ -4,7 +4,7 @@
  * Pure: project + kit + the director's per-platform options in, a payload of text and file NAMES
  * out (the service resolves names to paths), or a 422 naming what is missing.
  */
-import { nativeOrientation, nativeTargetUsesVideo, releaseNativeRenders, nativeRenderLabel } from '../../../lib/musicVideo/releaseVariants.js';
+import { nativeOrientation, nativeTargetUsesVideo, releaseNativeRenders, nativeRenderLabel, nativeRenderForTarget } from '../../../lib/musicVideo/releaseVariants.js';
 import { round3 } from '../../../lib/primitives/roundNumber.js';
 import { publishExportLabel, shortsMasterChoice, shortsMasterLabel } from '../../../lib/musicVideo/musicVideoPublishExports.js';
 import { ServerError } from '../../../lib/errorHandler.js';
@@ -58,7 +58,13 @@ function verticalCuts(project) {
 }
 
 function selectedNativeRender(project, options, target) {
-  if (!options.releaseRenderId || !nativeTargetUsesVideo(target, options)) return null;
+  if (!nativeTargetUsesVideo(target, options)) return null;
+  if (project.filmVersion) {
+    const render = nativeRenderForTarget(project, target, options);
+    if (!render) throw missing('Select a current native Film render for this destination. No alternate aspect will be cropped or padded automatically.');
+    return render;
+  }
+  if (!options.releaseRenderId) return null;
   const render = releaseNativeRenders(project).find(candidate => candidate.renderHistoryId === options.releaseRenderId);
   if (!render) throw missing('That native render is not attached to this release. Choose another video.');
   const orientation = nativeOrientation(render);

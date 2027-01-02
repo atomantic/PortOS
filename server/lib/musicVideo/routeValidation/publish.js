@@ -192,6 +192,7 @@ export const musicVideoPublishPlatformsPatchSchema = z.object(Object.fromEntries
 
 export const musicVideoPublishPostSchema = z.object({
   url: publishUrl.nullable(),
+  releaseRenderId: z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/),
   // Marks the platform done without a link (a DistroKid upload has none until the stores go live).
   posted: z.literal(true),
   reception: z.enum(['good', 'mixed', 'poor']).nullable(),

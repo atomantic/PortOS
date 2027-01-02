@@ -16,8 +16,7 @@ export function releaseNativeRenders(project) {
 }
 
 export function nativeRenderLabel(render) {
-  const orientation = nativeOrientation(render);
-  return `${orientation ? orientation[0].toUpperCase() + orientation.slice(1) : 'Unknown frame'} · ${render.width ?? '?'} × ${render.height ?? '?'} · ${render.kind === 'master' ? 'Original master' : 'Attached native edit'}`;
+  return `${render.kind === 'master' ? 'Original master' : 'Attached native edit'} · ${render.width ?? '?'} × ${render.height ?? '?'} · no crop`;
 }
 
 export function nativeTargetUsesVideo(target, options = {}) {
@@ -27,4 +26,28 @@ export function nativeTargetUsesVideo(target, options = {}) {
   if (target === 'substack') return options.substackFormat !== 'article';
   if (target === 'substackNotes') return options.substackNotesFormat !== 'link';
   return true;
+}
+
+export function nativeRenderCurrent(project, render) {
+  if (!project.filmVersion) return true;
+  return !!project.filmVersion.canPublish && (project.filmVersion.currentRenders || []).some(item =>
+    item.renderHistoryId === render.renderHistoryId && item.filename === render.source?.filename && item.timelineId === render.source?.timelineId
+    && item.width === render.width && item.height === render.height);
+}
+
+export function nativeTargetAcceptsRender(target, render) {
+  const orientation = nativeOrientation(render);
+  if (!orientation || !(render.durationSec > 0)) return false;
+  if (target === 'youtube') return orientation !== 'vertical';
+  if (target === 'shorts') return orientation !== 'horizontal' && render.durationSec <= 180;
+  if (NATIVE_VERTICAL_TARGETS.includes(target)) return orientation === 'vertical';
+  return true;
+}
+
+export function nativeRenderForTarget(project, target, options = {}) {
+  if (!nativeTargetUsesVideo(target, options)) return null;
+  const renders = releaseNativeRenders(project);
+  const chosen = options.releaseRenderId ? renders.find(render => render.renderHistoryId === options.releaseRenderId) : project.filmVersion ? renders[0] : null;
+  if (!chosen || !nativeRenderCurrent(project, chosen) || !nativeTargetAcceptsRender(target, chosen)) return null;
+  return chosen;
 }

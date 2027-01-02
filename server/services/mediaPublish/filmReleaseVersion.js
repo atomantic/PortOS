@@ -1,12 +1,13 @@
 // The active saved Film draft and its matching rendered timeline are the
 // source of truth for new delivery decisions. An old release never retargets.
+import { filmReleaseRevisionKey, nativeFilmRenderMatches } from '../../lib/film/filmNativeRenderProof.js';
 import { currentFilmCut, filmCutIsStale } from '../../lib/film/filmCutStatus.js';
 import { lastRenderOf, latestTimelineRenders, timelineCutHash } from '../../lib/video/timelineRenders.js';
 import { resolveRenderVideoFile } from '../musicVideo/render/finalRenderFile.js';
 import { listProjects } from '../videoTimeline/local.js';
 import { readHistorySnapshot } from '../videoGen/history.js';
 
-export async function filmReleaseVersion(source, renderHistoryId) {
+export async function filmReleaseVersion(source, renderHistoryId, ownerId) {
   if (source?.kind !== 'film' || !source.workId) return null;
   const { getWork } = await import('../writersRoom/workManifest.js');
   const work = await getWork(source.workId).catch(error => {
@@ -22,16 +23,29 @@ export async function filmReleaseVersion(source, renderHistoryId) {
   if (!cuts.length) return { state: 'unknown', activeDraftId: active.id };
   const group = cuts.map(timeline => ({ ...timeline.source, id: timeline.id, canvas: timeline.canvas, ...lastRenderOf(latest.get(timeline.id), timeline) }));
   const current = currentFilmCut(group, active);
-  const base = { activeDraftId: active.id };
-  if (!current || current.draftId !== active.id || filmCutIsStale(current, active)
-    || current.soundtrackRevision !== (active.soundtrack?.revision ?? null) || current.finishingRevision !== (active.finishing?.revision ?? null) || !current.lastRender || current.lastRender.olderCut) return { ...base, state: 'unrendered' };
-  const entry = (await resolveRenderVideoFile(current.lastRender.historyId))?.entry;
-  if (!entry || entry.timelineProjectId !== current.id || entry.filename !== current.lastRender.filename || !entry.timelineCutHash
-    || entry.timelineCutHash !== timelineCutHash(timelines.find(timeline => timeline.id === current.id))) return { ...base, state: 'unrendered' };
-  if (entry.id === renderHistoryId && (source.timelineId !== current.id || source.filename !== entry.filename)) return { ...base, state: 'unrendered' };
-  return {
-    ...base, state: entry.id === renderHistoryId && source.timelineId === current.id && source.filename === entry.filename ? 'current' : 'earlier',
-    latestReleaseId: `mp-${entry.id}`, latestRenderedAt: entry.createdAt,
-    latestFilename: entry.filename, latestTimelineId: current.id,
-  };
+  const base = { activeDraftId: active.id, revisionKey: filmReleaseRevisionKey(active) };
+  const candidates = [];
+  if (current && current.draftId === active.id && !filmCutIsStale(current, active)
+    && current.soundtrackRevision === (active.soundtrack?.revision ?? null) && current.finishingRevision === (active.finishing?.revision ?? null)
+    && current.lastRender && !current.lastRender.olderCut) {
+    const entry = (await resolveRenderVideoFile(current.lastRender.historyId))?.entry;
+    if (entry?.timelineProjectId === current.id && entry.filename === current.lastRender.filename && entry.timelineCutHash
+      && entry.timelineCutHash === timelineCutHash(timelines.find(timeline => timeline.id === current.id))) candidates.push(entry);
+  }
+  for (const timeline of cuts.filter(cut => cut.source.nativeReleaseId && (!ownerId || cut.source.nativeReleaseId === ownerId))) {
+    const expected = latest.get(timeline.id);
+    if (!expected) continue;
+    const entry = (await resolveRenderVideoFile(expected.id))?.entry;
+    if (entry && nativeFilmRenderMatches({ timeline, entry, expectedContentHash: timeline.source.nativeContentHash,
+      activeDraft: active, expectedWorkId: source.workId })) candidates.push(entry);
+  }
+  const currentRenders = candidates.map(entry => ({ renderHistoryId: entry.id, releaseId: `mp-${entry.id}`, timelineId: entry.timelineProjectId,
+    filename: entry.filename, renderedAt: entry.createdAt, width: entry.width, height: entry.height }));
+  const bound = candidates.find(entry => entry.id === renderHistoryId && entry.timelineProjectId === source.timelineId && entry.filename === source.filename
+    && (!source.timelineCutHash || source.timelineCutHash === entry.timelineCutHash));
+  if (!candidates.length) return { ...base, state: 'unrendered', currentRenders };
+  // A verified alternate does not displace an already-current anchor.
+  const preferred = bound ?? candidates[0];
+  return { ...base, state: bound ? 'current' : 'earlier', currentRenders,
+    latestReleaseId: `mp-${preferred.id}`, latestRenderedAt: preferred.createdAt, latestFilename: preferred.filename, latestTimelineId: preferred.timelineProjectId };
 }

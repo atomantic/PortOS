@@ -26,7 +26,7 @@ const row = (label) => screen.getAllByRole('listitem').find((li) => li.querySele
 describe('PublishPostingPanel (#9282)', () => {
   it('chooses and previews exact native render per release destination independently', () => {
     const publishing = hook({ enabledTargets: ['youtube', 'shorts'], savePostOptions: vi.fn(async () => true) });
-    const current = { ...project(), id: 'mp-master', renderHistoryId: 'master',
+    const current = { ...project(), filmVersion: { canPublish: true, currentRenders: [{ renderHistoryId: 'master', filename: 'master.mp4', timelineId: 'h', width: 1920, height: 1080 }, { renderHistoryId: 'portrait', filename: 'portrait.mp4', timelineId: 'v', width: 1080, height: 1920 }] }, id: 'mp-master', renderHistoryId: 'master',
       source: { timelineId: 'h', filename: 'master.mp4' },
       renderMedia: { width: 1920, height: 1080, durationSec: 100 },
       nativeRenders: [{ renderHistoryId: 'portrait', kind: 'native', source: { timelineId: 'v', filename: 'portrait.mp4' }, width: 1080, height: 1920, durationSec: 80 }] };

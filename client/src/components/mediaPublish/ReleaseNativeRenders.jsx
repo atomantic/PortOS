@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from '../../lib/router/index.js';
-import { nativeRenderLabel, releaseNativeRenders } from '../../../../server/lib/musicVideo/releaseVariants.js';
+import { nativeRenderLabel, releaseNativeRenders, nativeOrientation, nativeRenderCurrent } from '../../../../server/lib/musicVideo/releaseVariants.js';
 import { attachReleaseNativeRender, createReleaseNativeEdit, listReleaseNativeRenders } from '../../services/apiImageVideo.js';
 import { formatDurationSec, formatDateTime } from '../../lib/formatters.js';
 import PublishCard from '../musicVideo/publish/PublishCard.jsx';
@@ -12,6 +12,7 @@ export default function ReleaseNativeRenders({ project, replaceProject }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const renders = releaseNativeRenders(project);
+  const binding = { headers: { 'x-portos-release-render': project.renderHistoryId } };
   const selected = candidates?.find(render => render.renderHistoryId === selectedId);
   const load = async () => {
     setBusy(true);
@@ -23,7 +24,7 @@ export default function ReleaseNativeRenders({ project, replaceProject }) {
   const create = async (orientation) => {
     setBusy(true);
     setError(null);
-    try { replaceProject((await createReleaseNativeEdit(project.id, orientation)).project); }
+    try { replaceProject((await createReleaseNativeEdit(project.id, orientation, binding)).project); }
     catch (err) { setError(err.message); }
     finally { setBusy(false); }
   };
@@ -32,29 +33,31 @@ export default function ReleaseNativeRenders({ project, replaceProject }) {
     setBusy(true);
     setError(null);
     try {
-      replaceProject(await attachReleaseNativeRender(project.id, selected.renderHistoryId));
+      replaceProject(await attachReleaseNativeRender(project.id, selected.renderHistoryId, binding));
       setCandidates(null);
       setSelectedId('');
     } catch (err) { setError(err.message); }
     finally { setBusy(false); }
   };
   return (
-    <PublishCard projectId={project.id} cardId="native-renders" label="Native release renders" icon={Film} summary={`${renders.length} linked`} defaultOpen>
-      <p className="text-xs text-port-text-muted">Use one release for each edit format. Attach a separately rendered native edit, then choose its exact video for each destination. No crop, padding or upload runs when you attach it.</p>
+    <PublishCard projectId={project.id} cardId="native-renders" label="Native Film renders" icon={Film} summary={`${renders.length} linked`} defaultOpen>
+      <p className="text-xs text-port-text-muted">Keep every format in this Film release. Attach a separately rendered native edit, then choose its exact video for each destination. No crop, padding or upload runs when you attach it.</p>
       <div className="grid gap-3 @sm:grid-cols-2">
         {renders.map(render => (
           <div key={render.renderHistoryId} className="space-y-1 rounded border border-port-border p-2">
             <video controls playsInline preload="metadata" aria-label={nativeRenderLabel(render)} className="max-h-56 w-full rounded object-contain bg-port-bg" src={`/data/videos/${encodeURIComponent(render.source.filename)}`} />
-            <p className="font-medium">{nativeRenderLabel(render)}</p>
+            <p className="font-medium">{nativeRenderLabel(render)} · {nativeRenderCurrent(project, render) ? "Current" : "Earlier render"}</p>
             <p className="text-xs break-all text-port-text-muted">{formatDurationSec(render.durationSec)} · {render.source.filename}</p>
             <Link className="text-xs text-port-accent" to={`/media/timeline/${encodeURIComponent(render.source.timelineId)}`}>Open source timeline</Link>
           </div>
         ))}
       </div>
-      {!project.source.timelineMissing && <div className="space-y-1">
-        <p className="text-xs text-port-text-muted">Start a separate timeline edit with a portrait or landscape canvas. Review the shot framing and replace or reframe footage before rendering. The master stays unchanged.</p>
+      {<div className="space-y-1">
+        <p className="text-xs text-port-text-muted">Prepare a full current Film cut with a portrait or landscape canvas. Adjust shot framing, then render it in the editor. Keep the saved Film’s shot order, timing and soundtrack.</p>
         <div className="flex flex-wrap gap-2">
           {[['vertical', 'portrait'], ['horizontal', 'landscape']].map(([orientation, label]) => {
+            const ready = renders.find(render => nativeOrientation(render) === orientation && nativeRenderCurrent(project, render));
+            if (ready) return <span key={orientation} className="text-xs text-port-success">{label === 'portrait' ? 'Portrait' : 'Landscape'} ready</span>;
             const draft = project.nativeDrafts?.find(item => item.orientation === orientation);
             return draft
               ? <Link key={orientation} className="port-btn port-btn-secondary" to={`/media/timeline/${encodeURIComponent(draft.timelineId)}`}>Open {label} edit draft</Link>
@@ -62,7 +65,7 @@ export default function ReleaseNativeRenders({ project, replaceProject }) {
           })}
         </div>
       </div>}
-      <button type="button" disabled={busy} className="port-btn port-btn-secondary" onClick={load}>{busy ? 'Checking…' : 'Find another native render'}</button>
+      {project.filmVersion?.canPublish && <button type="button" disabled={busy} className="port-btn port-btn-secondary" onClick={load}>{busy ? 'Checking…' : 'Find another native render'}</button>}
       {candidates && (
         <div className="space-y-2">
           {candidates.length ? <>
@@ -77,7 +80,7 @@ export default function ReleaseNativeRenders({ project, replaceProject }) {
               <p className="text-xs break-all">{formatDurationSec(selected.durationSec)} · {selected.source.filename}</p>
               <button type="button" className="port-btn port-btn-primary" disabled={busy} onClick={attach}>Attach this exact render</button>
             </div>}
-          </> : <p>No unprepared matching timeline renders. Create and render a separate native edit in the editor first.</p>}
+          </> : <p>No current matching full-film renders. Create and render a separate native edit in the editor first.</p>}
         </div>
       )}
       {error && <p role="alert" className="text-port-warning">{error}</p>}

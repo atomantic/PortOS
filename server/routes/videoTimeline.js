@@ -6,7 +6,7 @@
  * lands in the existing video-history.json with a `timelineProjectId` flag.
  */
 
-import { timelineAdoptionSchema, timelineDeleteQuerySchema, keepRenderSchema, createBodySchema, projectListQuerySchema, renderBodySchema, updateBodySchema, releaseSongSchema, releaseArchiveSchema, releaseNameSchema, releaseCurrentFilmSchema, releaseListQuerySchema, waveformQuerySchema } from '../lib/video/videoTimelineValidation.js';
+import { timelineAdoptionSchema, timelineDeleteQuerySchema, keepRenderSchema, createBodySchema, projectListQuerySchema, renderBodySchema, updateBodySchema, releaseSongSchema, releaseArchiveSchema, releaseNameSchema, releaseCurrentFilmSchema, releaseNativeEditSchema, releaseNativeRenderSchema, releaseListQuerySchema, waveformQuerySchema } from '../lib/video/videoTimelineValidation.js';
 import { musicFitApplySchema, musicFitPlanSchema } from '../lib/musicFitValidation.js';
 import { Router } from '../lib/http/index.js';
 import { emptyQuerySchema, paginationQuerySchema, isPaginationRequested, paginateArray } from '../lib/queryValidation.js';
@@ -93,6 +93,24 @@ router.patch('/releases/:id/name', asyncHandler(async (req, res) => {
   const { name, source } = validateRequest(releaseNameSchema, req.body);
   const { setReleaseName } = await import('../services/mediaPublish/releases.js');
   res.json(await setReleaseName(req.params.id, name, source));
+}));
+
+router.get('/releases/:id/native-renders', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const { listReleaseNativeCandidates } = await import('../services/mediaPublish/releases.js');
+  res.json(await listReleaseNativeCandidates(req.params.id));
+}));
+
+router.post('/releases/:id/native-edit', asyncHandler(async (req, res) => {
+  const { orientation } = validateRequest(releaseNativeEditSchema, req.body);
+  const { createReleaseNativeEdit } = await import('../services/mediaPublish/releases.js');
+  res.status(201).json(await createReleaseNativeEdit(req.params.id, orientation, req.get('x-portos-release-render')));
+}));
+
+router.post('/releases/:id/native-renders', asyncHandler(async (req, res) => {
+  const { renderHistoryId } = validateRequest(releaseNativeRenderSchema, req.body);
+  const { attachReleaseNativeRender } = await import('../services/mediaPublish/releases.js');
+  res.json(await attachReleaseNativeRender(req.params.id, renderHistoryId, req.get('x-portos-release-render')));
 }));
 
 router.patch('/releases/:id/song', asyncHandler(async (req, res) => {

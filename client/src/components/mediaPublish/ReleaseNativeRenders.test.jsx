@@ -6,7 +6,7 @@ import ReleaseNativeRenders from './ReleaseNativeRenders.jsx';
 const api = vi.hoisted(() => ({ listReleaseNativeRenders: vi.fn(), attachReleaseNativeRender: vi.fn(), createReleaseNativeEdit: vi.fn() }));
 vi.mock('../../services/apiImageVideo.js', () => api);
 
-const project = { id: 'mp-example', renderHistoryId: 'master', source: { timelineId: 'horizontal', filename: 'master.mp4' }, renderMedia: { width: 1920, height: 1080, durationSec: 100 } };
+const project = { filmVersion: { canPublish: true }, id: 'mp-example', renderHistoryId: 'master', source: { timelineId: 'horizontal', filename: 'master.mp4' }, renderMedia: { width: 1920, height: 1080, durationSec: 100 } };
 const portrait = { name: 'Portrait edit', kind: 'native', renderHistoryId: 'portrait', source: { timelineId: 'vertical', filename: 'portrait.mp4', renderedAt: '2026-01-01T00:00:00Z' }, width: 1080, height: 1920, durationSec: 80 };
 
 describe('Release native renders', () => {
@@ -21,14 +21,14 @@ describe('Release native renders', () => {
     await waitFor(() => expect(replaceProject).toHaveBeenCalledWith(updated));
     view.rerender(<MemoryRouter><ReleaseNativeRenders project={updated} replaceProject={replaceProject} /></MemoryRouter>);
     expect(await screen.findByRole('link', { name: 'Open portrait edit draft' })).toHaveAttribute('href', '/media/timeline/portrait-draft');
-    expect(api.createReleaseNativeEdit).toHaveBeenCalledExactlyOnceWith(project.id, 'vertical');
+    expect(api.createReleaseNativeEdit).toHaveBeenCalledExactlyOnceWith(project.id, 'vertical', { headers: { 'x-portos-release-render': 'master' } });
   });
   it('previews both exact source files and attaches only after deliberate selection', async () => {
     api.listReleaseNativeRenders.mockResolvedValue([portrait]);
     api.attachReleaseNativeRender.mockResolvedValue({ ...project, nativeRenders: [portrait] });
     const replaceProject = vi.fn();
     render(<MemoryRouter><ReleaseNativeRenders project={project} replaceProject={replaceProject} /></MemoryRouter>);
-    expect(screen.getByLabelText(/Horizontal.*Original master/)).toHaveAttribute('src', '/data/videos/master.mp4');
+    expect(screen.getByLabelText(/Original master.*1920/)).toHaveAttribute('src', '/data/videos/master.mp4');
     expect(api.listReleaseNativeRenders).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Find another native render' }));
     await screen.findByRole('option', { name: /Portrait edit/ });
@@ -37,6 +37,6 @@ describe('Release native renders', () => {
     expect(api.attachReleaseNativeRender).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Attach this exact render' }));
     await waitFor(() => expect(replaceProject).toHaveBeenCalledWith({ ...project, nativeRenders: [portrait] }));
-    expect(api.attachReleaseNativeRender).toHaveBeenCalledExactlyOnceWith('mp-example', 'portrait');
+    expect(api.attachReleaseNativeRender).toHaveBeenCalledExactlyOnceWith('mp-example', 'portrait', { headers: { 'x-portos-release-render': 'master' } });
   });
 });

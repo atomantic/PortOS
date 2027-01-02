@@ -21,7 +21,7 @@ vi.mock('../lib/db.js', async original => {
     if (sql.includes("data ? 'publishKit'")) {
       return { rows: Array.from(state.records, ([key, data]) => ({ id: key, data: structuredClone(data) })).filter(row => row.data.publishKit) };
     }
-    if (sql.startsWith('SELECT id, data')) return { rows: Array.from(state.records, ([key, data]) => ({ id: key, name: data.name, source: data.source, archivedAt: data.archivedAt, unprepared: data.unprepared, filmCanonical: data.filmCanonical, renderHistoryId: data.renderHistoryId, posts: data.publishKit?.posts, skippedTargets: data.publishKit?.skippedTargets })).filter(row => !sql.includes("WHERE data#>>'{source,workId}'") || row.source?.workId === id) };
+    if (sql.startsWith('SELECT id, data')) return { rows: Array.from(state.records, ([key, data]) => ({ id: key, name: data.name, source: data.source, archivedAt: data.archivedAt, unprepared: data.unprepared, filmCanonical: data.filmCanonical, renderHistoryId: data.renderHistoryId, posts: data.publishKit?.posts, skippedTargets: data.publishKit?.skippedTargets, postOptions: data.publishKit?.postOptions, nativeRenders: data.nativeRenders })).filter(row => !sql.includes("WHERE data#>>'{source,workId}'") || row.source?.workId === id) };
     throw new Error('Unexpected database operation');
   };
   return { ...await original(), query, withTransaction: fn => fn({ query }) };
@@ -234,7 +234,7 @@ describe('publishing a Film or Timeline render', () => {
     owner.publishKit.exports = [{ kind: 'teaser', filename: 'preview.mp4' }, { kind: 'x-1080p', filename: 'social.mp4' }];
     const reopened = (await request(app).get('/api/video-timeline/releases/mp-original')).body;
     expect(buildPublishPayload('youtube', reopened).video.name).toBe('full.mp4');
-    expect(buildPublishPayload('linkedin', reopened, { socialFormat: 'native' }).video.name).toBe('social.mp4');
+    expect(buildPublishPayload('linkedin', reopened, { socialFormat: 'native' }).video.name).toBe('full.mp4');
     const blocked = await request(app).post('/api/music-video/mp-original/publish/suno/preview').set('x-portos-release-render', 'original').send({});
     expect(blocked.body).toMatchObject({ ready: false, problem: expect.stringMatching(/skipped/) });
   });
@@ -580,6 +580,53 @@ describe('publishing a Film or Timeline render', () => {
     expect(state.records.get('mp-original')).toMatchObject({ renderHistoryId: 'later', inheritedReceiptFrom: 'mp-later', publishKit: retained.publishKit, versionHistory: [old] });
     expect(state.records.get('mp-later')).toEqual(retained);
     expect((await request(app).get(`${releases}/mp-later`)).body.filmVersion).toMatchObject({ canPublish: false, canonicalId: 'mp-original' });
+  });
+
+  it('publishes only current native format selections, retains prior receipts, and can adopt a current portrait before landscape is rerendered', async () => {
+    const { nativeFilmContentHash } = await import('../lib/film/filmNativeRenderProof.js');
+    const wide = { ...cut, canvas: { width: 1280, height: 720 }, segments: [{ type: 'clip', clipId: 'shot', inSec: 0, outSec: 10 }] };
+    state.timelines = [wide];
+    state.history = [{ ...master, numFrames: 240, timelineCutHash: timelineCutHash(wide) }];
+    await request(app).patch(copy).set('x-portos-release-render', 'original').send({ youtube: { title: 'Film' }, shorts: { title: 'Portrait' } });
+    const tall = { ...wide, id: 'portrait-cut', source: { ...wide.source, independent: true, nativeReleaseId: 'mp-original', nativeContentHash: nativeFilmContentHash(wide) }, canvas: { width: 1080, height: 1920 } };
+    state.timelines.push(tall);
+    const tallEntry = { ...master, id: 'portrait', timelineProjectId: tall.id, filename: 'portrait.mp4', numFrames: 240, width: 1080, height: 1920, timelineCutHash: timelineCutHash(tall) };
+    state.history.push(tallEntry);
+    await writeFile(join(PATHS.videos, 'portrait.mp4'), 'synthetic portrait export');
+    const native = await request(app).post(`${releases}/mp-original/native-renders`).set('x-portos-release-render', 'original').send({ renderHistoryId: 'portrait' });
+    expect(native.status).toBe(200);
+    expect(native.body.nativeRenders).toMatchObject([{ renderHistoryId: 'portrait', width: 1080, height: 1920 }]);
+    expect(buildPublishPayload('youtube', native.body, { releaseRenderId: 'original' }).video.name).toBe('full.mp4');
+    expect(buildPublishPayload('shorts', native.body, { releaseRenderId: 'portrait' }).video.name).toBe('portrait.mp4');
+    const { resolvePublishFiles } = await import('../services/musicVideo/publish/files.js');
+    const handoff = resolvePublishFiles(buildPublishPayload('shorts', native.body, { releaseRenderId: 'portrait' }));
+    expect(handoff.video.path).toBe(join(PATHS.videos, 'portrait.mp4'));
+    expect(await readFile(handoff.video.path, 'utf8')).toBe('synthetic portrait export');
+    const landscape = resolvePublishFiles(buildPublishPayload('youtube', native.body, { releaseRenderId: 'original' }));
+    expect(landscape.video.path).toBe(join(PATHS.videos, 'full.mp4'));
+
+    expect(() => buildPublishPayload('youtube', native.body, { releaseRenderId: 'portrait' })).toThrow(/current native Film render/);
+    expect(() => buildPublishPayload('shorts', native.body, { releaseRenderId: 'original' })).toThrow(/current native Film render/);
+    const receipt = await request(app).put('/api/music-video/mp-original/publish/posts/shorts').set('x-portos-release-render', 'original').send({ url: 'https://example.org/old', releaseRenderId: 'portrait' });
+    expect(receipt.body.post.preparedRender.renderHistoryId).toBe('portrait');
+    state.revision = { ...state.revision, id: 'new', soundtrack: { revision: 'new-score' } };
+    for (const target of ['youtube', 'shorts']) {
+      expect((await request(app).post(`/api/music-video/mp-original/publish/${target}/preview`).set('x-portos-release-render', 'original').send({})).status).toBe(409);
+    }
+    const tall2 = { ...tall, id: 'portrait-new', source: { ...tall.source, draftId: 'new', soundtrackRevision: 'new-score' } };
+    state.timelines.push(tall2);
+    state.history.push({ ...tallEntry, id: 'portrait-new', timelineProjectId: tall2.id, filename: 'portrait-new.mp4', timelineCutHash: timelineCutHash(tall2), createdAt: '2026-01-03T00:00:00Z' });
+    await writeFile(join(PATHS.videos, 'portrait-new.mp4'), 'synthetic portrait revision');
+    expect((await request(app).post(`${releases}/mp-original/update-film-render`).send({ expectedRenderHistoryId: 'original', latestReleaseId: 'mp-portrait-new' })).status).toBe(200);
+    const detail = (await request(app).get(`${releases}/mp-original`)).body;
+    expect(detail.filmVersion.canPublish).toBe(true);
+    expect(detail.nativeRenders).toEqual([]);
+    expect(detail.versionHistory[0].publishKit.posts.shorts.url).toBe('https://example.org/old');
+    await request(app).patch(copy).set('x-portos-release-render', 'portrait-new').send({ youtube: { title: 'Film' }, shorts: { title: 'New' } });
+    const fresh = (await request(app).get(`${releases}/mp-original`)).body;
+    expect(buildPublishPayload('shorts', fresh).video.name).toBe('portrait-new.mp4');
+    expect(() => buildPublishPayload('youtube', fresh)).toThrow(/current native Film render/);
+    expect((await request(app).get(releases)).body.items).toHaveLength(1);
   });
 
   it('offers nothing to a source with no earlier release that has text', async () => {
