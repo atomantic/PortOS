@@ -588,7 +588,7 @@ function dropSource(source) {
   sourceCache.delete(source);
   building = null;
 }
-const SOURCE_BY_PART = { body: 'film', analysis: 'writers-room-scene' };
+const SOURCE_BY_PART = { body: 'film', all: 'film', analysis: 'writers-room-scene' };
 writersRoomEvents.on('work-changed', ({ part }) => {
   if (Object.hasOwn(SOURCE_BY_PART, part)) dropSource(SOURCE_BY_PART[part]);
 });

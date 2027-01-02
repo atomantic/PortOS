@@ -25,13 +25,15 @@ afterEach(() => { socketListeners.clear(); getFilmSpend.mockReset(); });
 describe('FilmSpend', () => {
   it('names the film\'s Runway credits in the total and re-reads when its takes change', async () => {
     const credits = (used) => ({ ...summary(0.5), runwayCredits: { used, count: 2, unquoted: 0, refunded: 0, unconfirmed: 0 } });
-    getFilmSpend.mockResolvedValueOnce(credits(65)).mockResolvedValueOnce(credits(105)).mockResolvedValueOnce(credits(65));
+    getFilmSpend.mockResolvedValueOnce(credits(65)).mockResolvedValueOnce(credits(105)).mockResolvedValueOnce(credits(65)).mockResolvedValueOnce(credits(40));
     render(<FilmSpend workId="wr-a" />);
     expect(await screen.findByText('Spent $0.50 · 65 Runway credits')).toBeTruthy();
     push({ workId: 'wr-a', draftId: 'd1', part: 'body' });
     await waitFor(() => expect(screen.getByText('Spent $0.50 · 105 Runway credits')).toBeTruthy());
     push({ workId: 'wr-a', draftId: 'd1', part: 'soundtrack' });
     await waitFor(() => expect(screen.getByText('Spent $0.50 · 65 Runway credits')).toBeTruthy());
+    push({ workId: 'wr-a', draftId: 'd1', part: 'all' });
+    await waitFor(() => expect(screen.getByText('Spent $0.50 · 40 Runway credits')).toBeTruthy());
   });
 
   it('shows the film total with its unpriced count and re-reads when a render is recorded', async () => {

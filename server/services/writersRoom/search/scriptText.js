@@ -15,7 +15,7 @@ let bodyWrites = 0;
 
 // A synced text lands after its row, so nothing in the cache key moves; the body announcement does.
 writersRoomEvents.on('work-changed', ({ workId, part }) => {
-  if (part !== 'body') return;
+  if (part !== 'body' && part !== 'all') return;
   bodyWrites += 1;
   cache.delete(workId);
 });
@@ -23,7 +23,7 @@ writersRoomEvents.on('work-changed', ({ workId, part }) => {
 /**
  * The active draft's text for a work summary or manifest. The cache key is the work id, active
  * draft id and updatedAt, so a saved edit, a restored draft or a new active draft re-reads.
- * A `body` announcement for the work drops its entry too.
+ * A `body` or `all` announcement for the work drops its entry too.
  */
 export async function readScriptText(work) {
   const draftId = work?.activeDraftVersionId;

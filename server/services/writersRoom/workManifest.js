@@ -104,7 +104,8 @@ export const draftTextPending = (next = 'Try again when it is here, or save the 
 );
 
 // Tell open pages a work changed after its manifest is durable. `part` says which
-// view of the work moved: body | soundtrack | finishing | previz | meta | ingredients.
+// view of the work moved: body | soundtrack | finishing | previz | meta | ingredients,
+// or all for a draft's text together with its settings.
 export function announceWorkChanged(workId, draftId, part) {
   writersRoomEvents.emit('work-changed', { workId, draftId: draftId ?? null, part });
 }

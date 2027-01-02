@@ -5,7 +5,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { randomUUID } from 'node:crypto';
 import { isUtf8 } from 'node:buffer';
 import { isDeepStrictEqual } from 'node:util';
-import { readFile } from 'node:fs/promises';
+import { readFile, rm } from 'node:fs/promises';
 import { filmScript, stableFilmShotIds } from '../../lib/film/filmScript.js';
 import { applyShotPatch, cleanShotFinishing } from '../../lib/film/shotFinishing.js';
 import { unknownShotMessage } from '../../lib/film/shotEditRefusal.js';
@@ -75,6 +75,12 @@ function checkActiveDraft(manifest, current, { baseDraft, replacePendingText = f
   if (baseDraft && currentHash !== baseDraft.contentHash) throw conflict();
 }
 
+// What is in a draft's file, or null while it has none.
+const readDraftBytes = (path) => readFile(path).catch((err) => {
+  if (err.code === 'ENOENT') return null;
+  throw err;
+});
+
 /**
  * An editor save sends `baseDraft`; `replacePendingText` lets it replace a text that has not arrived yet.
  * A write to the active draft without `baseDraft` passes `replacePendingText: false` to be refused then too.
@@ -104,9 +110,9 @@ export function saveDraftBodyNow(workId, body, { referencedIngredientIds, draftI
       }
     }
     const text = String(body ?? '');
-    // The text goes back if its row cannot be written, so neither changes alone.
-    const previousText = await readDraftFile(workId, targetId);
-    await atomicWrite(wrDraftPath(workId, targetId), text);
+    const path = wrDraftPath(workId, targetId);
+    const previous = await readDraftBytes(path);
+    await atomicWrite(path, text);
     const meta = buildDraftMeta(text, manifest.drafts[draftIdx], manifest.kind);
     // Distinguish "caller omitted the field" (preserve the existing snapshot of
     // referenced ids) from "caller passed an empty array" (the prose no longer
@@ -124,7 +130,9 @@ export function saveDraftBodyNow(workId, body, { referencedIngredientIds, draftI
       ? new Date(Math.max(Date.now(), (parseTsMs(manifest.updatedAt) ?? -Infinity) + 1)).toISOString()
       : nowIso();
     await saveManifest(workId, manifest).catch(async (error) => {
-      await atomicWrite(wrDraftPath(workId, targetId), previousText);
+      // The text goes back as it was when its row cannot be written, so neither changes alone.
+      await (previous === null ? rm(path, { force: true }) : atomicWrite(path, previous))
+        .catch((err) => console.error(`❌ wr: draft ${targetId.slice(0, 14)}… was not saved and its old text could not be put back: ${err.message}`));
       throw error;
     });
     // One event for the whole save, so a page never applies the text without the settings that belong to it.
@@ -145,8 +153,8 @@ function withShotFinishing(finishing, shotId, entry) {
 
 /**
  * Change the active draft's text together with its Film settings, checked against the text the caller saw.
- * `change({ manifest, draft, body })` resolves to the new `{ body, finishing, soundtrack, previz }` with the settings that changed, or
- * to null to save nothing; it throws to refuse. All land in one manifest write.
+ * `change({ manifest, draft, body })` resolves to the new `{ body, finishing, soundtrack, previz, referencedIngredientIds }` with what
+ * changed, or to null to save nothing; it throws to refuse. All land in one manifest write.
  * A process that dies between the text file and that write leaves the draft reading as text pending, like any save.
  */
 export function editActiveDraft(workId, { draftVersionId, expectedContentHash }, change) {
@@ -229,7 +237,7 @@ export function announceFilmTakeSkipped(workId, shotId, reason) {
 const textWaiters = new Map(); // draftId -> Map(key -> retry)
 
 function retryWaiters({ draftId, part }) {
-  const retries = part === 'body' ? textWaiters.get(draftId) : null;
+  const retries = part === 'body' || part === 'all' ? textWaiters.get(draftId) : null;
   if (!retries) return;
   textWaiters.delete(draftId);
   if (textWaiters.size === 0) writersRoomEvents.off('work-changed', retryWaiters);
@@ -260,10 +268,7 @@ export function applyPulledDraftBody({ workId, draftId, sha256 }, bytes, source)
     if (!draft || draft.contentHash !== sha256) return false;
 
     const path = wrDraftPath(workId, draftId);
-    const localBytes = await readFile(path).catch((err) => {
-      if (err.code === 'ENOENT') return null;
-      throw err;
-    });
+    const localBytes = await readDraftBytes(path);
     if (localBytes?.equals(bytes)) return true;
     if (!isUtf8(bytes) || (localBytes && !isUtf8(localBytes))) {
       throw new Error('Invalid UTF-8 in Writers Room draft body');

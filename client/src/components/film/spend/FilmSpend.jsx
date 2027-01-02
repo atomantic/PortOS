@@ -6,7 +6,7 @@ import ProjectSpendPanel from '../../musicVideo/ProjectSpendPanel.jsx';
 
 const EVENTS = ['writers-room:work-changed'];
 // A render records spend; a draft's takes decide which Runway Creative clips count toward it.
-const PARTS = ['spend', 'body', 'soundtrack'];
+const PARTS = ['spend', 'body', 'soundtrack', 'all'];
 
 /** Film Project popover › what this film's paid stills and clips cost (#24999); re-read when a render is recorded or its takes change. */
 export default function FilmSpend({ workId }) {

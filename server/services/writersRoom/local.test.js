@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { mkdtempSync, rmSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { makePathsProxy } from '../../lib/mockPathsDataRoot.js';
@@ -444,6 +444,33 @@ describe('draft body and versioning', () => {
     expect((await getWork(work.id)).drafts[0].contentHash).toBe(contentHash('Updated prose.'));
   });
 
+  it('puts the file back as it was when the record of a save cannot be written, also when there was none', async () => {
+    const { id, activeDraftVersionId: draftId } = await createWork({ title: 'Full disk' });
+    const path = wrDraftPath(id, draftId);
+    beforeWorkWrite = async () => { throw new Error('disk full'); };
+    writeFileSync(path, 'Old.\r\n');
+    await expect(saveDraftBody(id, 'New.')).rejects.toThrow('disk full');
+    expect(readFileSync(path, 'utf-8')).toBe('Old.\r\n');
+    rmSync(path);
+    await expect(saveDraftBody(id, 'New.')).rejects.toThrow('disk full');
+    expect(existsSync(path)).toBe(false);
+  });
+
+  it('logs that the old text could not be put back, and still throws what stopped the save', async () => {
+    const { id, activeDraftVersionId: draftId } = await createWork({ title: 'Full disk' });
+    const path = wrDraftPath(id, draftId);
+    // A directory in the place of the file cannot be replaced by one.
+    beforeWorkWrite = async () => {
+      rmSync(path);
+      mkdirSync(join(path, 'in-the-way'), { recursive: true });
+      throw new Error('disk full');
+    };
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await expect(saveDraftBody(id, 'New.')).rejects.toThrow('disk full');
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('its old text could not be put back'));
+    log.mockRestore();
+  });
+
   it('saveDraftBody with draftId writes only to that version even after active draft switches', async () => {
     const work = await createWork({ title: 'Pinned Draft' });
     const d1 = work.activeDraftVersionId;
@@ -546,6 +573,16 @@ describe('a draft whose latest text has not arrived from another machine', () =>
     await arrive();
     await vi.waitFor(async () => expect((await listExercises({ workId: id }))[0].promotedAt).toBeTruthy());
     expect((await getWorkWithBody(id)).body).toBe(`${NEWER}\n\nSprint text.\n`);
+  });
+
+  it.each(['body', 'all'])('retries what waits for the text when a save announces `%s`, and not for the settings alone', async (part) => {
+    const retry = vi.fn();
+    local.onceDraftTextArrives('draft-waiting', 'take.png', retry);
+    const announce = (item) => writersRoomEvents.emit('work-changed', { workId: 'work', draftId: 'draft-waiting', part: item });
+    announce('finishing');
+    announce(part);
+    announce(part);
+    await vi.waitFor(() => expect(retry).toHaveBeenCalledTimes(1));
   });
 
   it('still restores a draft from Sync conflicts', async () => {
