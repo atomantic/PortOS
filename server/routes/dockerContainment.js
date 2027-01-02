@@ -5,7 +5,7 @@
  *   GET  /api/docker-containment/status → engine verdict + pulled images (no Docker call while the feature is off)
  *   POST /api/docker-containment/pull   → pull one pinned Node image (explicit operator action; host control)
  *   GET  /api/docker-containment/apps/:id         → an app's sandbox setting, Docker's state and who owns its repository
- *   POST /api/docker-containment/apps/:id/prepare → turn containment on for the app, start Docker and pull its image
+ *   POST /api/docker-containment/apps/:id/prepare → turn containment on for the app, install or start Docker and pull its image
  *   POST /api/docker-containment/run    → run install|validate over a worktree (host control; a
  *                                          PORTOS_API_TOKEN agent session qualifies)
  *
@@ -23,6 +23,7 @@ import { isAppSandboxed } from '../lib/apps/sandboxRules.js';
 import { PATHS, expandHome } from '../lib/paths.js';
 import { CONTAINMENT_UNAVAILABLE, getDockerContainmentStatus, pullDockerContainmentImage, runContained } from '../services/dockerContainment.js';
 import { allowContainment, getAppSandboxStatus, prepareAppSandbox } from '../services/appSandbox.js';
+import { dockerInstallActivity } from '../services/dockerInstall.js';
 import { isInstanceFeatureEnabled } from '../services/instanceFeatures.js';
 import { getSettings } from '../services/settings.js';
 import { loadApp } from './apps/shared.js';
@@ -50,7 +51,7 @@ const refuse = (state, reason) => {
 const throwFeatureOff = () => refuse('disabled', 'Docker containment is off. Turn it on in Settings > Features first.');
 
 router.get('/status', asyncHandler(async (_req, res) => {
-  res.json(await getDockerContainmentStatus(await readGate()));
+  res.json({ ...await getDockerContainmentStatus(await readGate()), installActivity: dockerInstallActivity() });
 }));
 
 router.post('/pull', asyncHandler(async (req, res) => {

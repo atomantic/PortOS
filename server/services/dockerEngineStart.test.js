@@ -6,7 +6,7 @@ const ready = { state: 'ready', ready: true, message: 'Ready.' };
 const sequence = (...verdicts) => vi.fn(async () => (verdicts.length > 1 ? verdicts.shift() : verdicts[0]));
 const deps = (overrides) => ({
   resolveEngine: sequence(stopped, stopped, ready), run: vi.fn(async () => ({ success: true })), sleep: vi.fn(async () => {}),
-  platform: 'darwin', exists: () => false, which: async () => null, isRoot: false, ...overrides,
+  platform: 'darwin', exists: () => false, which: async () => null, isRoot: false, record: null, ...overrides,
 });
 
 describe('ensureDockerEngine', () => {
@@ -19,6 +19,14 @@ describe('ensureDockerEngine', () => {
     const d = deps(overrides);
     expect(await ensureDockerEngine(d)).toEqual(ready);
     expect(d.run.mock.calls.map(([bin, args]) => [bin, args])).toEqual([command]);
+  });
+
+  it('starts the virtual machine PortOS installed, and reports a docker command with no engine as missing', async () => {
+    const owned = deps({ which: async () => '/opt/homebrew/bin/colima', record: { manager: 'brew', packages: ['colima'] } });
+    await ensureDockerEngine(owned);
+    expect(owned.run.mock.calls[0][1].slice(0, 2)).toEqual(['start', 'portos']);
+    expect(owned.run.mock.calls[0][2].env.PATH).toMatch(/^\/opt\/homebrew\/bin:/);
+    expect(await ensureDockerEngine(deps())).toMatchObject({ state: 'docker-missing', ready: false });
   });
 
   it.each([[ready], [{ state: 'docker-missing', ready: false }], [{ state: 'docker-remote-refused', ready: false }]])('starts nothing when the engine is %j', async (verdict) => {

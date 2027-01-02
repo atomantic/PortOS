@@ -2,7 +2,7 @@ import { describe, expect, it, beforeEach, vi } from 'vitest';
 import { fireEvent, render as renderBare, screen, waitFor } from '@testing-library/react';
 
 import { createMemoryRouter, RouterProvider } from '../../lib/router/index.js';
-import { getSettings, updateSettings } from '../../services/apiSystem.js';
+import { getSettings, installDocker, updateSettings } from '../../services/apiSystem.js';
 
 const mock = vi.hoisted(() => ({ getDockerContainmentStatus: vi.fn(), pullDockerContainmentImage: vi.fn() }));
 vi.mock('../../services/apiDockerContainment.js', () => ({
@@ -10,7 +10,7 @@ vi.mock('../../services/apiDockerContainment.js', () => ({
   pullDockerContainmentImage: mock.pullDockerContainmentImage,
 }));
 vi.mock('../ui/Toast');
-vi.mock('../../services/apiSystem.js', () => ({ getSettings: vi.fn(), updateSettings: vi.fn() }));
+vi.mock('../../services/apiSystem.js', () => ({ getSettings: vi.fn(), updateSettings: vi.fn(), installDocker: vi.fn(async () => ({ started: true })) }));
 
 import DockerContainmentCard from './DockerContainmentCard';
 
@@ -48,6 +48,18 @@ describe('DockerContainmentCard', () => {
     await waitFor(() => expect(mock.pullDockerContainmentImage).toHaveBeenCalledWith(26, { silent: true }));
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Pull image' })).toBeNull());
     expect(screen.getAllByText('pulled')).toHaveLength(2);
+  });
+
+  it('installs a missing Docker, and shows the install instead of the button while it runs', async () => {
+    const missing = { ...READY, state: 'docker-missing', ready: false, message: 'Docker is not installed.', engine: null };
+    mock.getDockerContainmentStatus.mockResolvedValue(missing);
+    render();
+    mock.getDockerContainmentStatus.mockResolvedValue({ ...missing, installActivity: 'PortOS is installing Docker.' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Install Docker' }));
+    expect(installDocker).toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Recheck Docker' }));
+    expect(await screen.findByText('PortOS is installing Docker.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Install Docker' })).toBeNull();
   });
 
   it('names why Docker is unavailable and offers no pull', async () => {

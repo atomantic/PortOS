@@ -4,6 +4,8 @@ import toast from '../ui/Toast';
 import useSettingsSlice from '../../hooks/useSettingsSlice.js';
 import DockerContainmentSettings from './DockerContainmentSettings.jsx';
 import { readContainmentForm } from './dockerContainmentForm.js';
+import { useSocketEvent } from '../../hooks/useSocketEvent.js';
+import { installDocker } from '../../services/apiSystem.js';
 import { getDockerContainmentStatus, pullDockerContainmentImage } from '../../services/apiDockerContainment.js';
 
 const ENGINE_STATE_LABELS = {
@@ -51,6 +53,12 @@ export function DockerContainmentCard() {
     return () => { statusRequest.current += 1; };
   }, [load]);
 
+  useSocketEvent('software:changed', (payload) => { if (payload?.reason === 'docker') load(); });
+
+  // The answer only accepts the job; `software:changed` reloads the card when it starts and ends.
+  const handleInstall = () => installDocker({ silent: true })
+    .catch((err) => toast.error(err.message || 'Could not install Docker'));
+
   const handlePull = async (major) => {
     setPulling(major);
     const result = await pullDockerContainmentImage(major, { silent: true }).catch((err) => err);
@@ -71,14 +79,14 @@ export function DockerContainmentCard() {
       <DockerContainmentStatus
         status={status} error={error} checking={checking} pulling={pulling}
         busy={form.saving || pulling !== null} settingsDirty={form.isDirty}
-        onCheck={load} onPull={handlePull}
+        onCheck={load} onPull={handlePull} onInstall={handleInstall}
       />
       <DockerContainmentSettings form={form} pulling={pulling !== null} onImagesSaved={load} />
     </>
   );
 }
 
-function DockerContainmentStatus({ status, error, checking, pulling, busy, settingsDirty, onCheck, onPull }) {
+function DockerContainmentStatus({ status, error, checking, pulling, busy, settingsDirty, onCheck, onPull, onInstall }) {
   if (error) {
     return (
       <div className="mt-3 text-xs text-port-error">
@@ -102,7 +110,10 @@ function DockerContainmentStatus({ status, error, checking, pulling, busy, setti
       <p className={status.ready ? 'text-port-success' : 'text-port-warning'}>
         {ENGINE_STATE_LABELS[status.state] ?? status.state}
       </p>
-      <p>{status.message}</p>
+      <p>{status.installActivity ?? status.message}</p>
+      {status.state === 'docker-missing' && !status.installActivity && (
+        <button type="button" onClick={onInstall} className="port-btn port-btn-primary min-h-[44px]">Install Docker</button>
+      )}
       {status.engine && (
         <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1">
           <div className="min-w-0">
