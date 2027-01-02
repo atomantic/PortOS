@@ -66,7 +66,6 @@ export const TEST_MEMO_NEVER_ENV = Object.freeze({
   ASSET_REFERENCE_TEST_WEBKIT: 'external WebKit executable via ASSET_REFERENCE_TEST_WEBKIT',
   PORTOS_AUDIT_CDP: 'live browser session via PORTOS_AUDIT_CDP',
   PORTOS_H3_TEST_PYTHON: 'external Python venv via PORTOS_H3_TEST_PYTHON',
-  PORTOS_LTX25_TEST_PYTHON: 'external Python venv via PORTOS_LTX25_TEST_PYTHON',
   PORTOS_TEST_AVATAR_PORT: 'live loopback voice runtime via PORTOS_TEST_AVATAR_PORT',
   PORTOS_TEST_AVATAR_WAV: 'external WAV file via PORTOS_TEST_AVATAR_WAV',
   SPRITE_WALK_PARITY_RUN: 'external parity video/manifest via SPRITE_WALK_PARITY_RUN',

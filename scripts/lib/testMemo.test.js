@@ -656,7 +656,6 @@ describe('floor key', () => {
       ASSET_REFERENCE_TEST_WEBKIT: '/usr/bin/webkit',
       PORTOS_AUDIT_CDP: 'http://127.0.0.1:9222',
       PORTOS_H3_TEST_PYTHON: '/tmp/torch-venv/bin/python3',
-      PORTOS_LTX25_TEST_PYTHON: '/tmp/ltx25-venv/bin/python3',
       PORTOS_TEST_AVATAR_PORT: '5599',
       PORTOS_TEST_AVATAR_WAV: '/tmp/avatar.wav',
       SPRITE_WALK_PARITY_RUN: '/tmp/parity-run',
@@ -709,6 +708,7 @@ describe('floor key', () => {
     const serverOptedOut = [
       'server/lib/nativeTrash.smoke.test.js',
       'server/services/superColliderRender.live.test.js',
+      'scripts/ml/ltx25_guard_probe.test.js',
     ];
     const dbOptedOut = [
       'server/services/memory/memoryDB.graphBenchmark.db.test.js',
@@ -718,11 +718,14 @@ describe('floor key', () => {
       'server/routes/productionFilmBundleCrash.db.test.js',
     ];
     for (const verdicts of [
-      analyzeGroup('server', serverOptedOut, {}),
-      analyzeGroup('server', serverOptedOut, { PORTOS_NATIVE_TRASH_SMOKE: '1', PORTOS_SUPERCOLLIDER_LIVE: '1' }),
+      analyzeGroup('server', serverOptedOut, {}, { withRecorded: true }),
+      analyzeGroup('server', serverOptedOut, { PORTOS_LTX25_TEST_PYTHON: '' }, { withRecorded: true }),
+      analyzeGroup('server', serverOptedOut, { PORTOS_NATIVE_TRASH_SMOKE: '1', PORTOS_SUPERCOLLIDER_LIVE: '1', PORTOS_LTX25_TEST_PYTHON: '/tmp/ltx25-venv/bin/python3' }, { withRecorded: true }),
     ]) {
       for (const file of serverOptedOut) {
-        expect(verdicts[file].floor, file).toMatchObject({ memoizable: false, reason: 'test-memo: never marker' });
+        const expected = { key: null, memoizable: false, reason: 'test-memo: never marker', declared: true };
+        expect(verdicts[file].floor, `${file} floor`).toMatchObject(expected);
+        expect(verdicts[file].recorded, `${file} recorded`).toMatchObject(expected);
       }
     }
     for (const verdicts of [
@@ -776,7 +779,6 @@ describe('floor key', () => {
       'server/services/sprites/walkPostprocess.e2e.test.js',
       'server/routes/messageInboxRead.test.js',
       'scripts/ml/minimax_h3_cuda_lora.test.js',
-      'scripts/ml/ltx25_guard_probe.test.js',
     ];
     const serverDefault = analyzeGroup('server', serverMixed, {});
     for (const file of serverMixed) {
@@ -790,10 +792,6 @@ describe('floor key', () => {
     const h3Active = analyzeGroup('server', ['scripts/ml/minimax_h3_cuda_lora.test.js'], { PORTOS_H3_TEST_PYTHON: '/tmp/torch-venv/bin/python3' }, { withRecorded: true })['scripts/ml/minimax_h3_cuda_lora.test.js'];
     expect(h3Active.floor).toMatchObject({ key: null, memoizable: false, reason: TEST_MEMO_NEVER_ENV.PORTOS_H3_TEST_PYTHON, declared: true });
     expect(h3Active.recorded).toMatchObject({ key: null, memoizable: false, reason: TEST_MEMO_NEVER_ENV.PORTOS_H3_TEST_PYTHON, declared: true });
-
-    const ltxActive = analyzeGroup('server', ['scripts/ml/ltx25_guard_probe.test.js'], { PORTOS_LTX25_TEST_PYTHON: '/tmp/ltx25-venv/bin/python3' }, { withRecorded: true })['scripts/ml/ltx25_guard_probe.test.js'];
-    expect(ltxActive.floor).toMatchObject({ key: null, memoizable: false, reason: TEST_MEMO_NEVER_ENV.PORTOS_LTX25_TEST_PYTHON, declared: true });
-    expect(ltxActive.recorded).toMatchObject({ key: null, memoizable: false, reason: TEST_MEMO_NEVER_ENV.PORTOS_LTX25_TEST_PYTHON, declared: true });
 
     const inboxBench = analyzeGroup('server', ['server/routes/messageInboxRead.test.js'], { PORTOS_INBOX_BENCHMARK: '1' })['server/routes/messageInboxRead.test.js'];
     expect(inboxBench.floor.memoizable).toBe(true);
