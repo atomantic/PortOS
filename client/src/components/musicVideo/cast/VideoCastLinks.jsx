@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from '../../../lib/router/index.js';
 import { MUSIC_VIDEO_SUBJECT_DESCRIPTION_MAX as SUBJECT_DESCRIPTION_MAX } from '../../../../../server/lib/musicVideo/musicVideoSubjectLimits.js';
+import { catalogFormOptions } from '../../../../../server/lib/catalog/catalogForms.js';
 import IngredientPicker from '../../IngredientPicker.jsx';
 import toast from '../../ui/Toast';
 import {
@@ -17,9 +18,6 @@ const selectClass = 'min-h-[44px] min-w-0 max-w-full rounded border border-port-
 const KIND_LABEL = { character: 'cast', place: 'environment', object: 'object' };
 const CATALOG_PAGES = [['/casting', 'Casting'], ['/environments', 'Environments'], ['/objects', 'Objects']];
 const sameText = (a, b) => String(a || '').trim().replace(/\s+/g, ' ') === String(b || '').trim().replace(/\s+/g, ' ');
-
-const recordForms = (ingredient) => (Array.isArray(ingredient?.payload?.forms) ? ingredient.payload.forms : [])
-  .filter((f) => f?.id).map((f) => ({ id: f.id, label: f.label || f.age || f.id }));
 
 /**
  * A music video's subjects and the catalog record each one is. An unlinked
@@ -168,7 +166,7 @@ export default function VideoCastLinks({ projectId, type, universeId = null, onL
           const subject = pickSubject;
           setPickFor(null);
           if (!ingredient || !subject) return;
-          const forms = recordForms(ingredient);
+          const forms = catalogFormOptions(ingredient);
           if (forms.length) setStaged({ subjectId: subject.id, ingredientId: ingredient.id, name: ingredient.name, forms, formId: '' });
           else link([{ subjectId: subject.id, ingredientId: ingredient.id }]);
         }}

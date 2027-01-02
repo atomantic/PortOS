@@ -8,7 +8,7 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { subscribeSocketEvent, subscribeSocketReconcile } from './useSocketEvent';
+import useCatalogChangeRefresh from './useCatalogChangeRefresh.js';
 import { getMusicVideoCastAndSets, repairMusicVideoShotReference } from '../services/apiMusicVideo.js';
 import { musicVideoCatalogCheckinInputs } from '../lib/musicVideoCatalogCheckinInputs.js';
 
@@ -38,30 +38,7 @@ export default function useCatalogCastSetsCheckin(project, onResolved, onRepair,
     return () => clearTimeout(timer);
   }, [inputs, refresh, settled]);
   const key = JSON.stringify([project.id, settled.inputs, settled.refresh]);
-  useEffect(() => {
-    if (!enabled) return undefined;
-    const linked = new Set(JSON.parse(ids));
-    let timer;
-    const changed = (event) => {
-      if (!linked.has(event?.ingredientId)) return;
-      clearTimeout(timer);
-      timer = setTimeout(() => {
-        timer = null;
-        setRefresh(n => n + 1);
-      }, 1000);
-    };
-    const stopPrimitiveChanged = subscribeSocketEvent('catalog:primitive-changed', changed);
-    const stopAssetsChanged = subscribeSocketEvent('catalog:assets-changed', changed);
-    const stopReconcile = subscribeSocketReconcile(() => {
-      if (!timer) setRefresh(n => n + 1);
-    });
-    return () => {
-      clearTimeout(timer);
-      stopPrimitiveChanged();
-      stopAssetsChanged();
-      stopReconcile();
-    };
-  }, [enabled, ids]);
+  useCatalogChangeRefresh(ids, () => setRefresh((n) => n + 1), enabled);
   useEffect(() => {
     if (!enabled) return undefined;
     let active = true;
