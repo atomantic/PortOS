@@ -46,6 +46,13 @@ export async function getWork(id) {
   return manifest;
 }
 
+export async function getActiveDraftsByWorkIds(workIds) {
+  const ids = [...new Set([...(workIds || [])].filter((id) => typeof id === 'string' && id.length > 0))];
+  if (ids.length === 0) return new Map();
+  for (const id of ids) wrWorkDir(id);
+  return store().readActiveDraftsByWorkIds(ids);
+}
+
 export async function readDraftFile(workId, draftId) {
   return readFile(wrDraftPath(workId, draftId), 'utf-8').catch((err) => {
     if (err.code === 'ENOENT') return '';
