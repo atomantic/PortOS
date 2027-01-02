@@ -131,6 +131,43 @@ describe('mediaPromptRefiner', () => {
     expect(result.prompt).toBe('cleaner fox portrait');
   });
 
+  it('runs refinement through Antigravity CLI under its restricted read-only posture while rejecting Antigravity TUI', async () => {
+    providers.getProviderById.mockResolvedValueOnce({
+      id: 'antigravity-cli',
+      name: 'Antigravity CLI',
+      type: 'cli',
+      command: 'agy',
+      args: ['--print', '--dangerously-skip-permissions'],
+      enabled: true,
+    });
+    mockRunnerSuccess(runner.executeCliRun, JSON.stringify({
+      prompt: 'cinematic fox in misty forest',
+      negativePrompt: 'blurry',
+      rationale: 'Added atmospheric lighting.',
+      changes: ['Added atmosphere'],
+    }));
+
+    const result = await refineMediaPrompt({
+      kind: 'video',
+      prompt: 'a fox in woods',
+      providerId: 'antigravity-cli',
+    });
+
+    expect(runner.executeCliRun).toHaveBeenCalledWith(expect.objectContaining({ toolFree: true }));
+    expect(result.providerId).toBe('antigravity-cli');
+    expect(result.prompt).toBe('cinematic fox in misty forest');
+
+    providers.getProviderById.mockResolvedValueOnce({
+      id: 'antigravity-tui',
+      name: 'Antigravity TUI',
+      type: 'tui',
+      command: 'agy',
+      enabled: true,
+    });
+    await expect(refineMediaPrompt({ kind: 'video', prompt: 'a fox', providerId: 'antigravity-tui' }))
+      .rejects.toMatchObject({ code: 'PROMPT_REFINE_UNSAFE_PROVIDER' });
+  });
+
   it('skips Codex bracketed metadata (e.g. [workdir, /…]) and finds the JSON object', async () => {
     providers.getProviderById.mockResolvedValue({
       id: 'codex', type: 'cli', command: 'codex', enabled: true,
