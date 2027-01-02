@@ -49,7 +49,7 @@ router.get('/:id/sharing-copy/download', asyncHandler(async (req, res) => {
   let stream;
   const abort = () => { if (!res.writableFinished) stream?.destroy(); };
   try {
-    if (req.destroyed || res.destroyed) return;
+    if ((req.destroyed && !req.complete) || res.destroyed) return;
     const etag = `"${copy.hash}"`;
     res.attachment(copy.filename).type('video/mp4');
     res.set({ 'Cache-Control': 'private, no-store', 'Accept-Ranges': 'bytes', ETag: etag, 'Last-Modified': modifiedAt.toUTCString() });

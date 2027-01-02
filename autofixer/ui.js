@@ -206,7 +206,7 @@ export async function startAutofixerUi(stagedFixes, port = process.env.PORT || P
     if (processName !== 'portos-autofixer' && !(await isRegisteredProcess(processName))) {
       return res.status(400).json({ error: 'Unknown process', code: 'UNKNOWN_PROCESS' });
     }
-    if (req.destroyed || res.destroyed || res.writableEnded) return;
+    if ((req.destroyed && !req.complete) || res.destroyed || res.writableEnded) return;
     if (logDrain) return res.status(503).json({ error: 'Autofixer is shutting down', code: 'SHUTTING_DOWN' });
 
     res.setHeader('Content-Type', 'text/event-stream');
@@ -218,7 +218,7 @@ export async function startAutofixerUi(stagedFixes, port = process.env.PORT || P
     const controller = new AbortController();
     const { promise, resolve } = Promise.withResolvers();
     logStreams.set(controller, promise);
-    const closed = () => controller.signal.aborted || req.destroyed || res.destroyed || res.writableEnded;
+    const closed = () => controller.signal.aborted || res.destroyed || res.writableEnded;
     const cleanup = () => controller.abort();
     res.on('close', cleanup);
     const send = (data, stream = 'out') => {
