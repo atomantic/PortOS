@@ -6,7 +6,7 @@ import { formatDurationSec, formatDateTime } from '../../lib/formatters.js';
 import PublishCard from '../musicVideo/publish/PublishCard.jsx';
 import { Film } from '../icons';
 
-export default function ReleaseNativeRenders({ project, replaceProject }) {
+export default function ReleaseNativeRenders({ project, replaceProject, timeZone }) {
   const [candidates, setCandidates] = useState(null);
   const [selectedId, setSelectedId] = useState('');
   const [busy, setBusy] = useState(false);
@@ -72,7 +72,7 @@ export default function ReleaseNativeRenders({ project, replaceProject }) {
             <label className="block text-xs">Finished timeline render
               <select className="w-full rounded border border-port-border bg-port-bg p-2" disabled={busy} value={selectedId} onChange={event => setSelectedId(event.target.value)}>
                 <option value="">Choose render</option>
-                {candidates.map(render => <option key={render.renderHistoryId} value={render.renderHistoryId}>{render.name} · {nativeRenderLabel(render)} · {formatDateTime(render.source.renderedAt)}</option>)}
+                {candidates.map(render => <option key={render.renderHistoryId} value={render.renderHistoryId}>{render.name} · {nativeRenderLabel(render)} · {formatDateTime(render.source.renderedAt, undefined, { timeZone })}</option>)}
               </select>
             </label>
             {selected && <div className="space-y-1">
