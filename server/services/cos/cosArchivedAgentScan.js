@@ -15,6 +15,7 @@
 import { join } from 'node:path';
 import { safeJSONParse, tryReadFileStrict } from '../../lib/fileUtils.js';
 import { isAgentFeedbackTarget } from '../../lib/cos/cosAgentFeedback.js';
+import { isAwaitingGithubCi } from '../../lib/agent/agentOutcome.js';
 import { createSingleFlight } from '../../lib/singleFlight.js';
 import * as cosAgentIndex from './cosAgentIndex.js';
 
@@ -37,7 +38,7 @@ function project(agentId, date, raw) {
     date,
     verdicts: Array.isArray(raw?.metadata?.reviewVerdicts) ? raw.metadata.reviewVerdicts : null,
     // The output-quality metric's view of a finished user run; absent otherwise.
-    ...(isAgentFeedbackTarget(raw) && {
+    ...(isAgentFeedbackTarget(raw) && !isAwaitingGithubCi(raw) && {
       userRun: {
         id: raw.id || raw.agentId || agentId,
         completedAt: raw.completedAt,

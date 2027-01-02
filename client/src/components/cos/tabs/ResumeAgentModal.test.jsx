@@ -48,3 +48,18 @@ it('sorts target apps and retains an archived app only while selected', async ()
   fireEvent.click(screen.getByRole('button', { name: 'Resume Agent' }));
   await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ app: 'alpha' })));
 });
+
+it('tells the next run and the user that a run waiting for GitHub CI did not fail', async () => {
+  const onSubmit = vi.fn().mockResolvedValue({});
+  render(<ResumeAgentModal
+    agent={{ id: 'example-agent', status: 'completed', metadata: {},
+      result: { success: false, awaitingGithubCi: true } }}
+    providers={providers} apps={[]} onSubmit={onSubmit} onClose={vi.fn()}
+  />);
+  expect(screen.getByText(/resumes this task by itself/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Queue Resume Task' }));
+  await waitFor(() => expect(onSubmit).toHaveBeenCalled());
+  const sent = JSON.stringify(onSubmit.mock.calls[0][0]);
+  expect(sent).toContain('Previous run: Waiting for GitHub');
+  expect(sent).not.toContain('Previous run: Failed');
+});

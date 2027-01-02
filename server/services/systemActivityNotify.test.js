@@ -74,6 +74,8 @@ describe('system activity invalidation', () => {
     )).toEqual(['failure']);
 
     expect(agentCompletionPhase({ result: { success: true } })).toBe('completion');
+    expect(agentCompletionPhase({ result: { success: false, awaitingGithubCi: true } })).toBeNull();
+    expect(agentCompletionPhase({ result: { success: false, resumed: true } })).toBeNull();
     expect(agentCompletionPhase({ result: { success: false, error: 'provider failed' } })).toBe('failure');
     expect(agentCompletionPhase({ result: { success: false, error: 'Agent terminated by user' } })).toBe('cancellation');
     expect(taskQueuePhase({ action: 'added' })).toBe('queued');
