@@ -57,31 +57,45 @@ on run
   end timeout
 end run`;
 
-const READ_ALBUM = `on run argv
+const READ_ALBUM = `property fieldEnd : character id 31
+property rowEnd : character id 30
+
+on run argv
   with timeout of 170 seconds
     tell application "Photos"
-      set albumName to name of album id (item 1 of argv)
-      set itemIds to id of every media item of album id (item 1 of argv)
+      set theAlbum to album id (item 1 of argv)
+      set albumName to name of theAlbum
+      set itemIds to id of every media item of theAlbum
+      set itemNames to filename of every media item of theAlbum
     end tell
   end timeout
-  set AppleScript's text item delimiters to (character id 30)
-  return ({albumName} & itemIds) as text
+  set rows to {albumName}
+  repeat with n from 1 to count of itemIds
+    set f to item n of itemNames
+    if f is missing value then set f to ""
+    set end of rows to (item n of itemIds) & fieldEnd & (f as text)
+  end repeat
+  set AppleScript's text item delimiters to rowEnd
+  return rows as text
 end run`;
 
-const EXPORT_ITEM = `on run argv
-  set targetFolder to POSIX file (item 2 of argv)
+const EXPORT_ITEMS = `on run argv
+  set targetFolder to POSIX file (item 1 of argv)
+  set mode to item 2 of argv
+  set itemIds to items 3 thru -1 of argv
   with timeout of 890 seconds
     tell application "Photos"
-      set theItem to media item id (item 1 of argv)
-      set itemName to filename of theItem
-      if (item 3 of argv) is "originals" then
-        export {theItem} to targetFolder with using originals
+      set theItems to {}
+      repeat with anId in itemIds
+        set end of theItems to media item id (contents of anId)
+      end repeat
+      if mode is "originals" then
+        export theItems to targetFolder with using originals
       else
-        export {theItem} to targetFolder
+        export theItems to targetFolder
       end if
     end tell
   end timeout
-  return itemName
 end run`;
 
 export const applePhotosSupported = () => process.platform === 'darwin';
@@ -122,22 +136,50 @@ export async function listPhotosAlbums() {
   }).sort((a, b) => a.folder.localeCompare(b.folder) || a.name.localeCompare(b.name));
 }
 
-/** `{ name, itemIds }` of one album, in album order. */
+/** `{ name, items: [{ id, filename }] }` of one album, in album order. */
 export async function readPhotosAlbum(albumId, { signal } = {}) {
-  const [name, ...itemIds] = (await runPhotosScript(READ_ALBUM, [albumId], { timeoutMs: READ_TIMEOUT_MS, signal })).split(ROW);
-  return { name, itemIds: itemIds.filter(Boolean) };
+  const [name, ...rows] = (await runPhotosScript(READ_ALBUM, [albumId], { timeoutMs: READ_TIMEOUT_MS, signal })).split(ROW);
+  const items = rows.filter(Boolean).map((row) => {
+    const [id, filename = ''] = row.split(FIELD);
+    return { id, filename };
+  }).filter((item) => item.id);
+  return { name, items };
+}
+
+/** Export one or more items into the empty folder `dir` and return full paths of written files. */
+export async function exportPhotosItems(itemIds, dir, { mode = 'rendered', signal } = {}) {
+  if (!itemIds.length) return [];
+  await runPhotosScript(EXPORT_ITEMS, [dir, mode, ...itemIds], { timeoutMs: EXPORT_TIMEOUT_MS, signal });
+  return (await readdir(dir)).filter((file) => !file.startsWith('.')).map((file) => join(dir, file));
 }
 
 /**
- * Export one item into the empty folder `dir`: `{ name, files }` with the name it has in Photos and the full
- * paths written. Photos can report success and write nothing for an item it cannot render; its original is
- * asked for then.
+ * Export one item into the empty folder `dir`, returning full paths of written files. Photos can report
+ * success and write nothing for an item it cannot render; its original is asked for then.
  */
-export async function exportPhotosItem(itemId, dir, { signal } = {}) {
-  for (const mode of ['rendered', 'originals']) {
-    const name = await runPhotosScript(EXPORT_ITEM, [itemId, dir, mode], { timeoutMs: EXPORT_TIMEOUT_MS, signal });
-    const files = (await readdir(dir)).filter((file) => !file.startsWith('.')).map((file) => join(dir, file));
-    if (files.length) return { name, files };
+export async function exportPhotosItem(itemId, dir, { modes = ['rendered', 'originals'], signal } = {}) {
+  for (const mode of modes) {
+    const files = await exportPhotosItems([itemId], dir, { mode, signal });
+    if (files.length) return files;
   }
-  throw new ServerError('Photos did not export this item.', { status: 502, code: 'PHOTOS_FAILED' });
+  throw new ServerError('Photos did not export this item.', { status: 502, code: 'PHOTOS_EMPTY_EXPORT' });
+}
+
+/**
+ * Detect macOS exhausting Photos.app's per-process sandbox extension table (`ENOMEM`), which makes every
+ * subsequent `export` silently write nothing until Photos restarts.
+ */
+export async function isPhotosSandboxExhausted({ signal } = {}) {
+  if (!applePhotosSupported()) return false;
+  try {
+    const { code, stdout } = await runCliBounded('/usr/bin/log', [
+      'show', '--last', '10s', '--style', 'compact',
+      '--predicate', 'process == "Photos" AND eventMessage CONTAINS "sandbox_extension_consume failed: 12"',
+    ], { timeoutMs: 5_000, signal });
+    return code === 0 && stdout.split('\n').some(
+      (line) => /^\d{4}-\d{2}-\d{2}\s/.test(line) && line.includes('sandbox_extension_consume failed: 12'),
+    );
+  } catch {
+    return false;
+  }
 }

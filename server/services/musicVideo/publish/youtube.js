@@ -89,9 +89,24 @@ function adapter(label) {
     await step(label, 'open the advanced details', () => page.locator('#toggle-button').filter({ hasText: 'Show more' }).first().click({ timeout: T }));
     await step(label, 'declare no paid promotion', () => page.locator('tp-yt-paper-radio-button[name=VIDEO_PAID_PRODUCT_PLACEMENT_NO]').click({ timeout: T }));
     const disclosure = payload.youtubeAiDisclosure;
+    let aiDisclosureNeedsReview = false;
     if (disclosure === 'yes' || disclosure === 'no') {
       const radio = `tp-yt-paper-radio-button[name=VIDEO_HAS_ALTERED_CONTENT_${disclosure.toUpperCase()}]`;
-      await step(label, `set AI disclosure to ${disclosure}`, () => page.locator(radio).click({ timeout: T }));
+      await step(label, `set AI disclosure to ${disclosure}`, async () => {
+        const selected = selector => page.locator(selector).evaluate(el => {
+          const value = el.getAttribute('aria-checked');
+          return value === 'true' || el.hasAttribute('checked') || el.checked === true ? true
+            : value === 'false' || el.checked === false ? false : null;
+        }).catch(() => null);
+        if (disclosure === 'no') {
+          // A creator choice on a fresh upload may answer No, but never undo
+          // an affirmative choice or an unknown (possibly platform-set) state.
+          const yes = await selected('tp-yt-paper-radio-button[name=VIDEO_HAS_ALTERED_CONTENT_YES]');
+          if (yes !== false) { aiDisclosureNeedsReview = true; return; }
+        }
+        await page.locator(radio).click({ timeout: T });
+        if (await selected(radio) !== true) aiDisclosureNeedsReview = true;
+      });
     }
     if (payload.tags?.length) {
       await step(label, 'add the tags', async () => {
@@ -156,7 +171,7 @@ function adapter(label) {
       });
     }
     const link = normalizeLink(await page.evaluate((re) => (document.querySelector('ytcp-uploads-dialog')?.innerText.match(new RegExp(re)) || [])[0] || null, LINK_RE.source));
-    return { title: payload.title, link, thumbnail, captions, visibility: unlisted ? 'unlisted' : 'public', ...(leftForYou.length ? { leftForYou } : {}) };
+    return { title: payload.title, link, thumbnail, captions, ...(aiDisclosureNeedsReview ? { aiDisclosureNeedsReview: true, aiDisclosure: 'Disclosure not confirmed or existing affirmative choice left unchanged; review in Studio' } : { aiDisclosure: disclosure === 'yes' || disclosure === 'no' ? `Set to ${disclosure}; review in Studio` : 'Left unchanged; review disclosure in Studio' }), visibility: unlisted ? 'unlisted' : 'public', ...(leftForYou.length ? { leftForYou } : {}) };
   }
 
   return {

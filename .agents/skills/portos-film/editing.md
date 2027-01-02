@@ -28,7 +28,7 @@ Numbers shift when shots are added or removed, so read again after such a change
 
 ## 3. What to send
 
-Send only what was asked with `PATCH .../works/:id/versions/:draftId/finishing`. A field you leave out keeps its value and `null` clears it; a shot set to `null` loses all its settings. Each field of a shot is replaced as a whole, except `textEffect`, where you send only the parts that change. `filmLook`, `frame` and `cameras` beside `shots` set the whole film. Add `baseRevision` (`finishing.revision`) to have a stale change refused with 409. An id that is not in the script is refused with 422, listing the ids.
+Send only what was asked with `PATCH .../works/:id/versions/:draftId/finishing`. A field you leave out keeps its value and `null` clears it; a shot set to `null` loses all its settings. Each field of a shot is replaced as a whole, except `textEffect`, where you send only the parts that change. `filmLook`, `frame` and `cameras` beside `shots` set the whole film. Add `baseRevision` (`finishing.revision`) to have a stale change refused with 409. An id that is not in the script is refused with 422, listing the ids. A misspelled or unknown key inside an effect (`lenghtSec`, `overlap`) is refused with 400 naming it. The response holds the settings as stored.
 
 ```json
 {
@@ -62,7 +62,7 @@ Send only what was asked with `PATCH .../works/:id/versions/:draftId/finishing`.
 | "a flash halfway through" | `glitches` | `[{"atSec":1.5,"style":"camera-flash"}]` | Up to 8. `atSec` from the shot's start, `lengthSec` above 0 to 4, `strength` 0 to 1, `count` 1 to 64, `everySec` 0.125 to 30 |
 | "dissolve into the next shot" | `cutEffect` | `{"style":"dissolve","enabled":true,"overlapSec":0.5}` | `overlapSec` 0.25 to 4 |
 | "fade to black" | `cutEffect` | `{"style":"fade-black","enabled":true,"overlapSec":1}` | `overlapSec` 0.25 to 4 |
-| "put a title on it" | `textEffect` | `{"text":"One year later","position":"lower-left"}` | `text` 1 to 120 characters, `size` 50 to 400, `startSec` and `endSec` in seconds from the shot's start (no `endSec`: until the cut) |
+| "put a title on it" | `textEffect` | `{"text":"One year later","position":"lower-left"}` | `text` 1 to 120 characters, `size` 50 to 400, `startSec` and `endSec` in seconds from the shot's start (no `endSec`: until the cut). An `endSec` that is not after `startSec` (0 when absent) is refused |
 
 For in-shot effects, use the same percentages inside each glitch's `placement` object. Omitted offsets are zero and omitted dimensions are 100. Omit placement for the full picture. A `horizontal-slit` wipe accepts `slit` with `height` (1 to 100), `opacity` (0 to 100) and optional `offsetY` (-50 to 50).
 
@@ -74,6 +74,8 @@ The other finishing fields (prompts, references, end frame, camera) shape the ne
 
 - A dissolve is centred on the cut, half of `overlapSec` on each side, and always renders. To keep moving through it, the incoming shot needs `clipStartSec` of at least half the overlap, and the outgoing take needs as much footage past its end. A side without that holds its picture at the cut. So does a still, a shot with `speedFps` or `reverse`, and an outgoing shot that is holding its last frame. A shot shorter than its half shortens the dissolve.
 - A beat toggle (`"style":"beat-toggle"`) plays only in the preview, not in the MP4.
+- A glitch with `atSec` at or past the shot's end is saved but not drawn, so that lengthening the shot brings it back.
+- A finished render lists what it did not draw in `lastRender.notes` (`GET .../works/:id/film-cuts`), naming shots by id. Read it after step 11.
 - A wipe replaces the transition on the same side of that shot.
 - A slower clip needs less footage and a faster one needs more: shot length times `(24 + speedFps) / 24`. A take that is too short blocks the cut unless `holdLastFrame` is on.
 

@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Link, useNavigate } from '../../../lib/router/index.js';
-import { FolderOpen, Gamepad2, Terminal, Code, RefreshCw, Archive, ArchiveRestore, Download, Tag, Rocket, Camera, Image, Sparkles, Trash2, Smartphone, Clapperboard, X, Loader2 } from '../../icons';
+import { FolderOpen, Gamepad2, Terminal, Code, RefreshCw, Archive, ArchiveRestore, Download, Tag, Rocket, Camera, Image, Sparkles, Trash2, Smartphone, Clapperboard, X, Loader2, Wrench } from '../../icons';
 import toast from '../../ui/Toast';
 import AppRemovalConfirm from '../AppRemovalConfirm';
 import { isStandardizable, NON_PM2_TYPES, isLaunchVideoDisabled } from '../constants';
@@ -10,6 +10,8 @@ import ForgeScopeFix, { forgeScopeFailureFrom } from '../ForgeScopeFix';
 import UpdatePreflightActions from './UpdatePreflightActions';
 import { isEidoverseSaveCheckFailure } from '../../../lib/eidoverseUpgradeInvestigation.js';
 import SlashDoPanel from '../SlashDoPanel';
+import ProjectSetupDrawer from '../ProjectSetupDrawer';
+import { queuedTaskPath } from '../../cos/crossLinks.js';
 import AppAutomationOptimizerCard from '../AppAutomationOptimizerCard';
 import AppOnboardingCard from '../AppOnboardingCard';
 import Banner from '../../ui/Banner';
@@ -45,6 +47,7 @@ export default function OverviewTab({ app, onRefresh }) {
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [installingScripts, setInstallingScripts] = useState(false);
   const [detectingIcon, setDetectingIcon] = useState(false);
+  const [setupDrawerOpen, setSetupDrawerOpen] = useState(false);
   const removeBtnRef = useRef(null);
 
   const onComplete = useMemo(() => () => onRefresh(), [onRefresh]);
@@ -81,6 +84,7 @@ export default function OverviewTab({ app, onRefresh }) {
     setUpdateAcknowledgments({});
     setDismissedScopeError(null);
     setPreservedFiles([]);
+    setSetupDrawerOpen(false);
   }, [app?.id]);
 
   // Declared after the app-switch reset so a mount-time completion isn't wiped.
@@ -416,6 +420,15 @@ export default function OverviewTab({ app, onRefresh }) {
             <Smartphone size={14} /> Open in Xcode
           </button>
         )}
+        {app.id !== apiPORTOS_APP_ID && !app.archived && (
+          <button
+            type="button"
+            onClick={() => setSetupDrawerOpen(true)}
+            className="port-btn port-btn-tint px-3 py-1.5 rounded-lg text-xs flex items-center gap-1"
+          >
+            <Wrench size={14} /> Setup Project
+          </button>
+        )}
         <button
           onClick={handleUpdate}
           disabled={isOperating || restarting}
@@ -457,6 +470,18 @@ export default function OverviewTab({ app, onRefresh }) {
         )}
       </div>
 
+      {setupDrawerOpen && (
+        <ProjectSetupDrawer
+          open
+          app={app}
+          onClose={() => setSetupDrawerOpen(false)}
+          onQueued={(task) => {
+            setSetupDrawerOpen(false);
+            toast.success(`Queued project setup for ${app.name}`);
+            navigate(queuedTaskPath(task.id));
+          }}
+        />
+      )}
       {!app.archived && !app.lifecycle && isStandardizable(app.type) && app.id !== apiPORTOS_APP_ID && (
         <AppOnboardingCard key={app.id} app={app} onRefresh={onRefresh} onStandardize={handleStandardize}
           isOperating={isOperating || restarting} completed={completed && operationType === 'standardize'} />

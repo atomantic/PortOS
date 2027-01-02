@@ -220,7 +220,7 @@ export const musicVideoPublishPrepareSchema = z.object({
   linksComment: z.boolean(),
   includeChapters: z.boolean(),
   youtubeAiDisclosure: z.enum(['studio', 'yes', 'no']),
-  // Facebook: turn on the post's AI label (default on).
+  // Creator label for native Facebook video, TikTok and Instagram. Only explicit true applies it; false/omitted leaves the platform unchanged.
   aiLabel: z.boolean(),
   // Instagram: use the connected Facebook destination for this reel (default on).
   instagramShareToFacebook: z.boolean(),

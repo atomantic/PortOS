@@ -70,20 +70,21 @@ export const segmentEffects = (raw) => {
   const out = {};
   const cutEffect = raw?.cutEffect ? sceneCutEffect({ cutEffect: raw.cutEffect }) : null;
   if (cutEffect) out.cutEffect = cutEffect;
+  // Saved effects are read leniently: a save refuses an unknown key, but a stored one must not drop the effect.
   for (const side of ['transitionIn', 'transitionOut']) {
     if (!MUSIC_VIDEO_TRANSITIONS.includes(raw?.[side])) continue;
     out[side] = raw[side];
     const key = side + 'Placement';
-    const value = raw[key] && effectPlacementSchema.safeParse(raw[key]);
+    const value = raw[key] && effectPlacementSchema.strip().safeParse(raw[key]);
     if (value?.success) out[key] = value.data;
   }
   for (const side of ['wipeIn', 'wipeOut']) {
     if (!raw?.[side]) continue;
-    const wipe = shotWipeSchema.safeParse(raw[side]);
+    const wipe = shotWipeSchema.strip().safeParse(raw[side]);
     if (wipe.success) out[side] = wipe.data;
   }
   const glitches = (Array.isArray(raw?.glitches) ? raw.glitches : [])
-    .filter((glitch) => shotGlitchSchema.safeParse(glitch).success).slice(0, MUSIC_VIDEO_SHOT_GLITCH_LIMIT);
+    .filter((glitch) => shotGlitchSchema.strip().safeParse(glitch).success).slice(0, MUSIC_VIDEO_SHOT_GLITCH_LIMIT);
   if (glitches.length) out.glitches = glitches;
   return out;
 };

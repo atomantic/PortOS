@@ -8,6 +8,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { readFile } from 'node:fs/promises';
 import { filmScript, stableFilmShotIds } from '../../lib/film/filmScript.js';
 import { applyShotPatch, cleanShotFinishing } from '../../lib/film/shotFinishing.js';
+import { shotTextWindowProblem } from '../../lib/film/shotEffectsValidation.js';
 import { cleanCameraSetups } from '../../lib/film/camera/filmCameraSetups.js';
 import { isDefaultFrame, normalizeFrame } from '../../lib/film/filmFrame.js';
 import { filmLookFromInput, isFilmLookNeutral } from '../../lib/film/filmLook.js';
@@ -467,6 +468,11 @@ export function patchDraftFinishing(workId, draftId, { baseRevision, shots = {},
       const { textEffect, ...fields } = patch;
       if (textEffect && !textEffect.text && !nextShots[shotId]?.textEffect) {
         throw badRequest(`Shot \`${shotId}\` has no text yet. Send textEffect.text with it.`);
+      }
+      // The cleaner repairs a window that can never show, so refuse one here, on the merged ends.
+      if (textEffect && ('startSec' in textEffect || 'endSec' in textEffect)) {
+        const problem = shotTextWindowProblem({ ...nextShots[shotId]?.textEffect, ...textEffect });
+        if (problem) throw badRequest(`shots.${shotId}.textEffect.endSec: ${problem}`);
       }
       // A `textEffect` object merges into the saved one; null clears it.
       nextShots = applyShotPatch(nextShots, shotId, textEffect ? { ...fields, textFields: textEffect } : patch);

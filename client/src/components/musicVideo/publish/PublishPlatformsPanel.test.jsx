@@ -34,6 +34,18 @@ const publishing = (over = {}) => ({
 });
 
 describe('PublishPlatformsPanel: merged release destinations (#9287)', () => {
+  it('explains why a separate Note is optional and allows explicit inclusion', () => {
+    const p = publishing({ platforms: { substack: { enabled: true }, substackNotes: { enabled: true } }, enabledTargets: ['substack'], setTargetSkipped: vi.fn() });
+    render(<PublishPlatformsPanel publishing={p} />);
+    expect(screen.getByRole('checkbox', { name: 'Include Substack' })).toBeChecked();
+    const note = screen.getByRole('checkbox', { name: 'Include Substack Notes' });
+    expect(note).not.toBeChecked();
+    expect(screen.getByText(/main Substack post can create a Note automatically/)).toBeVisible();
+    fireEvent.click(note);
+    expect(p.setTargetSkipped).toHaveBeenCalledWith('substackNotes', false);
+    expect(p.setPlatform).not.toHaveBeenCalled();
+  });
+
   it('lists enabled platforms with a per-release include checkbox and saves an account on blur', () => {
     const p = publishing({ enabledTargets: ['x'], setTargetSkipped: vi.fn(async () => true) });
     render(<PublishPlatformsPanel publishing={p} />);

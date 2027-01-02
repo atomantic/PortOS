@@ -4,7 +4,7 @@
  *
  * Hard-won rules: keep the Original crop (the default square crop cuts a 9:16 cut in half), type
  * the caption into the focused box (it ignores synthetic paste) with no "@" (the mention picker
- * swallows the next word — payloads strip it), turn on "Add AI label" under Advanced settings, and
+ * swallows the next word — payloads strip it), apply "Add AI label" under Advanced settings only when explicitly requested, and
  * NEVER press Escape: it opens "Discard post?".
  */
 import { PUBLISH_STEP_TIMEOUT_MS as T, clickVisibleText, ensureToggleBeside, loginRequired, step, waitForPageReady } from './browser.js';
@@ -167,15 +167,15 @@ export const instagramAdapter = {
         await page.keyboard.type(payload.caption, { delay: 5 });
       });
     }
-    const aiLabel = await step(label, 'turn on the AI label', async () => {
+    const aiLabel = payload.aiLabel !== true ? 'Left unchanged; review disclosure before posting' : await step(label, 'turn on the AI label', async () => {
       await page.evaluate(() => [...document.querySelectorAll('[role=dialog] [role=button],[role=dialog] div')].find((e) => e.offsetParent && e.innerText.trim() === 'Advanced settings')?.click());
       await page.waitForFunction(() => [...document.querySelectorAll('span,div,label')]
         .some((e) => e.children.length === 0 && e.textContent.trim() === 'Add AI label'), null, { timeout: 5000, polling: 100 }).catch(() => {});
-      return ensureToggleBeside(page, 'Add AI label');
+      return (await ensureToggleBeside(page, 'Add AI label', { requireKnownState: true })) === true ? 'On' : 'Not confirmed: review Add AI label yourself';
     });
     const facebook = await prepareFacebookReelSharing(page, payload.instagramShareToFacebook !== false)
       .catch(() => ({ 'Facebook reel sharing': FACEBOOK_REEL_GUIDANCE }));
-    return { caption: payload.caption, aiLabel: aiLabel === true, ...facebook };
+    return { caption: payload.caption, aiLabel, ...facebook };
   },
   async submit(page) {
     await step(label, 'share', () => clickVisibleText(page, 'Share'));

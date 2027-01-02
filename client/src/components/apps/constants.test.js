@@ -1,7 +1,10 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
 import { PORTOS_APP_ID } from '../../lib/appIdentity';
-import { APP_DETAIL_TABS, appUsesJira, getAppFeatureOverride, isAppFeatureEnabled, isLaunchVideoDisabled } from './constants';
+import {
+  APP_DETAIL_TABS, appUsesJira, getAppFeatureOverride, getAppTypeLabel,
+  isAppFeatureEnabled, isLaunchVideoDisabled, isNonPm2App, isNonPm2Type, isStandardizable, NON_PM2_TYPES
+} from './constants';
 
 const featureEntry = (id) => APP_DETAIL_TABS.find(tab => tab.id === id);
 
@@ -78,5 +81,25 @@ describe('isLaunchVideoDisabled', () => {
     expect(launchVideoTab.visibleWhen({ id: PORTOS_APP_ID })).toBe(true);
     expect(launchVideoTab.visibleWhen({ id: 'eidoverse-worlds' })).toBe(false);
     expect(launchVideoTab.visibleWhen({ id: 'my-app' })).toBe(true);
+  });
+});
+
+describe('non-runnable tooling and new framework app types', () => {
+  it('treats tooling as non-PM2 and non-standardizable without widening Apple NON_PM2_TYPES', () => {
+    expect(NON_PM2_TYPES.has('tooling')).toBe(false);
+    expect(isNonPm2Type('tooling')).toBe(true);
+    expect(isNonPm2App({ type: 'tooling' })).toBe(true);
+    expect(isNonPm2App({ type: 'tooling', lifecycle: { start: 'echo ok' } })).toBe(false);
+    expect(isStandardizable('tooling')).toBe(false);
+    expect(isStandardizable('flutter')).toBe(false);
+    expect(isStandardizable('nuxt')).toBe(true);
+    expect(isStandardizable('vite+node')).toBe(true);
+  });
+
+  it('provides human-readable labels for nuxt, vite+node, flutter, and tooling', () => {
+    expect(getAppTypeLabel('nuxt')).toBe('💚 Nuxt');
+    expect(getAppTypeLabel('vite+node')).toBe('⚡ Vite + Node');
+    expect(getAppTypeLabel('flutter')).toBe('🐦 Flutter');
+    expect(getAppTypeLabel('tooling')).toBe('🛠️ Tooling');
   });
 });

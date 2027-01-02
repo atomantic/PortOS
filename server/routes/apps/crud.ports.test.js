@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import express from '../../lib/http/index.js';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 import { request } from '../../lib/testHelper.js';
@@ -303,5 +303,25 @@ module.exports = { apps: [makeApp('other-server')] };`);
     expect((await update({ name: 'Renamed' })).status).toBe(200);
     expect(await readFile(configPath, 'utf8')).toBe(before.config);
     expect((await getAppById('example')).name).toBe('Renamed');
+  });
+
+  it('persists port updates into the registry when the repo has no ecosystem config', async () => {
+    await rm(configPath, { force: true });
+    await writeFile(registryPath, JSON.stringify({ apps: { example: {
+      name: 'Example', type: 'nuxt', repoPath, apiPort: null, uiPort: null, devUiPort: null,
+      pm2ProcessNames: ['example'],
+    } } }));
+    await getAppById('example');
+
+    const result = await update({
+      uiPort: 3000,
+      processes: [{ name: 'example', command: 'npm run dev', port: 3000, ports: { ui: 3000 } }],
+    });
+
+    expect(result.status).toBe(200);
+    expect(result.body).toMatchObject({
+      uiPort: 3000,
+      processes: [{ name: 'example', command: 'npm run dev', port: 3000, ports: { ui: 3000 } }],
+    });
   });
 });
