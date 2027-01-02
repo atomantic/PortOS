@@ -206,6 +206,13 @@ function keepManualWords(old, fresh) {
 // Shorter than this a word cannot be read, and a zero-length one makes the whole line unplayable.
 const MIN_FITTED_WORD_MS = 50;
 
+/** `words` spread evenly over `from`..`to`, or null when a word would be shorter than the minimum. */
+function shareRoom(words, from, to) {
+  if (Math.round((to - from) * 1000) / words.length < MIN_FITTED_WORD_MS) return null;
+  const at = (index) => round3(from + (to - from) * index / words.length);
+  return words.map((word, index) => ({ ...word, startSec: at(index), endSec: at(index + 1), conf: 'interpolated' }));
+}
+
 /**
  * Word times moved to begin at `startSec`. Words heard before it share the room up to the next
  * later word, and take later words into the group while that room is too short. Null when every
@@ -220,9 +227,7 @@ function fitWordsToStart(words, startSec) {
   if (tight(count)) return null;
   const end = endOf(count);
   if (count === 1 && words[0].endSec > startSec) return [{ ...words[0], startSec }, ...words.slice(1)];
-  const at = (index) => round3(startSec + (end - startSec) * index / count);
-  return words.map((word, index) => (index < count
-    ? { ...word, startSec: at(index), endSec: at(index + 1), conf: 'interpolated' } : word));
+  return [...shareRoom(words.slice(0, count), startSec, end), ...words.slice(count)];
 }
 
 /**
@@ -276,9 +281,40 @@ function placed(cue, at, first) {
 }
 
 /**
- * A start set by hand wins over the lines around it: a line without one that starts on the wrong
- * side of it (or sings past a later one) is timed again between its neighbours, or loses its start
- * when its words do not fit there. Hand-set lines never move.
+ * The line with only the words that start at or after `startSec` fitted in before it, or unchanged
+ * when they do not fit or one was set by hand. The word before them ends earlier only if they need
+ * the room.
+ */
+function fitTailBefore(cue, startSec) {
+  const first = cue.words?.findIndex((word) => word.startSec >= startSec) ?? -1;
+  if (first < 0) return cue;
+  const tail = cue.words.slice(first);
+  if (tail.some(isManualWord)) return cue;
+  const kept = cue.words.slice(0, first);
+  const last = kept.at(-1);
+  let from = cue.startSec;
+  if (last) {
+    const needed = startSec - tail.length * MIN_FITTED_WORD_MS / 1000;
+    from = isManualWord(last) ? last.endSec
+      : Math.max(last.startSec + MIN_FITTED_WORD_MS / 1000, Math.min(last.endSec, needed));
+  }
+  const moved = shareRoom(tail, from, Math.min(startSec, from + tail.length * PLACED_WORD_MS / 1000));
+  if (!moved) return cue;
+  if (last && from < last.endSec) kept[kept.length - 1] = { ...last, endSec: round3(from) };
+  const words = [...kept, ...moved];
+  return {
+    ...cue,
+    words,
+    endSec: cue.endSec > startSec ? moved.at(-1).endSec : cue.endSec,
+    ...(cue.matched === undefined ? {} : { matched: words.filter(trusted).length / words.length }),
+  };
+}
+
+/**
+ * A start set by hand wins over the lines around it. A line without one that starts on the right
+ * side keeps its times, except that words sung past a later hand-set start are fitted in before it.
+ * A line that starts on the wrong side, or whose late words do not fit, is timed again between its
+ * neighbours, or loses its start when its words do not fit there. Hand-set lines never move.
  */
 export function settleAroundHandStarts(cues, { songEndSec = null } = {}) {
   const hand = cues.map(hasHandStart);
@@ -295,10 +331,13 @@ export function settleAroundHandStarts(cues, { songEndSec = null } = {}) {
     ceiling[index] = bound;
     if (hand[index]) bound = Math.min(bound, cues[index].startSec);
   }
-  const crosses = (index) => !hand[index] && (cues[index].startSec <= floor[index] || cues[index].startSec >= ceiling[index]
-    || Boolean(cues[index].words?.some((word) => word.startSec >= ceiling[index])));
+  const startsRight = (index) => cues[index].startSec > floor[index] && cues[index].startSec < ceiling[index];
+  const fitted = cues.map((cue, index) => (
+    typeof cue.startSec === 'number' && !hand[index] && startsRight(index) ? fitTailBefore(cue, ceiling[index]) : cue));
+  const crosses = (index) => !hand[index] && (!startsRight(index)
+    || Boolean(fitted[index].words?.some((word) => word.startSec >= ceiling[index])));
 
-  const out = [...cues];
+  const out = [...fitted];
   for (let first = 0, end; first < timed.length; first = end) {
     end = first + 1;
     if (!crosses(timed[first])) continue;
@@ -309,8 +348,8 @@ export function settleAroundHandStarts(cues, { songEndSec = null } = {}) {
     const movable = run.filter((index) => !cues[index].words?.some(isManualWord));
     const need = movable.reduce((sum, index) => sum + wordCount(cues[index]), 0);
     if (!need) continue;
-    const prev = cues[timed[first - 1]];
-    const next = cues[timed[end]];
+    const prev = fitted[timed[first - 1]];
+    const next = fitted[timed[end]];
     const hi = next?.startSec ?? songEndSec ?? Infinity;
     let lo = 0;
     if (prev) {
