@@ -449,6 +449,11 @@ describe('BoardStage undo controls', () => {
     input.focus();
     fireEvent.keyDown(input, { key: 'z', metaKey: true });
     expect(onUndoBoardEdit).toHaveBeenCalledTimes(3);
+
+    // A choice in a list or checkbox is no board edit, so Cmd+Z there must not undo an older one. This board has no Redo.
+    const choices = [within(dialog).getAllByRole('combobox')[0], within(dialog).getAllByRole('checkbox')[0]];
+    for (const choice of choices) fireEvent.keyDown(choice, { key: 'z', metaKey: true });
+    expect(onUndoBoardEdit).toHaveBeenCalledTimes(3);
   });
 
   it('hides Undo when there are no recorded board edits', () => {

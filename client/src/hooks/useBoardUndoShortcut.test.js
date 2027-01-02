@@ -30,9 +30,12 @@ describe('useBoardUndoShortcut', () => {
     expect(onUndo).not.toHaveBeenCalled();
   });
 
-  it('undoes from a list or checkbox that kept the focus after a choice, but not from a number field', () => {
+  it.each([
+    ['only from a slider by default', undefined, [false, false, true, false, false]],
+    ['from a list or checkbox too with `fromChoices`, but not from a number field', true, [true, true, true, false, false]],
+  ])('undoes %s', (_name, fromChoices, expected) => {
     const onUndo = vi.fn();
-    renderHook(() => useBoardUndoShortcut({ boardUndo: { count: 1 }, onUndo }));
+    renderHook(() => useBoardUndoShortcut({ boardUndo: { count: 1 }, onUndo, fromChoices }));
     const field = (tag, type) => Object.assign(document.createElement(tag), type && { type });
     const taken = [field('select'), field('input', 'checkbox'), field('input', 'range'), field('input', 'number'), field('input', 'text')].map((element) => {
       document.body.append(element);
@@ -40,7 +43,8 @@ describe('useBoardUndoShortcut', () => {
       element.remove();
       return took;
     });
-    expect(taken).toEqual([true, true, true, false, false]);
+    expect(taken).toEqual(expected);
+    expect(onUndo).toHaveBeenCalledTimes(expected.filter(Boolean).length);
   });
 
   it('leaves Ctrl+Y to the browser on macOS', () => {
