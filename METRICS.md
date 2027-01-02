@@ -8,7 +8,7 @@ should make the next user action easier or more visible.
 | --- | --- | --- | --- |
 | Daily POST engagement | Cognitive training is a daily exercise | Whether scored POST or training activity occurred today; active days in the last 7 and 30 days; 30-day adherence (active days out of days since POST was first used, capped at 30); unified streak | Activity today and at least 5 active days in 7 |
 | Learning progress | POST makes the user measurably sharper | Per-domain score over the last 14 days against the 14 before; memory items, items due and average mastery; skill re-verification retention | Domain scores rising or holding, nothing overdue |
-| Creative feedback loop | Nightly commissions improve through user taste | Completed renders, unrated completed renders, oldest unrated age, and feedback coverage | Every completed render reviewed, preferably within 24 hours |
+| Creative feedback loop | Nightly commissions improve through user taste | Completed renders, unrated completed renders, oldest unrated age, and feedback coverage. Each picture, clip or tune of an idea set counts as one render, rated by its own rating or note; ideas that are only text are not renders | Every completed render reviewed, preferably within 24 hours |
 | Action discoverability | The app turns a detected gap into a visible next step | Daily-action projection and reminder delivery are available without an AI call | The user can open the exact POST launcher or commission run from the action |
 
 ## Source of truth

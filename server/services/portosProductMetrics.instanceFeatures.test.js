@@ -7,6 +7,7 @@ const mock = vi.hoisted(() => ({
   readPostFunnel: vi.fn(),
   listCommissions: vi.fn(),
   getProjectsByIds: vi.fn(),
+  listCommissionSketchOutputs: vi.fn(),
   getInstanceFeatureStatus: vi.fn(),
   getUserTimezone: vi.fn(),
   todayInTimezone: vi.fn(),
@@ -18,6 +19,7 @@ vi.mock('./meatspace/meatspacePostFunnel.js', () => ({ readPostFunnel: mock.read
 vi.mock('./postTrainingLogStore.js', () => ({ getAllTrainingEntries: mock.getAllTrainingEntries }));
 vi.mock('./creativeCommissions/store.js', () => ({ listCommissions: mock.listCommissions }));
 vi.mock('./creativeDirector/local.js', () => ({ getProjectsByIds: mock.getProjectsByIds }));
+vi.mock('./creativeSketches/store.js', () => ({ listCommissionSketchOutputs: mock.listCommissionSketchOutputs }));
 vi.mock('./instanceFeatures.js', () => ({ getInstanceFeatureStatus: mock.getInstanceFeatureStatus }));
 vi.mock('../lib/timezone.js', () => ({
   todayInTimezone: mock.todayInTimezone,
@@ -50,6 +52,15 @@ describe('getProductEngagement — instance feature participation', () => {
     expect(result.actions).toEqual([]);
     expect(mock.getPostSessions).not.toHaveBeenCalled();
     expect(mock.getAllTrainingEntries).not.toHaveBeenCalled();
+  });
+
+  it('reports commissions unavailable, not zero, when the ideas cannot be read', async () => {
+    mock.listCommissions.mockResolvedValue([{ id: 'c1', runs: [{ id: 'r1', sketchIds: ['a'], ranAt: '2026-08-23T02:00:00.000Z' }] }]);
+    mock.listCommissionSketchOutputs.mockRejectedValue(new Error('db down'));
+
+    const result = await getProductEngagement({ now: new Date('2026-08-24T12:00:00.000Z') });
+
+    expect(result.creativeCommissions).toEqual({ status: 'unavailable', reason: 'creative-read-failed' });
   });
 
   it('emits settings-read-failed instead of disabled when settings.json is corrupt', async () => {
