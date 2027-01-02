@@ -6,12 +6,12 @@ import { QUALITY_SCORE_BANDS } from '../lib/auditDomains.js';
 import { buildQualitySnapshot, exportPortosQuality, readQualityRecords } from './appQualityFederation.js';
 import { classifyQualitySnapshot, serializeQualitySnapshot } from './appQualitySnapshotFormat.js';
 
-// A run named by a score from the table alone carries the severity that gives it; 35 and the like stay severity 8.
+// A run named by a score from the table alone carries the severity that gives it; any other number stays severity 8.
 const severityFor = score => QUALITY_SCORE_BANDS.find(band => band.score === score)?.upTo ?? 8;
-const report = (overrides = {}) => ({ version: 1, category: 'better-complexity', score: 35, worstSeverity: severityFor(overrides.score),
+const report = (overrides = {}) => ({ version: 1, category: 'better-complexity', score: 58, worstSeverity: severityFor(overrides.score),
   coverage: 'broad', confidence: 'high', summary: 'The checkout has a major branching hotspot in the job dispatcher.', scannedFiles: 100, totalFiles: 100, ...overrides });
 // The v2 shape (#12076): the agent names the slice it read and rates only that.
-const sliceReport = (overrides = {}) => ({ version: 2, category: 'better-complexity', slice: 'server/services', sliceScore: 35, worstSeverity: severityFor(overrides.sliceScore),
+const sliceReport = (overrides = {}) => ({ version: 2, category: 'better-complexity', slice: 'server/services', sliceScore: 58, worstSeverity: severityFor(overrides.sliceScore),
   coverage: 'broad', confidence: 'high', summary: 'The job dispatcher has a major branching hotspot.', scannedFiles: 100, totalFiles: 100, ...overrides });
 const sentinel = value => `Completed audit.\nQUALITY_AUDIT_JSON: ${JSON.stringify(value)}\n`;
 const task = { metadata: { app: 'portos-default' } };
@@ -134,7 +134,7 @@ describe('scheduled audit measurement workflow', () => {
     })).resolves.toBe(true);
     const head = longSlice.slice(0, MAX_SLICE_CHARS);
     const stored = JSON.parse(query.mock.calls[0][1][4]);
-    expect(stored).toEqual({ ...sliceReport({ slice: head.slice(0, head.lastIndexOf(',')) }), sliceScore: 35 });
+    expect(stored).toEqual(sliceReport({ slice: head.slice(0, head.lastIndexOf(',')) }));
     expect(stored.slice.length).toBeLessThanOrEqual(MAX_SLICE_CHARS);
   });
 
@@ -154,7 +154,7 @@ describe('scheduled audit measurement workflow', () => {
   });
 
   it('records an in-flight task under the current UI lifecycle category', async () => {
-    const legacyReport = report({ category: 'react-lifecycle', score: 73, worstSeverity: 5 });
+    const legacyReport = report({ category: 'react-lifecycle', score: 80, worstSeverity: 5 });
     const query = vi.fn().mockResolvedValue({ rows: [] });
     await expect(recordAuditQuality({ task, taskType: 'react-lifecycle', agentId: 'agent-legacy', workspacePath: '/repo', success: true, assessedAt }, {
       readFile: vi.fn().mockResolvedValue(JSON.stringify({ summary: sentinel(legacyReport), payload: null })),
@@ -180,7 +180,23 @@ describe('scheduled audit measurement workflow', () => {
     expect(warning).toHaveBeenLastCalledWith('⚠️ Audit quality skipped for agent-1: no valid run start time');
     warning.mockRestore();
     expect(query).not.toHaveBeenCalled();
-    expect(parseAuditQualityReport(sentinel(report({ score: 0 })), 'better-complexity')?.score).toBe(0);
+    // A zero is a score, not a missing one.
+    expect(parseAuditQualityReport(sentinel(report({ score: 0 })), 'better-complexity')?.score).toBe(58);
+  });
+
+  it('records the table\'s score over the agent\'s, so the wire and the published file carry what the page shows', () => {
+    const parse = overrides => parseAuditQualityReport(sentinel(sliceReport(overrides)), 'better-complexity');
+    const optimistic = parse({ sliceScore: 92, worstSeverity: 5 });
+    expect(optimistic.sliceScore).toBe(80);
+    expect(numericQualityReport(optimistic).score).toBe(qualityScore(optimistic));
+    // A fix run: both numbers follow their own severity, also when the agent sent only one of the two fields.
+    expect(parse({ worstSeverity: 7, postFixSliceScore: 97, postFixWorstSeverity: 5 })).toMatchObject({ sliceScore: 66, postFixSliceScore: 80 });
+    expect(parse({ worstSeverity: 7, postFixWorstSeverity: 0 })).toMatchObject({ sliceScore: 66, postFixSliceScore: 100 });
+    expect(parse({ worstSeverity: 7, postFixSliceScore: 97 })).toMatchObject({ sliceScore: 66, postFixSliceScore: 66 });
+    // The severity decides the score, so a report without the number is complete. An explicit null means unscored.
+    expect(parse({ sliceScore: undefined, worstSeverity: 6 })).toMatchObject({ sliceScore: 74, coverage: 'broad' });
+    expect(parse({ sliceScore: undefined, worstSeverity: 0, coverage: 'unavailable', scannedFiles: 0 })).toMatchObject({ sliceScore: null });
+    expect(parse({ sliceScore: null, worstSeverity: 4, coverage: 'partial', scannedFiles: 10 })).toMatchObject({ sliceScore: null });
   });
 
   // #12076: a run rates the slice it deep-reviewed; the category-wide claim is gone
@@ -193,13 +209,13 @@ describe('scheduled audit measurement workflow', () => {
     expect(instructions).not.toMatch(/score the category|assess the pre-fix codebase for this category/i);
     const v2 = parseAuditQualityReport(sentinel(sliceReport()), 'better-complexity');
     expect(v2).toEqual(sliceReport());
-    expect(numericQualityReport(v2)).toEqual({ version: 1, category: 'better-complexity', score: 35, worstSeverity: 8, coverage: 'broad', confidence: 'high', scannedFiles: 100, totalFiles: 100 });
+    expect(numericQualityReport(v2)).toEqual({ version: 1, category: 'better-complexity', score: 58, worstSeverity: 8, coverage: 'broad', confidence: 'high', scannedFiles: 100, totalFiles: 100 });
     expect(numericQualityReport(report())).toEqual(report());
     expect(numericQualityReport(sliceReport({ sliceScore: 0 })).score).toBe(0);
     for (const broken of [{ ...sliceReport(), slice: '  ' }, { ...sliceReport(), score: 35 }, sliceReport({ coverage: 'unavailable' }), sliceReport({ sliceScore: 101 })]) {
       expect(parseAuditQualityReport(sentinel(broken), 'better-complexity')).toBeNull();
     }
-    expect(parseAuditQualityReport(sentinel(sliceReport({ scannedFiles: 59, totalFiles: 89 })), 'better-complexity')).toMatchObject({ coverage: 'partial', sliceScore: 35 });
+    expect(parseAuditQualityReport(sentinel(sliceReport({ scannedFiles: 59, totalFiles: 89 })), 'better-complexity')).toMatchObject({ coverage: 'partial', sliceScore: 58 });
   });
 
   // The dashboard figure uses the newest qualifying run directly (no rolling
@@ -378,7 +394,9 @@ describe('scheduled audit measurement workflow', () => {
       { category: 'security', assessedAt: daysAgo(7), report: report({ category: 'security', score: 100 }) },
     ];
     const row = summarizeAppQuality(records, now).categories.find(c => c.id === 'security');
-    expect(row.window).toEqual({ runs: 1, score: 84, assessedAt: daysAgo(1), worstSeverity: 4, coverage: 'broad', confidence: 'high' });
+    expect(row.window).toMatchObject({ runs: 1, score: 84, assessedAt: daysAgo(1), worstSeverity: 4, coverage: 'broad', confidence: 'high' });
+    // Only the tracker says whether what the older scans left is still open.
+    expect(row.window.left.map(scan => scan.score)).toEqual([84, 80, 58, 74]);
     expect(row.score).toBe(84);
   });
 
@@ -439,7 +457,7 @@ describe('scheduled audit measurement workflow', () => {
       mk('ui-lifecycle', 10, 66, 'client/src/hooks'),
     ];
     const mixedRow = summarizeAppQuality(mixed, now).categories.find(c => c.id === 'ui-runtime-bugs');
-    expect(mixedRow.window).toEqual({ runs: 1, score: 84, assessedAt: daysAgo(1), worstSeverity: 4, coverage: 'broad', confidence: 'high' });
+    expect(mixedRow.window).toMatchObject({ runs: 1, score: 84, assessedAt: daysAgo(1), worstSeverity: 4, coverage: 'broad', confidence: 'high' });
     expect(mixedRow.score).toBe(84);
     // UI member history still surfaces the retired legacy member runs.
     expect(mixedRow.members.find(m => m.id === 'ui-lifecycle')).toMatchObject({ score: 66, stale: false });
@@ -503,7 +521,7 @@ describe('scheduled audit measurement workflow', () => {
     expect(instructions).toContain('report its verified defects and do not choose a score');
     expect(instructions).toContain('0–3 → 100, 4 → 84, 5 → 80, 6 → 74, 7 → 66, 8 → 58, 9–10 → 40');
     expect(instructions).toContain('speculative hardening, defensive layers, micro-optimizations and extra abstractions earn nothing');
-    expect(instructions).toContain('Severity 1 to 3 is polish: put such findings in one checklist issue at most, never in one issue each, and do not count them.');
+    expect(instructions).toContain('Severity 1 to 3 is polish and is not counted: put such findings in one checklist issue at most, but give a bug, security or data-safety finding its own issue.');
     expect(instructions).toContain('<!-- portos-audit:code-quality:polish -->');
     expect(instructions).not.toMatch(/0–100|85–95|ceiling|calibrated/);
     expect(instructions).toContain('postFixSliceScore');
@@ -613,11 +631,35 @@ describe('scheduled audit measurement workflow', () => {
     });
 
     it('keeps the score and says so when the tracker cannot be read', async () => {
-      for (const tracker of [async () => ({ ok: false, reason: 'issues' }), async () => { throw new Error('offline'); }]) {
+      for (const tracker of [async () => ({ ok: false, reason: 'issues', failedAt: '2026-09-10T11:00:00Z' }), async () => { throw new Error('offline'); }]) {
         const { quality, security } = await read([scanned('security', 6)], tracker);
         expect(security).toMatchObject({ score: 74, findings: { status: 'unknown' } });
-        expect(quality.score).toBe(74);
+        expect(quality).toMatchObject({ score: 74, tracker: { readAt: null, failedAt: expect.any(String), refreshing: false } });
       }
+      // Read once, and unreadable since: the page can say how old the answer is and that the last try failed.
+      const stale = await read([scanned('security', 6)], async () => ({ ...await tracked([issue(1, closed)])(), failedAt: '2026-10-01T08:00:00.000Z' }));
+      expect(stale.quality).toMatchObject({ score: 100, tracker: { readAt: '2026-09-10T11:50:00Z', failedAt: '2026-10-01T08:00:00.000Z', refreshing: false } });
+    });
+
+    it('does not let a clean scan of another slice lift the score while an earlier scan\'s findings are open', async () => {
+      const on = (day, worstSeverity) => ({ ...scanned('security', worstSeverity), agent_id: `run-${day}`, assessed_at: new Date(`2026-09-0${day}T09:00:00Z`) });
+      const filed = (day, number, overrides) => issue(number, { createdAt: `2026-09-0${day}T09:30:00Z`, ...overrides });
+      const scans = [on(3, 8), on(6, 0)];
+      const held = await read(scans, tracked([filed(3, 1), filed(3, 2), filed(3, 3, closed)]));
+      expect(held.security).toMatchObject({ score: 58, findings: { status: 'open', open: 2, scannedAt: '2026-09-03T09:00:00.000Z' }, window: { score: 100 } });
+      expect(held.quality.score).toBe(58);
+      // The worst scan that still has a finding open sets the score; one whose findings are closed does not.
+      const several = [on(1, 10), on(2, 7), on(3, 5), on(6, 0)];
+      const early = { closedAt: '2026-09-01T20:00:00Z', state: 'closed', stateReason: 'COMPLETED' };
+      expect((await read(several, tracked([filed(1, 1, early), filed(2, 2), filed(3, 3)]))).security.score).toBe(66);
+
+      const done = await read(scans, tracked([filed(3, 1, closed), filed(3, 2, closed), filed(3, 3, closed)]));
+      expect(done.security.score).toBe(100);
+      expect(done.security).not.toHaveProperty('findings');
+      // Nobody knows whether the earlier findings are open, so the page must not say that nothing is.
+      const untold = await read(scans, async () => ({ ok: false, reason: 'not-read-yet', refreshing: true }));
+      expect(untold.security).toMatchObject({ score: 100, findings: { status: 'unknown' } });
+      expect(untold.quality.tracker).toEqual({ readAt: null, failedAt: null, refreshing: true });
     });
 
     it('reads rows stored by an older release, and a new clean row, by the same table in the summary and the history', async () => {
@@ -733,7 +775,7 @@ describe('scheduled audit measurement workflow', () => {
   // Unique regression: a "broad" claim over a partial scan (5907/8923 files) used to drop the whole run's measurement.
   it('records a broad claim over a partial scan as partial coverage instead of discarding it', () => {
     const parsed = parseAuditQualityReport(sentinel(report({ scannedFiles: 59, totalFiles: 89 })), 'better-complexity');
-    expect(parsed).toMatchObject({ coverage: 'partial', score: 35, scannedFiles: 59, totalFiles: 89 });
+    expect(parsed).toMatchObject({ coverage: 'partial', score: 58, scannedFiles: 59, totalFiles: 89 });
   });
 
   it('excludes stale, partial, low-confidence and inapplicable assessments while retaining their breakdown', () => {
