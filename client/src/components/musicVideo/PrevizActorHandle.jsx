@@ -1,7 +1,6 @@
 // What makes a person in the orbit view pickable: a body-sized area to press, the drag over the floor and the ring of the selected one.
 import { useEffect } from 'react';
-import { BoxGeometry, MeshBasicMaterial } from 'three';
-import { createMesh } from '../../lib/three/assignProps.js';
+import { MathUtils, Object3D, Vector3 } from 'three';
 import { floorDrag } from '../../lib/three/floorDrag.js';
 import { SceneGroup } from '../../lib/three/primitives.jsx';
 import { useThree } from '../../lib/three/sceneContext.jsx';
@@ -13,16 +12,27 @@ import { previzPoseBody } from '../../../../server/lib/musicVideo/previzFigure.j
 // Less than this is a click. A finger rolls farther than a mouse while it taps.
 const START_PX = 4;
 const TOUCH_START_PX = 10;
-const WIDTH_M = 0.7;
+// A press counts this close to the middle of the body, and at least this close on the screen: someone far away is only a few pixels wide.
+const REACH_M = 0.35;
+const REACH_PX = 14;
 
-// Never drawn. It is wider than the figure, and it takes the press in place of its parts: an avatar's skin is slow to test, and an eyeline reaches across the set.
+// Takes the press in place of the figure's parts: an avatar's skin is slow to test, and an eyeline reaches across the set.
 function PressArea({ pose }) {
   const { body, lift, tilt = 0 } = previzPoseBody(pose);
+  const height = useThree((state) => state.size.height);
   useSceneObject(() => {
-    const height = tilt ? body : lift + body;
-    const geometry = new BoxGeometry(WIDTH_M, height, WIDTH_M).translate(0, height / 2, 0);
-    return createMesh(geometry, new MeshBasicMaterial(), { visible: false, position: [0, tilt ? lift : 0, 0], rotation: [0, 0, tilt] });
-  }, [body, lift, tilt]);
+    const area = new Object3D();
+    const ends = tilt ? [new Vector3(0, lift, 0), new Vector3(-Math.sin(tilt) * body, lift + Math.cos(tilt) * body, 0)] : [new Vector3(), new Vector3(0, lift + body, 0)];
+    area.raycast = ({ ray, camera }, hits) => {
+      const point = new Vector3();
+      const gap = Math.sqrt(ray.distanceSqToSegment(...ends.map((end) => end.clone().applyMatrix4(area.matrixWorld)), point));
+      const distance = point.distanceTo(ray.origin);
+      const pixel = (2 * distance * Math.tan(MathUtils.degToRad(camera.fov / 2))) / height;
+      // The front of the body, so that the floor just before their feet does not take the press.
+      if (gap <= Math.max(REACH_M, REACH_PX * pixel)) hits.push({ distance: distance - REACH_M, point, object: area });
+    };
+    return area;
+  }, [body, lift, tilt, height]);
   return null;
 }
 
