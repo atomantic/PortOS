@@ -659,6 +659,24 @@ describe('Film cut move and its settings (#28326)', () => {
       expect(stored.soundtrack.tracks).toEqual(before);
     });
 
+    it.each([
+      // The cut before `cabin` moves, or all of `cabin` does.
+      ['Keep film length', 1.5],
+      ['Change film length', 0.5],
+    ])('follows Shot length with %s', async (scope, offsetSec) => {
+      await openShot({ tracks: [bell] });
+      fireEvent.click(screen.getByRole('button', { name: scope }));
+      const length = screen.getByLabelText('Shot length', { selector: 'input' });
+      fireEvent.change(length, { target: { value: '3' } });
+      await act(async () => { fireEvent.keyDown(length, { key: 'Enter' }); fireEvent.blur(length); });
+      await waitFor(() => expect(stored.body).toContain('[[SHOT pier 3s'));
+      await settled();
+      expect(stored.soundtrack.tracks[0]).toMatchObject({ anchorShotId: 'cabin', offsetSec });
+      await undone();
+      expect(stored.soundtrack.tracks[0]).toMatchObject({ anchorShotId: 'cabin', offsetSec: 0.5 });
+      expect(heard()).toEqual([4.5]);
+    });
+
     it('keeps a cue added after the move at its film second, and one nudged between Undo and Redo', async () => {
       await openShot({ tracks: [bell] });
       await moveTo(3);
