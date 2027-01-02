@@ -56,6 +56,7 @@ vi.mock('../../hooks/useRunWithPicker', () => ({ default: () => ({
 vi.mock('../blenderModels/AgentBlenderReadiness.jsx', () => ({ default: () => null }));
 vi.mock('../ProviderModelSelector', () => ({ default: () => <div>Agent model and effort picker</div> }));
 import { listHumanoidAvatars } from '../../services/apiHumanoidAvatars.js';
+import { resetMetaHumanBuildQueueStore } from './CastMetaHumanBuild';
 import Catalog3dPanel from './Catalog3dPanel';
 import { attachCatalogExistingSurfaceMap, recheckCatalogSurfaceMap, setCatalogSurfaceMapOverride, generateCatalogSurfaceMap, generateCatalogView, getActiveCatalogMetaHumanBuild, startCatalogMetaHumanBuild, updateCatalogIngredientMediaLibrary, acceptCatalogViewEdit } from '../../services/apiCatalog';
 import { generateImage } from '../../services/apiImageVideo.js';
@@ -83,6 +84,7 @@ const mountReady = async (props) => { const view = mount(props); await screen.fi
 beforeEach(() => {
   vi.clearAllMocks();
   sessionStorage.clear();
+  resetMetaHumanBuildQueueStore();
   generateImage.mockResolvedValue({ jobId: "view-edit-job" });
   acceptCatalogViewEdit.mockResolvedValue({});
   cancelMediaJob.mockResolvedValue({});
@@ -580,5 +582,58 @@ describe('Cast MetaHuman build', () => {
     const links = await screen.findAllByRole('link', { name: 'Follow the task' });
     expect(links).toHaveLength(2);
     expect(startCatalogMetaHumanBuild).toHaveBeenCalledOnce();
+  });
+
+  it('retains pending admission across full Catalog3dPanel unmount and remount (tab switch) while a POST is still in flight', async () => {
+    listHumanoidAvatars.mockResolvedValue({ avatars: [
+      { id: 'avatar-base', spec: { name: 'Base' }, build: { backend: 'metahuman', voiceLipSyncReady: true, mappedJointCount: 17 } },
+    ] });
+    const pending = Promise.withResolvers();
+    startCatalogMetaHumanBuild.mockReturnValueOnce(pending.promise);
+    // Simulate server GET /active still returning null during staging.
+    getActiveCatalogMetaHumanBuild.mockResolvedValue(null);
+
+    const firstPanel = await mountReady({ record: { id: 'cast-example', type: 'character' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create MetaHuman with agent' }));
+    fireEvent.change(await screen.findByLabelText('Base MetaHuman'), { target: { value: 'avatar-base' } });
+    fireEvent.change(screen.getByLabelText('Modeling direction (optional)'), { target: { value: 'First tab request' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Queue MetaHuman modeling' }));
+    await waitFor(() => expect(startCatalogMetaHumanBuild).toHaveBeenCalledOnce());
+
+    // Simulate switching away from the 3D tab (Catalog3dPanel unmounts completely).
+    firstPanel.unmount();
+
+    // Switching back to the 3D tab remounts Catalog3dPanel for the same Cast while POST is still pending.
+    const remountedPanel = await mountReady({ record: { id: 'cast-example', type: 'character' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create MetaHuman with agent' }));
+    const direction = await screen.findByLabelText('Modeling direction (optional)');
+    expect(direction).toHaveValue('First tab request');
+    expect(screen.getByRole('button', { name: 'Queue MetaHuman modeling' })).toBeDisabled();
+    expect(screen.getByText(/Queueing a modeling task for this Cast/)).toBeInTheDocument();
+
+    // Duplicate submission is blocked on the remounted panel.
+    fireEvent.submit(direction.closest('form'));
+    expect(startCatalogMetaHumanBuild).toHaveBeenCalledOnce();
+
+    // Another Cast is not blocked by cast-example's in-flight request.
+    const otherCastPanel = await mountReady({ record: { id: 'cast-other', type: 'character' } });
+    const otherCreateButtons = screen.getAllByRole('button', { name: 'Create MetaHuman with agent' });
+    fireEvent.click(otherCreateButtons.at(-1));
+    await waitFor(() => expect(screen.getAllByLabelText('Base MetaHuman')).toHaveLength(2));
+    const otherBaseSelect = screen.getAllByLabelText('Base MetaHuman').at(-1);
+    fireEvent.change(otherBaseSelect, { target: { value: 'avatar-base' } });
+    expect(screen.getAllByRole('button', { name: 'Queue MetaHuman modeling' }).at(-1)).toBeEnabled();
+    otherCastPanel.unmount();
+
+    // Resolving the original POST updates the remounted panel's banner and clears the matching draft.
+    await act(async () => {
+      pending.resolve({ taskId: 'task-after-tab-remount' });
+      await pending.promise;
+    });
+    expect(await screen.findByRole('link', { name: 'Follow the task' })).toHaveAttribute('href', '/cos/tasks?task=task-after-tab-remount&source=user');
+    await waitFor(() => expect(screen.getByLabelText('Modeling direction (optional)')).toHaveValue(''));
+    expect(sessionStorage.getItem('portos:cast-metahuman-draft:cast-example:new')).toBeNull();
+    expect(startCatalogMetaHumanBuild).toHaveBeenCalledOnce();
+    remountedPanel.unmount();
   });
 });

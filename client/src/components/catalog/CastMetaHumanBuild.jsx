@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { Box, Loader2 } from '../icons';
 import AgentBlenderReadiness from '../blenderModels/AgentBlenderReadiness.jsx';
@@ -67,44 +67,85 @@ function clearDraftIfMatching(draftKey, draftSnapshot) {
   return true;
 }
 
+// Module-level keyed admission store so pending queue state survives card
+// collapse/reopen and full Catalog3dPanel / CastMetaHumanBuild unmount/remount
+// across tab switches.
+const inFlightCastIds = new Set();
+const stateListeners = new Set();
+const activeBuildListeners = new Set();
+const clearedDraftByCastId = new Map();
+let clearedDraftSeq = 0;
+
+function notifyStateListeners() {
+  for (const listener of stateListeners) listener();
+}
+
+function notifyActiveBuildListeners(recordId, next) {
+  for (const listener of activeBuildListeners) {
+    if (listener.recordIdRef.current === recordId) {
+      listener.onActiveBuildRef.current?.(next);
+    }
+  }
+}
+
+function subscribeQueueState(listener) {
+  stateListeners.add(listener);
+  return () => stateListeners.delete(listener);
+}
+
+export function resetMetaHumanBuildQueueStore() {
+  inFlightCastIds.clear();
+  clearedDraftByCastId.clear();
+  clearedDraftSeq = 0;
+  notifyStateListeners();
+}
+
 /**
- * Owns MetaHuman build submission lifetime above collapsible BuildForm instances
- * so pending admission state survives collapse/reopen and is shared across sibling
- * cards for the same Cast, while only clearing a draft if it still matches the
- * submitted snapshot.
+ * Subscribes a mounted Catalog3dPanel or standalone CastMetaHumanBuild to the
+ * keyed shared per-Cast admission store so pending queue state survives card
+ * collapse/reopen and full tab unmount/remount, while only clearing a draft if
+ * it still matches the submitted snapshot.
  */
 export function useMetaHumanBuildQueue({ recordId, onActiveBuild }) {
-  const inFlightCastIdsRef = useRef(new Set());
   const activeRecordIdRef = useRef(recordId);
   activeRecordIdRef.current = recordId;
-  const seqRef = useRef(0);
-  const [queuingCastIds, setQueuingCastIds] = useState(() => new Set());
-  const [clearedDraft, setClearedDraft] = useState(null);
+  const onActiveBuildRef = useRef(onActiveBuild);
+  onActiveBuildRef.current = onActiveBuild;
 
-  const queuing = Boolean(recordId) && queuingCastIds.has(recordId);
+  const queuing = useSyncExternalStore(
+    subscribeQueueState,
+    () => Boolean(recordId) && inFlightCastIds.has(recordId),
+    () => false,
+  );
+  const clearedDraft = useSyncExternalStore(
+    subscribeQueueState,
+    () => (recordId ? clearedDraftByCastId.get(recordId) ?? null : null),
+    () => null,
+  );
+
+  useEffect(() => {
+    if (!recordId) return undefined;
+    const listener = { recordIdRef: activeRecordIdRef, onActiveBuildRef };
+    activeBuildListeners.add(listener);
+    return () => activeBuildListeners.delete(listener);
+  }, [recordId]);
 
   const queueBuild = useCallback(async ({ payload, draftKey, draftSnapshot, isRefinement }) => {
     const targetRecordId = activeRecordIdRef.current;
-    if (!targetRecordId || inFlightCastIdsRef.current.has(targetRecordId)) return null;
-    inFlightCastIdsRef.current.add(targetRecordId);
-    setQueuingCastIds(prev => {
-      const next = new Set(prev);
-      next.add(targetRecordId);
-      return next;
-    });
+    if (!targetRecordId || inFlightCastIds.has(targetRecordId)) return null;
+    inFlightCastIds.add(targetRecordId);
+    notifyStateListeners();
     try {
       let result;
       try {
         result = await startCatalogMetaHumanBuild(targetRecordId, payload, { silent: true });
       } catch (err) {
         if (err?.status === 409 && err?.code === 'CAST_METAHUMAN_BUILD_ACTIVE' && err?.context?.taskId) {
-          if (activeRecordIdRef.current === targetRecordId) {
-            onActiveBuild({
-              taskId: err.context.taskId,
-              runId: err.context.runId ?? null,
-              status: err.context.status || 'in_progress',
-            });
-          }
+          notifyActiveBuildListeners(targetRecordId, {
+            taskId: err.context.taskId,
+            runId: err.context.runId ?? null,
+            status: err.context.status || 'in_progress',
+          });
           toast.error(err.message);
           return null;
         }
@@ -116,23 +157,17 @@ export function useMetaHumanBuildQueue({ recordId, onActiveBuild }) {
         return null;
       }
       clearDraftIfMatching(draftKey, draftSnapshot);
-      seqRef.current += 1;
-      setClearedDraft({ key: draftKey, snapshot: draftSnapshot, seq: seqRef.current });
-      if (activeRecordIdRef.current === targetRecordId) {
-        onActiveBuild({ taskId: result.taskId, runId: result.runId ?? null, status: 'pending' });
-      }
+      clearedDraftSeq += 1;
+      clearedDraftByCastId.set(targetRecordId, { key: draftKey, snapshot: draftSnapshot, seq: clearedDraftSeq });
+      notifyStateListeners();
+      notifyActiveBuildListeners(targetRecordId, { taskId: result.taskId, runId: result.runId ?? null, status: 'pending' });
       toast.success(isRefinement ? 'MetaHuman refinement agent queued' : 'MetaHuman modeling agent queued');
       return result;
     } finally {
-      inFlightCastIdsRef.current.delete(targetRecordId);
-      setQueuingCastIds(prev => {
-        if (!prev.has(targetRecordId)) return prev;
-        const next = new Set(prev);
-        next.delete(targetRecordId);
-        return next;
-      });
+      inFlightCastIds.delete(targetRecordId);
+      notifyStateListeners();
     }
-  }, [onActiveBuild]);
+  }, []);
 
   return { queuing, queueBuild, clearedDraft };
 }

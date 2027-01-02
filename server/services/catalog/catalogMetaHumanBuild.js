@@ -36,6 +36,7 @@ import { listMediaForIngredient } from '../catalogDB/media.js';
 const MAX_INPUT_BYTES = 512 * 1024 * 1024;
 const MAX_MANIFEST_BYTES = 2 * 1024 * 1024;
 const runQueue = createRecordWriteQueue();
+const pendingReservations = new Map();
 const modelFilename = 'candidate.glb';
 const manifestFilename = 'manifest.json';
 const baseFilename = 'base.glb';
@@ -155,11 +156,19 @@ export async function getActiveCatalogMetaHumanBuild(ingredientId, { deps = loca
   const task = await deps.activeTask(
     candidate => isCastMetaHumanBuildTask(candidate) && candidate?.metadata?.castIngredientId === ingredientId,
   );
-  if (!task?.id) return null;
+  if (task?.id) {
+    return {
+      taskId: task.id,
+      runId: task.metadata?.castMetaHumanBuildRunId || null,
+      status: task.status,
+    };
+  }
+  const reserved = pendingReservations.get(ingredientId);
+  if (!reserved) return null;
   return {
-    taskId: task.id,
-    runId: task.metadata?.castMetaHumanBuildRunId || null,
-    status: task.status,
+    taskId: reserved.taskId,
+    runId: reserved.runId,
+    status: reserved.status,
   };
 }
 
@@ -179,52 +188,64 @@ export async function startCatalogMetaHumanBuild(ingredientId, { baseAvatarId, d
   if (!selectedProvider || selectedProvider.enabled === false || !isProcessProvider(selectedProvider)) {
     throw fail('Choose an enabled agent provider with local modeling tools (not a direct API model)', 409);
   }
-  const basePath = await deps.avatarPath(baseAvatarId);
-  const baseBytes = await readBounded(await directFile(basePath, dirname(basePath), MAX_VOICE_RIG_BYTES), MAX_VOICE_RIG_BYTES);
-  let parent = null;
-  if (refinement) {
-    const attached = media.find(row => !row.deleted && !row.readOnly && row.kind === 'model' && row.mediaKey === refinement.mediaKey
-      && row.library?.humanoidAvatar?.avatarId === avatar.id && row.library.humanoidAvatar.backend === 'metahuman');
-    if (!attached || avatar.spec?.castIngredientId !== item.id || avatar.castMediaKey !== refinement.mediaKey
-      || humanoidModelRevision(avatar) !== refinement.revision) {
-      throw fail('The selected Cast model or avatar revision has changed. Reload the saved model before refining.', 409);
-    }
-    const attachedBytes = await readBounded(await directFile(join(PATHS.models, attached.mediaKey), PATHS.models, MAX_VOICE_RIG_BYTES), MAX_VOICE_RIG_BYTES);
-    if (hash(attachedBytes) !== hash(baseBytes)) throw fail('The selected Cast GLB no longer matches the native avatar revision. Reconcile the attachment before refining.', 409);
-    const current = await deps.avatar(avatar.id);
-    if (humanoidModelRevision(current) !== refinement.revision || current.castMediaKey !== refinement.mediaKey
-      || current.spec?.castIngredientId !== item.id) {
-      throw fail('The selected avatar changed while its input was being copied. Reload the saved model before refining.', 409);
-    }
-    const prior = avatar.build.castReferenceBuild;
-    parent = {
-      avatarId: avatar.id, revision: refinement.revision, mediaKey: attached.mediaKey, sha256: hash(baseBytes),
-      rootAvatarId: prior?.refinement?.rootAvatarId || prior?.baseAvatarId || avatar.id,
-      // The first pass recorded the hash of the original it started from; later passes carry it along.
-      rootSha256: (prior?.refinement ? prior.refinement.rootSha256 : prior?.baseSha256) ?? (prior ? undefined : hash(baseBytes)),
-      iteration: (prior?.refinement?.iteration || 0) + 1,
-      ...(prior?.runId && { runId: prior.runId }),
-      ...(prior?.report && { report: prior.report }),
-      builtFrom: attached.library?.builtFrom || {},
-    };
-  }
-  let baseRig, baseAppearance;
-  try {
-    baseRig = rigFacts(normalizeMetaHumanGlb(baseBytes));
-    baseAppearance = glbAppearanceFingerprint(baseBytes);
-  } catch (error) {
-    throw fail(`The selected base MetaHuman could not be validated: ${error.message}`);
-  }
-  if (baseRig.mappedJointCount < 10 || !baseRig.voiceLipSyncReady) {
-    throw fail('The selected base needs a working humanoid skeleton and speech morphs. Import a voice-ready MetaHuman first.', 409);
+  const existingReservation = pendingReservations.get(item.id);
+  if (existingReservation) {
+    throw fail(
+      'A modeling task for this Cast is already queued or running. Open it in Chief of Staff.',
+      409,
+      'CAST_METAHUMAN_BUILD_ACTIVE',
+      { taskId: existingReservation.taskId, runId: existingReservation.runId, status: existingReservation.status },
+    );
   }
   const runId = randomUUID();
   const taskId = castMetaHumanBuildTaskId(runId);
-  const targetInstanceId = await deps.instance();
-  const directory = join(dataRoot, runId);
-  await mkdir(dataRoot, { recursive: true });
-  await mkdir(directory);
+  pendingReservations.set(item.id, { taskId, runId, status: 'pending' });
+  let stagedDirectory = null;
   try {
+    const basePath = await deps.avatarPath(baseAvatarId);
+    const baseBytes = await readBounded(await directFile(basePath, dirname(basePath), MAX_VOICE_RIG_BYTES), MAX_VOICE_RIG_BYTES);
+    let parent = null;
+    if (refinement) {
+      const attached = media.find(row => !row.deleted && !row.readOnly && row.kind === 'model' && row.mediaKey === refinement.mediaKey
+        && row.library?.humanoidAvatar?.avatarId === avatar.id && row.library.humanoidAvatar.backend === 'metahuman');
+      if (!attached || avatar.spec?.castIngredientId !== item.id || avatar.castMediaKey !== refinement.mediaKey
+        || humanoidModelRevision(avatar) !== refinement.revision) {
+        throw fail('The selected Cast model or avatar revision has changed. Reload the saved model before refining.', 409);
+      }
+      const attachedBytes = await readBounded(await directFile(join(PATHS.models, attached.mediaKey), PATHS.models, MAX_VOICE_RIG_BYTES), MAX_VOICE_RIG_BYTES);
+      if (hash(attachedBytes) !== hash(baseBytes)) throw fail('The selected Cast GLB no longer matches the native avatar revision. Reconcile the attachment before refining.', 409);
+      const current = await deps.avatar(avatar.id);
+      if (humanoidModelRevision(current) !== refinement.revision || current.castMediaKey !== refinement.mediaKey
+        || current.spec?.castIngredientId !== item.id) {
+        throw fail('The selected avatar changed while its input was being copied. Reload the saved model before refining.', 409);
+      }
+      const prior = avatar.build.castReferenceBuild;
+      parent = {
+        avatarId: avatar.id, revision: refinement.revision, mediaKey: attached.mediaKey, sha256: hash(baseBytes),
+        rootAvatarId: prior?.refinement?.rootAvatarId || prior?.baseAvatarId || avatar.id,
+        // The first pass recorded the hash of the original it started from; later passes carry it along.
+        rootSha256: (prior?.refinement ? prior.refinement.rootSha256 : prior?.baseSha256) ?? (prior ? undefined : hash(baseBytes)),
+        iteration: (prior?.refinement?.iteration || 0) + 1,
+        ...(prior?.runId && { runId: prior.runId }),
+        ...(prior?.report && { report: prior.report }),
+        builtFrom: attached.library?.builtFrom || {},
+      };
+    }
+    let baseRig, baseAppearance;
+    try {
+      baseRig = rigFacts(normalizeMetaHumanGlb(baseBytes));
+      baseAppearance = glbAppearanceFingerprint(baseBytes);
+    } catch (error) {
+      throw fail(`The selected base MetaHuman could not be validated: ${error.message}`);
+    }
+    if (baseRig.mappedJointCount < 10 || !baseRig.voiceLipSyncReady) {
+      throw fail('The selected base needs a working humanoid skeleton and speech morphs. Import a voice-ready MetaHuman first.', 409);
+    }
+    const targetInstanceId = await deps.instance();
+    const directory = join(dataRoot, runId);
+    await mkdir(dataRoot, { recursive: true });
+    await mkdir(directory);
+    stagedDirectory = directory;
     await writeFile(join(directory, baseFilename), baseBytes, { flag: 'wx' });
     const copied = new Map();
     let remaining = MAX_INPUT_BYTES - baseBytes.length;
@@ -289,8 +310,12 @@ export async function startCatalogMetaHumanBuild(ingredientId, { baseAvatarId, d
     if (task.id !== taskId) throw fail('Modeling task identity did not match its workspace', 409);
     return { taskId: task.id, runId };
   } catch (error) {
-    await rm(directory, { recursive: true, force: true });
+    if (stagedDirectory) await rm(stagedDirectory, { recursive: true, force: true });
     throw error;
+  } finally {
+    if (pendingReservations.get(item.id)?.runId === runId) {
+      pendingReservations.delete(item.id);
+    }
   }
 }
 

@@ -51,7 +51,7 @@ import toast from '../ui/Toast';
 import { startCatalogMetaHumanBuild } from '../../services/apiCatalog';
 import { listHumanoidAvatars } from '../../services/apiHumanoidAvatars.js';
 import { checkAgentBlender, getAgentBlender } from '../../services/apiCodeAnimation.js';
-import CastMetaHumanBuild from './CastMetaHumanBuild';
+import CastMetaHumanBuild, { resetMetaHumanBuildQueueStore } from './CastMetaHumanBuild';
 
 const incompatible = { status: 'incompatible', summary: 'Blender 5.2.3 works on this computer but crashed at startup (SIGSEGV, exit 139). This is an execution-context incompatibility, not a broken Blender install.' };
 const media = [{ mediaKey: 'front.png', kind: 'reference', library: { view: { slot: 'front' } } }];
@@ -65,6 +65,7 @@ const open = (props = {}) => {
 beforeEach(() => {
   vi.clearAllMocks();
   sessionStorage.clear();
+  resetMetaHumanBuildQueueStore();
   pick.provider = 'codex-example';
   pick.providers = [{ id: 'codex-example' }];
   pick.lastSeed = null;
@@ -304,4 +305,43 @@ it('clears the submitted snapshot when a deferred POST resolves after collapse/r
   fireEvent.click(screen.getByRole('button', { name: 'Create MetaHuman with agent' }));
   expect(await screen.findByLabelText('Modeling direction (optional)')).toHaveValue('');
   collapsedView.unmount();
+});
+
+it('retains pending admission across full standalone component unmount/remount and preserves newer edits on late resolve', async () => {
+  const pending = Promise.withResolvers();
+  startCatalogMetaHumanBuild.mockReturnValueOnce(pending.promise);
+
+  const firstMount = open();
+  fireEvent.change(await screen.findByLabelText('Base MetaHuman'), { target: { value: 'avatar-base' } });
+  fireEvent.change(screen.getByLabelText('Modeling direction (optional)'), { target: { value: 'Standalone first draft' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Queue MetaHuman modeling' }));
+  await waitFor(() => expect(startCatalogMetaHumanBuild).toHaveBeenCalledOnce());
+
+  // Unmount the entire standalone CastMetaHumanBuild while POST is still pending.
+  firstMount.unmount();
+
+  // Remount standalone CastMetaHumanBuild for the same Cast.
+  const secondMount = open();
+  const direction = await screen.findByLabelText('Modeling direction (optional)');
+  expect(direction).toHaveValue('Standalone first draft');
+  expect(screen.getByRole('button', { name: 'Queue MetaHuman modeling' })).toBeDisabled();
+  expect(screen.getByText(/Queueing a modeling task for this Cast/)).toBeInTheDocument();
+
+  // Duplicate submission is blocked on the remounted instance.
+  fireEvent.submit(direction.closest('form'));
+  expect(startCatalogMetaHumanBuild).toHaveBeenCalledOnce();
+
+  // Edit the restored draft before the original POST resolves.
+  fireEvent.change(direction, { target: { value: 'Standalone newer draft' } });
+
+  await act(async () => {
+    pending.resolve({ taskId: 'task-standalone-remount' });
+    await pending.promise;
+  });
+
+  // The remounted instance receives the active task banner and keeps the newer draft.
+  expect(await screen.findByRole('link', { name: 'Follow the task' })).toHaveAttribute('href', '/cos/tasks?task=task-standalone-remount&source=user');
+  expect(screen.getByLabelText('Modeling direction (optional)')).toHaveValue('Standalone newer draft');
+  expect(JSON.parse(sessionStorage.getItem('portos:cast-metahuman-draft:cast-example:new')).direction).toBe('Standalone newer draft');
+  secondMount.unmount();
 });

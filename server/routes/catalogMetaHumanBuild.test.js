@@ -574,4 +574,57 @@ describe('Cast MetaHuman modeling routes', () => {
     expect(done.status).toBe(200);
     expect(done.body).toBeNull();
   });
+
+  it('reserves server admission before staging so GET /active reports pending and concurrent POSTs fail 409 without staging', async () => {
+    const getActive = (id = 'cast-example') => request(app).get(`${buildUrl(id)}/active`).set('Authorization', 'Bearer example-session');
+    const enteredAddTask = Promise.withResolvers();
+    const releaseAddTask = Promise.withResolvers();
+    mocks.addTask.mockImplementationOnce(async input => {
+      enteredAddTask.resolve(input);
+      await releaseAddTask.promise;
+      const task = buildQueuedTask(input, 'user');
+      queuedTasks.set(task.id, { ...task, status: 'pending' });
+      return task;
+    });
+
+    const firstRequest = Promise.resolve(post(buildUrl('cast-example'), { baseAvatarId, provider: 'codex', direction: 'First request' }));
+    const firstInput = await enteredAddTask.promise;
+    const dirsAfterFirst = await readdir(runsDir);
+
+    // Before addTask persists the CoS task, GET /active already reports the reserved pending run.
+    const duringStaging = await getActive('cast-example');
+    expect(duringStaging.status).toBe(200);
+    expect(duringStaging.body).toEqual({
+      taskId: firstInput.id,
+      runId: firstInput.metadata.castMetaHumanBuildRunId,
+      status: 'pending',
+    });
+
+    // A concurrent POST for the same Cast is immediately rejected 409 without creating a second staging dir.
+    const concurrent = await post(buildUrl('cast-example'), { baseAvatarId, provider: 'codex', direction: 'Second racing request' });
+    expect(concurrent.status).toBe(409);
+    expect(concurrent.body.code).toBe('CAST_METAHUMAN_BUILD_ACTIVE');
+    expect(concurrent.body.context).toEqual({
+      taskId: firstInput.id,
+      runId: firstInput.metadata.castMetaHumanBuildRunId,
+      status: 'pending',
+    });
+    expect(await readdir(runsDir)).toEqual(dirsAfterFirst);
+    expect(mocks.addTask).toHaveBeenCalledTimes(1);
+
+    // Release the first request and confirm it completes cleanly.
+    releaseAddTask.resolve();
+    const firstResponse = await firstRequest;
+    expect(firstResponse.status, JSON.stringify(firstResponse.body)).toBe(202);
+    expect(firstResponse.body.taskId).toBe(firstInput.id);
+
+    // If a build fails before queueing, the reservation is released cleanly so retries succeed.
+    queuedTasks.clear();
+    mocks.addTask.mockRejectedValueOnce(new Error('Transient queue error'));
+    const failed = await post(buildUrl('cast-example'), { baseAvatarId, provider: 'codex' });
+    expect(failed.status).toBe(500);
+    expect((await getActive('cast-example')).body).toBeNull();
+    const retried = await post(buildUrl('cast-example'), { baseAvatarId, provider: 'codex' });
+    expect(retried.status, JSON.stringify(retried.body)).toBe(202);
+  });
 });
