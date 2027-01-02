@@ -1,3 +1,5 @@
+import { isSunoSongUrl, sunoSongIdFromUrl, sunoSongUrl } from '../../../../../server/lib/sunoSong.js';
+import { formatDateTime } from '../../../lib/formatters.js';
 import { hasPublishReceipt } from '../../../../../server/lib/musicVideo/musicVideoPublishExports.js';
 import PostReminder from './PostReminder.jsx';
 import { unfoldToAnchor } from '../../../lib/unfoldToAnchor.js';
@@ -19,12 +21,24 @@ const loadTracks = async () => {
   return Array.isArray(response) ? response : response.tracks;
 };
 
-function SoundtrackPreview({ track }) {
+function SoundtrackPreview({ track, savedSongUrl }) {
   const [failed, setFailed] = useState(false);
+  const take = track.activeTake?.audioFilename === track.audioFilename ? track.activeTake : null;
+  const savedSunoId = isSunoSongUrl(savedSongUrl) ? sunoSongIdFromUrl(savedSongUrl) : null;
+  const activeSunoId = take?.source === 'suno' ? take.sunoSongId : null;
   return (
     <div className="min-w-0 space-y-1">
       <audio controls preload="none" aria-label={`Preview soundtrack: ${track.title}`} src={trackAudioUrl(track.audioFilename)}
         className="block w-full min-w-0 max-w-xl" onError={() => setFailed(true)} />
+      {take && (
+        <p className="flex flex-wrap gap-x-2 gap-y-1 text-port-text-muted">
+          <span className="min-w-0 break-words">Active take{take.title ? ` · ${take.title}` : ''}{take.createdAt ? ` · Added ${formatDateTime(take.createdAt)}` : ''}</span>
+          {activeSunoId && <a className="text-port-accent hover:underline" href={sunoSongUrl(activeSunoId)} target="_blank" rel="noreferrer">Open active Suno take</a>}
+        </p>
+      )}
+      {activeSunoId && savedSunoId && activeSunoId !== savedSunoId && (
+        <p role="status" className="text-port-warning">The saved Song URL points to a different Suno take. Review the link in Release copy.</p>
+      )}
       {failed && <p role="status" className="text-port-warning">The selected track’s audio could not be played.</p>}
     </div>
   );
@@ -50,7 +64,7 @@ function Soundtrack({ project, replaceProject }) {
         {library.items.map(t => <option key={t.id} disabled={!t.audioFilename || !t.title} value={t.id}>{labels.get(t.id)}</option>)}
       </select>
       {library.state === 'ready' && project.trackId && (selected?.audioFilename && selected?.title
-        ? <SoundtrackPreview key={`${selected.id}:${selected.audioFilename}`} track={selected} />
+        ? <SoundtrackPreview key={`${selected.id}:${selected.audioFilename}`} track={selected} savedSongUrl={project.publishKit?.links?.song} />
         : <p role="status" className="text-port-warning">The selected track has no available audio to preview.</p>)}
       <p className="text-port-text-muted">DistroKid uses the track’s own title and audio. The video keeps its original mix.</p>
     </div>

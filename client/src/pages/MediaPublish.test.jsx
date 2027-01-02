@@ -31,7 +31,7 @@ vi.mock('../services/apiMusicVideoPublishing.js', async original => ({
   getPostReminders: vi.fn(async () => ({ actions: [] })),
 }));
 vi.mock('../services/apiTracks.js', async original => ({
-  ...await original(), listTrackSummaries: async () => [{ id: 'song', title: 'Example track', audioFilename: 'song.wav' }, { id: 'second', title: 'Alternate track', audioFilename: 'alternate mix.mp3' }, { id: 'silent', title: 'No audio' }],
+  ...await original(), listTrackSummaries: async () => [{ id: 'song', title: 'Example track', audioFilename: 'song.wav', createdAt: '2025-01-01T12:00:00Z', updatedAt: '2026-01-02T12:00:00Z', activeTake: { audioFilename: 'song.wav', title: 'Chosen version', createdAt: '2026-01-02T12:00:00Z', source: 'suno', sunoSongId: '00000000-0000-4000-8000-000000000001' } }, { id: 'second', title: 'Alternate track', audioFilename: 'alternate mix.mp3' }, { id: 'silent', title: 'No audio' }],
 }));
 vi.mock('../services/apiDefaultModel.js', async original => ({ ...await original(), getActiveProvider: async () => null }));
 vi.mock('../components/musicVideo/FlyerPanel.jsx', () => ({ default: () => null }));
@@ -117,7 +117,7 @@ describe('Media Publish', () => {
   });
 
   it('previews the saved selected soundtrack audio rather than the video mix, and switches or clears it', async () => {
-    const initial = { ...project, trackId: 'song', publishKit: { skippedTargets: [] } };
+    const initial = { ...project, trackId: 'song', publishKit: { skippedTargets: [], links: { song: 'https://suno.com/song/00000000-0000-4000-8000-000000000002' } } };
     api.getMediaRelease.mockResolvedValue(initial);
     api.setMediaReleaseTrack.mockImplementation(async (_id, trackId) => ({ ...initial, trackId }));
     open('/media/publish/mp-final');
@@ -125,10 +125,16 @@ describe('Media Publish', () => {
     expect(preview).toHaveAttribute('src', '/data/music/song.wav');
     expect(preview).toHaveAttribute('controls');
     expect(preview).not.toHaveAttribute('autoplay');
+    expect(screen.getByRole('option', { name: /Example track.*Updated.*2026/ })).toBeVisible();
+    expect(screen.getByText(/Active take · Chosen version · Added/)).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Open active Suno take' })).toHaveAttribute('href', 'https://suno.com/song/00000000-0000-4000-8000-000000000001');
+    expect(screen.getByText(/saved Song URL points to a different Suno take/)).toBeVisible();
+    expect(api.updateMusicVideoPublishCopy).not.toHaveBeenCalled();
     fireEvent.change(screen.getByLabelText('Soundtrack for music services'), { target: { value: 'second' } });
     const alternate = await screen.findByLabelText('Preview soundtrack: Alternate track');
     expect(alternate).toHaveAttribute('src', '/data/music/alternate%20mix.mp3');
     expect(screen.queryByLabelText('Preview soundtrack: Example track')).toBeNull();
+    expect(screen.queryByText(/saved Song URL points to a different Suno take/)).toBeNull();
     fireEvent.error(alternate);
     expect(screen.getByText(/audio could not be played/)).toBeVisible();
     fireEvent.change(screen.getByLabelText('Soundtrack for music services'), { target: { value: '' } });
