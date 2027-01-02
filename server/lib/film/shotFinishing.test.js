@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { cleanShotFinishing, pruneShotFinishing, staleShotFinishingIds } from './shotFinishing.js';
+import { filmShotEditsSchema } from './shotEditsValidation.js';
 import { FILM_SHOT_PROMPT_MAX, shotFinishingFields, shotFinishingSchema } from './shotEffectsValidation.js';
 import { SHOT_TEXT_LIMITS, mergeShotEffects, splitShotEffects } from './shotText.js';
 import { TUNING_RANGES } from '../musicVideo/signalTuning.js';
@@ -238,8 +239,11 @@ describe('Film editing guide for agents', () => {
     for (const [, , field, example] of examples) {
       expect(shotFinishingSchema.safeParse({ [field]: JSON.parse(example) }).error?.issues, field).toBeUndefined();
     }
-    const [version, finishing, suggestions] = [...doc.matchAll(/```json\n([\s\S]*?)```/g)].map(([, body]) => JSON.parse(body));
+    const bodies = [...doc.matchAll(/```json\n([\s\S]*?)```/g)].map(([, body]) => JSON.parse(body));
+    expect(bodies).toHaveLength(4);
+    const [version, shotEdits, finishing, suggestions] = bodies;
     expect(writersRoomSnapshotSchema.safeParse(version).success).toBe(true);
+    expect(filmShotEditsSchema.safeParse({ ...shotEdits, contentHash: 'a'.repeat(64) }).success).toBe(true);
     expect(writersRoomFinishingPatchSchema.safeParse(finishing).success).toBe(true);
     expect(sessionReviewSchemas.film.safeParse(suggestions).success).toBe(true);
   });
