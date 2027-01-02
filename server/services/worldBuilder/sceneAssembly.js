@@ -395,28 +395,14 @@ export const saveWorldBeats = (projectId, beats, { signal, expectedRevision, anc
  * `stale` when the scene has changed since).
  */
 async function sceneStills(owner) {
-  const [{ readBlenderManifest }, { blenderMediaPath, blenderShotDir }, { blenderStillsFile }, hashing] = await Promise.all([
-    import('../film/manifest.js'), import('../film/workspace.js'), import('../film/renderIndex.js'), import('../film/hashing.js'),
+  const [{ readBlenderManifest }, { readNewestBlenderStills }, { normalizeBlenderRecord }] = await Promise.all([
+    import('../film/manifest.js'), import('../film/renderIndex.js'), import('../../lib/musicVideo/musicVideoBlender.js'),
   ]);
   const manifest = await readBlenderManifest(owner).catch(() => null);
   if (!manifest) return [];
-  const [{ files }, closures] = await Promise.all([hashing.hashBlenderSources(owner), hashing.codeModuleClosures(owner, manifest.shots)]);
-  const stills = [];
-  for (const shot of manifest.shots) {
-    let listed;
-    try {
-      listed = JSON.parse(await readFile(blenderStillsFile(owner, shot.id), 'utf8'));
-    } catch {
-      continue;
-    }
-    // The newest still is first.
-    const newest = Array.isArray(listed) ? listed[0] : null;
-    if (typeof newest?.file !== 'string' || !/^t(?:m\d{9,}|\d{9,})\.png$/.test(newest.file)) continue;
-    const path = blenderMediaPath(owner, join(blenderShotDir(owner, shot.id, 'stills'), newest.file));
-    const stale = newest.srcHash !== hashing.blenderShotHash(shot, files, { closures }) || hashing.blenderImportsChanged(newest.imports, files);
-    stills.push({ shotId: shot.id, label: shot.label || shot.id, path, stale });
-  }
-  return stills;
+  const { settings, importedCodeInert } = normalizeBlenderRecord(await owner.readRecord());
+  const newest = await readNewestBlenderStills(owner, manifest, { settings, skipCodeClosures: importedCodeInert === true });
+  return newest.map(({ shot, still }) => ({ shotId: shot.id, label: shot.label || shot.id, path: still.file, stale: still.stale }));
 }
 
 /**

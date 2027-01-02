@@ -277,6 +277,35 @@ async function readSheets(owner, shot, { shotHash, optionsHash, songHashes, file
 /** The film options a render of `manifest` is built with now (`ctx.options`). */
 export const blenderFilmOptions = (manifest, settings) => blenderEffectiveOptions(manifest?.options, settings.options);
 
+/** What the renders, stills and sheets of `shots` are compared against, as the film is now. */
+async function currentInputs(owner, manifest, { settings, sources, shots, skipCodeClosures, song = getBlenderSong(owner, settings) }) {
+  const [{ files }, closures, current] = await Promise.all([
+    sources || hashBlenderSources(owner),
+    skipCodeClosures ? new Map() : codeModuleClosures(owner, shots),
+    song,
+  ]);
+  return {
+    files, closures,
+    optionsHash: blenderOptionsHash(blenderFilmOptions(manifest, settings)),
+    songHashes: current ? blenderSongHashes(current) : [],
+  };
+}
+
+/** The newest still of each shot that has one, in shot order (`[{ shot, still }]`), judged as `readBlenderRenders` judges it. */
+export async function readNewestBlenderStills(owner, manifest, { settings, skipCodeClosures = false }) {
+  // A soundtrack whose file is gone must not take the pictures off a page: a still made with it is out of date.
+  const song = getBlenderSong(owner, settings).catch((error) => {
+    if (error?.code === 'AUDIO_MISSING') return null;
+    throw error;
+  });
+  const { files, closures, optionsHash, songHashes } = await currentInputs(owner, manifest, { settings, shots: manifest.shots, skipCodeClosures, song });
+  const newest = await mapWithConcurrency(manifest.shots, BLENDER_RENDER_READ_CONCURRENCY, async (shot) => {
+    const [still] = await readStills(owner, shot, { shotHash: blenderShotHash(shot, files, { closures }), optionsHash, songHashes, files });
+    return still ? { shot, still } : null;
+  });
+  return newest.filter(Boolean);
+}
+
 /**
  * The renders of a film's shots: `{ [shotId]: { preview?, final?, stills, sheets, blend? } }`.
  * `manifest` is the synced manifest (its stored shots carry the `deps` that
@@ -287,15 +316,9 @@ export const blenderFilmOptions = (manifest, settings) => blenderEffectiveOption
 export async function readBlenderRenders(owner, manifest, {
   settings, sources = null, shots = manifest.shots, finalsOnly = false, skipCodeClosures = false, concurrency = BLENDER_RENDER_READ_CONCURRENCY,
 }) {
-  const [{ files }, closures, song] = await Promise.all([
-    sources || hashBlenderSources(owner),
-    skipCodeClosures ? new Map() : codeModuleClosures(owner, shots),
-    getBlenderSong(owner, settings),
-  ]);
+  const { files, closures, optionsHash, songHashes } = await currentInputs(owner, manifest, { settings, sources, shots, skipCodeClosures });
   const qualities = finalsOnly ? ['final'] : BLENDER_RENDER_QUALITIES;
   const settingsHashes = Object.fromEntries(qualities.map((quality) => [quality, blenderSettingsHash(settings, quality)]));
-  const optionsHash = blenderOptionsHash(blenderFilmOptions(manifest, settings));
-  const songHashes = blenderSongHashes(song);
   const entries = await mapWithConcurrency(shots, concurrency, async (shot) => {
     const shotHash = blenderShotHash(shot, files, { closures });
     const blend = join(blenderShotDir(owner, shot.id), 'shot.blend');
