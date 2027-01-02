@@ -14,17 +14,21 @@
 
 import { useSyncExternalStore } from 'react';
 import { getActiveProvider, setActiveProvider, updateProvider } from '../services/apiDefaultModel.js';
+import { getProviders, peekCachedProviders } from '../services/apiProviderListCache.js';
 import { readShellBootstrap } from '../services/shellBootstrap.js';
 import { safeReadJsonStorage, safeRemoveStorage, safeWriteJsonStorage } from '../lib/safeStorage.js';
+import { isCompositeProviderId } from '../lib/providers/providerRef.js';
+import { isMoaProvider, isMoaProviderId } from '../lib/providers/providerTypes.js';
 import { subscribeSocketEvent, subscribeSocketReconcile } from './useSocketEvent';
 
 export const BROWSER_PICK_KEY = 'portos.defaultModel.browserPick';
 
-const EMPTY_SYSTEM = { providerId: '', providerName: '', model: '', effort: '' };
+const EMPTY_SYSTEM = { providerId: '', providerName: '', model: '', effort: '', toolFreeOneShot: null };
 const EMPTY = { status: 'loading', source: 'system', ...EMPTY_SYSTEM, system: EMPTY_SYSTEM };
 
 let state = EMPTY;
 let generation = 0;
+let hydratingGeneration = -1;
 let unsubscribeEvents = null;
 const listeners = new Set();
 
@@ -34,6 +38,24 @@ const publish = (next) => {
 };
 
 const text = (value) => (typeof value === 'string' ? value : '');
+const booleanOrNull = (value) => (typeof value === 'boolean' ? value : null);
+
+/** Resolve tool-free capability for a provider id from explicit metadata, MoA/composite grammar, system active provider, or cached provider list. */
+const resolveToolFreeOneShot = (providerId, explicit, system = null) => {
+  if (isMoaProviderId(providerId) || isCompositeProviderId(providerId)) return true;
+  if (typeof explicit === 'boolean') return explicit;
+  if (providerId && system?.providerId === providerId && typeof system.toolFreeOneShot === 'boolean') {
+    return system.toolFreeOneShot;
+  }
+  if (providerId) {
+    const cached = peekCachedProviders()?.find((provider) => provider.id === providerId);
+    if (cached) {
+      if (isMoaProvider(cached)) return true;
+      if (typeof cached.toolFreeOneShot === 'boolean') return cached.toolFreeOneShot;
+    }
+  }
+  return null;
+};
 
 /** The active provider record as the system default selection. */
 const systemDefaultFrom = (active) => ({
@@ -41,21 +63,35 @@ const systemDefaultFrom = (active) => ({
   providerName: text(active?.name) || text(active?.id),
   model: text(active?.defaultModel),
   effort: text(active?.effort),
+  toolFreeOneShot: isMoaProvider(active) || isMoaProviderId(active?.id)
+    ? true
+    : booleanOrNull(active?.toolFreeOneShot),
 });
 
 /** A stored browser pick, or null when absent or malformed. */
 const readBrowserPick = () => {
   const pick = safeReadJsonStorage(BROWSER_PICK_KEY, null);
   if (!pick || typeof pick !== 'object' || !text(pick.providerId)) return null;
-  return { providerId: pick.providerId, providerName: text(pick.providerName) || pick.providerId, model: text(pick.model), effort: text(pick.effort) };
+  return {
+    providerId: pick.providerId,
+    providerName: text(pick.providerName) || pick.providerId,
+    model: text(pick.model),
+    effort: text(pick.effort),
+    toolFreeOneShot: booleanOrNull(pick.toolFreeOneShot),
+  };
 };
 
 /** The snapshot for a system default and an optional browser pick. */
-const resolveDefaultModel = (system, pick) => ({
-  source: pick ? 'browser' : 'system',
-  ...(pick || system),
-  system,
-});
+const resolveDefaultModel = (system, pick) => {
+  const active = pick
+    ? { ...pick, toolFreeOneShot: resolveToolFreeOneShot(pick.providerId, pick.toolFreeOneShot, system) }
+    : system;
+  return {
+    source: pick ? 'browser' : 'system',
+    ...active,
+    system,
+  };
+};
 
 function read(useBootstrap = false) {
   const started = ++generation;
@@ -94,9 +130,35 @@ function subscribe(listener) {
       unsubscribeEvents?.();
       unsubscribeEvents = null;
       generation += 1;
+      hydratingGeneration = -1;
       state = EMPTY;
     }
   };
+}
+
+/**
+ * Hydrate `toolFreeOneShot` for a legacy browser pick stored without that
+ * field by resolving the selected provider from the provider list cache/API.
+ * Leaves the field `null` (unknown) if resolution fails or the provider is absent.
+ */
+export function hydrateBrowserPickToolFree() {
+  if (state.source !== 'browser' || state.toolFreeOneShot !== null || !state.providerId) return Promise.resolve();
+  const started = generation;
+  if (hydratingGeneration === started) return Promise.resolve();
+  hydratingGeneration = started;
+  const targetProviderId = state.providerId;
+  return Promise.resolve(getProviders({ silent: true })).then((data) => {
+    if (started !== generation) return;
+    const match = (data?.providers || []).find((provider) => provider.id === targetProviderId);
+    if (!match) return;
+    const resolved = isMoaProvider(match) ? true : booleanOrNull(match.toolFreeOneShot);
+    if (resolved === null) return;
+    const currentPick = readBrowserPick();
+    if (!currentPick || currentPick.providerId !== targetProviderId) return;
+    const updatedPick = { ...currentPick, toolFreeOneShot: resolved };
+    safeWriteJsonStorage(BROWSER_PICK_KEY, updatedPick);
+    publish({ ...state, ...resolveDefaultModel(state.system, updatedPick) });
+  }, () => {});
 }
 
 /**
@@ -108,7 +170,19 @@ function subscribe(listener) {
  * system default again.
  */
 export async function saveDefaultModel(pick, { system = false, stored = null } = {}) {
-  const next = { providerId: text(pick.providerId), providerName: text(pick.providerName) || text(pick.providerId), model: text(pick.model), effort: text(pick.effort) };
+  const providerId = text(pick.providerId);
+  const toolFreeOneShot = resolveToolFreeOneShot(
+    providerId,
+    booleanOrNull(pick.toolFreeOneShot ?? stored?.toolFreeOneShot),
+    state.system,
+  );
+  const next = {
+    providerId,
+    providerName: text(pick.providerName) || providerId,
+    model: text(pick.model),
+    effort: text(pick.effort),
+    toolFreeOneShot,
+  };
   if (!system) {
     safeWriteJsonStorage(BROWSER_PICK_KEY, next);
     generation += 1;

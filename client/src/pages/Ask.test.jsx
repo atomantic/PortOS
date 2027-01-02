@@ -23,6 +23,7 @@ vi.mock('../services/apiAsk.js', () => ({
 }));
 vi.mock('../services/apiAppShell.js', async (importOriginal) => ({ ...(await importOriginal()), getSettings }));
 vi.mock('../services/apiProviders.js', async (importOriginal) => ({ ...(await importOriginal()), getProviders }));
+vi.mock('../services/apiProviderListCache.js', async (importOriginal) => ({ ...(await importOriginal()), getProviders }));
 vi.mock('../services/apiDefaultModel.js', async (importOriginal) => ({ ...(await importOriginal()), getActiveProvider }));
 vi.mock('../services/apiGoals.js', () => ({ getGoals: vi.fn(async () => ({ goals: [] })) }));
 vi.mock('../services/apiResearch.js', () => ({ getResearchReport: vi.fn() }));
@@ -249,6 +250,125 @@ describe('Ask', () => {
       showAsk(`/ask/${id}`);
       expect(await screen.findByText(/This report was deleted/)).toBeInTheDocument();
       expect(screen.getByText(/The attached report was not sent/)).toBeInTheDocument();
+    });
+
+    it('warns before send when the active provider has tools enabled and updates live after changing models', async () => {
+      getActiveProvider.mockResolvedValue({
+        id: 'codex-cli',
+        name: 'Codex CLI',
+        defaultModel: 'gpt-5',
+        toolFreeOneShot: false,
+      });
+      getProviders.mockResolvedValue({
+        activeProvider: 'codex-cli',
+        providers: [
+          { id: 'codex-cli', name: 'Codex CLI', enabled: true, defaultModel: 'gpt-5', models: ['gpt-5'], toolFreeOneShot: false },
+          { id: 'text-api', name: 'Text API', enabled: true, defaultModel: 'text-model', models: ['text-model'], toolFreeOneShot: true },
+        ],
+      });
+      showAsk(`/ask?report=${reportId}`);
+      const user = userEvent.setup();
+
+      expect(await screen.findByRole('link', { name: 'Do otters hold hands?' })).toBeInTheDocument();
+      expect(screen.queryByText(/Each question sends this whole report/)).not.toBeInTheDocument();
+      expect(screen.getByText(/this report will not be sent/i)).toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: 'Change model' }));
+      const providerSelect = await screen.findByRole('combobox', { name: /Provider/i });
+      await user.selectOptions(providerSelect, 'text-api');
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+
+      expect(await screen.findByText(/Each question sends this whole report to the model/)).toBeInTheDocument();
+      expect(screen.queryByText(/this report will not be sent/i)).not.toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: /Default model: Text API/ }));
+      await user.click(await screen.findByRole('button', { name: 'Use system default' }));
+
+      expect(await screen.findByText(/this report will not be sent/i)).toBeInTheDocument();
+      expect(screen.queryByText(/Each question sends this whole report/)).not.toBeInTheDocument();
+    });
+
+    it('hydrates toolFreeOneShot for legacy browser picks without that field', async () => {
+      localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({
+        providerId: 'codex-cli',
+        providerName: 'Codex CLI',
+        model: 'gpt-5',
+        effort: '',
+      }));
+      getActiveProvider.mockResolvedValue({
+        id: 'text-api',
+        name: 'Text API',
+        defaultModel: 'text-model',
+        toolFreeOneShot: true,
+      });
+      getProviders.mockResolvedValue({
+        activeProvider: 'text-api',
+        providers: [
+          { id: 'text-api', name: 'Text API', enabled: true, toolFreeOneShot: true },
+          { id: 'codex-cli', name: 'Codex CLI', enabled: true, toolFreeOneShot: false },
+        ],
+      });
+      showAsk(`/ask?report=${reportId}`);
+
+      expect(await screen.findByText(/this report will not be sent/i)).toBeInTheDocument();
+      expect(screen.queryByText(/Each question sends this whole report/)).not.toBeInTheDocument();
+    });
+
+    it('disables Send while loading and on transient report errors, recovering via Retry', async () => {
+      getActiveProvider.mockResolvedValue({ id: 'text-api', name: 'Text API', toolFreeOneShot: true });
+      getResearchReport
+        .mockRejectedValueOnce(new Error('Temporary storage timeout'))
+        .mockResolvedValueOnce({ id: reportId, question: 'Do otters hold hands?' });
+      showAsk(`/ask?report=${reportId}`);
+      const user = userEvent.setup();
+
+      expect(await screen.findByText('Temporary storage timeout')).toBeInTheDocument();
+      await user.type(screen.getByRole('textbox', { name: 'Question' }), 'Why?');
+      expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+
+      await user.click(screen.getByRole('button', { name: 'Retry' }));
+
+      expect(await screen.findByRole('link', { name: 'Do otters hold hands?' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
+      expect(getResearchReport).toHaveBeenCalledTimes(2);
+    });
+
+    it('disables Send on 404 for unsaved report views and recovers via Remove report', async () => {
+      getResearchReport.mockRejectedValue(Object.assign(new Error('Report not found.'), { status: 404 }));
+      showAsk(`/ask?report=${reportId}`);
+      const user = userEvent.setup();
+
+      expect(await screen.findByText(/This report was deleted/)).toBeInTheDocument();
+      await user.type(screen.getByRole('textbox', { name: 'Question' }), 'Why?');
+      expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+
+      await user.click(screen.getByRole('button', { name: 'Remove report' }));
+      expect(attached()).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
+    });
+
+    it('disables Send on 404 for saved conversations and recovers via Start new conversation', async () => {
+      getResearchReport.mockRejectedValue(Object.assign(new Error('Report not found.'), { status: 404 }));
+      getAskConversation.mockResolvedValue({
+        conversation: {
+          id,
+          reportId,
+          turns: [
+            { id: 'q1', role: 'user', content: 'Earlier question' },
+            { id: 'a1', role: 'assistant', content: 'Earlier answer' },
+          ],
+        },
+      });
+      showAsk(`/ask/${id}`);
+      const user = userEvent.setup();
+
+      expect(await screen.findByText(/This report was deleted/)).toBeInTheDocument();
+      await user.type(screen.getByRole('textbox', { name: 'Question' }), 'Follow-up?');
+      expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+
+      await user.click(screen.getByRole('button', { name: 'Start new conversation' }));
+      expect(await screen.findByText('Talk to your digital twin.')).toBeInTheDocument();
+      expect(attached()).not.toBeInTheDocument();
     });
   });
 
