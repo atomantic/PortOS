@@ -3,7 +3,8 @@ import {
   DndContext, KeyboardSensor, MouseSensor, TouchSensor, useSensor, useSensors,
   closestCenter, SortableContext, horizontalListSortingStrategy, sortableKeyboardCoordinates,
 } from '../../lib/dnd/index.js';
-import { imageLabel, segmentStarts, snapStart } from '../../lib/videoTimelineModel';
+import { historySourceDuration, imageLabel, segmentStarts, snapStart, timelineDuration } from '../../lib/videoTimelineModel';
+import { trimPatch } from '../../lib/videoTimelineTrim.js';
 import { rulerStepSec, rulerTicks } from '../../lib/musicVideoTimeline.js';
 import { clamp, formatTimecode } from '../../lib/formatters';
 import ReorderControls, { ReorderLiveRegion, useReorderFeedback } from '../ui/ReorderControls.jsx';
@@ -22,7 +23,7 @@ const TIMELINE_KEYBOARD_CODES = {
 };
 
 const SortableVideoLane = memo(function SortableVideoLane({
-  playSegments, metaFor, imageFor, selectedKey, isSegmentMissing, clipVolume, pxPerSec, selectSegment, removeSegment, moveSegment,
+  playSegments, metaFor, imageFor, selectedKey, isSegmentMissing, clipVolume, pxPerSec, trim, selectSegment, removeSegment, moveSegment,
 }) {
   // Reordering segments by dragging is the only clip-reorder path on this page,
   // so the KeyboardSensor is what makes the timeline orderable without a mouse.
@@ -118,6 +119,7 @@ const SortableVideoLane = memo(function SortableVideoLane({
             isMissing={isSegmentMissing(segment)}
             clipVolume={clipVolume}
             pxPerSec={pxPerSec}
+            trim={trim}
             onSelect={selectSegment}
             onRemove={removeSegment}
             reorderControls={reorderControls}
@@ -234,7 +236,7 @@ function useLaneScroll({ laneRef, scrubRef, scrollFollowRef, playheadRef, total,
 const VideoTimelineTracks = memo(function VideoTimelineTracks({
   playSegments, overlays, playTracks, selection, setSelection, patchLane, removeFromLane, moveSegment,
   playheadRef, playheadLineRef, rulerRef, scrollFollowRef, scrubRef: externalScrubRef, clipVolume,
-  metaFor, imageFor, isSegmentMissing, isOverlayMissing, isBedMissing, bedName, total, pxPerSec, playheadSec, playing, activeStartSec, activeDurationSec, laneRef, fps, seek,
+  metaFor, imageFor, isSegmentMissing, isOverlayMissing, isBedMissing, bedName, bedDurationFor, total, pxPerSec, playheadSec, playing, activeStartSec, activeDurationSec, laneRef, fps, seek,
 }) {
   // Stable, so the overlay blocks do not re-render while the playhead moves.
   const overlayName = useCallback((overlay) => imageLabel(imageFor(overlay.assetFile), overlay.assetFile), [imageFor]);
@@ -257,6 +259,29 @@ const VideoTimelineTracks = memo(function VideoTimelineTracks({
     (sec, scale) => snapStart(sec, [0, playheadRef.current, ...segmentStarts(playSegments)], SNAP_PX / scale, fps),
     [playSegments, playheadRef, fps],
   );
+
+  // What a dragged edge needs. The blocks keep one object for good and it reads the latest render, so an edit or a
+  // measured file length re-renders none of them on this account.
+  const trimRef = useRef(null);
+  trimRef.current = { playSegments, fps, metaFor, bedDurationFor, patchLane };
+  const [trim] = useState(() => ({
+    frameSec: () => 1 / trimRef.current.fps,
+    // The cut's own end is a cut too: a sound is often trimmed to it.
+    snap: (sec, scale) => {
+      const { playSegments: segments, fps: rate } = trimRef.current;
+      return snapStart(sec, [0, playheadRef.current, ...segmentStarts(segments), timelineDuration(segments)], SNAP_PX / scale, rate);
+    },
+    limits: (lane, entry) => {
+      if (lane === 'audio') return { sourceDur: trimRef.current.bedDurationFor?.(entry) ?? null };
+      if (lane !== 'segment' || entry.type === 'still') return {};
+      const meta = trimRef.current.metaFor(entry.clipId);
+      return { sourceDur: historySourceDuration(meta), sourceFps: meta?.fps };
+    },
+    onTrim: (lane, key, values, options) => {
+      const what = lane === 'segment' && values.durationSec === undefined ? 'trim' : 'length change';
+      trimRef.current.patchLane(lane, key, (entry) => trimPatch(lane, entry, values, trim.limits(lane, entry)), what, options);
+    },
+  }));
 
   const fallbackScrubRef = useRef(null);
   const scrubRef = externalScrubRef ?? fallbackScrubRef;
@@ -293,6 +318,7 @@ const VideoTimelineTracks = memo(function VideoTimelineTracks({
                   isSegmentMissing={isSegmentMissing}
                   clipVolume={clipVolume}
                   pxPerSec={pxPerSec}
+                  trim={trim}
                   selectSegment={selectSegment}
                   removeSegment={removeSegment}
                   moveSegment={moveSegment}
@@ -309,6 +335,8 @@ const VideoTimelineTracks = memo(function VideoTimelineTracks({
           </div>
           <FloatingLane
             title="Overlays"
+            lane="overlay"
+            trim={trim}
             entries={overlays}
             emptyHint="Add an overlay from the Stills tab"
             tone="bg-port-accent/15 border-port-accent/40"
@@ -324,6 +352,8 @@ const VideoTimelineTracks = memo(function VideoTimelineTracks({
 
           <FloatingLane
             title="Audio"
+            lane="audio"
+            trim={trim}
             entries={playTracks}
             emptyHint="Add an audio track from the Audio tab"
             tone="bg-port-success/15 border-port-success/40"
