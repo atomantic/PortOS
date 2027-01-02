@@ -608,6 +608,10 @@ export const updateTimelineProject = (id, patch, options = {}) => request(`/vide
 });
 export const earlierTimelineExports = (offset, options = {}) => request(`/video-timeline/earlier-exports?limit=25&offset=${encodeURIComponent(offset)}`, options);
 export const timelineStorage = (id, options = {}) => request(`/video-timeline/projects/${encodeURIComponent(id)}/storage`, options);
+export const earlierFilmRenderStorage = (id, options = {}) => request(`/video-timeline/projects/${encodeURIComponent(id)}/storage/earlier`, options);
+export const retireEarlierFilmRenders = (id, preview, options = {}) => request(`/video-timeline/projects/${encodeURIComponent(id)}/storage/earlier`, {
+  method: 'POST', body: JSON.stringify({ preview }), ...options,
+});
 export const keepTimelineRender = (id, historyId, keep, options = {}) => request(`/video-timeline/projects/${encodeURIComponent(id)}/renders/${encodeURIComponent(historyId)}/keep`, {
   method: 'PUT', body: JSON.stringify({ keep }), ...options,
 });

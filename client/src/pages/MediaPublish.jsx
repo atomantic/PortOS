@@ -338,6 +338,7 @@ function ReleaseEditor({ project, replaceProject, reload, timeZone }) {
           <ReleaseName project={project} replaceProject={replaceProject} />
           <p className="text-port-text-muted">{sourceLabel(source)} · {formatDurationSec(frameMedia.durationSec ?? project.audioAnalysis.durationSec)} · {renderFrameLabel(frameMedia)} · Rendered {formatDateTime(source.renderedAt, undefined, { timeZone })}</p>
           <p className="break-all text-xs text-port-text-muted">{source.filename}</p>
+          {project.sourceUnavailable && <p className="text-xs text-port-warning">The saved render file is unavailable. Earlier receipts stay here; render the Film again for a new MP4.</p>}
           <div className="flex flex-wrap gap-4 text-port-accent">
             {!source.timelineMissing && <Link to={`/media/timeline/${encodeURIComponent(source.timelineId)}`}>Open timeline</Link>}
             {source.workId && <Link to={`/film/${encodeURIComponent(source.workId)}`}>Open film</Link>}

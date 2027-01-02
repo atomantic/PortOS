@@ -6,7 +6,7 @@
  * lands in the existing video-history.json with a `timelineProjectId` flag.
  */
 
-import { timelineAdoptionSchema, timelineDeleteQuerySchema, keepRenderSchema, createBodySchema, projectListQuerySchema, renderBodySchema, updateBodySchema, releaseSongSchema, releaseArchiveSchema, releaseNameSchema, releaseCurrentFilmSchema, releaseNativeEditSchema, releaseNativeRenderSchema, releaseListQuerySchema, waveformQuerySchema } from '../lib/video/videoTimelineValidation.js';
+import { timelineAdoptionSchema, timelineDeleteQuerySchema, retireEarlierRendersSchema, keepRenderSchema, createBodySchema, projectListQuerySchema, renderBodySchema, updateBodySchema, releaseSongSchema, releaseArchiveSchema, releaseNameSchema, releaseCurrentFilmSchema, releaseNativeEditSchema, releaseNativeRenderSchema, releaseListQuerySchema, waveformQuerySchema } from '../lib/video/videoTimelineValidation.js';
 import { musicFitApplySchema, musicFitPlanSchema } from '../lib/musicFitValidation.js';
 import { Router } from '../lib/http/index.js';
 import { emptyQuerySchema, paginationQuerySchema, isPaginationRequested, paginateArray } from '../lib/queryValidation.js';
@@ -21,6 +21,8 @@ import {
   createProject,
   updateProject,
   keepProjectRender,
+  retireEarlierFilmRenders,
+  retireFilmReleaseRenderStorage,
   deleteProject,
   projectRenderState,
   renderProject,
@@ -85,7 +87,11 @@ router.post('/releases/:id/acknowledge-partial-fill', asyncHandler(async (req, r
 router.post('/releases/:id/update-film-render', asyncHandler(async (req, res) => {
   const { expectedRenderHistoryId, latestReleaseId, expected } = validateRequest(releaseCurrentFilmSchema, req.body);
   const { adoptCurrentFilmRender } = await import('../services/mediaPublish/releases.js');
-  res.json(await adoptCurrentFilmRender(req.params.id, expectedRenderHistoryId, latestReleaseId, expected));
+  const result = await adoptCurrentFilmRender(req.params.id, expectedRenderHistoryId, latestReleaseId, expected);
+  await retireFilmReleaseRenderStorage(req.params.id, latestReleaseId.slice(3), expectedRenderHistoryId).catch(error => {
+    console.log(`⚠️ Earlier Film render cleanup deferred: ${error.code || 'RENDER_CLEANUP_FAILED'}`);
+  });
+  res.json(result);
 }));
 
 router.patch('/releases/:id/name', asyncHandler(async (req, res) => {
@@ -183,6 +189,20 @@ router.get('/projects/:id/storage', asyncHandler(async (req, res) => {
   if (!project) throw new ServerError('Project not found', { status: 404, code: 'NOT_FOUND' });
   const { renderInventory } = await import('../services/videoTimeline/renderStorage.js');
   res.json(await renderInventory(project));
+}));
+
+router.get('/projects/:id/storage/earlier', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const project = await getProject(req.params.id);
+  if (!project) throw new ServerError('Project not found', { status: 404, code: 'NOT_FOUND' });
+  const { renderInventory } = await import('../services/videoTimeline/renderStorage.js');
+  res.json(await renderInventory(project, null, { earlierOnly: true }));
+}));
+
+router.post('/projects/:id/storage/earlier', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const { preview } = validateRequest(retireEarlierRendersSchema, req.body);
+  res.json(await retireEarlierFilmRenders(req.params.id, preview));
 }));
 
 router.put('/projects/:id/renders/:historyId/keep', asyncHandler(async (req, res) => {

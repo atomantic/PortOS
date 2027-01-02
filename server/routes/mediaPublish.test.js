@@ -9,7 +9,7 @@ import { timelineCutHash } from '../lib/video/timelineRenders.js';
 // upload; the independent location-sanitizer suite covers decoding metadata.
 vi.mock('../lib/sharing/withoutLocation.js', async original => ({ ...await original(), withoutLocation: vi.fn(async source => source) }));
 vi.mock('../lib/paths.js', async original => makePathsProxy(await original(), { dataRoot: () => lazyTempDataRoot('media-publish-') }));
-const state = vi.hoisted(() => ({ records: new Map(), history: [], currentHistory: null, timelines: [], platforms: {}, corruptSettings: false, revision: null, emit: vi.fn() }));
+const state = vi.hoisted(() => ({ records: new Map(), history: [], currentHistory: null, timelines: [], platforms: {}, corruptSettings: false, revision: null, emit: vi.fn(), retire: vi.fn(async () => {}), createNativeCut: vi.fn() }));
 vi.mock('../lib/db.js', async original => {
   const query = async (sql, [id, json] = []) => {
     if (sql.includes('pg_advisory_xact_lock')) return { rows: [] };
@@ -40,8 +40,9 @@ vi.mock('../services/videoGen/history.js', async original => ({
   getHistoryItem: async id => (state.currentHistory ?? state.history).find(item => item.id === id),
 }));
 vi.mock('../services/videoTimeline/local.js', async original => ({
-  ...await original(), listProjects: async () => state.timelines, getProject: async id => state.timelines.find(t => t.id === id),
+  ...await original(), listProjects: async () => state.timelines, getProject: async id => state.timelines.find(t => t.id === id), retireFilmReleaseRenderStorage: state.retire,
 }));
+vi.mock('../services/writersRoom/filmChapterCut.js', async original => ({ ...await original(), createFilmChapterCut: state.createNativeCut }));
 vi.mock('../services/writersRoom/workManifest.js', async original => ({
   ...await original(), getWork: async () => ({ activeDraftVersionId: state.revision.id, drafts: [state.revision] }),
 }));
@@ -555,6 +556,7 @@ describe('publishing a Film or Timeline render', () => {
     expect(state.records.get('mp-original')).toEqual(snapshot);
     const update = await request(app).post(`${releases}/mp-original/update-film-render`).send({ expectedRenderHistoryId: 'original', latestReleaseId: 'mp-later', expected: evidenceFor('later') });
     expect(update.status).toBe(200);
+    expect(state.retire).toHaveBeenCalledWith('mp-original', 'later', 'original');
     const current = (await request(app).get(`${releases}/mp-original`)).body;
     expect(current).toMatchObject({ id: 'mp-original', renderHistoryId: 'later', source: { filename: 'latest.mp4' },
       filmVersion: { state: 'current', canPublish: true }, trackId: 'score', versionHistory: [snapshot] });
@@ -587,6 +589,69 @@ describe('publishing a Film or Timeline render', () => {
     expect(state.records.get('mp-original')).toMatchObject({ renderHistoryId: 'later', inheritedReceiptFrom: 'mp-later', publishKit: retained.publishKit, versionHistory: [old] });
     expect(state.records.get('mp-later')).toEqual(retained);
     expect((await request(app).get(`${releases}/mp-later`)).body.filmVersion).toMatchObject({ canPublish: false, canonicalId: 'mp-original' });
+  });
+
+  it('releases the release writer before native draft creation waits on the project writer', async () => {
+    await request(app).patch(copy).set('x-portos-release-render', 'original').send({ shorts: { title: 'Portrait' } });
+    const entered = Promise.withResolvers();
+    const projectWriter = Promise.withResolvers();
+    state.createNativeCut.mockClear().mockImplementation(async (_workId, _input, options) => {
+      entered.resolve();
+      await projectWriter.promise;
+      const draft = { ...cut, id: 'native-draft', source: { ...cut.source, independent: true, nativeReleaseId: options.nativeReleaseId }, canvas: options.canvas };
+      state.timelines.push(draft);
+      return draft;
+    });
+    const open = () => request(app).post(`${releases}/mp-original/native-edit`).set('x-portos-release-render', 'original')
+      .send({ orientation: 'vertical' }).then(result => result);
+    const first = open();
+    await entered.promise;
+    const second = open();
+    const { withReleaseWrite } = await import('../services/mediaPublish/releaseWrite.js');
+    const { hasActiveFilmReleaseRequest } = await import('../services/mediaPublish/filmCanonical.js');
+    // Simulate cleanup already holding the project writer and requesting this
+    // release. It must be able to inspect the reservation and leave bytes alone.
+    const checked = vi.fn();
+    const retirement = withReleaseWrite('mp-original', async () => {
+      expect(hasActiveFilmReleaseRequest('mp-original')).toBe(true);
+      expect(state.records.get('mp-original').renderHistoryId).toBe('original');
+      checked();
+    });
+    try {
+      await vi.waitFor(() => expect(checked).toHaveBeenCalledTimes(1), { timeout: 1000 });
+      await retirement;
+    } finally { projectWriter.resolve(); }
+    expect((await first).body.draft).toMatchObject({ timelineId: 'native-draft', orientation: 'vertical' });
+    expect((await second).body.draft).toMatchObject({ timelineId: 'native-draft', orientation: 'vertical' });
+    expect(state.createNativeCut).toHaveBeenCalledTimes(1);
+    expect(hasActiveFilmReleaseRequest('mp-original')).toBe(false);
+    expect(await readFile(join(PATHS.videos, 'full.mp4'), 'utf8')).toBe('full cut');
+  });
+
+  it('retires only the exact previous native slot after the new binding commits', async () => {
+    state.retire.mockClear();
+    const { nativeFilmContentHash } = await import('../lib/film/filmNativeRenderProof.js');
+    const wide = { ...cut, canvas: { width: 1280, height: 720 }, segments: [{ type: 'clip', clipId: 'shot', inSec: 0, outSec: 10 }] };
+    state.timelines = [wide];
+    state.history = [{ ...master, numFrames: 240, timelineCutHash: timelineCutHash(wide) }];
+    await request(app).patch(copy).set('x-portos-release-render', 'original').send({ shorts: { title: 'Portrait' } });
+    const tall = { ...wide, id: 'portrait-cut', source: { ...wide.source, independent: true, nativeReleaseId: 'mp-original', nativeContentHash: nativeFilmContentHash(wide) }, canvas: { width: 1080, height: 1920 } };
+    state.timelines.push(tall);
+    const first = { ...master, id: 'portrait-first', timelineProjectId: tall.id, filename: 'portrait-first.mp4', createdAt: '2026-01-02T00:00:00Z', numFrames: 240, width: 1080, height: 1920, timelineCutHash: timelineCutHash(tall) };
+    const later = { ...first, id: 'portrait-later', filename: 'portrait-later.mp4', createdAt: '2026-01-03T00:00:00Z' };
+    const attach = entry => request(app).post(`${releases}/mp-original/native-renders`).set('x-portos-release-render', 'original').send({ renderHistoryId: entry.id, expected: evidenceFor(entry.id) });
+    state.history.push(first);
+    await writeFile(join(PATHS.videos, first.filename), 'first portrait');
+    expect((await attach(first)).status).toBe(200);
+    expect(state.retire).toHaveBeenLastCalledWith('mp-original', first.id, undefined);
+    expect((await attach(first)).status).toBe(200);
+    expect(state.retire).toHaveBeenCalledTimes(1);
+    state.history.push(later);
+    await writeFile(join(PATHS.videos, later.filename), 'later portrait');
+    expect((await attach(later)).status).toBe(200);
+    expect(state.records.get('mp-original').nativeRenders).toMatchObject([{ renderHistoryId: later.id }]);
+    expect(state.retire).toHaveBeenLastCalledWith('mp-original', later.id, first.id);
+    expect(state.retire).toHaveBeenCalledTimes(2);
   });
 
   it('publishes only current native format selections, retains prior receipts, and can adopt a current portrait before landscape is rerendered', async () => {
