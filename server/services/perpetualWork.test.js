@@ -1497,6 +1497,20 @@ describe('verified upstream claim detection', () => {
     expect(result.inFlightCount).toBe(6);
     expect(spawn.mock.calls.find(([cmd, args]) => cmd === 'gh' && args[0] === 'issue')[1].join(' ')).toContain(',comments');
   });
+  it('holds an issue a finished upstream claim stood down on, and no other run outcome (#28601)', async () => {
+    resolveContribution.mockResolvedValueOnce({ origin: { repoSpec: 'github.com/acme/widget', repositoryId: 1 }, upstream: { ...upstream, repositoryId: 2 } });
+    const finished = (issueNumber, status, { success = true, repositoryId = 2 } = {}) => ({
+      status: 'completed', taskId: 'task-1', result: { success, taskOutcome: { status, reason: 'Already fixed.' } },
+      metadata: { upstreamClaimReceipt: { repositoryId, issueNumber } },
+    });
+    cosAgents = { a: finished(1, 'no-action-needed'), b: finished(2, 'completed'),
+      c: finished(3, 'no-action-needed', { success: false }), d: finished(4, 'no-action-needed', { repositoryId: 9 }) };
+    routeSpawn({ 'gh issue': { stdout: JSON.stringify([1, 2, 3, 4].map(number => ({ number, title: 'Open', labels: [], assignees: [], comments: [] }))) },
+      'gh pr': { stdout: '[]' }, 'git branch': { stdout: '' } });
+    // The completion refill ignores the finished task's live claim, never its stand-down.
+    const result = await detectGithubIssues(app, { issueAuthorFilter: 'any', ignoreTaskId: 'task-1' });
+    expect(result.candidates.map(c => c.number)).toEqual([2, 3, 4]);
+  });
   it('does not switch the configured issue preload to a different verified upstream', async () => {
     const origin = { repoSpec: 'github.com/acme/widget', repositoryId: 1 };
     resolveContribution.mockResolvedValueOnce({ origin, upstream: { ...upstream, repositoryId: 3 } });
