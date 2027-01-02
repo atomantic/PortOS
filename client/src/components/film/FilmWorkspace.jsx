@@ -59,7 +59,7 @@ import { filmShotActions } from './filmShotActions.js';
 import { FilmGuidePanel, FilmStagePanel } from './FilmStagePanel.jsx';
 import useStageBlocking from './stage/useStageBlocking.js';
 import { shotChoices, shotPosters } from './filmTakes.js';
-import { filmCastVoices, filmDefaultTake, followShotsTrack, stableFilmShotIds, filmScript, filmSpeakers, filmSubtitles, filmVoiceLinesStatus, filmVoiceMap, filmVoiceSource, resolveSoundtrackCues, selectTrackTake, soundtrackTrackKey } from '../../lib/filmScript.js';
+import { filmCastVoices, filmDefaultTake, followShotsTrack, stableFilmShotIds, filmScript, filmSpeakers, filmSubtitles, filmVoiceLinesStatus, filmVoiceMap, resolveSoundtrackCues, selectTrackTake, soundtrackTrackKey } from '../../lib/filmScript.js';
 import useFilmRecovery from './edits/useFilmRecovery.js';
 import useFilmShotEdits from './edits/useFilmShotEdits.js';
 import useFilmTakeActions from './edits/useFilmTakeActions.js';
@@ -459,9 +459,8 @@ export default function FilmWorkspace({
   const castVoices = useMemo(() => filmCastVoices(speakers, soundtrack.voices, promptCast.characters), [speakers, soundtrack.voices, promptCast.characters]);
   // Until the cast is read, a speaker without the film's own voice has an unknown one, so nothing is called out of date.
   const voicesKnown = promptCast.status === 'ready' || speakers.every((speaker) => soundtrack.voices[speaker]);
-  const voiceSource = useMemo(() => (ready && voicesKnown ? filmVoiceSource(plan.scenes, filmVoiceMap(castVoices)) : null), [ready, voicesKnown, plan, castVoices]);
   const dialogue = soundtrack.tracks.find((track) => track.role === 'dialogue');
-  const voiceStatus = filmVoiceLinesStatus(dialogue, voiceSource);
+  const voiceStatus = useMemo(() => filmVoiceLinesStatus(dialogue, plan?.scenes, ready && voicesKnown ? filmVoiceMap(castVoices) : null), [dialogue, ready, voicesKnown, plan, castVoices]);
   const subtitles = useMemo(() => {
     const { text, estimated } = ready
       ? filmSubtitles(plan.scenes, { tracks: soundtrack.tracks, voices: soundtrack.voices, current: voiceStatus === 'current' })
@@ -479,7 +478,7 @@ export default function FilmWorkspace({
     dialogue: { current: voiceStatus === 'current', lines: dialogue?.lines, offsetSec: dialogue?.offsetSec },
     clipStarts, finishing, transcript, marks, preferences, locks,
   });
-  const { lengthenShot, lengthSettings, rollCuts, moveCut, splitShot, prepareCoverageApply, reorderShot, addShot, mergeShot, removeShot } = useFilmShotEdits({
+  const { lengthenShot, setLineStart, lengthSettings, rollCuts, moveCut, splitShot, prepareCoverageApply, reorderShot, addShot, mergeShot, removeShot } = useFilmShotEdits({
     bodyRef, plan, finishing, soundtrack, previz, takeSeconds, clipStarts, reservedShotIds, onReplaceBody, select, editShot,
     showRecoveryError, recoveryActionFor, coverageInput, coverageRevision,
   });
@@ -1069,7 +1068,7 @@ export default function FilmWorkspace({
       title: 'Soundtrack',
       icon: Music,
       badge: soundtrack.tracks.length || null,
-      content: <FilmSoundtrackPanel soundtrack={soundtrack} follow={follow} missing={missingTracks} shots={plan.scenes} shotId={shotId} generationShotId={currentShotId ?? shotId} speakers={speakers} castVoices={castVoices} castStatus={promptCast.status} scriptDirty={dirty} cueScriptDirty={dirty || saving || disabled} workId={workId} title={title} draft={drafts.find(item => item.id === activeDraftId)} finishing={finishing} auditioning={!!activeAudition?.candidateId} auditioningFile={activeAudition?.file ?? null} brokenFiles={playback.trackErrors} onAuditionTake={auditionTake} auditionError={!!playback.trackErrors[candidate?.filename]} onAudition={startAudition} onStopAudition={stopAudition} voiceStale={voiceStatus === 'stale'} onLengthenShot={lengthenShot} />,
+      content: <FilmSoundtrackPanel soundtrack={soundtrack} follow={follow} missing={missingTracks} shots={plan.scenes} shotId={shotId} generationShotId={currentShotId ?? shotId} speakers={speakers} castVoices={castVoices} castStatus={promptCast.status} scriptDirty={dirty} cueScriptDirty={dirty || saving || disabled} workId={workId} title={title} draft={drafts.find(item => item.id === activeDraftId)} finishing={finishing} auditioning={!!activeAudition?.candidateId} auditioningFile={activeAudition?.file ?? null} brokenFiles={playback.trackErrors} onAuditionTake={auditionTake} auditionError={!!playback.trackErrors[candidate?.filename]} onAudition={startAudition} onStopAudition={stopAudition} voiceStale={voiceStatus === 'stale'} onLengthenShot={lengthenShot} onLineStart={disabled ? null : setLineStart} />,
     },
     {
       id: 'guide',

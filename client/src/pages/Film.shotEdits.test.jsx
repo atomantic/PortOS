@@ -7,7 +7,7 @@ import { draft as example, open, openPanel, pushWorkChanged, saveScript, saveScr
 import { getWritersRoomWork, saveWritersRoomDraft } from '../services/apiWritersRoom.js';
 import { buildFilmFollowShots, saveWritersRoomFinishing, saveWritersRoomPreviz, saveWritersRoomSoundtrack } from '../services/apiFilm.js';
 import { getVideoHistoryByIds } from '../services/apiImageVideo.js';
-import { filmScript, splitFilmShot } from '../lib/filmScript.js';
+import { filmScript, filmSpokenLines, splitFilmShot } from '../lib/filmScript.js';
 import { splitFraming } from '../../../server/lib/film/filmFrame.js';
 import { applyFilmShotEdits } from '../../../server/lib/film/shotEdits.js';
 import { cleanShotFinishing } from '../../../server/lib/film/shotFinishing.js';
@@ -31,6 +31,9 @@ A boat drifts.
 [[TAKE mast.mp4]]
 Ropes knock.
 
+ANNA
+Hold on.
+
 [[SHOT deck 5s | Close.]]
 [[TAKE deck.png]]
 A door opens.
@@ -41,6 +44,13 @@ INT. CABIN - DAY
 [[TAKE cabin.mp4]]
 [[TAKE lamp.mp4]]
 A lamp swings.
+
+BEN
+(at +1.5s)
+It is time.
+
+ANNA
+Go.
 
 [[SHOT hatch 2.5s]]
 Dark.`;
@@ -145,6 +155,7 @@ async function makeOnPage(edit) {
   if (saveScriptButton()) await act(async () => { saveScript(); });
   await settled();
 }
+const spokenAt = (body) => filmSpokenLines(filmScript(body).scenes).map(({ speaker, text, atSec }) => [speaker, text, atSec]);
 const cleaned = (shots) => Object.fromEntries(Object.entries(shots).map(([id, entry]) => [id, cleanShotFinishing(entry)]).filter(([, entry]) => entry));
 
 describe('Film shot edits on the page and through the API (#28334)', () => {
@@ -166,6 +177,7 @@ describe('Film shot edits on the page and through the API (#28334)', () => {
       const result = applyFilmShotEdits(version, [edit], { takeSeconds });
       if (result.refused) continue;
       made.push(edit);
+      if (['split', 'merge', 'move-cut'].includes(edit.op)) expect(spokenAt(result.version.body), JSON.stringify(made)).toEqual(spokenAt(version.body));
       version = result.version;
       await makeOnPage(edit);
       const list = JSON.stringify(made);

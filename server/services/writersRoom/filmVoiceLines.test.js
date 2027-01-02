@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const body = '[[SHOT A1 4s]]\nME\nHello there.\n\nME\nSecond line.\n\n[[SHOT A2 2s]]\nCAPTAIN\nReady.\n';
+const SCRIPT = '[[SHOT A1 4s]]\nME\nHello there.\n\nME\nSecond line.\n\n[[SHOT A2 2s]]\nCAPTAIN\nReady.\n';
+let body = SCRIPT;
 // Nothing touches disk: stat, the mix and the publish copy are mocked below.
 const music = '/nonexistent/portos-voice-lines-test';
 const saved = vi.hoisted(() => ({ call: null }));
@@ -53,6 +54,28 @@ describe('renderFilmVoiceLines', () => {
       { shotId: 'A1', speaker: 'ME', text: 'Second line.', startSec: 1.75, durationSec: 1.5 },
       { shotId: 'A2', speaker: 'CAPTAIN', text: 'Ready.', startSec: 4, durationSec: 1.5 },
     ]);
+  });
+
+  it('starts a line where its note puts it, and speaks one again after a merge that kept every line in place (#28660)', async () => {
+    const { mergeFilmShot } = await import('../../lib/film/filmScript.js');
+    const { renderProjectVoices, unusedVoiceTake } = await import('../pipeline/projectVoiceOver.js');
+    const render = (text, tracks, respeak) => {
+      body = text;
+      draft.value = { ...draft.value, contentHash: createHash('sha256').update(text).digest('hex'), soundtrack: { ...draft.value.soundtrack, tracks } };
+      return renderFilmVoiceLines('w1', 'd1', { contentHash: draft.value.contentHash, baseRevision: 'r1', respeak });
+    };
+    try {
+      await render(SCRIPT.replace('CAPTAIN\n', 'CAPTAIN\n(at -0.5s)\n'), []);
+      expect(renderProjectVoices.mock.calls.at(-1)[0].map(({ text }) => text)).toEqual(['Hello there.', 'Second line.', 'Ready.']);
+      const bound = saved.call.tracks;
+      expect(bound[0].lines.map(({ text, startSec }) => [text, startSec])).toEqual([['Hello there.', 0], ['Second line.', 1.75], ['Ready.', 3.5]]);
+      unusedVoiceTake.mockReturnValueOnce(1);
+      await render(mergeFilmShot(body, 'A1', 'next').body, bound, 2);
+      expect(saved.call.tracks[0].source).toBe(bound[0].source);
+      expect(saved.call.tracks[0].lines[2]).toEqual({ shotId: 'A1', speaker: 'CAPTAIN', text: 'Ready.', startSec: 3.5, durationSec: 1.5, take: 1 });
+    } finally {
+      body = SCRIPT;
+    }
   });
 
   it('rounds an overrun up to a tenth so lengthening by the suggestion covers it', async () => {
