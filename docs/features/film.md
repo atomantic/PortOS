@@ -152,8 +152,8 @@ available; an exact current release binding, a saved take, shared file, active
 publishing or unfinished review can keep an additional MP4. An explicit slot
 replacement may retire its old format if that exact file is no longer bound.
 Earlier posted receipts and completed review notes remain as history, not permanent file pins.
-An explicit kept master remains protected until **Stop keeping**.
-Use **Review earlier Film renders** in **Render & export** to see the precise
+An existing kept render remains protected until its pin is removed in Advanced.
+Use **Advanced · Review earlier Film renders** in **Render & export** to see the precise
 eligible files, byte counts and reasons before moving old MP4s to Trash without
 deleting the Film or its saved cuts. Source footage and all Film versions stay
 in the library.

@@ -9,10 +9,10 @@ import toast from '../ui/Toast';
 
 const EXPORT_EVENTS = ['media:history:changed', 'writers-room:film-cuts', 'media-publish:changed'];
 
-export default function FilmRenderCleanup({ projectId }) {
+export default function FilmRenderCleanup({ projectId, title = 'Review earlier Film renders' }) {
   const [open, setOpen] = useState(false);
   return <details open={open} onToggle={event => setOpen(event.currentTarget.open)} className="text-xs space-y-1">
-    <summary className="cursor-pointer text-port-accent">Review earlier Film renders</summary>
+    <summary className="cursor-pointer text-port-accent">{title}</summary>
     {open && <EarlierFilmRenderInventory projectId={projectId} />}
   </details>;
 }
