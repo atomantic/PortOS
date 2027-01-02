@@ -9,6 +9,8 @@
  */
 import { PUBLISH_STEP_TIMEOUT_MS as T, loginRequired, step, waitForPageReady } from './browser.js';
 import { typeXText } from './xTyping.js';
+import { isLongXPost, X_LONG_POST_SCHEDULE_MESSAGE } from '../../../lib/musicVideo/publishCopyLimits.js';
+import { ServerError } from '../../../lib/errorHandler.js';
 
 const COMPOSE_URL = 'https://x.com/compose/post';
 const label = 'X';
@@ -59,6 +61,8 @@ async function stageSchedule(page, scope, iso) {
 export const xAdapter = {
   label,
   async prepare(page, payload) {
+    const hasLongPost = payload.posts.some(post => isLongXPost(post.text));
+    if (payload.xScheduleAt && hasLongPost) throw new ServerError(X_LONG_POST_SCHEDULE_MESSAGE, { status: 422, code: 'PUBLISH_ASSET_MISSING' });
     await step(label, 'open the composer', () => page.goto(COMPOSE_URL, { waitUntil: 'domcontentloaded', timeout: T }));
     const readiness = await step(label, 'wait for the composer', () => waitForPageReady(page, {
       signedOutUrl: /\/login|\/i\/flow/,
@@ -88,11 +92,21 @@ export const xAdapter = {
         });
       }
     }
-    await step(label, 'wait for the uploads', () => page.waitForFunction((sc) => {
-      const button = document.querySelector(`${sc}[data-testid=tweetButton]`);
-      const uploading = [...document.querySelectorAll(`${sc}[data-testid=attachments]`)].some((a) => /Uploading|Processing/i.test(a.innerText));
-      return button && button.getAttribute('aria-disabled') !== 'true' && !uploading;
-    }, scope, { timeout: 600_000 }), { status: 'uploading media to X (this can take a few minutes)' });
+    try {
+      await step(label, 'wait for the uploads', () => page.waitForFunction((sc) => {
+        const button = document.querySelector(`${sc}[data-testid=tweetButton]`);
+        const uploading = [...document.querySelectorAll(`${sc}[data-testid=attachments]`)].some((a) => /Uploading|Processing/i.test(a.innerText));
+        return button && !button.disabled && button.getAttribute('aria-disabled') !== 'true' && !uploading;
+      }, scope, { timeout: 600_000 }), { status: 'uploading media to X (this can take a few minutes)' });
+    } catch (err) {
+      if (!hasLongPost) throw err;
+      // We typed and verified the complete draft. The signed-in account or
+      // media may still prevent posting; preserve this tab for manual review
+      // rather than closing it or trying a shortened replacement.
+      throw new ServerError('X did not make the long post ready to send. Review the complete text, account eligibility and media in the open composer. PortOS did not press Post.', {
+        status: 409, code: 'PUBLISH_EDIT_INTERRUPTED',
+      });
+    }
     const lengths = await page.evaluate(([n, sc]) => Array.from({ length: n }, (_, i) => document.querySelector(`${sc}[data-testid=tweetTextarea_${i}]`)?.innerText.length ?? 0), [payload.posts.length, scope]);
     const schedule = payload.xScheduleAt
       ? await step(label, 'set the schedule for review', () => stageSchedule(page, scope, payload.xScheduleAt))

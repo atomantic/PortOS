@@ -208,6 +208,10 @@ export const writersRoomDraftSaveSchema = z.object({
 }).strict();
 
 export const filmVersionChangesQuerySchema = z.object({ since: z.string().min(1).max(100).optional() }).strict();
+export const filmShotListQuerySchema = z.object({
+  shot: z.string().trim().min(1).max(2000).optional(),
+  chapter: z.string().trim().min(1).max(64).optional(),
+}).strict();
 
 export const writersRoomSnapshotSchema = z.object({
   baseDraft,

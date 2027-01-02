@@ -10,7 +10,8 @@ import FilePickerButton from '../ui/FilePickerButton.jsx';
 import ShotStepper from '../musicVideo/shot/ShotStepper.jsx';
 import { ShotEffectFields } from '../musicVideo/shot/ShotTimelineEffects.jsx';
 import { shotEffectLabel, shotEffects } from '../../lib/musicVideoShotEffects.js';
-import { ChevronDown, Redo2, Undo2, Zap } from '../icons';
+import { ChevronDown, Zap } from '../icons';
+import FilmUndoButtons from './undo/FilmUndoButtons.jsx';
 import MediaImage from '../MediaImage.jsx';
 import { pictureCropStyle } from '../../lib/videoFrame.js';
 import FilmShotFraming from './stage/FilmShotFraming.jsx';
@@ -39,6 +40,7 @@ import FilmStoryboardPicks from './FilmStoryboardPicks.jsx';
 import FilmGalleryPick from './links/FilmGalleryPick.jsx';
 import { ShotNotes, ShotRenderTools, TakeTravel } from './FilmShotPrompt.jsx';
 import { canReturnToCut } from './filmTakes.js';
+import { FILM_EFFECT_OPTIONS } from './filmEffectOptions.js';
 import FilmTakeActionBar from './FilmTakeActionBar.jsx';
 import { CaptionedVideo } from '../media/CaptionedMedia.jsx';
 import ScreenTravelSelect from '../media/ScreenTravelSelect.jsx';
@@ -221,7 +223,7 @@ function ShotEffects({ shot, isLast, onChange, onPreviewGlitches, open, onToggle
       {open && (
         <div className="space-y-2 @max-3xl:max-h-[42dvh] @max-3xl:overflow-y-auto">
           <p className="text-xs text-port-text-muted">Effects save automatically for all takes. Preview in-shot effects in the cut window.</p>
-          <ShotEffectFields scene={shot} isLast={isLast} onChange={onChange} onPreviewGlitches={onPreviewGlitches}
+          <ShotEffectFields scene={shot} isLast={isLast} onChange={onChange} options={FILM_EFFECT_OPTIONS} onPreviewGlitches={onPreviewGlitches}
             cutHint={shot.cutEffect?.enabled && shot.cutEffect.style === 'beat-toggle' ? 'Beat toggles play on Stage only.' : 'Preview on Stage'} />
         </div>
       )}
@@ -431,14 +433,7 @@ export default function FilmShotEditor({
         {finishingSaving && <p role="status">Saving shot settings…</p>}
         <FilmSaveError label="Shot settings" error={finishingError} onRetry={onRetryFinishing} />
       </div>
-      {lastEdit && (
-        <button type="button" className="port-btn port-btn-secondary" disabled={busy} title={lastEdit.label}
-          onClick={() => lastEdit.undo()}><Undo2 size={14} aria-hidden="true" /> Undo</button>
-      )}
-      {nextEdit && (
-        <button type="button" className="port-btn port-btn-secondary" disabled={busy} title={nextEdit.label}
-          onClick={() => nextEdit.redo()}><Redo2 size={14} aria-hidden="true" /> Redo</button>
-      )}
+      <FilmUndoButtons lastEdit={lastEdit} nextEdit={nextEdit} disabled={busy} />
       {!comparing && <TakeChoice take={preview} current={current} busy={busy} onChoose={onChoose} />}
       {unsaved && (
         <button type="button" className="port-btn port-btn-primary" disabled={busy}

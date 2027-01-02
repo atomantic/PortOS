@@ -534,16 +534,17 @@ describe('MusicVideo editor page', () => {
       await waitFor(() => expect(within(timelineRegion.get()).getByRole('button', { name: 'Undo delete shot' })).toBeInTheDocument());
     });
 
-    it('binds Cmd/Ctrl+Z to Board Undo, leaving typing targets alone', async () => {
+    it('binds Cmd/Ctrl+Z to Board Undo, leaving text fields, lists and checkboxes alone', async () => {
       listMusicVideoProjects.mockResolvedValue([withUndo]);
       undoMusicVideoBoardEdit.mockResolvedValue({ undone: 'split audio layer', edit: editResult(withUndo.scenes, [], { project: { boardUndo: UNDO } }) });
       renderAt('/music-video/mv-1/editor');
       await timelineRegion.find();
-      const field = document.createElement('input');
-      document.body.appendChild(field);
-      fireEvent.keyDown(field, { key: 'z', ctrlKey: true });
+      for (const field of [document.createElement('input'), document.createElement('select'), Object.assign(document.createElement('input'), { type: 'checkbox' })]) {
+        document.body.appendChild(field);
+        await act(async () => { fireEvent.keyDown(field, { key: 'z', ctrlKey: true }); });
+        field.remove();
+      }
       expect(undoMusicVideoBoardEdit).not.toHaveBeenCalled();
-      field.remove();
       await act(async () => { fireEvent.keyDown(window, { key: 'z', metaKey: true }); });
       expect(undoMusicVideoBoardEdit).toHaveBeenCalledTimes(1);
     });

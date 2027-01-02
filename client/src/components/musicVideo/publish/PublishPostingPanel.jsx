@@ -5,6 +5,8 @@ import { nativeRenderLabel, nativeTargetUsesVideo, releaseNativeRenders, NATIVE_
 import { releaseLinkUrl } from '../../../../../server/lib/musicVideo/musicVideoCrossLinks.js';
 import useTrackRecord from '../../../hooks/useTrackRecord.js';
 import LimitedTextarea from '../../ui/LimitedTextarea.jsx';
+import XLongPostNotice from './XLongPostNotice.jsx';
+import { PUBLISH_X_POST_MAX, isLongXPost } from '../../../../../server/lib/musicVideo/publishCopyLimits.js';
 import { ACCOUNT_OPTION } from '../../../../../server/lib/musicVideo/musicVideoPublishAccount.js';
 import { copyToClipboard } from '../../../lib/clipboard.js';
 import { toDateTimeInput } from '../../../lib/dateTimeInput.js';
@@ -287,7 +289,16 @@ function TargetOptions({ target, kit, project, options, setOption, commitOption,
       </div>
     );
   }
-  if (vertical) return <div className="grid @sm:grid-cols-2 gap-2 items-end">{cutPicker()}{fitted}</div>;
+  if (vertical) return <div className="grid @sm:grid-cols-2 gap-2 items-end">{cutPicker()}{fitted}
+    {target === 'instagram' && <div className="@sm:col-span-2 space-y-1">
+      <label htmlFor={idFor('instagramShareToFacebook')} className="flex min-h-11 items-center gap-2 text-xs">
+        <input id={idFor('instagramShareToFacebook')} type="checkbox" checked={options.instagramShareToFacebook !== false}
+          aria-describedby={idFor('instagramShareToFacebookHelp')} onChange={e => setOption('instagramShareToFacebook', e.target.checked)} />
+        Also share this reel to Facebook
+      </label>
+      <p id={idFor('instagramShareToFacebookHelp')} className="text-[11px] text-port-text-muted">Uses your connected Facebook destination in Instagram, without a second upload. Verify the destination before sharing; record the Facebook link separately afterward.</p>
+    </div>}
+  </div>;
   if (target === 'sunoHook') {
     return (
       <div className="grid @sm:grid-cols-2 gap-2 items-end">
@@ -430,6 +441,7 @@ function TargetOptions({ target, kit, project, options, setOption, commitOption,
     const portrait = !project.filmVersion && options.xAspect === '9:16';
     const scheduled = new Date(options.xScheduleAt);
     const localTime = toDateTimeInput(options.xScheduleAt);
+    const longPost = isLongXPost(options.xFollowup ? options.xFollowupText : kit.copy?.x?.hook);
     return (
       <div className="space-y-2">
         {!project.filmVersion && <div className="min-w-0 space-y-1">
@@ -455,13 +467,14 @@ function TargetOptions({ target, kit, project, options, setOption, commitOption,
         {options.xFollowup ? (
           <div>
             <label htmlFor={idFor('xFollowupText')}>Follow-up caption</label>
-            <LimitedTextarea id={idFor('xFollowupText')} rows={4} limit={280} className={inputCls}
+            <LimitedTextarea id={idFor('xFollowupText')} rows={4} limit={PUBLISH_X_POST_MAX} className={inputCls}
               value={options.xFollowupText || ''} onChange={e => setOption('xFollowupText', e.target.value)} />
+            <XLongPostNotice text={options.xFollowupText} />
           </div>
         ) : (
           <label className="flex min-h-11 items-center gap-2">
             <input type="checkbox" checked={options.singlePost === true} onChange={e => setOption('singlePost', e.target.checked)} />
-            Single video post for X scheduling
+            Single video post (no replies)
           </label>
         )}
         {options.singlePost || options.xFollowup ? (
@@ -475,14 +488,17 @@ function TargetOptions({ target, kit, project, options, setOption, commitOption,
                 }} />
             </div>
             <p className="text-port-text-muted">Only the {options.xFollowup ? 'follow-up caption' : 'hook'} and video go to X. No replies or added links.
-              {localTime && ` Fill draft sets ${formatDateTime(scheduled)}. Review the time and press Schedule in X.`}
+              {localTime && !longPost && ` Fill draft sets ${formatDateTime(scheduled)}. Review the time and press Schedule in X.`}
             </p>
+            {longPost && <p className="text-xs text-port-text-muted">X does not currently schedule longer posts. Leave Schedule empty to fill the complete post for manual publication.</p>}
+            {localTime && longPost && <button type="button" className="port-btn port-btn-secondary" onClick={() => setOption('xScheduleAt', '')}>Clear schedule for manual posting</button>}
             {localTime && scheduled.getTime() <= Date.now() && <p className="text-port-warning">Choose a future time or clear it to post manually.</p>}
           </>
         ) : (
           <>
             <p className="text-port-text-muted">Only your hook, story reply, and optional prompt reply are filled. No links or extra replies are added.</p>
-            {area('prompt', 'Prompt reply (optional, e.g. the prompt that started it)')}
+            {field('prompt', 'Prompt reply (optional, e.g. the prompt that started it)', <LimitedTextarea id={idFor('prompt')} aria-label="Optional prompt reply" value={options.prompt || ''} rows={3} limit={PUBLISH_X_POST_MAX} onChange={e => setOption('prompt', e.target.value)} className={inputCls} />)}
+            <XLongPostNotice text={options.prompt} />
             {/* A frame and a gallery image are one choice: picking either clears the other. */}
             <StoryImagePicker idFor={idFor} thumbnails={kit.thumbnails || []} frame={options.storyImage || ''} galleryFile={options.storyImageFile || ''}
               onFrame={(name) => { setOption('storyImageFile', ''); setOption('storyImage', name); }}
@@ -797,7 +813,8 @@ function TargetRow({ verticalRows, project, kit, entry, publishing, excerpts, so
   if (previousReceipt) status = draft ? 'draft' : 'none';
   const record = body => publishing.recordPost(target, { ...body, ...(selectedNative && (body.url || body.posted) && { releaseRenderId: selectedNative.renderHistoryId }) });
 
-  const fillBlocked = missingNative || !!busy || xIncomplete || !!copySaving || (!!clean.xScheduleAt && !(Date.parse(clean.xScheduleAt) > Date.now()));
+  const xLongScheduled = target === 'x' && !!clean.xScheduleAt && isLongXPost(clean.xFollowup ? clean.xFollowupText : kit.copy?.x?.hook);
+  const fillBlocked = missingNative || !!busy || xIncomplete || !!copySaving || xLongScheduled || (!!clean.xScheduleAt && !(Date.parse(clean.xScheduleAt) > Date.now()));
   // A linked take is a live fallback, not a saved answer. Only send explicit edits;
   // preview and fill both resolve the current master again on the server.
   const defaultSongUrl = target === 'suno' || target === 'sunoHook'
@@ -911,11 +928,11 @@ function TargetRow({ verticalRows, project, kit, entry, publishing, excerpts, so
           <div className="flex items-center gap-1">{error.code === 'PUBLISH_LOGIN_REQUIRED' && <LogIn size={11} />}{error.message}</div>
           {error.url && <div className="text-port-text-muted break-all">Sign-in page: {error.url}</div>}
           <OpenTabLink path={error.livePath} />
-          {/* A failed fill left an upload on the platform: a retry uploads another copy, so it is a deliberate click. */}
+          {/* A failed fill may leave a draft or upload on the platform. Retrying requires a deliberate separate click. */}
           {error.code === 'PUBLISH_PARTIAL_FILL' && (
             <button type="button" onClick={() => fill({ uploadAgain: true })} disabled={fillBlocked}
               className="mt-1 border border-port-border disabled:opacity-50 rounded px-2 py-1.5 text-xs text-port-text min-h-[44px] pointer-fine:sm:min-h-0">
-              Upload again anyway
+              {error.uploaded === false ? 'Create another draft anyway' : 'Upload again anyway'}
             </button>
           )}
         </div>
@@ -1047,16 +1064,18 @@ function PostingPanel({ project, publishing, excerpts = null, copySaving = false
     <TargetRow verticalRows={verticalRows} key={`${project.id}-${entry.target}`} project={project} kit={kit} entry={entry} publishing={publishing}
       excerpts={excerpts} sourceSongUrl={sourceSongUrl} copySaving={copySaving}>{copy}</TargetRow>
   );
-  if (!kit.builtAt) return children ? children(null) : null;
-  const shared = publishing.saveDestinations && (
+  const shared = kit.builtAt && publishing.saveDestinations && (
     <SharedVertical project={project} publishing={publishing} entries={entries} rows={verticalRows} busy={busy || copySaving} setBusy={setBusy} />
   );
   if (children) return (
     <fieldset disabled={busy} className="min-w-0 space-y-3">
       {shared}
-      {children(renderPost)}
+      {/* Keep the destination board mounted across the first kit build so
+          local artwork edits and its existing controls are not remounted. */}
+      {children(kit.builtAt ? renderPost : null)}
     </fieldset>
   );
+  if (!kit.builtAt) return null;
   const done = targets.filter(({ target }) => hasPublishReceipt(kit.posts?.[target])).length;
   return (
     <PublishCard projectId={project.id} cardId="posting" label="Publish manually" icon={ExternalLink}

@@ -17,7 +17,8 @@ import { getTrack } from '../tracks/index.js';
 import { getInstanceId, UNKNOWN_INSTANCE_ID } from '../instanceIdentity.js';
 import { getCollection, musicVideoCollectionId, musicVideoCollectionNameFor, ERR_NOT_FOUND } from '../mediaCollections.js';
 import { sanitizeCollection } from '../mediaCollections/collectionStore.js';
-import { HISTORY_UNCHANGED, mutateVideoHistory, readHistorySnapshot } from '../videoGen/history.js';
+import { readHistorySnapshot } from '../videoGen/history.js';
+import { addImportedVideoRows, importedVideoFields } from '../videoGen/historyImport.js';
 import { autoSubscribeRecordToAllPeers, emitRecordInvalidated, emitRecordUpdated } from '../sharing/recordEvents.js';
 import { isFilmBundleAssetName } from '../writersRoom/filmBundleArchive.js';
 import { publishFilmBundleAssets } from '../writersRoom/filmBundleAssets.js';
@@ -311,22 +312,12 @@ async function publishMusicVideoHistory(rows, published, stableId, projectId, so
     const createdAt = Number.isFinite(sourceTime) && sourceTime >= 0 && sourceTime < 8e15 ? new Date(sourceTime).toISOString() : timestamp;
     return { id, filename: video.filename, thumbnail: thumbnail?.filename ?? null, createdAt,
       modelId: typeof source.modelId === 'string' ? source.modelId.slice(0, 200) : 'music-video-bundle',
-      prompt: typeof source.prompt === 'string' ? source.prompt.slice(0, 20000) : '',
-      ...(Number.isFinite(source.durationSec) && source.durationSec >= 0 && source.durationSec <= 86400 ? { durationSec: source.durationSec } : {}),
+      ...importedVideoFields(source),
       musicVideo: { projectId, ...(typeof source.musicVideo?.sceneId === 'string' ? { sceneId: source.musicVideo.sceneId.slice(0, 128) } : {}),
         ...(sourceImage ? { sourceImageId: sourceImage.filename } : {}) },
       ...(source.musicVideoProjectId === sourceProjectId ? { musicVideoProjectId: projectId } : {}) };
   });
-  if (!candidates.length) return ids;
-  await mutateVideoHistory(history => {
-    let changed = false;
-    for (const row of candidates) {
-      const current = history.filter(entry => entry?.id === row.id);
-      if (current.length > 1 || (current.length && !isDeepStrictEqual(current[0], row))) throw conflict('Music Video history conflicts with an existing row');
-      if (!current.length) { history.push(row); changed = true; }
-    }
-    return changed ? history : HISTORY_UNCHANGED;
-  }, { stampOrigin: false });
+  await addImportedVideoRows(candidates, { conflict: () => conflict('Music Video history conflicts with an existing row') });
   return ids;
 }
 

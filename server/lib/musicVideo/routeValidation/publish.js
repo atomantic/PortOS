@@ -10,24 +10,24 @@ import { CROSS_LINK_EDIT_TARGETS } from '../musicVideoCrossLinks.js';
 import { MUSIC_VIDEO_PUBLISH_TARGETS } from '../musicVideoValidation.js';
 import { VERTICAL_FRAME_THEME_IDS } from '../musicVideoVerticalFrame.js';
 import { videoHistoryIdSchema } from './shared.js';
-import { PUBLISH_COPY_NOTES_MAX } from '../publishCopyLimits.js';
+import { PUBLISH_COPY_NOTES_MAX, PUBLISH_TITLE_LIMITS, PUBLISH_X_POST_MAX } from '../publishCopyLimits.js';
 
 // #9281: publishing kit — per-platform copy edits, the copy draft request, the chosen thumbnail.
 const kitText = (max) => z.string().max(max);
 
 export const musicVideoPublishCopyPatchSchema = z.object({
-  youtube: z.object({ title: kitText(100), description: kitText(5000), tags: z.array(kitText(60)).max(30) }).partial().strict().optional(),
-  shorts: z.object({ title: kitText(100), description: kitText(5000) }).partial().strict().optional(),
-  x: z.object({ hook: kitText(280), story: kitText(25000) }).partial().strict().optional(),
+  youtube: z.object({ title: kitText(PUBLISH_TITLE_LIMITS.youtube), description: kitText(5000), tags: z.array(kitText(60)).max(30) }).partial().strict().optional(),
+  shorts: z.object({ title: kitText(PUBLISH_TITLE_LIMITS.shorts), description: kitText(5000) }).partial().strict().optional(),
+  x: z.object({ hook: kitText(PUBLISH_X_POST_MAX), story: kitText(PUBLISH_X_POST_MAX) }).partial().strict().optional(),
   linkedin: z.object({ post: kitText(3000) }).partial().strict().optional(),
   facebook: z.object({ post: kitText(63206) }).partial().strict().optional(),
   tiktok: z.object({ caption: kitText(2200) }).partial().strict().optional(),
   sunoHook: z.object({ caption: kitText(300) }).partial().strict().optional(),
   instagram: z.object({ caption: kitText(2200) }).partial().strict().optional(),
-  reddit: z.object({ title: kitText(300), body: kitText(40000) }).partial().strict().optional(),
-  stackerNews: z.object({ title: kitText(80), body: kitText(40000) }).partial().strict().optional(),
+  reddit: z.object({ title: kitText(PUBLISH_TITLE_LIMITS.reddit), body: kitText(40000) }).partial().strict().optional(),
+  stackerNews: z.object({ title: kitText(PUBLISH_TITLE_LIMITS.stackerNews), body: kitText(40000) }).partial().strict().optional(),
   substackNotes: z.object({ caption: kitText(10000) }).partial().strict().optional(),
-  substack: z.object({ title: kitText(100), subtitle: kitText(250), body: kitText(40000) }).partial().strict().optional(),
+  substack: z.object({ title: kitText(PUBLISH_TITLE_LIMITS.substack), subtitle: kitText(250), body: kitText(40000) }).partial().strict().optional(),
   notes: kitText(8000).optional(),
   // The draft inputs save as they are edited, not only when Draft runs; '' clears a link.
   links: z.object({ youtube: z.union([z.string().url().max(500), z.literal('')]), song: z.union([z.string().url().max(500), z.literal('')]) }).partial().strict().optional(),
@@ -222,6 +222,8 @@ export const musicVideoPublishPrepareSchema = z.object({
   youtubeAiDisclosure: z.enum(['studio', 'yes', 'no']),
   // Facebook: turn on the post's AI label (default on).
   aiLabel: z.boolean(),
+  // Instagram: use the connected Facebook destination for this reel (default on).
+  instagramShareToFacebook: z.boolean(),
   territory: z.string().max(40),
   // Substack: the publication (name.substack.com or a custom domain); defaults to the account under Where you post.
   publication: z.string().trim().min(1).max(200),
@@ -231,11 +233,11 @@ export const musicVideoPublishPrepareSchema = z.object({
   pin: z.boolean(),
   // Suno Hook: keep the page's lyric overlay (default off: the cut carries its own).
   showLyrics: z.boolean(),
-  prompt: kitText(25000),
+  prompt: kitText(PUBLISH_X_POST_MAX),
   singlePost: z.boolean(),
   xAspect: z.enum(['16:9', '9:16']),
   xFollowup: z.boolean(),
-  xFollowupText: kitText(280),
+  xFollowupText: kitText(PUBLISH_X_POST_MAX),
   xScheduleAt: z.string().datetime({ offset: true }),
   storyImage: z.string().min(1).max(300),
   // A gallery image (data/images/<file>) for the story reply, in place of a video frame.
@@ -274,7 +276,7 @@ const postOptionValue = z.union([z.string().max(25000), z.boolean(), z.number().
 
 const postOptionsEntry = z.object(Object.fromEntries(Object.keys(musicVideoPublishPrepareSchema.shape)
   .filter((k) => k !== 'again').map((k) => [k, postOptionValue])))
-  .extend({ youtubeAiDisclosure: musicVideoPublishPrepareSchema.shape.youtubeAiDisclosure, substackFormat: musicVideoPublishPrepareSchema.shape.substackFormat, substackNotesFormat: musicVideoPublishPrepareSchema.shape.substackNotesFormat }).partial().strict();
+  .extend({ instagramShareToFacebook: musicVideoPublishPrepareSchema.shape.instagramShareToFacebook, youtubeAiDisclosure: musicVideoPublishPrepareSchema.shape.youtubeAiDisclosure, substackFormat: musicVideoPublishPrepareSchema.shape.substackFormat, substackNotesFormat: musicVideoPublishPrepareSchema.shape.substackNotesFormat }).partial().strict();
 
 const musicVideoPublishPostOptionsSchema = z.object(Object.fromEntries(MUSIC_VIDEO_PUBLISH_TARGETS
   .map((t) => [t, postOptionsEntry]))).partial().strict();

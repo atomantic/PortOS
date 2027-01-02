@@ -31,10 +31,12 @@ import { useEditorMonitor } from '../../hooks/useEditorMonitor.js';
 import useFilmTimelineAudio from './soundtrack/useFilmTimelineAudio.js';
 import useFollowShots from './soundtrack/useFollowShots.js';
 import FilmLookStudioPanel from './FilmLookStudioPanel.jsx';
+import FilmUndoButtons from './undo/FilmUndoButtons.jsx';
 import FilmCameraPanel from './camera/FilmCameraPanel.jsx';
 import FilmTextPanel from './text/FilmTextPanel.jsx';
 import { shotCrop } from '../../../../server/lib/film/filmFrame.js';
 import { shotTextWindow } from '../../../../server/lib/film/shotText.js';
+import { MUSIC_VIDEO_SHOT_GLITCH_LIMIT } from '../../../../server/lib/musicVideo/signalTuning.js';
 import { filmCameraMarkers, filmCameraRows } from '../../../../server/lib/film/camera/filmCameraCuts.js';
 import { filmShotCamera } from '../../../../server/lib/film/camera/filmCameraSetups.js';
 import FilmScriptEditor from './FilmScriptEditor';
@@ -52,7 +54,7 @@ import { composeShotPrompt, scriptShotPrompt } from '../../lib/filmShotPrompt.js
 import FilmShotEditor from './FilmShotEditor.jsx';
 import useFilmTakeDelete from './useFilmTakeDelete.js';
 import { joinChanges } from './undo/settingChanges.js';
-import useFilmTakeShortfalls, { useFilmTakeFacts } from './useFilmTakeShortfalls.js';
+import { useFilmTakeFacts } from './useFilmTakeShortfalls.js';
 import useClipTravelAdvice from '../../hooks/useClipTravelAdvice.js';
 import { FilmTakesPromptPanel, filmTakeTravelEntries } from './FilmShotPrompt.jsx';
 import { FilmShotsPanel } from './FilmShotsPanel.jsx';
@@ -65,6 +67,7 @@ import { approveFilmTake, filmDefaultTake, followShotsTrack, hasUsableFilmClip, 
 import { filmOpenScriptRecoveryAction, toastFilmRecoveryError } from './filmRecoveryToast.jsx';
 import { staleShotFinishingIds } from '../../../../server/lib/film/shotFinishing.js';
 import { takeRepairNeighbors } from '../../../../server/lib/film/takeRepair/takeRepairPin.js';
+import { FILM_EFFECT_OPTIONS } from './filmEffectOptions.js';
 
 const CatalogCastPanel = lazyWithReload(() => import('../CatalogCastPanel'));
 const FilmIngredientsPanel = lazyWithReload(() => import('./ingredients/FilmIngredientsPanel.jsx'));
@@ -73,7 +76,6 @@ const FilmClipRefinement = lazyWithReload(() => import('./refine/FilmClipRefinem
 const shotName = (shot) => `shot ${filmShotLabel(shot)}`;
 const time = formatDurationSec;
 const _FILM_FPS = 24;
-const FILM_EFFECT_OPTIONS = Object.freeze({ layered: false });
 const EMPTY_FINISHING = Object.freeze({
   filmLook: null,
   frame: { aspect: '16:9', height: 1080 },
@@ -90,6 +92,12 @@ const EMPTY_FINISHING = Object.freeze({
   settleShot: () => {},
 });
 const NO_SCENES = Object.freeze([]);
+// What a moved cut could not keep in film time (server/lib/film/retime/rolledCutPatch.js), by shot.
+const ROLL_LOSSES = Object.freeze({
+  clip: (id) => `Shot ${id}'s clip could not keep its place, so its picture moved with the cut.`,
+  text: (id) => `Shot ${id}'s text ended before the cut and is now hidden.`,
+  glitch: (id) => `Shot ${id} lost a glitch that fell before the cut.`,
+});
 const FilmCreditsEditor = lazyWithReload(() => import('./FilmCreditsEditor.jsx'));
 
 const EMPTY_PREVIZ = Object.freeze({ previz: { cast: [], shots: {} }, available: false, busy: false, commit: () => {} });
@@ -444,11 +452,11 @@ export default function FilmWorkspace({
   const travel = useClipTravelAdvice(filmTakeTravelEntries(choices), { screenTravel, mirrored });
   // The checklist's short-clip item needs every clip's delivery record, not only the open shot's.
   const clipTakes = useMemo(() => filmProject.scenes.flatMap((item) => item.takes.filter((t) => t.video)), [filmProject.scenes]);
-  const clipShortfalls = useFilmTakeShortfalls(clipTakes);
+  const { shortfalls: clipShortfalls, durations: takeSeconds } = useFilmTakeFacts(clipTakes);
   const localUrl = useFileObjectUrl(take?.file);
   const src = take?.file ? localUrl : take?.src;
 
-  // Map each shot to its still image for Timeline strips, EffectThumb previews, WipeOverlay, CutEffectOverlay and FilmLookPreview.
+  // Map each shot to its still image for Timeline strips, EffectThumb previews and FilmLookPreview.
   const posters = useMemo(() => shotPosters(plan.scenes, shot, take, src, clipStarts), [plan.scenes, shot, take, src, clipStarts]);
 
   const activeStageLook = useMemo(
@@ -584,7 +592,7 @@ export default function FilmWorkspace({
       return;
     }
     // The source in-point is already frame zero of the copy. A suggested end-only travel trim keeps its in-point.
-    const started = range.startSec > 0 && settings?.clipStartSec > 0 ? { finishing: live.finishing.patchShot(sceneId, { clipStartSec: 0 }) } : undefined;
+    const started = range.startSec > 0 && settings?.clipStartSec > 0 ? { finishing: live.finishing.patchShotWithScript(sceneId, { clipStartSec: 0 }) } : undefined;
     onChange(next, 'Trim take', { settings: started });
     clearTriedTakes(sceneId, trimmed);
     toast.success('Trimmed clip is now in the cut.');
@@ -733,7 +741,25 @@ export default function FilmWorkspace({
     soundtrack.clearOverrun(sceneId);
   };
 
-  // A moved cut is an ordinary unsaved script edit; a provisional shot or an out-of-range length cannot be edited this way.
+  // Moving the start of shot `laterId` from `from` to `to` keeps both pictures in place in film time. Returns the
+  // `settings` of the script edit (undo/useFilmBodyEdits.js). The last shot's end has no shot after it.
+  function rollCut(from, to, laterId) {
+    if (!laterId || !finishing.available) return undefined;
+    const shots = filmScript(from).scenes;
+    const index = shots.findIndex((item) => item.sceneId === laterId);
+    const startOf = filmScript(to).scenes[index].startSec;
+    const side = (item) => {
+      const take = filmDefaultTake(item);
+      return { shotId: item.sceneId, video: Boolean(take?.video), takeSec: takeSeconds?.get(take?.filename) };
+    };
+    const { changes, lost } = finishing.rollShotStart(laterId, Math.round((startOf - shots[index].startSec) * 1000) / 1000, {
+      ...side(shots[index]), previous: side(shots[index - 1]),
+    });
+    // Moving the cut back does not restore these, so say what happened.
+    if (lost.length) toast.warning(`${lost.map(({ shotId, kind }) => ROLL_LOSSES[kind](shotId)).join(' ')} Undo brings it back.`);
+    return { finishing: changes };
+  }
+  // A moved cut is a script edit that saves itself; a provisional shot or an out-of-range length cannot be edited this way.
   const moveCut = (sceneId, edge, t) => {
     const next = moveFilmShotCut(bodyRef.current, sceneId, edge, t);
     if (next === null) {
@@ -750,7 +776,9 @@ export default function FilmWorkspace({
       );
       return;
     }
-    onReplaceBody(next, 'Move cut');
+    const scenes = filmScript(next).scenes;
+    const laterId = edge === 'start' ? sceneId : scenes[scenes.findIndex((item) => item.sceneId === sceneId) + 1]?.sceneId;
+    onReplaceBody(next, 'Move cut', { save: true, settings: rollCut(bodyRef.current, next, laterId) });
   };
   const splitShot = (sceneId, atSec) => {
     const before = filmScript(bodyRef.current).scenes.find((item) => item.sceneId === sceneId);
@@ -803,7 +831,7 @@ export default function FilmWorkspace({
         // The plan maps its takes at 1x forward, so a shot it gives a start or a new take drops its old retime.
         if (live.finishing.available) {
           for (const [sceneId, clipStartSec] of Object.entries(applied.clipStarts)) {
-            settings.finishing = joinChanges(settings.finishing, live.finishing.patchShot(sceneId, { clipStartSec, speedFps: null, reverse: false }));
+            settings.finishing = joinChanges(settings.finishing, live.finishing.patchShotWithScript(sceneId, { clipStartSec, speedFps: null, reverse: false }));
           }
         }
         live.onReplaceBody(applied.body, 'Apply coverage plan', { save: true, settings });
@@ -839,7 +867,7 @@ export default function FilmWorkspace({
     editShot(added.sceneId);
   }, [plan.scenes.length, onReplaceBody, editShot]);
   // Merging removes the other shot's SHOT note: its script text joins this shot and its takes become this shot's
-  // alternate takes, so the default take and every later shot's time hold. An ordinary undoable script edit.
+  // alternate takes, so the default take and every later shot's time hold. Its effects join too, and it saves as a split does.
   const mergeShot = useCallback((sceneId, side) => {
     const merged = mergeFilmShot(bodyRef.current, sceneId, side);
     if (merged === null) {
@@ -856,8 +884,18 @@ export default function FilmWorkspace({
       );
       return;
     }
-    onReplaceBody(merged.body, side === 'next' ? 'Merge with next shot' : 'Merge with previous shot');
-    toast.success(`Shot ${merged.removedId} merged into ${sceneId}. Save script to keep it.`);
+    const scenes = filmScript(bodyRef.current).scenes;
+    const index = scenes.findIndex((item) => item.sceneId === sceneId);
+    const [firstSec, secondSec] = scenes.slice(side === 'next' ? index : index - 1).map((item) => item.endSec - item.startSec);
+    const { finishing: liveFinishing } = recoveryLiveRef.current;
+    const result = liveFinishing.available ? liveFinishing.mergeShot({
+      keptId: sceneId, removedId: merged.removedId, side, firstSec, secondSec, video: Boolean(filmDefaultTake(scenes[index])?.video),
+    }) : null;
+    onReplaceBody(merged.body, side === 'next' ? 'Merge with next shot' : 'Merge with previous shot', { save: true, settings: result ? { finishing: result.changes } : undefined });
+    // A forward clip lacks footage before its start, so it plays early; a reversed one then plays late.
+    const held = result?.heldSec ? ` Its clip has no more footage, so it now plays ${result.heldSec} s ${liveFinishing.shots?.[sceneId]?.reverse ? 'later' : 'earlier'}.` : '';
+    const dropped = result?.droppedGlitches ? ` Glitches left out: ${result.droppedGlitches}, because a shot holds ${MUSIC_VIDEO_SHOT_GLITCH_LIMIT}.` : '';
+    toast.success(`Shot ${merged.removedId} merged into ${sceneId}.${held}${dropped}`);
   }, [onReplaceBody]);
   // Removing deletes the shot's note, takes and text (the files stay in the gallery); later shots move up. Undoable.
   const removeShot = useCallback((sceneId) => {
@@ -966,6 +1004,7 @@ export default function FilmWorkspace({
     saving: Boolean(saving || autosaving || activeDraftTextPending), draftKey: `${workId ?? ''}:${activeDraftId ?? ''}`,
     preview: playback.preview,
     onReplaceBody: (next, label, options) => onReplaceBody(next, label, { ...options, announce: !reviewing }),
+    onRollCut: rollCut,
     onPromoteShot: canPromote ? promoteShot : null, onOpenScript: openShotInScript });
   const startFromPreviousBlock = useMemo(() => {
     const at = filmProject.scenes.findIndex((scene) => scene.sceneId === shot?.sceneId);
@@ -1230,6 +1269,7 @@ export default function FilmWorkspace({
           finishing={finishing}
           imageStyle={imageStyle}
           onStyleChange={onStyleChange}
+          undoButtons={<FilmUndoButtons lastEdit={lastEdit} nextEdit={nextEdit} disabled={saving || disabled} />}
         />
       ) : null,
     },
@@ -1325,7 +1365,7 @@ export default function FilmWorkspace({
           src={src}
           scenes={filmProject.scenes}
           duration={plan.duration}
-          posters={posters}
+          takeSeconds={takeSeconds}
           position={playback.position}
           read={playback.read}
           preview={playback.preview}

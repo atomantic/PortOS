@@ -111,6 +111,21 @@ describe('submitSunoIngredientDraft', () => {
     await expect(submitSunoIngredientDraft(fields, deps(page))).rejects.toMatchObject({ code: 'SUNO_CREDITS' });
   });
 
+  it('reports a human check in a frame no selector reaches as SUNO_CAPTCHA, pressing Create once', async () => {
+    const page = fakePage({ afterCreate: [] });
+    // The check appears only once Create was pressed, as a frame the DOM query cannot see.
+    page.frames = () => (page.state.created ? [{
+      url: () => 'https://challenges.cloudflare.com/cdn-cgi/challenge-platform/turnstile',
+      frameElement: async () => ({ isVisible: async () => true }),
+    }] : []);
+    await expect(submitSunoIngredientDraft(fields, deps(page))).rejects.toMatchObject({
+      code: 'SUNO_CAPTCHA',
+      message: expect.stringContaining('trying again is safe'),
+      context: { submitted: 'no' },
+    });
+    expect(page.state.presses.filter((press) => /create/.test(press))).toHaveLength(1);
+  });
+
   it('refuses a signed-out browser and a form without an upload control', async () => {
     await expect(submitSunoIngredientDraft(fields, deps(fakePage({ url: 'https://suno.com/sign-in' }))))
       .rejects.toMatchObject({ code: 'PUBLISH_LOGIN_REQUIRED' });

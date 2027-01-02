@@ -7,7 +7,7 @@
  * job whose prompt carries the brief as a labeled addition, and its landing
  * makes the painted image the thumbnail, bare.
  */
-import { describe, expect, it, vi, afterAll, beforeAll } from 'vitest';
+import { describe, expect, it, vi, afterAll, beforeAll, beforeEach } from 'vitest';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -25,8 +25,11 @@ const cover = await import('./coverArt.js');
 const { buildPublishPayload } = await import('./publish/payloads.js');
 const { normalizeCoverDesign } = await import('../../lib/musicVideo/musicVideoCoverOverlay.js');
 const sharp = (await import('sharp')).default;
+const { settingsEvents, updateSettingsWith } = await import('../settings.js');
 
 afterAll(() => cleanupTempDataRoots());
+// The remembered lettering choice is install-wide: each test starts without one.
+beforeEach(() => updateSettingsWith((current) => ({ ...current, musicVideoPublishing: {} })));
 
 // The first text render pays one-time renderer setup (fontconfig builds its font cache on a cold
 // Windows runner, which once outlasted the 30s test timeout on the first lettering test, #12802).
@@ -77,6 +80,32 @@ describe('YouTube thumbnail', () => {
     expect(existsSync(join(PATHS.videoThumbnails, made.filename))).toBe(false);
   });
 
+  it('starts a new release with the lettering choice of the last thumbnail made', async () => {
+    const make = async (choice) => {
+      const { id, frame } = await projectWithFrame();
+      const { project } = await thumbs.composeProjectYoutubeThumbnail(id, { source: { kind: 'thumbnail', filename: frame }, ...choice });
+      return project.publishKit.youtubeThumbnail.lettering;
+    };
+    expect(await make({ lettering: false })).toBe(false);
+    expect(await make({})).toBe(false);
+    expect(await make({ lettering: true })).toBe(true);
+    expect(await make({})).toBe(true);
+  });
+
+  it('writes settings only when the lettering choice changes', async () => {
+    const { id, frame } = await projectWithFrame();
+    const make = () => thumbs.composeProjectYoutubeThumbnail(id, { source: { kind: 'thumbnail', filename: frame }, lettering: false });
+    await make();
+    const changed = vi.fn();
+    settingsEvents.on('settings:updated', changed);
+    try {
+      await make();
+    } finally {
+      settingsEvents.off('settings:updated', changed);
+    }
+    expect(changed).not.toHaveBeenCalled();
+  });
+
   it("sets a first thumbnail in the artist's saved style when the song has no design of its own", async () => {
     const { id, frame } = await projectWithFrame();
     const design = normalizeCoverDesign({ typeface: 'condensed', titleColor: '#aabbcc' });
@@ -115,6 +144,9 @@ describe('YouTube thumbnail', () => {
     const { project } = await cover.saveCoverDesign(id, { layout: 'top-center' });
     expect(project.publishKit.youtubeThumbnail.filename).not.toBe(before);
     expect(project.publishKit.youtubeThumbnail.source).toEqual({ kind: 'thumbnail', filename: frame });
+    // A re-crop of the dropped frame is allowed too.
+    await thumbs.composeProjectYoutubeThumbnail(id, { focusY: 0.9 });
+    expect((await kitOf(id)).youtubeThumbnail).toMatchObject({ focusY: 0.9, source: { kind: 'thumbnail', filename: frame } });
     // Painting the title over that same kept frame still finds it.
     const enqueue = vi.fn(async () => ({ jobId: 'job-example' }));
     thumbs.__setYoutubeThumbnailDepsForTests({

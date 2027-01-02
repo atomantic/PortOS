@@ -245,7 +245,16 @@ export const trackLyricsAlignSchema = z.object({
   renderId: lyricRenderId.optional(),
 }).strict();
 
-/** `PUT /:id/lyrics/cues`: the whole edited list replaces the stored cues. */
+/**
+ * `PUT /:id/lyrics/cues`: `cues` replaces the whole stored list; `line` changes only the given
+ * field (`text` or `startSec`) of one stored line. `startSet` marks a line start set by hand,
+ * which a new alignment keeps; it is not part of a Music Video cue.
+ */
 export const trackLyricsCuesSchema = z.object({
-  cues: z.array(musicVideoLyricCueSchema).max(MAX_TRACK_LYRIC_CUES),
-}).strict();
+  cues: z.array(musicVideoLyricCueSchema.extend({ startSet: z.boolean().optional() }).strict()).max(MAX_TRACK_LYRIC_CUES).optional(),
+  line: z.object({
+    id: z.string().min(1).max(64),
+    text: z.string().trim().min(1).max(500).optional(),
+    startSec: z.number().finite().min(0).max(36000).optional(),
+  }).strict().refine((line) => line.text !== undefined || line.startSec !== undefined, { message: 'line needs text or startSec' }).optional(),
+}).strict().refine((body) => (body.cues === undefined) !== (body.line === undefined), { message: 'send either cues or line' });

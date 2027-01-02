@@ -1,4 +1,5 @@
-import { hasPublishReceipt } from '../../../../../server/lib/musicVideo/musicVideoPublishExports.js';
+import { hasPublishReceipt, destinationPublishTitle } from '../../../../../server/lib/musicVideo/musicVideoPublishExports.js';
+import { PUBLISH_TITLE_LIMITS, PUBLISH_X_POST_MAX, PUBLISH_COPY_NOTES_MAX } from '../../../../../server/lib/musicVideo/publishCopyLimits.js';
 import LimitedTextarea, { isTextOverLimit } from '../../ui/LimitedTextarea.jsx';
 import usePendingFieldEdits from '../../../hooks/usePendingFieldEdits.js';
 import { useRef, useState } from 'react';
@@ -8,31 +9,32 @@ import { pickedSelection } from '../../../lib/providers/providerModels';
 import { DefaultModelRunsOn } from '../../models/DefaultModelWidget';
 import { copyToClipboard } from '../../../lib/clipboard.js';
 import PublishCard from './PublishCard.jsx';
+import XLongPostNotice from './XLongPostNotice.jsx';
 import PromptPreview from './PromptPreview.jsx';
 import { previewMusicVideoPublishCopy } from '../../../services/apiMusicVideo.js';
 import { formatCount, formatUsd } from '../../../lib/formatters.js';
 import { commitOnEnter } from '../../../lib/a11yKeyboard.js';
 
-const COPY_NOTE_LIMIT = 8000;
+const COPY_NOTE_LIMIT = PUBLISH_COPY_NOTES_MAX;
 
 // What each platform's copy is made of; `max` shows a live count against the platform's own ceiling.
 export const PUBLISH_FIELDS = [
   { platform: 'youtube', label: 'YouTube', fields: [
-    { key: 'title', label: 'Title', max: 100 },
+    { key: 'title', label: 'Title', max: PUBLISH_TITLE_LIMITS.youtube },
     { key: 'description', label: 'Description', max: 5000, multiline: true },
     { key: 'tags', label: 'Tags (comma-separated)', tags: true },
   ] },
-  { platform: 'shorts', label: 'YouTube Shorts', fields: [{ key: 'title', label: 'Title', max: 100 }, { key: 'description', label: 'Description', max: 5000, multiline: true }] },
-  { platform: 'x', label: 'X', fields: [{ key: 'hook', label: 'Hook post (no links)', max: 280, multiline: true }, { key: 'story', label: 'Story reply', multiline: true }] },
+  { platform: 'shorts', label: 'YouTube Shorts', fields: [{ key: 'title', label: 'Title', max: PUBLISH_TITLE_LIMITS.shorts }, { key: 'description', label: 'Description', max: 5000, multiline: true }] },
+  { platform: 'x', label: 'X', fields: [{ key: 'hook', label: 'Hook post (no links)', max: PUBLISH_X_POST_MAX, multiline: true, xPost: true }, { key: 'story', label: 'Story reply', max: PUBLISH_X_POST_MAX, multiline: true, xPost: true }] },
   { platform: 'linkedin', label: 'LinkedIn', fields: [{ key: 'post', label: 'Post text (PortOS adds the YouTube link by default)', max: 3000, multiline: true }] },
   { platform: 'facebook', label: 'Facebook', fields: [{ key: 'post', label: 'Post text (PortOS adds the YouTube link by default)', max: 63206, multiline: true }] },
   { platform: 'sunoHook', label: 'Suno Hook', fields: [{ key: 'caption', label: 'Caption', max: 300, multiline: true }] },
   { platform: 'tiktok', label: 'TikTok', fields: [{ key: 'caption', label: 'Caption', max: 2200, multiline: true }] },
   { platform: 'instagram', label: 'Instagram Reels', fields: [{ key: 'caption', label: 'Caption', max: 2200, multiline: true }] },
-  { platform: 'reddit', label: 'Reddit', fields: [{ key: 'title', label: 'Title', max: 300 }, { key: 'body', label: 'Body (markdown)', multiline: true }] },
-  { platform: 'stackerNews', label: 'Stacker News', fields: [{ key: 'title', label: 'Title', max: 80 }, { key: 'body', label: 'Body (markdown)', multiline: true }] },
+  { platform: 'reddit', label: 'Reddit', fields: [{ key: 'title', label: 'Title', max: PUBLISH_TITLE_LIMITS.reddit }, { key: 'body', label: 'Body (markdown)', multiline: true }] },
+  { platform: 'stackerNews', label: 'Stacker News', fields: [{ key: 'title', label: 'Title', max: PUBLISH_TITLE_LIMITS.stackerNews }, { key: 'body', label: 'Body (markdown)', multiline: true }] },
   { platform: 'substackNotes', label: 'Substack Notes', fields: [{ key: 'caption', label: 'Note', max: 10000, multiline: true }] },
-  { platform: 'substack', label: 'Substack', fields: [{ key: 'title', label: 'Title', max: 100 }, { key: 'subtitle', label: 'Subtitle', max: 250 }, { key: 'body', label: 'Body (under the video)', multiline: true }] },
+  { platform: 'substack', label: 'Substack', fields: [{ key: 'title', label: 'Title', max: PUBLISH_TITLE_LIMITS.substack }, { key: 'subtitle', label: 'Subtitle', max: 250 }, { key: 'body', label: 'Body (under the video)', multiline: true }] },
 ];
 
 // What the writer may use beyond the notes and links; mirrors the server's
@@ -68,6 +70,7 @@ function CopyField({ id, field, platformLabel, initial, onSave }) {
       <Input id={id} value={value} rows={field.multiline ? 4 : undefined}
         onChange={(e) => draft.update('copy', e.target.value)} onBlur={commit} onKeyDown={field.multiline ? undefined : commitOnEnter}
         className="w-full bg-port-bg border border-port-border rounded px-1.5 py-1 text-xs min-h-[44px] pointer-fine:sm:min-h-0" />
+      {field.xPost && <XLongPostNotice text={value} />}
     </div>
   );
 }
@@ -80,7 +83,7 @@ export function DestinationCopy({ project, platform, save, singlePost }) {
       <legend className="sr-only">{entry.label}</legend>
       {entry.fields.filter(field => !singlePost || field.key !== 'story').map(field => (
         <CopyField key={field.key} id={`mv-publish-${project.id}-${platform}-${field.key}`} field={field} platformLabel={entry.label}
-          initial={fieldValue(project.publishKit?.copy, platform, field)}
+          initial={field.key === 'title' ? destinationPublishTitle(project, platform) : fieldValue(project.publishKit?.copy, platform, field)}
           onSave={value => save({ [platform]: { [field.key]: value } })} />
       ))}
     </fieldset>
@@ -207,9 +210,20 @@ export default function PublishCopyCard({ project, publishKit, enabledTargets, c
   const [sharedBody, setBody] = useState(null);
   const body = sharedBody ?? notes;
   const applyText = async (text, heading) => {
-    const plan = planNotesAsPosts(text, kit.copy, copyFields.filter(({ platform }) => !hasPublishReceipt(kit.posts?.[platform])), heading);
+    // The release's own name already supplies the live title. Do not freeze
+    // that automatic default as explicit copy by filling the shared fields.
+    const customHeading = project?.source?.timelineId && heading?.trim() === project.name?.trim() ? '' : heading;
+    const unfinished = copyFields.filter(({ platform }) => !hasPublishReceipt(kit.posts?.[platform]));
+    const plan = planNotesAsPosts(text, kit.copy, unfinished, customHeading);
     setNotesMessage('');
-    if (!plan.filled || await save(plan.patch)) setNotesMessage(plan.message);
+    if (!plan.filled || await save(plan.patch)) {
+      const followupNote = plan.patch.x?.hook && kit.postOptions?.x?.xFollowup
+        ? ' X main post filled. Turn off Follow-up to see it; the follow-up caption is unchanged.' : '';
+      const savedHook = kit.copy?.x?.hook;
+      const existingHookNote = unfinished.some(({ platform }) => platform === 'x') && text.trim() && savedHook?.trim() && savedHook !== text
+        ? ' Existing X main post kept. Clear it and fill again, or edit it directly, to use the full notes.' : '';
+      setNotesMessage(plan.message + followupNote + existingHookNote);
+    }
   };
   const onDraft = () => (editedSinceDraft ? showReplaceConfirmation() : draft());
 
@@ -218,6 +232,7 @@ export default function PublishCopyCard({ project, publishKit, enabledTargets, c
       <PublishCard projectId={project?.id} cardId="copy" label="Release copy" icon={Sparkles}
         summary={hasCopy ? 'Drafted' : 'Not drafted yet'} defaultOpen={!hasCopy}>
         <p className="text-port-text-muted">Draft from your notes and links, or write directly in each destination. The writer only runs when you press Draft.</p>
+        {project?.source?.timelineId && <p className="text-xs text-port-text-muted">Blank destination titles use the Publish title until you edit them. Clearing an unfinished title restores the default.</p>}
         <div className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(100%,21rem),1fr))]">
           <div className="min-w-0 space-y-2">
             <div className="space-y-0.5">

@@ -230,7 +230,7 @@ export default function MediaAnnotate() {
     }
     setStrokes((prev) => undoStrokes(prev));
   }, [canRestoreClear, clearedStrokes]);
-  useBoardUndoShortcut({ locked: !loaded || rerenderOpen, boardUndo: { count: strokes.length || (canRestoreClear ? 1 : 0) }, onUndo: handleUndo });
+  useBoardUndoShortcut({ locked: !loaded || rerenderOpen, boardUndo: { count: strokes.length || (canRestoreClear ? 1 : 0) }, onUndo: handleUndo, fromChoices: true });
   const handleClear = useCallback(() => {
     setClearedStrokes(strokes);
     setStrokes([]);

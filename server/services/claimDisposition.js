@@ -9,6 +9,8 @@ import { resolveAppForgeTarget } from './managedAppWorkTracker.js';
 import { sameCheckoutPath } from '../lib/pathContainment.js';
 import { getAppDataForTask } from './agent/agentAppWorkspace.js';
 import { listWorktrees } from './worktreeManager.js';
+import { classifyWorktreeDirt } from './worktree/status.js';
+import { doneSentinelCandidateNames } from '../lib/agent/agentSentinel.js';
 import { getInstanceId } from './instanceIdentity.js';
 
 const unverified = reason => ({ status: 'unverified', reason });
@@ -201,16 +203,18 @@ export async function readGithubClaimDisposition({ number, target, run, includeD
   const response = safeJSONParse(raw, null, { logError: false });
   const repository = response?.data?.repository;
   const issue = repository?.issue;
-  if (response?.errors || !sameRepo(repository?.nameWithOwner, target.fullName)
-    || issue?.number !== number || !sameRepo(issue.repository?.nameWithOwner, target.fullName)) {
-    return unverified('issue-not-closed-or-mismatched');
-  }
+  if (response?.errors || issue?.number !== number) return unverified('issue-not-closed-or-mismatched');
+  // The query names one repository and only GitHub can redirect it, so the name it
+  // answers with is that repository's current name (the remote may predate a rename).
+  const fullName = repository.nameWithOwner;
+  if (!fullName || !sameRepo(issue.repository?.nameWithOwner, fullName)) return unverified('repository-mismatch');
+  const current = { ...target, fullName };
   const events = issue.timelineItems?.nodes;
   const parkLabels = new Set((issue.labels?.nodes || []).map(label => label.name).filter(name => PARK_LABELS.has(name)));
   if (issue.state === 'OPEN' && parkLabels.size) {
     const blocked = Array.isArray(events) ? events.filter(event => parkLabels.has(event?.label?.name)).at(-1) : null;
     if (blocked?.__typename !== 'LabeledEvent' || !Number.isFinite(Date.parse(blocked.createdAt))
-      || !await trustedGithubEvent(blocked, target, run)) return unverified('block-authority-unverified');
+      || !await trustedGithubEvent(blocked, current, run)) return unverified('block-authority-unverified');
     return { status: 'verified', disposition: 'operator-blocked', issue: number,
       blockedAt: blocked.createdAt, blockedBy: blocked.actor.login,
       defaultBranch: repository.defaultBranchRef?.name, defaultCommit: repository.defaultBranchRef?.target?.oid };
@@ -222,14 +226,14 @@ export async function readGithubClaimDisposition({ number, target, run, includeD
   if (issue.stateReason === 'NOT_PLANNED') {
     // A typed stand-down is distinct from delivery. Only a repository operator
     // may invalidate work: arbitrary contributor labels/comments grant nothing.
-    if (!await trustedGithubEvent(closed, target, run)) return unverified('closure-authority-unverified');
+    if (!await trustedGithubEvent(closed, current, run)) return unverified('closure-authority-unverified');
     return { status: 'verified', disposition: 'not-planned', issue: number, closedAt: closed.createdAt };
   }
   if (issue.stateReason !== 'COMPLETED') return unverified('closure-reason-unverified');
   const defaultBranch = repository.defaultBranchRef?.name;
   if (typeof defaultBranch !== 'string' || !defaultBranch) return unverified('default-branch-unavailable');
   const candidates = [closed.closer, ...events.map(event => event?.source)];
-  const pr = candidates.find(candidate => deliveredPr(candidate, number, target, defaultBranch, closed.createdAt));
+  const pr = candidates.find(candidate => deliveredPr(candidate, number, current, defaultBranch, closed.createdAt));
   if (pr) return { status: 'verified', disposition: 'delivered', issue: number, closedAt: closed.createdAt,
     changeRequest: pr.number, mergeCommit: pr.mergeCommit.oid, defaultBranch,
     ...(includeDefaultCommit && { defaultCommit: repository.defaultBranchRef?.target?.oid }) };
@@ -237,19 +241,22 @@ export async function readGithubClaimDisposition({ number, target, run, includeD
   // superseding work. A trusted manual closure settles the selected task; it
   // does not prove a particular PR delivered code. An automatic PR closure
   // still needs the exact merged/default-branch evidence above.
-  if (closed.closer != null) return unverified('merged-delivery-unverified');
+  if (closed.closer != null) {
+    const base = closed.closer.baseRepository?.nameWithOwner;
+    return unverified(base && !sameRepo(base, current.fullName) ? 'repository-mismatch' : 'merged-delivery-unverified');
+  }
   // The shared Actions bot is never a collaborator. Its closure counts only when
   // Actions evidence proves the Main health workflow recorded a green main run.
   if (closed.actor?.login?.toLowerCase() === 'github-actions') {
     const { verifyMainHealthClosure } = await import('./mainHealthClosure.js');
     const defaultCommit = repository.defaultBranchRef?.target?.oid;
-    const recovery = await verifyMainHealthClosure({ number, target, run, closed, defaultBranch, defaultCommit });
+    const recovery = await verifyMainHealthClosure({ number, target: current, run, closed, defaultBranch, defaultCommit });
     if (!recovery.verified) return unverified(recovery.reason);
     return { status: 'verified', disposition: 'ci-recovered', issue: number, closedAt: closed.createdAt,
       closedBy: closed.actor.login, ciRun: recovery.ciRun, ciCommit: recovery.ciCommit,
       monitorRun: recovery.monitorRun, defaultBranch, defaultCommit };
   }
-  if (!await trustedGithubEvent(closed, target, run)) return unverified('closure-authority-unverified');
+  if (!await trustedGithubEvent(closed, current, run)) return unverified('closure-authority-unverified');
   return { status: 'verified', disposition: 'operator-closed', issue: number,
     closedAt: closed.createdAt, closedBy: closed.actor.login };
 }
@@ -264,8 +271,10 @@ async function gitlabDisposition({ number, target, run }) {
   const read = createGitlabReader(target, run);
   const repository = await read(project);
   const issue = await read(`${project}/issues/${number}`);
-  if (!sameRepo(repository?.path_with_namespace, target.fullName) || !Number.isSafeInteger(repository?.id)
-    || issue?.iid !== number || issue.project_id !== repository.id) return unverified('issue-not-closed-or-mismatched');
+  if (!Number.isSafeInteger(repository?.id) || issue?.iid !== number) return unverified('issue-not-closed-or-mismatched');
+  if (!sameRepo(repository.path_with_namespace, target.fullName) || issue.project_id !== repository.id) {
+    return unverified('repository-mismatch');
+  }
   const parkLabels = new Set((Array.isArray(issue.labels) ? issue.labels : []).filter(label => PARK_LABELS.has(label)));
   if (issue.state === 'opened' && parkLabels.size) {
     const events = [];
@@ -395,7 +404,9 @@ async function verifyNoCodeCheckoutAncestry({ issue, agent, trees, tracker, targ
   const workspace = holders[0].path;
   if (typeof workspace !== 'string' || !workspace) return unverified('checkout-unavailable');
   const status = await execGit(['status', '--porcelain', '--untracked-files=all'], workspace);
-  if (status.stdout.trim()) return unverified('checkout-has-undelivered-work');
+  // This run's own completion file is still in the checkout, and managed apps do not ignore it.
+  const dirt = classifyWorktreeDirt(status.stdout, { ignoredPaths: doneSentinelCandidateNames(agent.id), preserveLockfiles: true });
+  if (dirt.hasRealChanges) return unverified('checkout-has-undelivered-work');
   const ancestry = await execGit(['merge-base', '--is-ancestor', 'HEAD', issue.defaultCommit], workspace, { ignoreExitCode: true });
   if (ancestry.exitCode === 0) return null;
   if (ancestry.exitCode === 1) return unverified('checkout-has-undelivered-work');

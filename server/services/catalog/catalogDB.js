@@ -10,6 +10,7 @@ export * from '../catalogDB/ingredients.js';
 export * from '../catalogDB/refs.js';
 export * from '../catalogDB/media.js';
 export * from '../catalogDB/tags.js';
+export * from '../catalogDB/bulkTags.js';
 export * from '../catalogDB/commit.js';
 export * from '../catalogDB/sync.js';
 export * from '../catalogDB/facets.js';

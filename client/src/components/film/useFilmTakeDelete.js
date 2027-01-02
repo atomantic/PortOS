@@ -9,8 +9,8 @@ const NO_ROWS = Object.freeze([]);
 const ignorePending = () => {};
 
 /**
- * Returns `(take, { force }) => Promise`. The deleted file leaves every shot that lists it through `onDropDeleted(body)`,
- * which allows no undo, because undoing would list a missing file. A delete still waiting for the owning machine keeps the take.
+ * Returns `(take, { force }) => Promise`. The deleted file leaves every shot that lists it through
+ * `onDropDeleted(body, filename)`, which allows no undo of it, because undoing would list a missing file. A delete still waiting for the owning machine keeps the take.
  */
 export default function useFilmTakeDelete({ body, onDropDeleted, setTakes, posterFile, onSetPoster }) {
   const mounted = useMounted();
@@ -22,7 +22,7 @@ export default function useFilmTakeDelete({ body, onDropDeleted, setTakes, poste
       if (!mounted.current) return;
       const now = latest.current;
       const next = removeFilmTakes(now.body, filmScript(now.body).scenes.flatMap((shot) => shot.takes).filter((take) => take.filename === filename));
-      if (next !== now.body) now.onDropDeleted(next);
+      if (next !== now.body) now.onDropDeleted(next, filename);
       setTakes((prev) => Object.fromEntries(Object.entries(prev).map(([id, list]) => [id, list.filter((item) => item.src !== src)])));
       if (now.posterFile === filename) now.onSetPoster?.('');
     },

@@ -1,11 +1,11 @@
 /** Publish deterministic, nonexecuting playback rows without replacing history. */
 import { join } from 'node:path';
-import { isDeepStrictEqual } from 'node:util';
 import { ServerError } from '../../lib/errorHandler.js';
 import { generateThumbnail, probeVideoDuration, probeVideoGeometry } from '../../lib/ffmpeg.js';
 import { PATHS } from '../../lib/fileUtils.js';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
-import { HISTORY_UNCHANGED, mutateVideoHistory, readHistorySnapshot } from '../videoGen/history.js';
+import { readHistorySnapshot } from '../videoGen/history.js';
+import { addImportedVideoRows, importedVideoFields } from '../videoGen/historyImport.js';
 
 // Film reads a take's history id from its filename (`filmTakeAssetId` in the client).
 const stemOf = filename => filename.replace(/\.[^.]+$/, '');
@@ -37,8 +37,7 @@ export async function publishFilmBundleVideoHistory(rows, published, stableId, t
     return { sourceId: source.id, row: {
       id: takes.has(video.filename) ? stemOf(video.filename) : stableId('video', source.id),
       filename: video.filename, thumbnail: thumbnail?.filename ?? null, createdAt: timestamp,
-      modelId: 'film-bundle', prompt: typeof source.prompt === 'string' ? source.prompt.slice(0, 20000) : '',
-      ...(Number.isFinite(source.durationSec) && source.durationSec >= 0 && source.durationSec <= 86400 ? { durationSec: source.durationSec } : {}),
+      modelId: 'film-bundle', ...importedVideoFields(source),
     } };
   });
   const listed = new Set(candidates.map(({ row }) => row.filename));
@@ -51,25 +50,12 @@ export async function publishFilmBundleVideoHistory(rows, published, stableId, t
     const { thumbnail, fields } = await describeTake(row.filename);
     Object.assign(row, fields, { thumbnail: row.thumbnail ?? thumbnail });
   });
-  await mutateVideoHistory(history => {
-    let changed = false;
-    const conflict = () => new ServerError('Film video identity conflicts with existing history', { status: 409, code: 'FILM_BUNDLE_CONFLICT' });
-    for (const { sourceId, row: candidate } of candidates) {
-      // A collection video's own row must be unchanged; a take may reuse whichever row holds its file.
-      if (!takes.has(candidate.filename)) {
-        const matches = history.filter(item => item?.id === candidate.id);
-        if (matches.length > 1 || (matches.length && !isDeepStrictEqual(matches[0], candidate))) throw conflict();
-      }
-      let row = history.find(item => item?.id && item.filename === candidate.filename);
-      if (!row) {
-        if (history.some(item => item?.id === candidate.id)) throw conflict();
-        history.push(candidate);
-        changed = true;
-        row = candidate;
-      }
-      if (sourceId !== undefined) mapped.set(sourceId, row.id);
-    }
-    return changed ? history : HISTORY_UNCHANGED;
-  }, { stampOrigin: false });
+  // A collection video's own row must be unchanged; a take may reuse whichever row holds its file.
+  const kept = await addImportedVideoRows(candidates.map(({ row }) => row), {
+    conflict: () => new ServerError('Film video identity conflicts with existing history', { status: 409, code: 'FILM_BUNDLE_CONFLICT' }),
+    oneRowPerFile: true,
+    reusesFile: row => takes.has(row.filename),
+  });
+  candidates.forEach(({ sourceId }, index) => { if (sourceId !== undefined) mapped.set(sourceId, kept[index].id); });
   return mapped;
 }

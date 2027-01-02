@@ -31,9 +31,9 @@ vi.mock('../../lib/fileUtils.js', async original => {
 vi.mock('../../lib/databaseMaintenanceJournal.js', async original => ({ ...(await original()), assertDatabaseAdmission: () => {} }));
 vi.mock('../../lib/backupSnapshotBoundary.js', async original => {
   const actual = await original();
-  return { ...actual, withBackupAssetPublication: work => {
+  return { ...actual, withBackupAssetPublication: (work, options) => {
     state.admission?.resolve();
-    return state.bypass ? work() : actual.withBackupAssetPublication(work);
+    return state.bypass ? work() : actual.withBackupAssetPublication(work, options);
   } };
 });
 vi.mock('../../lib/ffmpeg.js', async original => ({
@@ -41,7 +41,9 @@ vi.mock('../../lib/ffmpeg.js', async original => ({
   findFfmpeg: async () => 'synthetic-ffmpeg', findFfprobe: async () => null,
   optimizeForStreaming: async () => {}, upscaleVideo2x: async () => ({ ok: true }),
   hasAudioStream: async () => false, bt709TagFilter: async () => null,
-  probeVideoDuration: async () => 1,
+  probeVideoDuration: async () => 1, probeFrameCount: async () => 24,
+  trimVideoFromFrame: async (_source, path) => { await writeFile(path, 'trimmed'); return { ok: true }; },
+  filterVideoFrames: async (_source, path) => { await writeFile(path, 'filtered'); return { ok: true }; },
   probeVideoStreamInfo: async () => ({ width: 2560, height: 1440, fps: 24, frameCount: 24 }),
   generateThumbnail: async (_path, id) => {
     const { PATHS } = await import('../../lib/fileUtils.js');
@@ -83,7 +85,10 @@ vi.mock('../htmlComposition/encode.js', () => ({
   encodeContactSheet: vi.fn(), proofTimes: vi.fn(), synthesizeCompositionMusic: vi.fn(),
 }));
 const { PATHS } = await import('../../lib/fileUtils.js');
-const { acquireBackupSnapshotCut } = await import('../../lib/backupSnapshotBoundary.js');
+const { acquireBackupSnapshotCut, _backupSnapshotWaitersForTests } = await import('../../lib/backupSnapshotBoundary.js');
+const { trimHistoryItem } = await import('./trim.js');
+const { handheldHistoryItem } = await import('./handheld.js');
+const { verticalReframeHistoryItem } = await import('./verticalReframe.js');
 const { loadHistory, saveHistory } = await import('./history.js');
 const { runVideoUpscale } = await import('./upscaleJob.js');
 const { stitchVideos } = await import('./stitchVideos.js');
@@ -165,6 +170,45 @@ describe('stitch selection integrity', () => {
     expect(await loadHistory()).toEqual(before);
     expect((await readdir(PATHS.videos)).sort()).toEqual(sourceIds.map(id => `${id}.mp4`).sort());
     expect(await readdir(PATHS.videoThumbnails)).toEqual([]);
+  });
+});
+
+const copies = {
+  trim: () => trimHistoryItem(sourceIds[0], { startSec: 0.5 }),
+  handheld: () => handheldHistoryItem(sourceIds[0], { shake: 0.5, steps: 0, seed: 1 }),
+  vertical: () => verticalReframeHistoryItem(sourceIds[0], '9:16'),
+};
+
+describe.each(Object.entries(copies))('%s copy during a long backup cut', (_name, run) => {
+  // Start the copy, then wait (real I/O) until it is parked on the closed cut.
+  async function parkOnCut() {
+    const cut = await acquireBackupSnapshotCut();
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    const outcome = run().then(row => ({ row }), error => ({ error }));
+    while (_backupSnapshotWaitersForTests().publications === 0) await settle();
+    return { cut, outcome };
+  }
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('outlasts the default two-minute wait and then saves', async () => {
+    const { cut, outcome } = await parkOnCut();
+    try { await vi.advanceTimersByTimeAsync(5 * 60_000); }
+    finally { vi.useRealTimers(); cut(); }
+    const { row, error } = await outcome;
+    expect(error).toBeUndefined();
+    expect(row).toMatchObject({ duration: 1, durationSec: 1 });
+    expect(await loadHistory()).toHaveLength(3);
+  });
+
+  it('leaves no new file when the wait itself runs out', async () => {
+    const { cut, outcome } = await parkOnCut();
+    try {
+      await vi.advanceTimersByTimeAsync(61 * 60_000);
+      expect((await outcome).error).toMatchObject({ code: 'BACKUP_SNAPSHOT_BUSY' });
+    } finally { vi.useRealTimers(); cut(); }
+    expect((await readdir(PATHS.videos)).sort()).toEqual(sourceIds.map(id => `${id}.mp4`).sort());
+    expect(await readdir(PATHS.videoThumbnails)).toEqual([]);
+    expect(await loadHistory()).toHaveLength(2);
   });
 });
 

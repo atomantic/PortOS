@@ -43,7 +43,7 @@ export function paintFigureGlitch(canvas, figure, params, frame, composite = nul
  */
 export default function TransitionGlitch({
   scenes, figureRef, audioRef = null, clock = null, time, endSec = null, fps, layered = false, cameras = null,
-  posters = null, planned = null, wipeFps = fps, dissolves,
+  posters = null, planned = null, wipeFps = fps,
 }) {
   const canvasRef = useRef(null);
   const lastFrame = useRef(null);
@@ -88,7 +88,7 @@ export default function TransitionGlitch({
   return (
     <>
       <WipeOverlay scenes={wipeFps ? scenes : null} cameras={cameras} figureRef={figureRef} audioRef={audioRef} clock={clock} posters={posters}
-        time={time} endSec={endSec} planned={planned} fps={wipeFps} dissolves={dissolves} afterPaint={glitches.size ? paint : null} />
+        time={time} endSec={endSec} planned={planned} fps={wipeFps} afterPaint={glitches.size ? paint : null} />
       {glitches.size > 0 && (
         <canvas
           ref={canvasRef}

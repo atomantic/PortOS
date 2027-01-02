@@ -284,6 +284,11 @@ export const catalogPrimitiveForkSchema = catalogPrimitiveOwnerSchema.extend({
   operationKey: z.string().uuid(),
 }).strict();
 
+// /refs/:refKind/:refId/ingredients — `summary` returns short picker rows.
+export const catalogRefIngredientsQuerySchema = z.object({
+  view: z.literal('summary').optional(),
+}).strict();
+
 // /ingredients/deleted — paginated "Recently deleted" list.
 export const catalogDeletedQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(200).optional(),
@@ -318,8 +323,13 @@ export const catalogIngredientQuerySchema = z.object({
   // slice at 50" contract rather than 400ing an over-cap batch.
   ids: csvIdsParam({ max: 50, truncate: true }),
   type: ingredientTypeGate.optional(),
+  // Comma list: rows of any of these types (a picker limited to several).
+  types: csvIdsParam({ max: 32, maxIdLength: 32 })
+    .refine((list) => !list || list.every(isActiveType), 'unknown ingredient type'),
   tag: tag.optional(),
   q: z.string().trim().max(500).optional(),
+  // A text search keeps its own rank, whatever this says.
+  sort: z.enum(['created', 'updated', 'name']).optional(),
   // Album/facet filters (#1762). `refKind`+`refId` list ingredients linked to a
   // universe/series; `unlinked` = the "Raw" album (no universe/series ref at
   // all); `orphaned` = the "Orphaned" album (has a ref, none resolve live). The
@@ -351,6 +361,13 @@ export const catalogIngredientQuerySchema = z.object({
     message: 'refKind/refId, unlinked, and orphaned are mutually exclusive',
     path: ['unlinked'],
   });
+
+// One tag added to, or removed from, a selection of ingredients.
+export const catalogIngredientBulkTagSchema = z.object({
+  ids: z.array(z.string().trim().min(1).max(200)).min(1).max(500),
+  tag,
+  action: z.enum(['add', 'remove']),
+}).strict();
 
 // Tag-autocomplete query — `q` is an optional prefix/substring filter, absent
 // returns the most-recently-created tags. Drives the tag-picker autocomplete on

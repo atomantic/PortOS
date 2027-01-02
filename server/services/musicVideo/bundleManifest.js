@@ -4,6 +4,7 @@ import { z } from '../../lib/schema/index.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import { filmBundleCatalogSchema } from '../../lib/projectBundles/filmBundleCatalogValidation.js';
+import { walkPlainTree } from '../../lib/projectBundles/plainTree.js';
 import { isValidVideoHistoryId } from '../../lib/video/videoHistoryReadValidation.js';
 import { sanitizeCollection } from '../mediaCollections/collectionStore.js';
 import { musicVideoCollectionId } from '../mediaCollections/ownerAdapters.js';
@@ -32,18 +33,7 @@ export function validateMusicVideoBundle(raw, { structureOnly = false } = {}) {
   const parsed = schema.safeParse(raw);
   if (!parsed.success) throw bad('Invalid Music Video bundle manifest');
   const manifest = parsed.data, { project, collection, catalog, history, audio } = manifest;
-  const pending = [{ value: manifest, depth: 0 }];
-  let nodes = 0;
-  while (pending.length) {
-    const { value, depth } = pending.pop();
-    if (++nodes > 100000 || depth > 64) throw bad('Music Video manifest exceeds nesting limits');
-    if (!value || typeof value !== 'object') continue;
-    for (const key of Object.keys(value)) {
-      if (['__proto__', 'constructor', 'prototype'].includes(key)) throw bad('Unsafe Music Video manifest key');
-      pending.push({ value: value[key], depth: depth + 1 });
-      if (nodes + pending.length > 100000) throw bad('Music Video manifest exceeds nesting limits');
-    }
-  }
+  walkPlainTree(manifest, { maxNodes: 100000, tooLarge: () => bad('Music Video manifest exceeds nesting limits'), unsafeKey: () => bad('Unsafe Music Video manifest key') });
   if (collection) {
     const sanitized = sanitizeCollection(collection);
     if (!sanitized || !isDeepStrictEqual(sanitized, collection) || collection.deleted || collection.id !== musicVideoCollectionId(project?.id)) throw bad('Invalid Music Video collection');

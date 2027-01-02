@@ -87,6 +87,37 @@ describe('/api/media/annotations', () => {
     expect(res.body.annotations[take].own).toMatchObject({ rating: 'bad', note: 'Muddy low end' });
   });
 
+  it('returns compact summary entries when summary=true and preserves full entries otherwise', async () => {
+    await patch('image:sum.png', { starred: true, rating: 'good', note: 'detailed note body' });
+    await patch('video:sum.mp4', { rating: 'bad' });
+    await patch('track:sum-track', { rating: 'good', note: 'not in gallery scope' });
+
+    const summaryRes = await request(app).get(`${BASE}?kind=image&kind=video&summary=true`);
+    expect(summaryRes.status).toBe(200);
+    expect(summaryRes.body.annotations['track:sum-track']).toBeUndefined();
+    expect(summaryRes.body.annotations['image:sum.png']).toEqual({
+      starred: true,
+      rating: 'good',
+      hasNote: true,
+      updatedAt: expect.any(String),
+    });
+    expect(summaryRes.body.annotations['image:sum.png']).not.toHaveProperty('note');
+    expect(summaryRes.body.annotations['image:sum.png']).not.toHaveProperty('others');
+    expect(summaryRes.body.annotations['video:sum.mp4']).toEqual({
+      starred: false,
+      rating: 'bad',
+      hasNote: false,
+      updatedAt: expect.any(String),
+    });
+
+    const fullRes = await request(app).get(`${BASE}?kind=image&summary=false`);
+    expect(fullRes.status).toBe(200);
+    expect(fullRes.body.annotations['image:sum.png'].own).toMatchObject({ note: 'detailed note body' });
+    expect(fullRes.body.annotations['image:sum.png'].others).toEqual([]);
+
+    expect((await request(app).get(`${BASE}?summary=invalid`)).status).toBe(400);
+  });
+
   it('rejects unknown kinds, invalid keys, and more than 100 keys', async () => {
     expect((await request(app).get(`${BASE}?kind=audio`)).status).toBe(400);
     expect((await request(app).get(`${BASE}?keys=unknown&keys=image:a.png`)).status).toBe(400);

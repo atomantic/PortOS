@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
-import { subscribeSocketEvent, subscribeSocketReconcile } from '../../hooks/useSocketEvent';
+import useCatalogChangeRefresh from '../../hooks/useCatalogChangeRefresh.js';
 import { VideoCastLinksDisclosure } from './cast/VideoCastLinks.jsx';
 import { isUsableReference, rejectedReferenceKeys } from '../../../../server/lib/catalog/catalogMediaLibrary.js';
 import { musicVideoAllowsMedia } from '../../../../server/lib/musicVideo/musicVideoMediaPolicy.js';
@@ -67,30 +67,7 @@ export default function CatalogLookReferences({ project, onLinked, checkin = nul
       .then((entries) => { if (active) setLoaded({ key, media: entries }); });
     return () => { active = false; };
   }, [ids, key, refresh]);
-  useEffect(() => {
-    const linked = new Set(JSON.parse(ids));
-    let timer;
-    const changed = (event) => {
-      if (!linked.has(event?.ingredientId)) return;
-      clearTimeout(timer);
-      // Catalog notifications precede their transaction commit.
-      timer = setTimeout(() => {
-        timer = null;
-        setRefresh(n => n + 1);
-      }, 1000);
-    };
-    const stopPrimitiveChanged = subscribeSocketEvent('catalog:primitive-changed', changed);
-    const stopAssetsChanged = subscribeSocketEvent('catalog:assets-changed', changed);
-    const stopReconcile = subscribeSocketReconcile(() => {
-      if (!timer) setRefresh(n => n + 1);
-    });
-    return () => {
-      clearTimeout(timer);
-      stopPrimitiveChanged();
-      stopAssetsChanged();
-      stopReconcile();
-    };
-  }, [ids]);
+  useCatalogChangeRefresh(ids, () => setRefresh(n => n + 1));
   const imageAllowed = musicVideoAllowsMedia(project, 'image');
   const media = loaded.key === key ? loaded.media : null;
   const unlink = (subject, imageId) => {

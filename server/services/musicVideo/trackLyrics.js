@@ -22,12 +22,23 @@ export const MAX_LYRIC_CUES = 2000;
 
 // The project's `lyricAlignSource` names the audio a pass ran on, not the engine.
 const PROJECT_ALIGN_SOURCE = { 'mms-fa': 'vocal-stem', whisper: 'master' };
-const sheetKey = (lines) => lines.map((line) => lyricKey(line)).join('\n');
+
+// `startSet` belongs to the track's own editor; project cues are shared with other machines and do not have it.
+const withoutStartSet = (cue) => {
+  const rest = { ...cue };
+  delete rest.startSet;
+  return rest;
+};
 
 /**
  * The track's saved aligned cues when they still belong to the project: aligned against the
- * take that is the project's master audio, and for the same lyric lines the sheet has now.
+ * take that is the project's master audio, and for the lyric lines the sheet has now.
  * Null otherwise, and a track with no audio or no saved alignment imports its plain sheet.
+ *
+ * Each take has its own cues but the track has one sheet, so a word corrected on one take
+ * leaves another take's line behind. Such a line takes the sheet's words and keeps the stored
+ * line times, as long as most lines still agree and none moved: a line found at another
+ * position means lines were added, removed or swapped, and the times would land on wrong lines.
  */
 async function inheritableAlignedCues(track, sheetCues) {
   if (!track.audioFilename) return null;
@@ -42,7 +53,19 @@ async function inheritableAlignedCues(track, sheetCues) {
   const cues = stored?.cues;
   if (!stored || stored.audioFilename !== track.audioFilename || !Array.isArray(cues)) return null;
   if (!cues.some((cue) => typeof cue.startSec === 'number')) return null;
-  return sheetKey(cues.map((cue) => cue.text)) === sheetKey(sheetCues.map((cue) => cue.text)) ? stored : null;
+  if (cues.length !== sheetCues.length) return null;
+  const sheetKeys = sheetCues.map((cue) => lyricKey(cue.text));
+  const storedKeys = cues.map((cue) => lyricKey(cue.text));
+  const same = storedKeys.map((key, index) => key === sheetKeys[index]);
+  if (same.filter(Boolean).length * 2 < same.length) return null;
+  const unplaced = new Set(storedKeys.filter((_key, index) => !same[index]));
+  if (sheetKeys.some((key, index) => !same[index] && unplaced.has(key))) return null;
+  return {
+    ...stored,
+    cues: cues.map((cue, index) => (same[index]
+      ? withoutStartSet(cue)
+      : { ...sheetCues[index], id: cue.id, startSec: cue.startSec, endSec: cue.endSec })),
+  };
 }
 
 /**

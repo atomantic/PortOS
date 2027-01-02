@@ -289,6 +289,9 @@ export default function ShotClipTimingBar({
   onScreenTravelChange = null,
   shotLength = null,
   offerFit = true,
+  // What a clip that runs out costs this page's render; the default is Film's. `null` means the render
+  // covers the gap itself, so no warning.
+  shortNote = 'Prepare cut will refuse it: tick Hold last frame, start the clip earlier or shorten the shot.',
 }) {
   const rate = clipSpeedRate({ speedFps });
   const shortSource = clipSec != null ? cutSource({ startSec, inSec, shotSec, rate }).to - clipSec : 0;
@@ -538,11 +541,11 @@ export default function ShotClipTimingBar({
         )}
       </div>
 
-      {shortBy > 0.05 && (<>
+      {shortBy > 0.05 && (holdLastFrame || shortNote) && (<>
         <p role="status" className={`text-[11px] ${holdLastFrame ? 'text-port-text-muted' : 'text-port-warning'}`}>
           {holdLastFrame
             ? `The clip ends ${shortBy} s before the shot does; its last frame holds for ${shortBy} s.`
-            : `Starting at ${roundSec(startSec)} s, the clip runs out ${shortBy} s before the shot ends (clip ${roundSec(clipSec)} s, shot ${roundSec(shotSec)} s). Prepare cut will refuse it: tick Hold last frame, start the clip earlier or shorten the shot.`}
+            : `Starting at ${roundSec(startSec)} s, the clip runs out ${shortBy} s before the shot ends (clip ${roundSec(clipSec)} s, shot ${roundSec(shotSec)} s). ${shortNote}`}
         </p>
         {shotLength && !shotLength.blocked && offerFit && !holdLastFrame && fitSec >= shotLength.minSec && (
           <button type="button" className="port-studio-btn self-start" disabled={disabled} onClick={() => shotLength.onChange(fitSec)}

@@ -578,6 +578,8 @@ export const updateFilmReleaseRender = (id, body, options = {}) => request(`/vid
 export const getMediaRelease = (id, options = {}) => request(`/video-timeline/releases/${encodeURIComponent(id)}`, options);
 export const carryEarlierMediaRelease = (id, options = {}) => request(`/video-timeline/releases/${encodeURIComponent(id)}/carry`, { ...options, method: 'POST' });
 export const listReleaseNativeRenders = (id, options = {}) => request(`/video-timeline/releases/${encodeURIComponent(id)}/native-renders`, options);
+export const getReleasePortraitDesign = (id, options = {}) => request(`/video-timeline/releases/${encodeURIComponent(id)}/portrait-design`, options);
+export const startReleasePortraitDesign = (id, input, options = {}) => request(`/video-timeline/releases/${encodeURIComponent(id)}/portrait-design`, { ...options, method: 'POST', body: JSON.stringify(input) });
 export const createReleaseNativeEdit = (id, orientation, options = {}) => request(`/video-timeline/releases/${encodeURIComponent(id)}/native-edit`, { ...options, method: 'POST', body: JSON.stringify({ orientation }) });
 export const attachReleaseNativeRender = (id, render, options = {}) => {
   const { timelineId, filename, renderedAt, timelineCutHash } = render.source;
@@ -713,8 +715,14 @@ export const removeMediaCollectionItem = (id, key, { silent = false } = {}) => r
 // PATCH partial-merges; the entry is removed entirely when both fields end
 // up empty — `entry` in the response is `null` to signal that.
 // `kinds` narrows the read to those annotation kinds (all kinds when omitted).
-export const listMediaAnnotations = ({ kinds, ...options } = {}) => {
-  const query = new URLSearchParams((kinds || []).map((kind) => ['kind', kind])).toString();
+// `keys` narrows to specific `<kind>:<ref>` keys (max 100).
+// `summary: true` returns compact card fields `{ starred, rating, hasNote, updatedAt }`.
+export const listMediaAnnotations = ({ kinds, keys, summary, ...options } = {}) => {
+  const params = new URLSearchParams();
+  for (const kind of kinds || []) params.append('kind', kind);
+  for (const key of keys || []) params.append('keys', key);
+  if (summary) params.set('summary', 'true');
+  const query = params.toString();
   return request(`/media/annotations${query ? `?${query}` : ''}`, options);
 };
 export const setMediaAnnotation = (key, patch, options = {}) => request(`/media/annotations/${encodeURIComponent(key)}`, {

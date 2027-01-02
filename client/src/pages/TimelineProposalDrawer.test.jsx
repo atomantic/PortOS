@@ -205,6 +205,32 @@ describe('asking', () => {
   });
 });
 
+describe('removing', () => {
+  it('lists each removal by name, plays both cuts there, and one Undo brings the clips back with their effects', async () => {
+    server.project.segments[2] = { ...server.project.segments[2], wipeIn: { style: 'push' } };
+    stage({ review: 'tighten' });
+    const original = structuredClone(server.project.segments);
+    const { user, panel, trigger } = await openPanel();
+    const edit = await panel.findByRole('group', { name: /Play this edit: Clip 3 \(Harbor\): Removed\. It played from 8 s to 12 s/ });
+    expect(panel.getByText(/Clip 2 .*second part: Removed\./)).toBeInTheDocument();
+    vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(1);
+    vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
+    for (const [side, from] of [['Original', 7], ['Proposed', 5]]) {
+      await user.click(within(edit).getByRole('button', { name: side }));
+      expect(slider(panel)).toHaveValue(String(from));
+    }
+    expect(server.saves).toEqual([]);
+
+    await user.click(panel.getByRole('button', { name: 'Apply edits' }));
+    await waitFor(() => expect(showBoardUndoToast).toHaveBeenCalled());
+    expect(clipOrder()).toEqual(['Sunrise', HOSTILE]);
+    await waitFor(() => expect(trigger).toHaveFocus());
+    await act(async () => { await showBoardUndoToast.mock.lastCall[1](); });
+    await waitFor(() => expect(clipOrder()).toEqual(['Sunrise', HOSTILE, 'Harbor']));
+    await waitFor(() => expect(server.project.segments).toEqual(original.map((segment) => expect.objectContaining(segment))));
+  });
+});
+
 describe('comparing', () => {
   it('shows an attached overlay at its own time in each cut', async () => {
     const [logo] = server.project.overlays;

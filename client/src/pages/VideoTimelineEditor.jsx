@@ -163,7 +163,7 @@ function TimelineProjectEditor({ projectId, workId }) {
   }, [suggestOpen]);
 
   const ready = !loading && !error && !!project;
-  useBoardUndoShortcut({ locked: !ready || settingsOpen || suggestOpen, boardUndo: undoList, undoing: false, onUndo: undoList.undo, onRedo: undoList.redo });
+  useBoardUndoShortcut({ locked: !ready || settingsOpen || suggestOpen, boardUndo: undoList, undoing: false, onUndo: undoList.undo, onRedo: undoList.redo, fromChoices: true });
   useEffect(() => {
     const inspector = inspectorRef.current;
     // Only a tap on a clip in the lanes (no `inPlace`) brings the inspector into view.
@@ -273,7 +273,7 @@ function TimelineProjectEditor({ projectId, workId }) {
                 </span>
                 {(project.source?.kind === 'film' || project.finishing) && (
                   <div className="flex flex-wrap items-center gap-2 basis-full sm:basis-auto">
-                    {project.source?.kind === 'film' && (
+                    {project.source?.kind === 'film' && !project.source.adoptedTimeline && (
                       <Link className="sm:shrink-0 text-xs text-port-accent hover:underline" to={`/film/${encodeURIComponent(project.source.workId)}`}>
                         From film: {filmTitle || 'Film'}
                       </Link>

@@ -11,14 +11,15 @@
  */
 import { ServerError } from '../../../lib/errorHandler.js';
 import { escapeRegExp } from '../../../lib/textUtils.js';
-import { PUBLISH_STEP_TIMEOUT_MS as T, landedOnPost, loginRequired, pasteText, step, waitForPageReady } from './browser.js';
+import { PUBLISH_STEP_TIMEOUT_MS as T, landedOnPost, loginRequired, pasteInto, pasteText, step, waitForPageReady } from './browser.js';
 
 const label = 'Substack';
+const NATIVE_DRAFT_PATH = /^\/publish\/post\/\d+\/?$/;
 const TITLE = '[data-testid="post-title"], textarea#post-title, textarea.post-title, textarea[placeholder="Title"], input[placeholder="Title"]';
 const SUBTITLE = '[data-testid="post-subtitle"], textarea#post-subtitle, textarea.subtitle, textarea[placeholder^="Add a subtitle"], input[placeholder^="Add a subtitle"]';
 const BODY = '.ProseMirror[contenteditable="true"]';
 
-export const SUBSTACK_DRAFT_WARNING = 'Substack may have kept a draft with the video upload. Check its Drafts before retrying.';
+export const SUBSTACK_DRAFT_WARNING = 'Substack may have kept a native video draft. Finish it in the open tab or check its Drafts before retrying.';
 
 function assertVideoComposer(page, publication) {
   const url = new URL(page.url());
@@ -26,6 +27,19 @@ function assertVideoComposer(page, publication) {
       || url.origin !== `https://${publication}` || !/^\/publish(?:\/|$)/.test(url.pathname)) {
     throw new ServerError('Substack left the expected publication’s publisher. No video will be attached here.', { status: 409, code: 'PUBLISH_WRONG_ACCOUNT' });
   }
+}
+
+// Unlike the dashboard, a native post has its own numeric draft ID. The
+// legacy chooser used a bare post URL; do not attach on a newsletter editor
+// or on the publisher dashboard itself.
+function assertNativePost(page, publication, expectedPath = null) {
+  assertVideoComposer(page, publication);
+  const url = new URL(page.url());
+  const mediaType = url.searchParams.get('mediaType');
+  if ((expectedPath && expectedPath !== url.pathname) || !NATIVE_DRAFT_PATH.test(url.pathname) || (mediaType !== null && mediaType !== 'video')) {
+    throw new ServerError('Substack did not stay on the expected native video draft.', { status: 409, code: 'PUBLISH_WRONG_ACCOUNT' });
+  }
+  return url.pathname;
 }
 
 async function prepareVideo(page, payload) {
@@ -38,50 +52,74 @@ async function prepareVideo(page, payload) {
     timeoutMs: T,
   }));
   if (readiness === 'signed-out') throw loginRequired(label, editorUrl);
-  await step(label, 'choose native video', async () => {
-    assertVideoComposer(page, payload.publication);
-    await create().click({ timeout: T });
-    const video = page.getByRole('menuitem', { name: 'Video', exact: true })
-      .or(page.getByRole('button', { name: 'Video', exact: true }))
-      .or(page.getByRole('link', { name: 'Video', exact: true })).first();
-    await video.waitFor({ timeout: T });
-    assertVideoComposer(page, payload.publication);
-    await video.click({ timeout: T });
-  });
+  let draftStarted = false;
+  let draftPath = null;
   let uploadStarted = false;
   try {
+    await step(label, 'choose native video', async () => {
+      assertVideoComposer(page, payload.publication);
+      await create().click({ timeout: T });
+      const video = page.getByRole('menuitem', { name: 'Video', exact: true })
+        .or(page.getByRole('button', { name: 'Video', exact: true }))
+        .or(page.getByRole('link', { name: 'Video', exact: true })).first();
+      await video.waitFor({ timeout: T });
+      assertVideoComposer(page, payload.publication);
+      draftStarted = true; // Clicking Video can reserve a draft before any upload.
+      await video.click({ timeout: T });
+    });
     await step(label, 'select the full video', async () => {
-      const select = page.getByRole('button', { name: 'Select file', exact: true }).or(page.getByText('Select file', { exact: true })).first();
-      await select.waitFor({ timeout: T });
-      assertVideoComposer(page, payload.publication);
+      await waitForPageReady(page, { ready: async () => {
+        assertVideoComposer(page, payload.publication);
+        return NATIVE_DRAFT_PATH.test(new URL(page.url()).pathname);
+      }, timeoutMs: T });
+      draftPath = assertNativePost(page, payload.publication);
+      const modern = page.getByRole('button', { name: 'Choose a video or audio file to upload', exact: true }).filter({ visible: true });
+      const legacy = page.getByRole('button', { name: 'Select file', exact: true }).or(page.getByText('Select file', { exact: true })).filter({ visible: true });
+      // New native drafts advertise mediaType=video. On that layout wait for
+      // its specific uploader, not an earlier generic thumbnail picker.
+      const modernDraft = new URL(page.url()).searchParams.get('mediaType') === 'video';
+      await (modernDraft ? modern : modern.or(legacy)).first().waitFor({ timeout: T });
+      const select = (modernDraft || await modern.count() ? modern : legacy).first();
+      assertNativePost(page, payload.publication, draftPath);
       const [chooser] = await Promise.all([page.waitForEvent('filechooser', { timeout: T }), select.click({ timeout: T })]);
-      assertVideoComposer(page, payload.publication);
+      assertNativePost(page, payload.publication, draftPath);
       // The chooser must belong to this publication's main document, not an
       // embedded frame or a redirected tab. Check the actual input.
       const trusted = await chooser.element().evaluate((el, origin) =>
-        el.type === 'file' && el.ownerDocument.defaultView === el.ownerDocument.defaultView.top && el.ownerDocument.location.origin === origin,
+        el.type === 'file' && (!el.accept || /video|audio|\.mp4/i.test(el.accept)) && el.ownerDocument.defaultView === el.ownerDocument.defaultView.top && el.ownerDocument.location.origin === origin,
       `https://${payload.publication}`);
       if (!trusted) throw new ServerError('Substack file picker was not in the expected publication.', { status: 409, code: 'PUBLISH_WRONG_ACCOUNT' });
       uploadStarted = true; // A failed setFiles can still have begun the upload.
       await chooser.setFiles(payload.video.path);
     });
     await step(label, 'write the title', async () => {
-      await page.locator(TITLE).first().waitFor({ timeout: T });
-      assertVideoComposer(page, payload.publication);
-      await page.locator(TITLE).first().fill(payload.title);
+      const title = page.locator(TITLE).filter({ visible: true }).first();
+      await title.waitFor({ timeout: T });
+      assertNativePost(page, payload.publication, draftPath);
+      await title.fill(payload.title);
+      if (await title.inputValue() !== payload.title) throw new Error('the post title did not stay filled');
     });
     if (payload.subtitle) await step(label, 'write the subtitle', async () => {
-      assertVideoComposer(page, payload.publication);
-      await page.locator(SUBTITLE).first().fill(payload.subtitle, { timeout: T });
+      const subtitle = page.locator(SUBTITLE).filter({ visible: true }).first();
+      await subtitle.waitFor({ timeout: T });
+      assertNativePost(page, payload.publication, draftPath);
+      await subtitle.fill(payload.subtitle, { timeout: T });
+      if (await subtitle.inputValue() !== payload.subtitle) throw new Error('the subtitle did not stay filled');
     });
     if (payload.body) await step(label, 'write the body', async () => {
-      await page.locator(BODY).first().waitFor({ timeout: T });
-      assertVideoComposer(page, payload.publication);
-      await pasteText(page, BODY, payload.body);
+      const body = page.locator(BODY).filter({ visible: true }).first();
+      await body.waitFor({ timeout: T });
+      assertNativePost(page, payload.publication, draftPath);
+      await pasteInto(page, body, payload.body);
+      const normalize = text => text.trim().replace(/\s+/g, ' ');
+      if (normalize(await body.innerText()) !== normalize(payload.body)) throw new Error('the complete post body did not stay filled');
     });
   } catch (err) {
-    if (!uploadStarted) throw err;
-    throw new ServerError(`${SUBSTACK_DRAFT_WARNING} ${err.message}`, { status: 409, code: 'PUBLISH_PARTIAL_FILL', context: { uploaded: true, target: 'substack' } });
+    // Wrong-publication refusals must remain identifiable. A new native draft
+    // may already exist even if selecting its media failed; keep that tab and
+    // require deliberate retry instead of opening an unnoticed second draft.
+    if (!uploadStarted && (!draftStarted || (!draftPath && err.code === 'PUBLISH_WRONG_ACCOUNT'))) throw err;
+    throw new ServerError(`${SUBSTACK_DRAFT_WARNING} ${err.message}`, { status: 409, code: 'PUBLISH_PARTIAL_FILL', context: { uploaded: uploadStarted, target: 'substack', cause: err.code || null } });
   }
   return {
     publication: payload.publication, title: payload.title, subtitle: payload.subtitle || null,

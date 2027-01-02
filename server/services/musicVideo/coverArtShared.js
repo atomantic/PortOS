@@ -4,6 +4,7 @@
  * imports the other.
  */
 import { basename } from 'node:path';
+import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { PATHS } from '../../lib/fileUtils.js';
 import { safeUnder } from '../../lib/ffmpeg.js';
@@ -13,7 +14,7 @@ import { QUEUEABLE_IMAGE_MODES } from '../../lib/generationModes.js';
 import { RENDER_TARGET } from '../../lib/renderTargets.js';
 import { assertInputImagesFact } from '../../lib/renderModeLadder.js';
 import { readArtwork, writeArtwork } from './artworkImageRequest.js';
-import { projectPublishKit } from './publishKit.js';
+import { projectPublishKit, releaseKitFiles } from './publishKit.js';
 
 const defaults = {
   getPlatforms: async () => (await import('./publish/platforms.js')).getPublishPlatforms(),
@@ -59,6 +60,22 @@ export function sourcePath(project, source) {
     if (path) return path;
   }
   throw coverError(422, 'PUBLISH_ASSET_MISSING', `The cover source image is missing (${name || 'none'})`);
+}
+
+/** Make the composed `filename` the kit's `key` artwork and release the files it replaces. */
+export function commitKitArtwork(projectId, key, filename, next) {
+  // The JPEG is written in place; the row that first names it and any superseded-file GC commit under one backup lease (#9982).
+  return withBackupAssetPublication(async () => {
+    let previous = {};
+    const result = await writeArtwork(projectId, key, (current) => {
+      previous = current;
+      return { ...next, filename, composedAt: new Date().toISOString(), lastError: null };
+    });
+    if (previous.filename && previous.filename !== filename) {
+      await releaseKitFiles([previous.filename, ...(previous.source?.kind === 'thumbnail' ? [previous.source.filename] : [])], [filename], projectId);
+    }
+    return result;
+  });
 }
 
 /** The artist tag: what the director set, else the DistroKid account under Where you post. */

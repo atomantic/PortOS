@@ -21,7 +21,7 @@ import { MemoryRouter, useLocation, useNavigate } from '../lib/router/index.js';
 const { fetchPage, deleteImage, saveAnnotation, getGalleryImages, getVideoHistoryItem, listImageVariants, setImageHidden, stitchVideos, uploadGalleryImage, toast, socketHandlers } = vi.hoisted(() => ({ setImageHidden: vi.fn(), stitchVideos: vi.fn(), uploadGalleryImage: vi.fn(), toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn(), dismiss: vi.fn() }), socketHandlers: new Map(), fetchPage: vi.fn(), deleteImage: vi.fn(), saveAnnotation: vi.fn(), getGalleryImages: vi.fn(), getVideoHistoryItem: vi.fn(), listImageVariants: vi.fn() }));
 const primaryApi = vi.hoisted(() => ({ listMediaCollectionSummaries: vi.fn(), getMediaCollectionPrimary: vi.fn(), setMediaCollectionPrimary: vi.fn() }));
 const deleteApi = vi.hoisted(() => ({ deleteVideoHistoryItem: vi.fn(), cancelVideoPendingDelete: vi.fn(), cancelImagePendingDelete: vi.fn(), getInstances: vi.fn() }));
-const bulkApi = vi.hoisted(() => ({ annotations: {}, updateAnnotationsBulk: vi.fn(), bulkUpdateMediaCollectionItems: vi.fn(), exportToShareBucket: vi.fn() }));
+const bulkApi = vi.hoisted(() => ({ annotations: {}, filterRevision: 0, useMediaAnnotations: vi.fn(), updateAnnotationsBulk: vi.fn(), bulkUpdateMediaCollectionItems: vi.fn(), exportToShareBucket: vi.fn() }));
 vi.mock('../services/apiSharing.js', () => ({
   listShareBuckets: async () => ({ buckets: [{ id: 'b1', name: 'Friends', mode: 'inbox', path: '/example' }] }),
   exportToShareBucket: bulkApi.exportToShareBucket,
@@ -52,7 +52,7 @@ vi.mock('../services/socket', () => ({ default: {
 const emit = (event, payload) => act(async () => socketHandlers.get(event).forEach((handler) => handler(payload)));
 vi.mock('../components/ui/Toast', () => ({ default: toast }));
 vi.mock('../hooks/useMediaCompletionRefresh', () => ({ useMediaCompletionRefresh: () => {} }));
-vi.mock('../hooks/useMediaAnnotations', () => ({ useMediaAnnotations: () => ({ annotations: bulkApi.annotations, updateAnnotation: saveAnnotation, updateAnnotationsBulk: bulkApi.updateAnnotationsBulk, getCardProps: () => ({}) }) }));
+vi.mock('../hooks/useMediaAnnotations', () => ({ useMediaAnnotations: (...args) => { bulkApi.useMediaAnnotations(...args); return { annotations: bulkApi.annotations, filterRevision: bulkApi.filterRevision, updateAnnotation: saveAnnotation, updateAnnotationsBulk: bulkApi.updateAnnotationsBulk, getCardProps: () => ({}) }; } }));
 vi.mock('../hooks/useMediaPreviewActions', () => ({ default: () => ({}) }));
 vi.mock('../components/media/VideoUpscaleDrawer', () => ({ default: () => null }));
 vi.mock('../components/media/MediaJobsQueue', () => ({ default: ({ kind, hideWhenEmpty, allowClearFailed }) => <div data-testid="queue">{JSON.stringify({ kind, hideWhenEmpty, allowClearFailed })}</div> }));
@@ -65,6 +65,7 @@ import useBusyControlFocus from '../hooks/useBusyControlFocus.js';
 let rows;
 beforeEach(() => {
   vi.resetAllMocks();
+  bulkApi.filterRevision = 0;
   jobsApi.getMediaJob.mockResolvedValue({ status: 'queued' });
   primaryApi.listMediaCollectionSummaries.mockResolvedValue([{ id: 'col-1', name: 'Test Collection' }]);
   localStorage.clear();
@@ -1250,6 +1251,16 @@ describe('select many (#26670)', () => {
     await act(async () => saved({ updatedCount: 2, failedCount: 0 }));
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Picture 0' })).toBeNull());
     expect(toast.success).toHaveBeenCalledWith('Unfavorited 2 items');
+    expect(bulkApi.useMediaAnnotations).toHaveBeenCalledWith({ kinds: ['image', 'video'] });
+  });
+
+  it('refreshes the Favorites list when filterRevision increments without rescanning annotations', async () => {
+    const view = open('/media/history?fav=1');
+    await screen.findByRole('button', { name: 'Picture 0' });
+    const readsBefore = fetchPage.mock.calls.length;
+    bulkApi.filterRevision = 1;
+    view.rerender(<MemoryRouter initialEntries={['/media/history?fav=1']}><MediaHistory /></MemoryRouter>);
+    await waitFor(() => expect(fetchPage.mock.calls.length).toBeGreaterThan(readsBefore));
   });
 
   it('shares the files of the selection', async () => {

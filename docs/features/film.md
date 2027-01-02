@@ -48,8 +48,10 @@ I used to count the carriages.
 7. **Render.** Open **Render & export** in Film and choose **Render MP4**.
    Watch progress, cancel or play the finished movie here. Film reuses one
    working cut per film and one per chapter. **Check or rebuild MP4** verifies
-   the file against the saved Film. **Timeline options → Prepare full-film cut**
-   makes an independent editing copy. Choose **Render chapter** for a named chapter.
+   the file against the saved Film. An MP4 from before January 2027 can play a
+   dissolve as a hard cut, so a film with a dissolve then renders once more.
+   **Timeline options → Prepare full-film cut** makes an independent editing
+   copy. Choose **Render chapter** for a named chapter.
 8. **Check the export.** See [Review an exported cut](#review-an-exported-cut).
 
 In the 3D Stage, a character linked from Cast uses its attached Mixamo or CC3
@@ -62,21 +64,53 @@ Timeline toolbar. The second half takes the fade out, the effect on the cut, the
 end frame, and the text and glitches that come after the cut. Both halves keep
 the look, and 3D blocking keeps its timing. A split, a coverage plan and a
 lengthened shot save by themselves. **Undo** restores the shot with its effects,
-clip start, speed and blocking, and keeps a setting you changed after the split.
+clip start, speed and blocking. Changes you made after the split are undone first,
+one by one.
 
 To join two shots, select one and use **Merge with previous** or **Merge with
 next** on the Timeline toolbar or in the Shots panel's **More shot actions**
 menu. On a narrow Timeline the toolbar shows these actions as icons; each keeps
 its name as a tooltip. The other shot goes away, its script text joins this one, and its stills
 and clips become alternate takes here. **Remove shot** deletes a shot, its takes
-and its text; the files stay in the gallery. Undo reverses both, and **Save
-script** keeps them.
+and its text; the files stay in the gallery. Undo reverses both. A merge saves by
+itself, as a split does; **Save script** keeps a removal.
+
+A merged shot takes its settings from both sides, whichever shot you keep:
+
+- The earlier shot gives the way in (its transition and wipe in).
+- The later shot gives the way out (its fade, transition or wipe out and the
+  effect on the cut) and the end frame.
+- Timed glitches of both stay at their place in the film. A shot holds eight:
+  switched-off ones go first, then the latest, and the message after the merge
+  says how many went. A whole-shot glitch stays only from the kept shot.
+- Text is the kept shot's, at its old place in the film. A kept shot with no
+  text takes the other shot's.
+- Text that the earlier shot held past its own end is left out, and its glitches
+  there stay at the cut.
+- Look, framing, mirror, sound, speed and reverse are the kept shot's. Its clip
+  start moves so that its picture plays at the same film time. Where the clip
+  has no more footage for that, the start stays at 0 and the message says how
+  far the picture moved.
+
+Splitting a shot and merging the halves gives back its effects and clip start.
+**Undo** restores the kept shot's settings.
 
 To change how long a shot plays, use **Shot length** under the clip in the shot
 editor: type it, step it by a frame, drag the end of the cut window, or pause on
 a frame and press **Set Out here**. **Change film length** moves the later shots
 with the cut. **Keep film length** makes the next shot longer or shorter by the
 same amount. It saves by itself, and Undo reverses it.
+
+You can also drag the cut between two shots on the Timeline. Moving a cut keeps
+both pictures where they are in time. The clip start of the later shot changes
+with it, and so do its glitches and any text with a start time; a reversed clip
+before the cut changes its clip start instead of sliding. A clip that starts at 0
+has nothing earlier to show, so a cut moved earlier shows it from its first
+frame. Text or a glitch that ends before the new cut is hidden or removed. PortOS
+says so when a move cannot keep something in place. The drag saves itself, and
+**Undo** reverses it. **Keep film length** does the same. A sound cue placed at
+the later shot still starts with its shot, so it moves by the distance the cut
+moved.
 
 To keep just the frames a shot plays, preview a saved clip, drag the highlighted
 source window and click **Trim to new take** beside the cut times. The new clip
@@ -178,6 +212,10 @@ Film**. This creates an independent Film project that opens directly in the
 same cut editor. It does not create screenplay shots, rerender media, copy
 assets, change release links, or remove the older Timeline gallery. Existing
 Timeline bookmarks still open the cut.
+
+The adopted Film follows its timeline. Renaming the cut renames the Film, and
+deleting the timeline also removes the Film from the library. A Film left
+behind by an earlier delete offers **Remove** on its library card.
 
 The editable cut and its Film owner stay on this instance and are included in
 normal local backups. Film's portable project bundle does not yet support
@@ -400,7 +438,7 @@ shortened to fit. These are not offered or are refused, with the reason shown:
 
 - slipping a still, or a clip whose source length is unknown
 - rolling past a clip that holds its last frame (the clip after it can hold one)
-- an offset that would drop or shorten a dissolve, wipe or fade through black
+- a roll that leaves a clip too short for a dissolve, wipe or fade through black
 
 ### Keep an overlay or sound with a clip
 
@@ -482,8 +520,10 @@ volumes in the timeline. It gets no picture and no sound.
 The answer waits for your review and the timeline stays as it is. The panel
 lists every edit and what else it reaches: overlays, audio tracks and scene looks
 that now play over another picture or past the end, those that move with the clip
-they are attached to, and cut effects that join another clip. **Original** and **Proposed** switch the preview between the two
-cuts at the same time. The same two buttons beside an edit play each cut from a
+they are attached to, and cut effects that join another clip. A removed clip, or
+removed part of a split clip, is listed as **Removed** with its name and where it
+played in the original cut. Its file stays in the library. **Original** and
+**Proposed** switch the preview between the two cuts at the same time. The same two buttons beside an edit play each cut from a
 second before the edit to a second after it.
 
 **Apply edits** makes all of them one edit of the timeline, and one Undo takes
@@ -640,18 +680,29 @@ still or take. It only reads and calls no model.
 
 - Rehearsal auditions are temporary until you keep them. Keep your original
   files outside the browser.
-- Undo goes back 30 script edits, and Redo makes undone ones again until you make
-  another edit. Saving the script clears both, and typing blocks both. Redo is in
-  the shot editor and on Cmd/Ctrl+Shift+Z (also Ctrl+Y outside macOS).
+- Undo goes back 30 edits, newest first: edits of the script, and changes of a
+  look, crop, speed, transition, effect, text, camera or the project frame. Redo
+  makes undone ones again until you make another edit. The buttons are in the shot
+  editor and the Film look panel, and their tooltip names the edit. The keys are
+  Cmd/Ctrl+Z and Cmd/Ctrl+Shift+Z (also Ctrl+Y outside macOS). They also work
+  while a list or checkbox has the focus, and always undo the newest step.
+- One drag of a slider is one step, and so are quick clicks on the same setting.
+  Saved prompts, motion text, references, 3D blocking and the soundtrack are not
+  steps.
+- Saving the script or deleting a take's file clears the script's edits from Undo,
+  and typing blocks them. Changes of settings stay until you open another version
+  or another page changes the settings while yours are saving. Undo leaves a
+  setting alone when something else changed it since, and steps over changes of
+  shots that are no longer in the script.
 - In the Video Timeline, Undo and Redo go back and forth over 30 edits of the
   cut, saved ones too. **Update cut** in Film, or a save from another tab, clears
   both.
-- **Suggest edits** can move, trim and split clips, and change their volume and
-  fades. It cannot add, replace or remove a clip, or change overlays, audio
+- **Suggest edits** can move, trim, split and remove clips, and change their
+  volume and fades. It cannot add or replace a clip, or change overlays, audio
   tracks, looks and effects. One edit that breaks a rule, such as a trim past the
-  end of its source, rejects the whole answer. So does one that cuts out the
-  moment an overlay or sound is attached to: detach it first, or ask for edits
-  that keep that moment.
+  end of its source or the removal of every clip, rejects the whole answer. So
+  does one that cuts out or removes the moment an overlay or sound is attached
+  to: detach it first, or ask for edits that keep that moment.
 - Suggested edits need an API provider, or a command-line provider that can run
   without tools. PortOS sends no second request when an answer cannot be used.
 - The newest five suggestions of a timeline are kept, only on this machine.
@@ -674,8 +725,11 @@ still or take. It only reads and calls no model.
   skipped, so split it.
 - A clip shorter than its shot blocks the cut unless you hold its last frame.
   A hold covers 30 seconds at most.
-- In the MP4, a dissolve needs spare footage on both sides or it becomes a hard
-  cut. Wipes fit inside the incoming shot and need no spare footage.
+- A dissolve plays half its length on each side of the cut. In the MP4 a clip
+  keeps moving through it when its file has enough footage past the cut. A still,
+  a clip without that footage, and one that is retimed, reversed or holding its
+  last frame show their picture at the cut instead. The Stage always shows held
+  pictures. Wipes fit inside the incoming shot and need no spare footage.
 - The editable timeline export leaves out looks, fades and other effects.
 - A soundtrack upload is at most 256 MB, and a track keeps up to 24 alternative
   takes. A development file is at most 512 MiB.

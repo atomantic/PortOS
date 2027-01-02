@@ -6,7 +6,8 @@
  */
 import { nativeOrientation, nativeTargetUsesVideo, releaseNativeRenders, nativeRenderLabel, nativeRenderForTarget } from '../../../lib/musicVideo/releaseVariants.js';
 import { round3 } from '../../../lib/primitives/roundNumber.js';
-import { publishExportLabel, shortsMasterChoice, shortsMasterLabel } from '../../../lib/musicVideo/musicVideoPublishExports.js';
+import { publishExportLabel, releaseFrameMedia, shortsMasterChoice, shortsMasterLabel, destinationPublishTitle } from '../../../lib/musicVideo/musicVideoPublishExports.js';
+import { PUBLISH_TITLE_LIMITS, PUBLISH_X_POST_MAX, isLongXPost, X_LONG_POST_SCHEDULE_MESSAGE } from '../../../lib/musicVideo/publishCopyLimits.js';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { chaptersText } from '../../../lib/primitives/chapterTimes.js';
 import { musicVideoDependencyChanges } from '../../../lib/musicVideo/musicVideoDependencies.js';
@@ -14,7 +15,6 @@ import { suggestDistrokidGenres } from '../../../lib/distrokidGenres.js';
 import { kitCutWindows, latestSunoHookStartSec, suggestSocialCuts } from '../socialCuts.js';
 import { crossLinkLines, crossLinkVideoLabel, crossLinksEnabled, releaseLinkUrl, releaseLinks } from '../../../lib/musicVideo/musicVideoCrossLinks.js';
 
-const TITLE_LIMITS = { youtube: 100, shorts: 100, reddit: 300, stackerNews: 80, substack: 100 };
 const DEFAULT_SUBREDDIT = 'aivideo';
 // LinkedIn's limits for a video post made from a computer: 3,000 characters of text, 15 minutes of video.
 const LINKEDIN_POST_MAX = 3000;
@@ -107,7 +107,7 @@ const songUrl = (kit, options) => publishSongUrl({ publishKit: kit }, options);
 
 function requireTitle(platform, title) {
   if (!title) throw missing(`Write the ${platform} title in the release copy first`);
-  const max = TITLE_LIMITS[platform];
+  const max = PUBLISH_TITLE_LIMITS[platform];
   if (max && title.length > max) throw missing(`The ${platform} title is ${title.length} characters; the limit is ${max}`);
   return title;
 }
@@ -195,7 +195,8 @@ function socialPost(target, label, limit) {
     if (!native) return { text: post, crossLinks: ['youtube'] };
 
     const chosen = selectedNativeRender(project, options, target);
-    const duration = chosen?.durationSec ?? Number(project?.audioAnalysis?.durationSec);
+    // The video runs past the song by its cold open and credits; the song length stands in only when unmeasured.
+    const duration = chosen?.durationSec ?? releaseFrameMedia(project).durationSec ?? Number(project?.audioAnalysis?.durationSec);
     if (target === 'linkedin' && duration > LINKEDIN_VIDEO_MAX_SEC) {
       throw missing(`LinkedIn takes videos up to 15 minutes; this one is ${Math.ceil(duration / 60)}`);
     }
@@ -251,7 +252,7 @@ const BUILDERS = {
     const alternate = chosen && chosen.renderHistoryId !== project.renderHistoryId;
     return {
       video: chosen ? nativeMedia(chosen) : { dir: 'videos', name: kit.master.filename },
-      title: requireTitle('youtube', text(kit.copy?.youtube?.title)),
+      title: requireTitle('youtube', text(destinationPublishTitle(project, 'youtube', kit))),
       ...youtubeDescription(kit, alternate ? { ...options, includeChapters: false } : options),
       ...youtubeDisclosure(options),
       tags: (kit.copy?.youtube?.tags || []).map(text).filter(Boolean),
@@ -265,7 +266,7 @@ const BUILDERS = {
     const cut = chosen ? nativeCut(chosen) : ((!text(options.cutId) && shortsMasterChoice(project)) || pickVerticalCut(project, options));
     const url = fullVideoUrl(kit);
     const description = [text(kit.copy?.shorts?.description), url && !text(kit.copy?.shorts?.description).includes(url) ? `Full video: ${url}` : ''].filter(Boolean).join('\n\n');
-    return { video: { dir: 'videos', name: cut.filename }, title: requireTitle('shorts', text(kit.copy?.shorts?.title)), description, ...youtubeCategory(project), ...youtubeDisclosure(options), tags: [], thumbnail: null, captions: null };
+    return { video: { dir: 'videos', name: cut.filename }, title: requireTitle('shorts', text(destinationPublishTitle(project, 'shorts', kit))), description, ...youtubeCategory(project), ...youtubeDisclosure(options), tags: [], thumbnail: null, captions: null };
   },
   tiktok: (project, kit, options = {}) => {
     const chosen = selectedNativeRender(project, options, 'tiktok');
@@ -281,7 +282,7 @@ const BUILDERS = {
   instagram: (project, kit, options = {}) => {
     const chosen = selectedNativeRender(project, options, 'instagram');
     const cut = chosen ? nativeCut(chosen) : pickVerticalCut(project, options);
-    return { video: { dir: 'videos', name: cut.filename }, caption: instagramSafe(text(kit.copy?.instagram?.caption)) };
+    return { video: { dir: 'videos', name: cut.filename }, caption: instagramSafe(text(kit.copy?.instagram?.caption)), instagramShareToFacebook: (options.instagramShareToFacebook ?? kit.postOptions?.instagram?.instagramShareToFacebook) !== false };
   },
   x: (project, kit, options = {}) => {
     const hook = text(options.xFollowup ? options.xFollowupText : kit.copy?.x?.hook);
@@ -299,11 +300,13 @@ const BUILDERS = {
     if (xScheduleAt && (!single || !(Date.parse(xScheduleAt) > Date.now()) || Date.parse(xScheduleAt) % 60000)) {
       throw missing('Choose a future time to the minute for a single X post.');
     }
+    if (xScheduleAt && isLongXPost(hook)) throw missing(X_LONG_POST_SCHEDULE_MESSAGE);
     const posts = single ? [first] : [
       first,
       text(kit.copy?.x?.story) ? { text: text(kit.copy.x.story), media: storyImageMedia(options) } : null,
       text(options.prompt) ? { text: text(options.prompt), media: null } : null,
     ].filter(Boolean);
+    if (posts.some(post => post.text.length > PUBLISH_X_POST_MAX)) throw missing(`An X post exceeds the ${PUBLISH_X_POST_MAX.toLocaleString('en-US')}-character limit. Shorten it explicitly before filling the draft.`);
     // X sends only the configured hook and replies, even when other platforms
     // automatically cross-link. Record links actually present in that copy.
     const links = releaseLinks(kit, { exclude: ['x'], songUrl: text(options.songUrl) });
@@ -318,7 +321,7 @@ const BUILDERS = {
     const subreddit = (text(options.subreddit) || DEFAULT_SUBREDDIT).replace(/^\/?r\//i, '');
     if (!/^[A-Za-z0-9_]{2,21}$/.test(subreddit)) throw missing('Name the subreddit to post in');
     const kind = ['self', 'link', 'video'].includes(options.kind) ? options.kind : 'video';
-    const title = requireTitle('reddit', text(kit.copy?.reddit?.title));
+    const title = requireTitle('reddit', text(destinationPublishTitle(project, 'reddit', kit)));
     // r/SunoAI removes song posts whose title doesn't open with the genre in brackets.
     if (subreddit.toLowerCase() === 'sunoai' && !/^\[[^\]]+\]/.test(title)) throw missing('r/SunoAI titles must start with the genre in brackets, e.g. [Electropop] Song Name');
     // r/aivideo removes posts whose title doesn't name the video.
@@ -349,7 +352,7 @@ const BUILDERS = {
     const copy = text(kit.copy?.stackerNews?.body);
     const links = otherPosts(kit, options, copy, { exclude: ['youtube', 'stackerNews'], always: ['youtube'] });
     return {
-      territory, title: requireTitle('stackerNews', text(kit.copy?.stackerNews?.title)), url, body: withLines(copy, links.lines),
+      territory, title: requireTitle('stackerNews', text(destinationPublishTitle(project, 'stackerNews', kit))), url, body: withLines(copy, links.lines),
       firstComment: text(options.firstComment) || null, crossLinks: links.carried,
     };
   },
@@ -372,7 +375,7 @@ const BUILDERS = {
     const body = { text: copy, ...otherPosts(kit, options, copy, { exclude: native ? ['substack'] : ['youtube', 'substack'], always: native ? [] : ['youtube'] }) };
     return {
       publication, substackFormat, ...(native ? { video: chosen ? nativeMedia(chosen) : { dir: 'videos', name: kit.master.filename } } : { videoUrl }),
-      title: requireTitle('substack', text(kit.copy?.substack?.title)),
+      title: requireTitle('substack', text(destinationPublishTitle(project, 'substack', kit))),
       subtitle: text(kit.copy?.substack?.subtitle), body: withLines(body.text, body.lines), crossLinks: body.carried,
     };
   },
@@ -532,6 +535,7 @@ export function publishPreviewParts(platform, project, payload) {
     case 'tiktok':
     case 'instagram':
       add('Video', cutLabel(project, p.video)); add('Caption', p.caption || '(empty)');
+      if (platform === 'instagram') add('Share to Facebook', p.instagramShareToFacebook !== false ? 'On, if connected (verify in the Instagram composer)' : 'Off for this reel (verify in the Instagram composer)');
       break;
     case 'x':
       (p.posts || []).forEach((post, i) => {

@@ -7,7 +7,7 @@
 import { extractJson } from '../../lib/jsonExtract.js';
 import { fenceBlock, fenceBlockReport } from '../../lib/promptFencing.js';
 import { promptAddition, shortenedAddition } from '../../lib/modelInput.js';
-import { PUBLISH_COPY_CHAPTERS_MAX, PUBLISH_COPY_LESSONS_MAX, PUBLISH_COPY_LYRICS_MAX, PUBLISH_COPY_NOTES_MAX } from '../../lib/musicVideo/publishCopyLimits.js';
+import { PUBLISH_COPY_CHAPTERS_MAX, PUBLISH_COPY_LESSONS_MAX, PUBLISH_COPY_LYRICS_MAX, PUBLISH_COPY_NOTES_MAX, PUBLISH_X_POST_MAX } from '../../lib/musicVideo/publishCopyLimits.js';
 import { round3 } from '../../lib/primitives/roundNumber.js';
 import { MIN_CHAPTER_SEC, MIN_CHAPTERS, chaptersText } from '../../lib/primitives/chapterTimes.js';
 import { timedSongScenes } from '../../lib/musicVideo/musicVideoColdOpen.js';
@@ -124,7 +124,7 @@ export function buildSrt(project, { leadSec = 0 } = {}) {
 
 export const PUBLISH_PLATFORMS = Object.freeze(['youtube', 'shorts', 'x', 'linkedin', 'facebook', 'tiktok', 'instagram', 'sunoHook', 'reddit', 'stackerNews', 'substack', 'substackNotes']);
 // Each platform's own title ceiling; the parser clips rather than rejecting.
-const LIMITS = { youtubeTitle: 100, shortsTitle: 100, xHook: 280, linkedinPost: 3000, facebookPost: 63206, redditTitle: 300, stackerNewsTitle: 80, substackTitle: 100, substackSubtitle: 250, caption: 2200 };
+const LIMITS = { youtubeTitle: 100, shortsTitle: 100, linkedinPost: 3000, facebookPost: 63206, redditTitle: 300, stackerNewsTitle: 80, substackTitle: 100, substackSubtitle: 250, caption: 2200 };
 
 const str = (v, max) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : '');
 
@@ -151,7 +151,7 @@ function copySpecs({ include, length }) {
   return {
     youtube: `"youtube":{"title":"<=100 chars","description":"${body('2 short paragraphs')} + the links given"${tags ? ',"tags":["8-15 lowercase tags"]' : ''}}`,
     shorts: `"shorts":{"title":"<=100 chars${tags ? ', ends with #shorts' : ''}","description":"1-2 sentences + the full video URL if given"}`,
-    x: `"x":{"hook":"<=280 chars, ${short ? 'one or two sentences' : 'one surprising claim'}, no links","story":"${short ? 'empty string' : 'the making-of as a long post'}"}`,
+    x: `"x":{"hook":"${short ? 'one or two sentences' : 'an engaging opening post, may be longer than 280 characters'}, no links; <=${PUBLISH_X_POST_MAX} chars","story":"${short ? 'empty string' : 'the making-of as a long post'}"}`,
     linkedin: `"linkedin":{"post":"${short ? '1-2 sentences' : '2-4 short sentences'}, no links${tags ? ', may end with 2-3 hashtags' : ''}"}`,
     facebook: `"facebook":{"post":"${short ? '1-2 sentences' : '2-4 short sentences'}, no links"}`,
     sunoHook: `"sunoHook":{"caption":"<=300 chars, 1-2 sentences${tags ? ' + hashtags' : ''}"}`,
@@ -275,7 +275,7 @@ export function parsePublishCopy(text, platforms = PUBLISH_PLATFORMS, { hashtags
       ...(hashtags ? { tags: (Array.isArray(v('youtube').tags) ? v('youtube').tags : []).map((t) => str(t, 60)).filter(Boolean).slice(0, 20) } : {}),
     }),
     shorts: () => ({ title: str(v('shorts').title, LIMITS.shortsTitle), description: str(v('shorts').description, 5000) }),
-    x: () => ({ hook: str(v('x').hook, LIMITS.xHook), story: str(v('x').story, 25000) }),
+    x: () => ({ hook: str(v('x').hook, PUBLISH_X_POST_MAX), story: str(v('x').story, PUBLISH_X_POST_MAX) }),
     linkedin: () => ({ post: str(v('linkedin').post, LIMITS.linkedinPost) }),
     facebook: () => ({ post: str(v('facebook').post, LIMITS.facebookPost) }),
     tiktok: () => ({ caption: str(v('tiktok').caption, LIMITS.caption) }),

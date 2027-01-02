@@ -23,6 +23,7 @@ describe.skipIf(!executablePath)('Film release version browser flow', () => {
   };
   let current = project;
   let updates = 0;
+  let platforms = { youtube: { enabled: true } };
   beforeAll(async () => {
     fixture = await startBrowserFixture({
       name: 'film-release-version', createServer, chromium, launchOptions: { executablePath },
@@ -55,7 +56,8 @@ describe.skipIf(!executablePath)('Film release version browser flow', () => {
                 if (path.endsWith('/update-film-render')) { updates++; current = updated; return res.end(JSON.stringify({ id: current.id })); }
                 if (path.endsWith('/releases/mp-current')) return res.end(JSON.stringify({ ...updated, id: 'mp-current', filmVersion: { state: 'current', canPublish: false, canonicalId: project.id, currentRenders: project.filmVersion.currentRenders } }));
                 if (path.endsWith('/releases/mp-synthetic')) return res.end(JSON.stringify(current));
-                if (path.endsWith('/publish/platforms')) return res.end(JSON.stringify({ platforms: { youtube: { enabled: true } }, history: {} }));
+                if (path.endsWith('/publish/platforms')) return res.end(JSON.stringify({ platforms, history: {} }));
+                if (path === '/api/tracks') return res.end(JSON.stringify({ tracks: [] }));
                 if (path.endsWith('/publish/drafts')) return res.end(JSON.stringify({ drafts: [] }));
                 return res.end(JSON.stringify({}));
               }
@@ -101,4 +103,46 @@ describe.skipIf(!executablePath)('Film release version browser flow', () => {
       expect(await page.getByText('Example Film · Jun 30, 2026, 11:30 PM').isVisible()).toBe(true);
     } finally { await page.close(); }
   });
+  it.each([390, 1440])('groups artwork with its own destinations at viewport width %i', async (width) => {
+    current = { ...updated, publishKit: { skippedTargets: [], builtAt: '2026-01-01', master: { renderHistoryId: 'current', filename: 'new.mp4' },
+      youtubeThumbnail: { filename: 'thumbnail.jpg', title: 'Thumbnail title' }, coverArt: { filename: 'cover.png', title: 'Cover title' } } };
+    platforms = { youtube: { enabled: true }, shorts: { enabled: true }, suno: { enabled: true }, sunoHook: { enabled: true }, distrokid: { enabled: true } };
+    const page = await fixture.browser.newPage({ viewport: { width, height: 844 }, locale: 'en-US', timezoneId: 'UTC' });
+    try {
+      await page.goto(fixture.origin);
+      await page.getByRole('link', { name: 'Publish Example Film' }).click();
+      await page.getByText('Current Film version', { exact: true }).waitFor();
+      const youtube = page.getByRole('region', { name: 'YouTube publishing', exact: true });
+      const music = page.getByRole('region', { name: 'Music services', exact: true });
+      const thumbnail = youtube.getByRole('region', { name: 'YouTube thumbnail', exact: true });
+      const cover = music.getByRole('region', { name: 'Cover art', exact: true });
+      await youtube.getByLabel('Include YouTube', { exact: true }).waitFor();
+      await music.getByLabel('Include DistroKid', { exact: true }).waitFor();
+      expect(await page.getByRole('region', { name: 'YouTube thumbnail', exact: true }).count()).toBe(1);
+      expect(await page.getByRole('region', { name: 'Cover art', exact: true }).count()).toBe(1);
+      expect(await youtube.getByLabel('Include YouTube Shorts').count()).toBe(0);
+      expect(await page.getByLabel('Include YouTube Shorts').count()).toBe(1);
+      expect(await music.getByLabel('Include Suno', { exact: true }).count()).toBe(1);
+      expect(await music.getByLabel('Include Suno Hook', { exact: true }).count()).toBe(1);
+      expect(await music.getByLabel('Soundtrack for music services').count()).toBe(1);
+      await thumbnail.getByRole('button', { name: /YouTube thumbnail/ }).click();
+      await cover.getByRole('button', { name: /Cover art/ }).click();
+      expect(await thumbnail.getByRole('link', { name: 'Download' }).getAttribute('href')).toBe('/data/video-thumbnails/thumbnail.jpg');
+      expect(await cover.getByRole('link', { name: 'Download' }).getAttribute('href')).toBe('/data/video-thumbnails/cover.png');
+      // Keep each grouped destination usable at narrow and wide widths.
+      for (const group of [youtube, music]) {
+        const bounds = await group.boundingBox();
+        expect(bounds.x).toBeGreaterThanOrEqual(0);
+        expect(bounds.x + bounds.width).toBeLessThanOrEqual(width + 1);
+        expect(await group.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(2);
+      }
+      await page.getByLabel('Jump to destination').selectOption('distrokid');
+      expect(await music.getByLabel('Include DistroKid').evaluate(el => el === document.activeElement)).toBe(true);
+    } finally {
+      await page.close();
+      platforms = { youtube: { enabled: true } };
+      current = project;
+    }
+  });
+
 });

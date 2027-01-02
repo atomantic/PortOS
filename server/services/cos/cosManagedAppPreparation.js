@@ -552,7 +552,12 @@ export async function prepareManagedAppImprovementTask(taskType, app, state, {
     ? await preflightScheduledClaimCandidate({ app, promptTaskType, metadata, candidates }) ?? {}
     : {};
   const scheduledPreflight = claimPreflight.target ? claimPreflight : null;
-  if (upstreamClaim && withheld) return skipUpstreamClaim(withheld.reason, withheld.message);
+  if (withheld) {
+    if (upstreamClaim) return skipUpstreamClaim(withheld.reason, withheld.message);
+    // Without a pinned issue the agent would pick one itself, which could be the one just held.
+    emitLog('info', `⏭️ Skipping ${taskType} for ${app.name}: ${withheld.message}`, { appId: app.id, analysisType: taskType, reason: withheld.reason });
+    return skipped('issue-screen', { reason: withheld.reason, remedy: withheld.message });
+  }
 
   if (upstreamClaim && (!scheduledPreflight?.serverCheckout || !scheduledPreflight?.forgeContext?.contributionTargetAtQueue)) {
     return skipUpstreamClaim('upstream-claim-preflight', 'Upstream contribution needs an individually verified non-epic issue and the built-in claim prompt.');
@@ -638,8 +643,8 @@ export async function prepareManagedAppImprovementTask(taskType, app, state, {
  * detector already fetched: pre-pin and preflight the oldest eligible issue so
  * PortOS provisions its worktree/markers and injects its content instead of
  * making the agent repeat Phase 1's 500-issue scan. Returns `null` when no
- * candidate could be preflighted, or `{ withheld }` when the upstream safety
- * check is what stopped them.
+ * candidate could be preflighted, or `{ withheld }` when the safety check of
+ * other people's issues and repositories is what stopped them.
  */
 async function preflightScheduledClaimCandidate({ app, promptTaskType, metadata, candidates }) {
   const tracker = promptTaskType === 'claim-issue-gitlab' ? 'gitlab' : 'github';
@@ -775,6 +780,7 @@ async function buildScopedTaskDescription({
       app, promptTaskType, metadata,
       reviewerTaskType: taskType, reviewerOverrideMetadata: appOverride?.taskMetadata,
       commentsClear: scheduledPreflight?.commentsClear === true,
+      forgeRepo: scheduledPreflight?.forgeContext?.repo,
       blocks: { ...blocks, trackerInstructions: trackerFiling.trackerInstructions, modeInstructions },
     });
   } catch (err) {

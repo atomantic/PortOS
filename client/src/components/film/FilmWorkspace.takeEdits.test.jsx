@@ -22,7 +22,7 @@ vi.mock('./useFilmPlayback', () => ({
     trackErrors: {}, trackMedia: { current: new Map() }, voice: { current: null }, video: { current: null },
   }),
 }));
-vi.mock('./useFilmTakeShortfalls.js', () => ({ default: () => new Map(), useFilmTakeFacts: () => ({ shortfalls: new Map(), models: new Map() }) }));
+vi.mock('./useFilmTakeShortfalls.js', () => ({ useFilmTakeFacts: () => ({ shortfalls: new Map(), models: new Map() }) }));
 vi.mock('./useFilmPromptCast.js', () => ({ default: () => ({}) }));
 vi.mock('./useFilmPrevizCatalog.js', () => ({ default: () => ({}) }));
 vi.mock('../../hooks/useFilmPlayheadFrame.js', () => ({ default: () => null }));
@@ -53,7 +53,8 @@ function mount({ dirty = false } = {}) {
     page.takes = takes;
     const finishing = {
       available: true, shots: { a: settings },
-      patchShot: (_, patch) => { setSettings(prev => ({ ...prev, ...patch })); return fieldChanges({ a: settings }, { a: { ...settings, ...patch } }); },
+      patchShot: (_, patch) => setSettings(prev => ({ ...prev, ...patch })),
+      patchShotWithScript: (_, patch) => { setSettings(prev => ({ ...prev, ...patch })); return fieldChanges({ a: settings }, { a: { ...settings, ...patch } }); },
       restoreFields: (changes, direction) => setSettings(prev => restoreChanges({ a: prev }, changes, direction).a),
     };
     Object.assign(page, { settings, finishing });

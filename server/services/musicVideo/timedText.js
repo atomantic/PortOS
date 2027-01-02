@@ -103,6 +103,8 @@ export const normalizeLyricCues = (cues) => normalizeList(cues, 'lc', (cue) => {
   return {
     text,
     ...(voice ? { voice } : {}),
+    // Track cues only: a person set this start, so a new alignment keeps it. A project's cues never carry it.
+    ...(cue.startSet === true && toTime(cue.startSec) != null ? { startSet: true } : {}),
     ...(words ? { words, ...(cue.suspect === true ? { suspect: true } : {}), ...(cue.unconfirmed === true ? { unconfirmed: true } : {}), ...(silentWords.length ? { silentWords } : {}) } : {}),
     ...matched,
   };
@@ -167,7 +169,7 @@ export function invalidateTimedText(project) {
 
 // `[mm:ss]`, `[mm:ss.xx]`, `[mm:ss:xx]` and `[h:mm:ss.xxx]` all appear in the wild.
 // The hours group needs the `.xxx` tail, or `[mm:ss:xx]` would read as hours.
-const LRC_STAMP = /\[(?:(\d{1,2}):(?=\d{1,2}:\d{1,2}\.))?(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]/g;
+export const LRC_STAMP = /\[(?:(\d{1,2}):(?=\d{1,2}:\d{1,2}\.))?(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]/g;
 // A sheet is LRC only when a line starts with a stamp `parseLrc` can read:
 // `[0:08 — Chorus]` is a section tag in a plain sheet.
 const LRC_LINE = new RegExp(`^\\s*${LRC_STAMP.source}`, 'm');

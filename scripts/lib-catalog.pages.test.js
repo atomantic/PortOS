@@ -48,6 +48,7 @@ const GARDEN = [
   'Nav:', '  /garden/config — Config', '  /garden/seed-lists — Seed Lists', '  /garden/settings — Settings', '  /garden/age — Age',
   'Routes:', '  /api/garden — server/services/garden/routes.js',
   'Code globs:', '  server/services/garden/**', '  client/src/components/garden/**',
+  'Also uses:', '  (none)', 'Docs:', '  (none)',
 ];
 const MAIL_CONFIG = 'nav.mail.config — /mail/config — Letters — Config — area: mail';
 
@@ -75,6 +76,16 @@ it.each([
   ['a word that only the files of several areas hold', 'services', ['mail — Mail', 'garden — Garden', 'settings-core — Install Settings']],
 ])('lists the candidates for %s', async (_, query, areas) => {
   expect(await run('--area', query)).toEqual({ status: 1, lines: [...areas, HINT] });
+});
+
+it('finds an area by the nav alias of a page', async () => {
+  const result = await run('--area', 'mail-config');
+  expect(result.status).toBe(0);
+  expect(result.lines[0]).toBe('mail — Mail');
+});
+
+it('lists the pages that hold every word of a label no area carries', async () => {
+  expect(await run('--area', 'letters pigeon')).toEqual({ status: 1, lines: [MAIL_CONFIG, HINT] });
 });
 
 it('lists every area without a query', async () => {

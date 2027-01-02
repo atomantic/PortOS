@@ -6,11 +6,13 @@ import { Brush, Download, FlaskConical, Images, MonitorPlay, RotateCcw, X } from
 import GalleryImagePicker from '../../imageGen/GalleryImagePicker';
 import SentPromptPanel from '../../media/SentPromptPanel';
 import { previewMusicVideoThumbnailPaint } from '../../../services/apiMusicVideo.js';
+import { getSettings } from '../../../services/apiSystem.js';
 import useMusicVideoCoverLettering from '../../../hooks/useMusicVideoCoverLettering.js';
 import { YOUTUBE_THUMBNAIL_SIZE, canvasCoverWidths, coverOverlaySvg, normalizeCoverDesign } from '../../../lib/musicVideoCoverOverlay.js';
 import { usePreviewFonts } from '../CoverLetteringPanel.jsx';
 import PublishCard from './PublishCard.jsx';
-import { groupSources } from './sourceGroups.js';
+import { artworkSources, artworkSrc as srcFor } from './sourceGroups.js';
+import { ArtworkSourceGrid, ArtworkTitleField } from './ArtworkFields.jsx';
 import ListLoadError from '../../ui/ListLoadError';
 import MediaImage from '../../MediaImage';
 
@@ -19,7 +21,6 @@ const PAINT_NOTE_LIMIT = 1500;
 // YouTube's Test & Compare runs up to three thumbnails on a published video.
 const MAX_TESTS = 3;
 const button = 'flex items-center gap-1 bg-port-accent/20 text-port-accent disabled:opacity-50 rounded px-2 py-1.5 min-h-[44px] pointer-fine:sm:min-h-0';
-const srcFor = (kind, filename) => (kind === 'thumbnail' ? `/data/video-thumbnails/${encodeURIComponent(filename)}` : `/data/images/${encodeURIComponent(filename)}`);
 
 /**
  * Every image a thumbnail can be made from, grouped: the video's best frames
@@ -27,27 +28,7 @@ const srcFor = (kind, filename) => (kind === 'thumbnail' ? `/data/video-thumbnai
  * stills (clean, full resolution, no lyrics drawn on them), the painted and
  * cover images, and the Cast & Sets renders.
  */
-export function thumbnailSources(project) {
-  const kit = project?.publishKit || {};
-  const seen = new Set();
-  const out = [];
-  const add = (group, kind, filename, label) => {
-    if (!filename || seen.has(`${kind}:${filename}`)) return;
-    seen.add(`${kind}:${filename}`);
-    out.push({ group, kind, filename, label, src: srcFor(kind, filename) });
-  };
-  (kit.frames || []).forEach((f, i) => add('Video frames', 'thumbnail', f, `Taken frame ${i + 1}`));
-  // An image picked from history or uploaded is in none of the lists below.
-  const current = kit.youtubeThumbnail?.source;
-  (kit.youtubeThumbnail?.generated || []).forEach((f, i) => add('Thumbnail images', 'image', f, `Painted ${i + 1}`));
-  if (current?.kind === 'image') add('Thumbnail images', 'image', current.filename, 'Current thumbnail image');
-  (kit.thumbnails || []).forEach((f, i) => add('Video frames', 'thumbnail', f, i === 0 ? 'Video frame 1 (best)' : `Video frame ${i + 1}`));
-  (project?.scenes || []).forEach((scene, i) => add('Shot stills', 'image', scene?.referenceImageId, `Shot ${i + 1}${scene?.sectionLabel ? ` (${scene.sectionLabel})` : ''}`));
-  if (kit.coverArt?.source?.kind === 'image') add('Cover images', 'image', kit.coverArt.source.filename, 'Cover image');
-  for (const f of kit.coverArt?.generated || []) add('Cover images', 'image', f, 'Cover image');
-  for (const [key, img] of Object.entries(project?.castAndSets?.images || {})) add('Cast & Sets', 'image', img?.imageId, `Cast & Sets: ${key}`);
-  return out;
-}
+export const thumbnailSources = (project) => artworkSources(project, ['takenFrames', 'thumbnailImages', 'bestFrame', 'videoFrames', 'shotStills', 'coverImages', 'castAndSets']);
 
 /**
  * The YouTube thumbnail: any image the project has (the video's best frames,
@@ -72,11 +53,28 @@ export default function YoutubeThumbnailPanel({ project, publishKit }) {
   const [focusX, setFocusX] = useState(Number.isFinite(thumb.focusX) ? thumb.focusX : 0.5);
   const [focusY, setFocusY] = useState(Number.isFinite(thumb.focusY) ? thumb.focusY : 0.5);
   const [lettering, setLettering] = useState(thumb.lettering !== false);
+  // A release with no choice of its own starts from the last one made on any release. The box and
+  // the make buttons wait for that read, and a failed one keeps the value shown, so the box always
+  // says what the request sends.
+  const [letteringKnown, setLetteringKnown] = useState(typeof thumb.lettering === 'boolean' || Boolean(thumb.filename));
+  useEffect(() => {
+    if (letteringKnown) return undefined;
+    let active = true;
+    getSettings({ silent: true })
+      .then((settings) => settings?.musicVideoPublishing?.thumbnailLettering !== false, () => true)
+      .then((choice) => {
+        if (!active) return;
+        setLettering(choice);
+        setLetteringKnown(true);
+      });
+    return () => { active = false; };
+  }, [letteringKnown]);
   const [picked, setPicked] = useState(null);
   // Follow each thumbnail the server makes (a painted one lands bare, with its own crop).
   useEffect(() => {
     if (!thumb.filename) return;
     setLettering(thumb.lettering !== false);
+    setLetteringKnown(true);
     setFocusX(Number.isFinite(thumb.focusX) ? thumb.focusX : 0.5);
     setFocusY(Number.isFinite(thumb.focusY) ? thumb.focusY : 0.5);
     setPicked(null);
@@ -165,19 +163,12 @@ export default function YoutubeThumbnailPanel({ project, publishKit }) {
         </div>
         <div className="flex-1 space-y-2 min-w-0">
           <label htmlFor={idFor('lettering')} className="flex items-center gap-1.5 min-h-[44px] pointer-fine:sm:min-h-0">
-            <input id={idFor('lettering')} type="checkbox" checked={lettering} onChange={(e) => setLettering(e.target.checked)} />
+            <input id={idFor('lettering')} type="checkbox" checked={lettering} disabled={!letteringKnown} onChange={(e) => setLettering(e.target.checked)} />
             Set the title on the image
           </label>
           {lettering && (
-            <div>
-              <div className="flex items-center justify-between gap-2">
-                <label htmlFor={idFor('title')} className="text-[11px] text-port-text-muted">Title on the thumbnail (short reads best)</label>
-                <span className={`shrink-0 text-[10px] font-mono ${title.length > ARTWORK_TITLE_MAX ? 'text-port-error' : 'text-port-text-muted'}`}>{title.length}/{ARTWORK_TITLE_MAX}</span>
-              </div>
-              <input id={idFor('title')} value={title} maxLength={ARTWORK_TITLE_MAX} onChange={(e) => setTitle(e.target.value)}
-                className="w-full bg-port-bg border border-port-border rounded px-1.5 py-1 text-xs min-h-[44px] pointer-fine:sm:min-h-0" />
-              {initialTitle.truncated && title === initialTitle.text && <p className="text-xs text-port-text-muted">Artwork title shortened to fit; release name unchanged.</p>}
-            </div>
+            <ArtworkTitleField id={idFor('title')} label="Title on the thumbnail (short reads best)" value={title} limit={ARTWORK_TITLE_MAX}
+              shortened={initialTitle.truncated && title === initialTitle.text} onChange={setTitle} />
           )}
           {source && (
             <div>
@@ -187,7 +178,7 @@ export default function YoutubeThumbnailPanel({ project, publishKit }) {
             </div>
           )}
           {source && (
-            <button type="button" onClick={() => make(source)} disabled={busy || needsTitle || (Boolean(thumb.filename) && !dirty)} className={button}>
+            <button type="button" onClick={() => make(source)} disabled={busy || !letteringKnown || needsTitle || (Boolean(thumb.filename) && !dirty)} className={button}>
               {busy ? 'Making the thumbnail…' : thumb.filename ? 'Apply to the thumbnail' : 'Make the thumbnail'}
             </button>
           )}
@@ -198,28 +189,13 @@ export default function YoutubeThumbnailPanel({ project, publishKit }) {
       <div className="space-y-1">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-port-text-muted">Pick an image</span>
-          <button type="button" onClick={() => setPickerOpen(true)} disabled={busy || needsTitle}
+          <button type="button" onClick={() => setPickerOpen(true)} disabled={busy || !letteringKnown || needsTitle}
             className="flex items-center gap-1 text-port-accent disabled:opacity-50 min-h-[44px] pointer-fine:sm:min-h-0">
             <Images size={13} /> Choose from image history or upload
           </button>
         </div>
         {sources.length > 0 && (
-          <div className="space-y-2">
-            {groupSources(sources).map(({ heading, items }) => (
-              <div key={heading} className="space-y-1">
-                <p className="text-[11px] text-port-text-muted">{heading}</p>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  {items.map((s) => (
-                    <button key={`${s.kind}:${s.filename}`} type="button" onClick={() => make(s)} disabled={busy || needsTitle}
-                      aria-pressed={chosen === `${s.kind}:${s.filename}`} aria-label={`Make the thumbnail from ${s.label}`} title={s.label}
-                      className={`rounded overflow-hidden border-2 disabled:opacity-60 ${chosen === `${s.kind}:${s.filename}` ? 'border-port-accent' : 'border-transparent'}`}>
-                      <MediaImage thumbnail src={s.src} alt="" loading="lazy" className="w-full aspect-video object-cover" />
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ))}
-          </div>
+          <ArtworkSourceGrid wide sources={sources} chosen={chosen} label="Make the thumbnail from" disabled={busy || !letteringKnown || needsTitle} onPick={make} />
         )}
       </div>
       <details open={paintOpen} onToggle={(e) => setPaintOpen(e.currentTarget.open)} className="space-y-1 rounded border border-port-border p-2">

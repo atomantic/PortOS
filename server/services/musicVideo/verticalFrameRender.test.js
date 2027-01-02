@@ -61,4 +61,23 @@ describe('renderVerticalFramedVideo', () => {
     expect(seenProgress.length).toBeGreaterThan(0);
     expect(seenProgress.at(-1)).toBeCloseTo(1, 2);
   }, 30000);
+
+  it('shows the blurred backdrop, not black bars, beside a 4:3 master', async () => {
+    if (!ffmpeg) return;
+    const master = join(dir, 'master-4x3.mp4');
+    const out = join(dir, 'vertical-4x3.mp4');
+    execFileSync(ffmpeg, [
+      '-hide_banner', '-loglevel', 'error',
+      '-f', 'lavfi', '-i', 'color=c=0xdd8844:s=960x720:r=24:d=0.5',
+      '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', master,
+    ]);
+    await renderVerticalFramedVideo({ ffmpeg, masterPath: master, outputPath: out, endSec: 0.5, videoArgs: SOCIAL_VIDEO_ARGS });
+
+    // One pixel just inside the window's left edge, where a 4:3 picture does not reach.
+    const [red] = execFileSync(ffmpeg, [
+      '-hide_banner', '-loglevel', 'error', '-i', out,
+      '-vf', 'format=rgb24,crop=1:1:80:780', '-frames:v', '1', '-f', 'rawvideo', 'pipe:1',
+    ]);
+    expect(red).toBeGreaterThan(40);
+  }, 30000);
 });

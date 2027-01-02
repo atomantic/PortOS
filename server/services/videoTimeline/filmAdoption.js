@@ -4,9 +4,9 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { withTransaction } from '../../lib/db.js';
 import { isFileBackend } from '../../lib/pgFileFacade.js';
 import { writersRoomStore } from '../writersRoom/store.js';
-import { createImportedFilmWork } from '../writersRoom/local.js';
+import { createImportedFilmWork, deleteWork, updateWork } from '../writersRoom/local.js';
 import { readHistorySnapshot } from '../videoGen/history.js';
-import { adoptProjectOwner, adoptionRevision, getProject, activeTimelineJob } from './local.js';
+import { adoptProjectOwner, adoptionRevision, getProject, activeTimelineJob, listProjectSummaries } from './local.js';
 
 const digest = value => createHash('sha256').update(value).digest('hex');
 const ownerId = id => 'wr-work-f11e-' + digest(id);
@@ -74,4 +74,37 @@ export async function adoptTimelineAsFilm(id, revision) {
       chapterId: null, independent: true, adoptedTimeline: true, namedByFilm: false };
   });
   return { filmId: source.workId, projectId: id };
+}
+
+// The adopted Film is part of its timeline. Its id derives from the project id and it must name that project,
+// so a rename or delete here can never reach another Film.
+async function adoptedFilm(projectId) {
+  const work = await writersRoomStore().readWork(ownerId(projectId));
+  return work?.timelineImport?.projectId === projectId ? work : null;
+}
+
+export async function renameAdoptedFilm(projectId, title) {
+  const work = await adoptedFilm(projectId);
+  if (work && work.title !== title) await updateWork(work.id, { title });
+}
+
+/** The normal recoverable Film delete, for a timeline that is gone. */
+export async function removeAdoptedFilm(projectId) {
+  const work = await adoptedFilm(projectId);
+  if (!work) return;
+  await deleteWork(work.id);
+  const { dropLinksTo } = await import('../brain/threadLinks.js');
+  await dropLinksTo({ kind: 'work', id: work.id });
+}
+
+/** Marks Films whose timeline no longer exists. An unreadable project file marks none. */
+export async function flagMissingTimelines(works) {
+  const projects = await listProjectSummaries().catch(error => {
+    console.error(`❌ Could not check Film timelines: ${error.message}`);
+    return null;
+  });
+  if (!projects) return works;
+  const ids = new Set(projects.map(project => project.id));
+  return works.map(work => !work.timelineImport || ids.has(work.timelineImport.projectId) ? work
+    : { ...work, timelineImport: { ...work.timelineImport, missing: true } });
 }

@@ -136,6 +136,30 @@ describe.skipIf(!runDb)('GET /api/catalog/ingredients summary payloads (#24921)'
 
     expect((await request(app).get('/api/catalog/ingredients?view=bogus')).status).toBe(400);
   });
+
+  it('returns short picker rows with the picture key for a record\'s links, and limits a list to several types', async () => {
+    const refId = `test-ref-summary-${NONCE}`;
+    const name = `Ref summary probe ${NONCE}`;
+    const ing = await catalogDB.createIngredient({
+      type: 'object', name, payload: { description: 'd'.repeat(2000), aliases: ['Spare lamp'] },
+    });
+    createdIngredientIds.add(ing.id);
+    await catalogDB.linkIngredientToRef(ing.id, 'series', refId, 'prop');
+    await catalogDB.attachMedia(ing.id, 'example-ref-summary.png', 'portrait');
+    const app = makeApp();
+
+    const res = await request(app).get(`/api/catalog/refs/series/${refId}/ingredients?view=summary`);
+    expect(res.body).toHaveLength(1);
+    expect(res.body[0]).toMatchObject({ role: 'prop', ingredient: { id: ing.id, thumbnailKey: 'example-ref-summary.png', payload: { aliases: ['Spare lamp'] } } });
+    expect(res.body[0].ingredient.payload.description).toHaveLength(1000);
+    const full = await request(app).get(`/api/catalog/refs/series/${refId}/ingredients`);
+    expect(full.body[0].ingredient.payload.description).toHaveLength(2000);
+
+    const search = (types) => request(app).get(`/api/catalog/ingredients?types=${types}&q=${encodeURIComponent(name)}`);
+    expect((await search('character,object')).body.items.map((i) => i.id)).toEqual([ing.id]);
+    expect((await search('character,place')).body.items).toEqual([]);
+    expect((await search('character,bogus')).status).toBe(400);
+  });
 });
 
 describe.skipIf(!runDb)('music-video description limit on catalog edits', () => {

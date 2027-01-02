@@ -42,6 +42,7 @@ export const SOFTWARE_SOCKET_CONTRACTS = {
   'software:ffmpeg': softwareProgress('FFmpeg installation output.'),
   'software:supercollider': softwareProgress('SuperCollider runtime image rebuild output.'),
   'software:gh': softwareProgress('GitHub CLI installation output.'),
+  'software:docker': softwareProgress('Docker install and removal output.'),
   'software:rigging': softwareProgress('Character rigging runtime install and removal output.'),
   'software:facetime': softwareProgress('FaceTime Audio helper and call-audio install and removal output.'),
   'software:homebrew': softwareProgress('Homebrew upgrade and repair output.', {

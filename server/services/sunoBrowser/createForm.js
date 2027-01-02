@@ -14,6 +14,34 @@ export const SUNO_CREATE_URL = 'https://suno.com/create';
 const LABEL = SUNO_LABEL;
 export const SUNO_REFUSAL_SIGNALS = ['captcha', 'credits', 'signIn', 'contentPolicy'];
 
+const REFUSALS = {
+  captcha: ['SUNO_CAPTCHA', 'Suno is showing a "verify you are human" check or CAPTCHA. Solve it yourself in the PortOS Browser.'],
+  signIn: ['SUNO_SIGN_IN_REQUIRED', 'Sign in to Suno in the PortOS Browser.'],
+  credits: ['SUNO_CREDITS', 'Suno reports there are not enough credits for this song.'],
+  contentPolicy: ['SUNO_CONTENT_POLICY', 'Suno refused this audio or prompt under its content policy.'],
+};
+
+// What the user may do next, once Create has been pressed.
+const SUBMITTED_ADVICE = {
+  no: 'Suno did not receive the request, so trying again is safe.',
+  unknown: 'Suno may have received the request. Check your Suno library first.',
+};
+
+/**
+ * The typed refusal for the first refusal signal, or null when none is set.
+ * `submitted` is given only once Create was pressed.
+ */
+export function sunoRefusalError(signals, { submitted, ...context } = {}) {
+  const signal = SUNO_REFUSAL_SIGNALS.find((name) => signals?.[name]);
+  if (!signal) return null;
+  const [code, message] = REFUSALS[signal];
+  return new ServerError(submitted ? `${message} ${SUBMITTED_ADVICE[submitted]}` : message, {
+    status: 409,
+    code,
+    context: { ...context, platform: LABEL, signal, ...(submitted && { submitted }), ...(signal === 'signIn' && { url: SUNO_CREATE_URL }) },
+  });
+}
+
 export const songLinks = (page, title = null) => page.evaluate((wantedTitle) => [...document.querySelectorAll('a[href*="/song/"]')]
   // Workspace rows may finish loading after Create. A newly seen href alone
   // is not evidence that this request produced the song.
@@ -26,10 +54,15 @@ export const songLinks = (page, title = null) => page.evaluate((wantedTitle) => 
 export function observeSunoPosts(page) {
   const posts = new Map();
   let truncated = false;
+  let sent = false;
   const request = (req) => {
-    if (req.method() !== 'POST' || !['xhr', 'fetch'].includes(req.resourceType())) return;
+    const method = req.method();
+    if (['GET', 'HEAD', 'OPTIONS'].includes(method)) return;
     const host = new URL(req.url()).hostname;
     if (!['suno.com', 'suno.ai'].some((domain) => host === domain || host.endsWith(`.${domain}`))) return;
+    // Anything that can change something at Suno counts, whatever sent it.
+    sent = true;
+    if (method !== 'POST' || !['xhr', 'fetch'].includes(req.resourceType())) return;
     if (posts.size >= 16) { truncated = true; return; }
     posts.set(req, { status: null, failed: false });
   };
@@ -45,6 +78,7 @@ export function observeSunoPosts(page) {
   page.on('response', response);
   page.on('requestfailed', failed);
   return {
+    submitted: () => (sent ? 'unknown' : 'no'),
     snapshot: () => ({
       scope: 'suno-fetch-posts',
       observedPosts: posts.size,
@@ -62,8 +96,23 @@ export function observeSunoPosts(page) {
   };
 }
 
+const HUMAN_CHECK_ADDRESS = /captcha|challenge/i;
+
+// A check widget often sits in a closed shadow root, where no selector reaches
+// it. The browser still lists its frame, so match that by address (never the
+// query, which can carry unrelated words such as an OAuth code_challenge).
+async function humanCheckFrameShowing(page) {
+  for (const frame of page.frames?.() ?? []) {
+    const address = URL.canParse(frame.url()) ? new URL(frame.url()) : null;
+    if (!address || !HUMAN_CHECK_ADDRESS.test(`${address.host}${address.pathname}`)) continue;
+    const element = await Promise.resolve().then(() => frame.frameElement()).catch(() => null);
+    if (element && await element.isVisible().catch(() => false)) return true;
+  }
+  return false;
+}
+
 export async function sunoRefusalSignals(page) {
-  return page.evaluate(() => {
+  const signals = await page.evaluate(() => {
     const visible = (el) => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
     const text = [...document.querySelectorAll('[role="dialog"],[role="alert"]')]
       .filter(visible).map((el) => el.textContent.toLowerCase()).join(' ');
@@ -76,6 +125,8 @@ export async function sunoRefusalSignals(page) {
       contentPolicy: /content policy|moderation|copyright/.test(text),
     };
   }).catch(() => ({ inspected: false }));
+  if (!signals.inspected || signals.captcha) return signals;
+  return { ...signals, captcha: await humanCheckFrameShowing(page) };
 }
 
 /** Open the Create page; a signed-out visitor is bounced to a sign-in page or sees no create form. */
@@ -131,8 +182,13 @@ export async function fillSunoCustomForm(page, fields) {
  * Press Create and return the ids of the songs that appeared (Suno makes two
  * takes per request). The links present before the click are excluded, so an
  * older song in the workspace is never mistaken for ours.
+ *
+ * Create is pressed once and never again, and a human check is left to the user:
+ * polling goes on while it shows so they can pass it. `onHumanCheck(page)` is
+ * called the first time one shows and may resolve a function that withdraws the
+ * request for help once the check is gone.
  */
-export async function pressSunoCreate(page, title, { sleep = defaultSleep, now = Date.now, signal } = {}) {
+export async function pressSunoCreate(page, title, { sleep = defaultSleep, now = Date.now, signal, onHumanCheck } = {}) {
   const before = new Set(sunoSongIdsFromHrefs(await songLinks(page)));
   const observer = observeSunoPosts(page);
   try {
@@ -143,20 +199,47 @@ export async function pressSunoCreate(page, title, { sleep = defaultSleep, now =
 
     // New rows land at the top of the workspace list once Suno accepts the request.
     const deadline = now() + 90_000;
+    const seen = {};
+    let lastSignals = { inspected: false };
+    let askedForHelp = false;
+    let withdrawHelp = null;
+    const withdraw = () => Promise.resolve().then(() => withdrawHelp?.())
+      .catch((error) => console.warn(`⚠️ Suno could not withdraw the help request: ${error.message}`));
     while (now() < deadline) {
       await sleep(3000);
-      const fresh = sunoSongIdsFromHrefs(await songLinks(page, title)).filter((id) => !before.has(id));
-      if (fresh.length) return fresh;
+      // The user may be working in this tab, so one unreadable poll is not the end.
+      const fresh = sunoSongIdsFromHrefs(await songLinks(page, title).catch(() => [])).filter((id) => !before.has(id));
+      if (fresh.length) {
+        await withdraw();
+        return fresh;
+      }
+      const signals = await sunoRefusalSignals(page);
+      if (!signals.inspected) continue;
+      lastSignals = signals;
+      // A toast can be gone by the deadline, so remember what showed.
+      for (const name of SUNO_REFUSAL_SIGNALS) seen[name] ||= signals[name];
+      if (signals.captcha && !askedForHelp) {
+        askedForHelp = true;
+        console.log(`⏸️ ${LABEL}: a human check is showing; waiting for the user to pass it`);
+        withdrawHelp = await Promise.resolve().then(() => onHumanCheck?.(page))
+          .catch((error) => console.warn(`⚠️ Suno could not ask for help with the human check: ${error.message}`));
+      }
     }
+    const finalSignals = await sunoRefusalSignals(page);
+    const refusalSignals = finalSignals.inspected ? finalSignals : lastSignals;
+    // After the inspection, so a check passed at the last moment still counts.
     const network = observer.snapshot();
-    const refusalSignals = await sunoRefusalSignals(page);
+    const submitted = observer.submitted();
+    if (!refusalSignals.captcha) await withdraw();
+    // A human check counts only while it still shows; one the user passed does not.
+    const refusal = sunoRefusalError({ ...seen, captcha: refusalSignals.captcha }, { submitted, network, refusalSignals });
+    if (refusal) throw refusal;
     const observed = network.observedPosts
       ? `${network.observedPosts} Suno POST request(s) observed; HTTP statuses: ${network.httpStatuses.join(', ') || 'none'}`
       : 'no Suno POST request observed';
-    const signals = SUNO_REFUSAL_SIGNALS.filter((key) => refusalSignals[key]);
-    const ui = refusalSignals.inspected ? `visible refusal signals: ${signals.join(', ') || 'none'}` : 'refusal inspection unavailable';
-    throw new ServerError(`Suno: no matching song appeared after pressing Create (${observed}; failed: ${network.failedPosts}; pending: ${network.pendingPosts}${network.truncated ? '; sample capped' : ''}; ${ui}). Request metadata does not prove generation acceptance.`, {
-      status: 502, code: 'SUNO_NO_SONG', context: { platform: LABEL, network, refusalSignals },
+    const ui = refusalSignals.inspected ? 'visible refusal signals: none' : 'refusal inspection unavailable';
+    throw new ServerError(`Suno: no matching song appeared after pressing Create (${observed}; failed: ${network.failedPosts}; pending: ${network.pendingPosts}${network.truncated ? '; sample capped' : ''}; ${ui}). ${SUBMITTED_ADVICE[submitted]}`, {
+      status: 502, code: 'SUNO_NO_SONG', context: { platform: LABEL, network, refusalSignals, submitted },
     });
   } finally {
     observer.stop();

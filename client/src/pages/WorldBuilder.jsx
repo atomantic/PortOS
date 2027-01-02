@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from '../lib/router/index.js';
 import { Boxes, Plus } from '../components/icons';
 import EmptyState from '../components/EmptyState';
+import MediaImage from '../components/MediaImage';
 import PageHeader from '../components/PageHeader';
 import PageLayout from '../components/PageLayout';
 import FormField from '../components/ui/FormField';
@@ -58,7 +59,7 @@ export default function WorldBuilder({ openTab }) {
               <Link to={worldProjectPath(project.id, openTab || 'assets')} className="block h-full min-w-0 overflow-hidden rounded-xl border border-port-border bg-port-card hover:border-port-accent">
                 <div className={`grid aspect-[2/1] gap-0.5 bg-port-bg ${project.pictures?.length > 1 ? 'grid-cols-2' : ''} ${project.pictures?.length > 2 ? 'grid-rows-2' : ''}`}>
                   {project.pictures?.length ? project.pictures.map((key, index) => (
-                    <img key={key} src={pictureUrl(key)} alt="" loading="lazy" className={`h-full min-h-0 min-w-0 w-full object-cover ${index === 0 && project.pictures.length === 3 ? 'row-span-2' : ''}`} />
+                    <MediaImage thumbnail key={key} src={pictureUrl(key)} alt="" loading="lazy" className={`h-full min-h-0 min-w-0 w-full object-cover ${index === 0 && project.pictures.length === 3 ? 'row-span-2' : ''}`} />
                   )) : <Boxes size={40} aria-hidden="true" className="m-auto text-port-text-muted" />}
                 </div>
                 <div className="space-y-1 p-4">

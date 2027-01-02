@@ -3,9 +3,10 @@
  *
  * Row→object mappers, id-minters, the bible-payload sanitizer, revision
  * constants, and the cross-seam HOMING SQL fragments used by both the
- * ingredient list filters and the facets bucket counts. This is the acyclic
- * leaf: every other `catalogDB/*` seam imports from here, nothing here imports
- * from a sibling seam. See the `catalogDB.js` barrel for the full layout.
+ * ingredient list filters and the facets bucket counts. This is acyclic:
+ * the `catalogDB/*` seams import from here, and the only sibling imported here
+ * is the import-free `identitySql.js`. See the `catalogDB.js` barrel for the
+ * full layout.
  */
 
 import { randomUUID } from 'node:crypto';
@@ -16,6 +17,7 @@ import { greyboxSceneSchema } from '../../lib/greybox/greyboxScene.js';
 import { photorealLookSchema } from '../../lib/photorealLook.js';
 import { worldMapSchema } from '../../lib/worldMapValidation.js';
 import { catalogEvents } from '../catalog/catalogEvents.js';
+import { canonicalIngredientMapping } from './identitySql.js';
 
 export function announceAssetsChanged(ingredientId, client) {
   const notify = () => catalogEvents.emit('assets-changed', { ingredientId });
@@ -291,9 +293,10 @@ export const liveHomingTargetSql = (r) => `(
 // catalog_ingredients.id` cannot use an index and re-evaluates the whole view
 // once per outer row (#12989: 35 s for the Orphaned album). A statement that
 // filters on refs adds this CTE so the view is evaluated once.
+const refIdentity = canonicalIngredientMapping('r.ingredient_id');
 export const CANONICAL_REFS_CTE = `canonical_refs AS MATERIALIZED (
-    SELECT catalog_canonical_ingredient_id(ingredient_id) AS cid, ref_kind, ref_id
-      FROM catalog_identity_read_refs WHERE deleted = false)`;
+    SELECT ${refIdentity.id} AS cid, r.ref_kind, r.ref_id
+      FROM catalog_identity_read_refs r ${refIdentity.joins} WHERE r.deleted = false)`;
 
 // `<expr> IN (<uncorrelated subquery>)` evaluated as ONE hashed subplan. A bare
 // top-level IN is pulled up into a semi-join, and the read views' tiny row
@@ -305,8 +308,9 @@ export const inSet = (expr, subquery) => `(${expr} IN (${subquery})) IS TRUE`;
 
 // Panels hold bare ids, so this is read, never synced. Resolve a repeated
 // cast member once per board (or per universe for collection filing).
+const panelIdentity = canonicalIngredientMapping('raw.id');
 export const storyboardPanelMembersSql = ({ memberIdsSql, byUniverse = false } = {}) => `
-  SELECT raw.${byUniverse ? 'universe_id' : 'board_id'}, catalog_canonical_ingredient_id(raw.id) AS cid
+  SELECT raw.${byUniverse ? 'universe_id' : 'board_id'}, ${panelIdentity.id} AS cid
     FROM (
       SELECT DISTINCT ${byUniverse ? 's.universe_id' : 's.id AS board_id'}, member.id
         FROM storyboards s
@@ -318,7 +322,7 @@ export const storyboardPanelMembersSql = ({ memberIdsSql, byUniverse = false } =
        WHERE s.deleted = false
          ${byUniverse ? 'AND s.universe_id IS NOT NULL' : ''}
          ${memberIdsSql ? `AND members.ids ?| ${memberIdsSql} AND member.id = ANY(${memberIdsSql})` : ''}
-    ) raw`;
+    ) raw ${panelIdentity.joins}`;
 export const STORYBOARD_PANEL_MEMBERS_SQL = storyboardPanelMembersSql();
 
 // Predicates over CANONICAL_REFS_CTE (the statement must include it).

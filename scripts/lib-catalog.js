@@ -324,7 +324,8 @@ async function areasForLabel(label) {
   const own = FEATURE_AREAS.filter((area) => slug(area.label) === wanted);
   const found = new Set(own);
   for (const command of NAV_COMMANDS_WITH_SEARCH) {
-    const area = [command.label, command.tabLabel ?? ''].map(slug).includes(wanted) && areaForNavPath(command.path);
+    const names = [command.label, command.tabLabel ?? '', ...(command.aliases ?? [])];
+    const area = names.map(slug).includes(wanted) && areaForNavPath(command.path);
     if (area) found.add(area);
   }
   if (found.size > 1) {
@@ -344,8 +345,12 @@ async function areasForLabel(label) {
 
 async function runAreaDiscovery(query, { log = console.log, error = console.error } = {}) {
   const { FEATURE_AREAS, getFeatureArea, areasForFile, areaForNavPath } = await import('../server/lib/featureAreas.js');
-  const listCandidates = (candidates) => {
+  const listCandidates = async (candidates) => {
     for (const { id, label } of candidates) log(`${id} — ${label}`);
+    // No area carries the label, but a page may hold its words.
+    if (!candidates.length && words(query).length) {
+      for (const row of filterRows(await discoveryRows('--nav'), words(query))) log(row);
+    }
     log('Run --area alone to list all feature areas.');
     return 1;
   };
@@ -366,6 +371,7 @@ async function runAreaDiscovery(query, { log = console.log, error = console.erro
     area = named[0] ?? null;
   }
   let areas = area ? [area] : areasForFile(file);
+  let isFile = false;
   if (!area) {
     if (relativeFile && isDirectory) {
       if (!tracked.length) {
@@ -385,7 +391,8 @@ async function runAreaDiscovery(query, { log = console.log, error = console.erro
       log(`shared code: ${shared} files`);
       return 0;
     }
-    if (!relativeFile || !trackedFiles(ROOT, [`:(top,literal)${file}`]).includes(file) || isDirectory !== false) {
+    isFile = relativeFile && isDirectory === false && trackedFiles(ROOT, [`:(top,literal)${file}`]).includes(file);
+    if (!isFile) {
       if (query.includes('/') || query.includes('\\')) {
         error(`Not a tracked file: ${JSON.stringify(query)}`);
         return 1;
@@ -401,7 +408,16 @@ async function runAreaDiscovery(query, { log = console.log, error = console.erro
     import('../server/lib/apiRouteGraph.js'),
   ]);
   const routes = getApiRouteCatalog().routes;
+  const { areaUses, areaDocs, fileTests } = await import('./lib/areaUses.js');
+  const allFiles = areas.length || isFile ? trackedFiles(ROOT) : [];
+  const readText = (path) => readFileSync(join(ROOT, path), 'utf8');
+  const modules = allFiles.filter((path) => /^(?:client\/src|server|scripts|lib)\//.test(path)
+    && !path.startsWith('client/src/test/') && isCatalogModuleFile(basename(path)));
+  const section = (title, lines) => [title, ...(lines.length ? lines.map((line) => `  ${line}`) : ['  (none)'])];
   for (const { id, label, codeGlobs } of areas) {
+    const areaFiles = modules.filter((path) => areasForFile(path).some((owner) => owner.id === id));
+    const uses = areaUses({ areaFiles, trackedFiles: allFiles, readText })
+      .map(({ folder, modules: count, importers }) => `${folder} — ${count} modules, ${importers} importers`);
     const nav = NAV_COMMANDS_WITH_SEARCH.filter(({ path }) => areaForNavPath(path)?.id === id).map(({ path, label: navLabel }) => `  ${path} — ${navLabel}`);
     const mounts = new Map();
     for (const { mountPath, sources } of routes) {
@@ -416,10 +432,27 @@ async function runAreaDiscovery(query, { log = console.log, error = console.erro
       'Nav:', ...(nav.length ? nav : ['  (none)']),
       'Routes:', ...(mountLines.length ? mountLines : ['  (none)']),
       'Code globs:', ...codeGlobs.map((glob) => `  ${glob}`),
+      ...section('Also uses:', uses),
+      ...section('Docs:', areaDocs({ areaFiles, trackedFiles: allFiles, readText })),
     ].join('\n'));
+  }
+  if (isFile) {
+    const { worktreeStatus } = await import('./lib/pregateGitState.js');
+    const { tests, commands } = await fileTests({
+      file, trackedFiles: allFiles, options: { workingTreeFiles: worktreeStatus(ROOT).files, cwd: ROOT },
+    });
+    log([...section('Tests:', tests), ...commands].join('\n'));
   }
   return 0;
 }
+
+const filterRows = (rows, terms) => {
+  const needles = terms.map((term) => term.toLowerCase());
+  return rows.filter((entry) => {
+    const haystack = (typeof entry === 'string' ? entry : `${entry.row} ${entry.search}`).toLowerCase();
+    return needles.every((needle) => haystack.includes(needle));
+  }).map((entry) => (typeof entry === 'string' ? entry : entry.row));
+};
 
 async function discoveryRows(mode) {
   if (mode === '--routes') {
@@ -488,13 +521,8 @@ async function runDiscovery([mode, ...terms], io = {}) {
 
   if (mode === '--area') return runAreaDiscovery(terms[0] ?? '', io);
   if (mode === '--scripts') return runScriptDiscovery(terms, io);
-  const rows = await discoveryRows(mode);
-  const needles = terms.map((term) => term.toLowerCase());
-  const matches = rows.filter((entry) => {
-    const haystack = (typeof entry === 'string' ? entry : `${entry.row} ${entry.search}`).toLowerCase();
-    return needles.every((needle) => haystack.includes(needle));
-  });
-  for (const entry of matches) log(typeof entry === 'string' ? entry : entry.row);
+  const matches = filterRows(await discoveryRows(mode), terms);
+  for (const row of matches) log(row);
   return matches.length ? 0 : 1;
 }
 
@@ -544,7 +572,7 @@ const USAGE = `Usage:
   lib-catalog.js --nav [term ...]                          list UI destinations
   lib-catalog.js --sockets [term ...]                      list Socket.IO events and directions
   lib-catalog.js --scripts [term ...]                      list scripts/ and scripts/ops/ with their npm names
-  lib-catalog.js --area <id|file|nav path|nav label>       show feature nav, routes and code globs
+  lib-catalog.js --area <id|file|nav path|nav label>       show feature nav, routes, code, imports, docs (a file: tests)
   lib-catalog.js --help | -h                               print this usage`;
 
 /** Run the CLI argument dispatcher in-process, returning the process exit code. `io.cache` is an optional shared `Map`. */

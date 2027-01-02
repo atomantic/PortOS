@@ -14,8 +14,10 @@ vi.mock('../../../services/apiMusicVideo.js', () => ({
   markMusicVideoPoolAssets: vi.fn(async () => ({})),
   deleteMusicVideoPoolAssets: vi.fn(async () => ({ deleted: 1 })),
   searchMusicVideoMediaPool: vi.fn(async () => ({ items: [] })),
+  selectMusicVideoSceneTake: vi.fn(async () => ({ sceneId: 's7' })),
 }));
 const { default: SceneTakePicker } = await import('./SceneTakePicker.jsx');
+const { Toaster } = await import('../../ui/Toast.jsx');
 const api = await import('../../../services/apiMusicVideo.js');
 
 describe('Swap from unused', () => {
@@ -139,6 +141,44 @@ describe('Swap from unused', () => {
     await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(70));
     expect(screen.queryByRole('button', { name: /Show more/ })).toBeNull();
     vi.unstubAllGlobals();
+  });
+});
+
+describe('Bad from the picker', () => {
+  const shared = { kind: 'image', assetId: 'shared.png', sceneId: 's7', prompt: 'Shared still', clipIds: [], inUseBy: ['s7'] };
+  const takes = { applyPoolMarks: vi.fn(), applySceneEdit: vi.fn() };
+  const pickShared = async () => {
+    api.getMusicVideoMediaPool.mockResolvedValueOnce({ items: [shared] });
+    render(<><SceneTakePicker open projectId="mv-1" scene={{ sceneId: 's3' }} kind="image" onPlace={vi.fn()} takes={takes}
+      shotNumbers={new Map([['s3', 3], ['s7', 7]])} /><Toaster /></>);
+    fireEvent.click(await screen.findByRole('button', { name: /Shared still/ }));
+  };
+
+  // Uniquely catches the picker moving another shot without saying so, or its Undo leaving the mark or the take behind.
+  it('says which shot moved, and Undo restores the mark and the take', async () => {
+    api.markMusicVideoPoolAssets.mockClear();
+    api.markMusicVideoPoolAssets.mockResolvedValueOnce({ changes: [{ sceneId: 's7', action: 'moved', previousTakeId: 'take-7', toAssetId: 'next.png' }] });
+    await pickShared();
+    const bad = screen.getByRole('button', { name: 'Bad' });
+    // Two fast clicks send one request.
+    act(() => { bad.click(); bad.click(); });
+    expect(await screen.findByText('Shot 7 moved to next take')).toBeTruthy();
+    expect(api.markMusicVideoPoolAssets).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: /Undo/ }));
+    await waitFor(() => expect(api.markMusicVideoPoolAssets).toHaveBeenLastCalledWith('mv-1', [{ kind: 'image', assetId: 'shared.png' }], null, { expectedMark: 'bad', silent: true }));
+    await waitFor(() => expect(api.selectMusicVideoSceneTake).toHaveBeenCalledWith('mv-1', 's7', 'take-7', { expectedSelectedAssetId: 'next.png', silent: true }));
+    await waitFor(() => expect(takes.applySceneEdit).toHaveBeenCalledWith('mv-1', { sceneId: 's7' }));
+    expect(bad).toHaveAttribute('aria-pressed', 'false');
+    expect(await screen.findByText('Undone: bad mark removed, shot 7 back on its earlier take')).toBeTruthy();
+  });
+
+  // Uniquely catches the picker lacking the override that marks a used file without moving its shots.
+  it('offers Mark bad, keep in use for a file in use', async () => {
+    await pickShared();
+    fireEvent.click(screen.getByRole('button', { name: 'Mark bad, keep in use' }));
+    await waitFor(() => expect(api.markMusicVideoPoolAssets).toHaveBeenLastCalledWith('mv-1', [{ kind: 'image', assetId: 'shared.png' }], 'bad', { keepInUse: true, silent: true }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Mark bad, keep in use' })).toBeNull());
   });
 });
 

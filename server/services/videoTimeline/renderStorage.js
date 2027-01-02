@@ -17,7 +17,9 @@ import { summarizeReview } from '../../lib/video/exportReviewItems.js';
 import { filmFileIdentity, sameFilmFile, verifiedFilmExport } from './filmRenderVerification.js';
 
 const conflict = () => new ServerError('The project or its exports changed. Review storage again.', { status: 409, code: 'CONFLICT' });
-const collectionId = project => project.source?.workId ? `film-${project.source.workId}` : `timeline-${project.id}`;
+// The collections PortOS files this project's exports in. "Move to Film" switches new exports to the
+// film's collection but leaves earlier ones in the timeline's, so both are the project's own.
+const ownCollectionIds = project => [`timeline-${project.id}`, ...(project.source?.workId ? [`film-${project.source.workId}`] : [])];
 const keys = entry => [
   `video:${entry.id}`, `video:${entry.filename}`, `image:${entry.id}.jpg`,
   ...Array.from({ length: 9 }, (_, index) => `image:${entry.id}-f${index + 1}.jpg`),
@@ -208,10 +210,10 @@ export async function renderInventory(project, replacementId = null, { earlierOn
         else reviewsByHistoryId.set(review.historyId, [review]);
       }
     }
-    const ownCollectionId = collectionId(project);
+    const own = new Set(ownCollectionIds(project));
     const otherCollectionVideoIds = new Set();
     for (const collection of collections) {
-      if (collection.id === ownCollectionId) continue;
+      if (own.has(collection.id)) continue;
       if (typeof collection.coverKey === 'string' && collection.coverKey.startsWith('video:')) {
         otherCollectionVideoIds.add(collection.coverKey.slice(6));
       }
@@ -309,8 +311,10 @@ export async function retireRenders(project, { preview, replacementId, earlierOn
       } });
       if (!result.ok) throw conflict();
     }));
-    await bulkUpdateCollectionItems(collectionId(project), { remove: [`video:${row.id}`] }).catch(error => {
-      if (error.status !== 404) throw error;
-    });
+    for (const collection of ownCollectionIds(project)) {
+      await bulkUpdateCollectionItems(collection, { remove: [`video:${row.id}`] }).catch(error => {
+        if (error.status !== 404) throw error;
+      });
+    }
   }
 }

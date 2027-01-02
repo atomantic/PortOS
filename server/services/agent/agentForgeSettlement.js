@@ -57,7 +57,10 @@ async function completionClaimDisposition({ task, agent, agentId, reportedOutcom
     || reportedOutcome.recovery || !hasClaimFlowContract(task)) return null;
   return import('../claimDisposition.js').then(async ({ verifyClaimDisposition }) =>
     verifyClaimDisposition({ task, agent: agent || await getAgentRecord(agentId), reportedOutcome, success }))
-    .catch(() => ({ status: 'unverified', reason: 'tracker-unavailable' }));
+    .catch(err => {
+      emitLog('warn', `⚠️ Claim disposition check failed for ${agentId}: ${String(err?.message ?? err).replace(/\s+/g, ' ')}`, { agentId });
+      return { status: 'unverified', reason: 'tracker-unavailable' };
+    });
 }
 
 async function completionClaimOutcome(agentId, reportedOutcome, claimDisposition) {
@@ -352,7 +355,9 @@ async function verifyForgePrEvidence(ctx, reportedSuccess, reportedOutcome) {
           const receipt = await publishContribution({ task, pin: agent.metadata.contributionExecution, workspacePath, agentId,
             codingRun: { model: agent.metadata.model, effort: agent.metadata.effort } });
           if (receipt.empty) {
-            if ((reportedOutcome?.status === 'no-action-needed' || (contribution.issueOnlyAudit && reportedOutcome?.status === 'completed')) && !hasClaimFlowContract(task)) {
+            // A claim stands down here too: it may write nothing upstream, so the empty branch and its reasoned
+            // outcome are all the evidence there is. Only an issue-only audit may report `completed` with no commit.
+            if (reportedOutcome?.status === 'no-action-needed' || (contribution.issueOnlyAudit && reportedOutcome?.status === 'completed' && !hasClaimFlowContract(task))) {
               if (Number(task.metadata?.auditDispositionVersion) === 1) await updateAgent(agentId, { metadata: { contributionUnchangedHead: contribution.baseSha } });
               return prObservation(PR_OBSERVATION.EMPTY_BRANCH, { branch: receipt.branch });
             }

@@ -45,15 +45,15 @@ async function loadTimeline(projectId) {
 }
 
 /**
- * The cut that `operations` make, as `{ items, lanes: { segments, overlays, audio } }`, or the reason there is none. The
+ * The cut that `operations` make, as `{ items, removed, lanes: { segments, overlays, audio } }`, or the reason there is none. The
  * lanes are the ones a save of `segments` stores, attached overlays and sounds at their new times included.
  */
 function candidateCut({ project, metaFor }, operations) {
-  const { items, refusal } = applyTimelineOperations(project.segments, operations, metaFor);
+  const { items, removed, refusal } = applyTimelineOperations(project.segments, operations, metaFor);
   if (refusal) return { refusal };
   const segments = validateSegments(items.map(({ segment }) => segment));
   const settled = settleProposedLanes(project, segments, metaFor);
-  return settled.refusal ? settled : { items, lanes: { segments, ...settled } };
+  return settled.refusal ? settled : { items, removed, lanes: { segments, ...settled } };
 }
 
 /** A staged proposal's candidate lanes, or null once its cut or one of its sources is no longer what was reviewed. */
@@ -130,7 +130,7 @@ export async function proposeTimelineEdits(projectId, input, { signal } = {}) {
     });
     const { reason, operations, problem } = readTimelineProposalAnswer(answer.text);
     if (problem) throw unusable(problem);
-    const { items, lanes, refusal } = candidateCut(timeline, operations);
+    const { items, removed, lanes, refusal } = candidateCut(timeline, operations);
     if (refusal) throw unusable(refusal.message);
 
     const { project, metaFor } = timeline;
@@ -144,7 +144,7 @@ export async function proposeTimelineEdits(projectId, input, { signal } = {}) {
       direction: input.direction,
       reason,
       operations,
-      ...describeTimelineProposal(project, items, metaFor, lanes),
+      ...describeTimelineProposal(project, items, metaFor, lanes, removed),
       providerId: provider.id,
       model: answer.model || selectedModel || null,
       runId: answer.runId || null,

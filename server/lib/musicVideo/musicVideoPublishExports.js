@@ -1,3 +1,6 @@
+// Shared release export presentation, destination inclusion, and editable title defaults.
+import { PUBLISH_TITLE_LIMITS } from './publishCopyLimits.js';
+
 /**
  * `publishExportLabel`: measured export presentation with explicit unknown dimensions for legacy kits.
  *
@@ -64,3 +67,15 @@ export function includedPublishTargets(platforms, kit = {}) {
 
 // A saved link or a mark-done timestamp is a receipt. Ratings alone are not publication.
 export const hasPublishReceipt = post => Boolean(post?.posted === true || post?.postedAt || (typeof post?.url === 'string' && post.url.trim()));
+
+// The release name is the live title default, not saved copy. An explicitly
+// written destination title always wins, and an already-recorded receipt
+// must not acquire an inferred title when the release is renamed.
+export function destinationPublishTitle(project, target, kit = project?.publishKit) {
+  const saved = kit?.copy?.[target]?.title;
+  if (typeof saved === 'string' && saved.trim()) return saved;
+  if (Object.hasOwn(PUBLISH_TITLE_LIMITS, target) && project?.source?.timelineId && !hasPublishReceipt(kit?.posts?.[target])) {
+    return typeof project.name === 'string' ? project.name.trim() : '';
+  }
+  return typeof saved === 'string' ? saved : '';
+}

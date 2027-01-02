@@ -9,7 +9,7 @@
  * <CatalogCard> so album cards match the flat grid.
  */
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { ChevronRight, ChevronDown, Loader2 } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
 import CatalogCard from './CatalogCard';
@@ -29,6 +29,7 @@ export default function CatalogAlbum({
   onArm,
   onCancelArm,
   onConfirmDelete,
+  refreshToken = 0,
 }) {
   const [expanded, setExpanded] = useState(defaultExpanded);
   // `null` = not yet loaded (distinct from `[]` = loaded-and-empty), so an
@@ -75,6 +76,27 @@ export default function CatalogAlbum({
   useEffect(() => {
     if (expanded) ensureLoaded();
   }, [expanded, ensureLoaded]);
+
+  // A new `refreshToken` re-reads the loaded cards in place. A failed read keeps them.
+  const latest = useRef(null);
+  latest.current = { items, fetchPage };
+  useEffect(() => {
+    const loaded = latest.current.items?.length;
+    if (!refreshToken || loaded === undefined) return undefined;
+    let active = true;
+    const reread = async () => {
+      const list = [];
+      for (;;) {
+        const page = await latest.current.fetchPage(list.length);
+        if (!page || !active) return;
+        list.push(...page);
+        if (page.length < pageSize || list.length >= loaded) break;
+      }
+      setItems(list);
+    };
+    reread();
+    return () => { active = false; };
+  }, [refreshToken, pageSize]);
 
   const toggle = () => setExpanded((e) => !e);
   const Chevron = expanded ? ChevronDown : ChevronRight;

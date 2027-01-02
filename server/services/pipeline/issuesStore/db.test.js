@@ -957,7 +957,8 @@ describe.skipIf(!runDb)('pipeline issues DB adapter round-trip', () => {
       const [sql, params] = querySpy.mock.calls[0];
       const { rows } = await query(`EXPLAIN ${sql}`, params);
       const plan = rows.map((row) => row['QUERY PLAN']).join('\n');
-      expect(plan).toMatch(/Index Scan using idx_issues_live_updated\b/);
+      // The filtered set needs only indexed columns, so the planner may not visit the table for it at all.
+      expect(plan).toMatch(/Index (?:Only )?Scan using idx_issues_live_updated\b/);
     } finally {
       querySpy.mockRestore();
     }

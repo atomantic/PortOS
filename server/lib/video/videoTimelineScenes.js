@@ -1,5 +1,5 @@
 /**
- * Where a Video Timeline's effects sit in the cut: its segments as scenes on the render's frame grid, the dissolves that have their footage, and each segment's look and text window. Pure and browser-safe.
+ * Where a Video Timeline's effects sit in the cut: its segments as scenes on the render's frame grid, the dissolves between them, and each segment's look and text window. Pure and browser-safe.
  *
  * The export (services/videoTimeline) and the editor's preview (client/src/lib/timelineEffectsPlan.js) both plan from
  * here, so an effect starts on the same frame in the two. Segments are as they PLAY (resolveTimeline, or
@@ -9,7 +9,6 @@ import { blenderCutEffects, sceneCutEffect } from '../musicVideo/musicVideoCutEf
 import { isWholeShotSignal } from '../musicVideo/signalTuning.js';
 import { isFilmLookNeutral } from '../film/filmLook.js';
 import { timelinePictureFields } from './videoTimelineConstraints.js';
-import { dissolveHasFootage } from './videoTimelineCutFrames.js';
 
 const EFFECT_KEYS = ['cutEffect', 'transitionIn', 'transitionOut', 'wipeIn', 'wipeOut', 'glitches'];
 const NONE = Object.freeze({ scenes: [], dissolves: [], plainCuts: [] });
@@ -18,10 +17,9 @@ const NONE = Object.freeze({ scenes: [], dissolves: [], plainCuts: [] });
  * The effects of a video lane whose cuts sit on the frames `bounds` (`timelineFrameBoundaries`) at `fps`:
  * - `scenes`: one `{ sceneId, startSec, endSec, mirror?, crop?, ...effects }` per segment, `sceneId` its index, as the
  *   Music Video effect helpers read them. Empty when no segment sets an effect.
- * - `dissolves`: `[{ index, cutFrame, beforeFrames, afterFrames }]`, centred on the cut after segment `index`. Each
- *   blends the outgoing clip's footage past its out point with the incoming clip's footage before its in point.
- * - `plainCuts`: `[{ index, style }]`, the cuts that stay hard cuts: a dissolve without that footage, and a beat toggle,
- *   which needs a beat grid.
+ * - `dissolves`: `[{ index, cutFrame, beforeFrames, afterFrames }]`, centred on the cut after segment `index`. The
+ *   incoming segment rises to half over the frames before the cut, and the outgoing one falls from half over those after.
+ * - `plainCuts`: the index of each segment whose beat toggle stays a hard cut, because a timeline has no beat grid.
  */
 export function planTimelineScenes(segments, { bounds, fps }) {
   if (!segments.some((segment) => EFFECT_KEYS.some((key) => segment[key]))) return NONE;
@@ -36,20 +34,12 @@ export function planTimelineScenes(segments, { bounds, fps }) {
     };
   });
   const cutEffects = scenes.map((scene) => sceneCutEffect(scene));
-  const planned = blenderCutEffects(cutEffects.map((cutEffect, index) => ({
+  const dissolves = blenderCutEffects(cutEffects.map((cutEffect, index) => ({
     id: index, startFrame: bounds[index], endFrame: bounds[index + 1], cutEffect,
-  })), { fps });
-  const dissolves = [];
-  const plainCuts = [];
-  for (const [index, effect] of cutEffects.slice(0, -1).entries()) {
-    if (!effect?.enabled || !['dissolve', 'beat-toggle'].includes(effect.style)) continue;
-    const blend = planned.find((entry) => entry.style === 'dissolve' && entry.index === index);
-    if (blend && dissolveHasFootage(segments[index], segments[index + 1], blend, fps)) {
-      dissolves.push({ index, cutFrame: blend.cutFrame, beforeFrames: blend.beforeFrames, afterFrames: blend.afterFrames });
-    } else {
-      plainCuts.push({ index, style: effect.style });
-    }
-  }
+  })), { fps }).filter(({ style }) => style === 'dissolve')
+    .map(({ index, cutFrame, beforeFrames, afterFrames }) => ({ index, cutFrame, beforeFrames, afterFrames }));
+  const plainCuts = cutEffects.slice(0, -1)
+    .flatMap((effect, index) => (effect?.enabled && effect.style === 'beat-toggle' ? [index] : []));
   return { scenes, dissolves, plainCuts };
 }
 

@@ -6,6 +6,7 @@ registerLateBoundService('eidoverseRuntime', () => import('./eidoverse/eidoverse
 
 const mock = vi.hoisted(() => ({
   settings: {},
+  apps: [],
   corrupt: false,
   updateSettingsWith: vi.fn(),
   datadogConfigured: false,
@@ -36,6 +37,8 @@ vi.mock('./datadog.js', () => ({
     return mock.datadogConfigured;
   }),
 }));
+
+vi.mock('./apps.js', () => ({ getAllApps: vi.fn(async () => mock.apps) }));
 
 vi.mock('./jira.js', () => ({
   hasConfiguredInstances: vi.fn(async () => mock.jiraConfigured),
@@ -93,6 +96,7 @@ const byId = (features, id) => features.find((feature) => feature.id === id);
 describe('instance features', () => {
   beforeEach(() => {
     mock.settings = {};
+    mock.apps = [];
     mock.corrupt = false;
     mock.datadogConfigured = false;
     mock.jiraConfigured = false;
@@ -359,6 +363,20 @@ describe('instance features', () => {
         source: 'default',
       });
     });
+  });
+
+  it('turns Docker containment on while an app runs its installs and tests there, and respects an explicit off', async () => {
+    const containment = () => isInstanceFeatureEnabled('docker-containment');
+    mock.apps = [{ id: 'own', contributionMode: 'origin' }, { id: 'fork', contributionMode: 'upstream', sandbox: 'off' }, { id: 'portos-default', contributionMode: 'upstream' }];
+    expect(await containment()).toBe(false);
+    for (const contributionMode of ['collaborator', 'upstream']) {
+      mock.apps = [{ id: 'shared', contributionMode }];
+      expect(await containment(), contributionMode).toBe(true);
+    }
+    mock.apps = [{ id: 'own', sandbox: 'docker' }];
+    expect(await containment()).toBe(true);
+    mock.settings = { instanceFeatures: { 'docker-containment': { enabled: false } } };
+    expect(await containment()).toBe(false);
   });
 
   it('answers for every registered feature, so nothing is silently ungated', async () => {

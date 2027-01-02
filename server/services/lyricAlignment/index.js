@@ -59,5 +59,6 @@ export async function alignLyricsToAudio({
     alignmentSource: usedVocalStem ? 'mms-fa' : 'whisper',
     usedVocalStem,
     sectionLabels: sections.map(({ startSec, endSec, label }) => ({ startSec, endSec, label })),
+    durationSec: raw.durationSec,
   };
 }

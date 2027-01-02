@@ -85,14 +85,19 @@ router.delete('/folders/:id', asyncHandler(async (req, res) => {
 
 // ---------- works ----------
 
+// A Film whose adopted timeline was deleted is marked, so the library can offer to remove it.
+const withTimelineState = async works => works.some(work => work.timelineImport)
+  ? (await import('../services/videoTimeline/filmAdoption.js')).flagMissingTimelines(works) : works;
+
 // No paging query preserves the legacy response for older callers.
 router.get('/works', asyncHandler(async (req, res) => {
   const query = req.query;
   const page = validateRequest(writersRoomWorksQuerySchema, query);
   if (query.limit === undefined && query.offset === undefined && !page.cursor && !page.kind && !page.q && !page.sort && !page.status) {
-    return res.json(await listWorks());
+    return res.json(await withTimelineState(await listWorks()));
   }
-  res.json(await listWorksPage(page));
+  const result = await listWorksPage(page);
+  res.json({ ...result, items: await withTimelineState(result.items) });
 }));
 
 router.post('/works', asyncHandler(async (req, res) => {

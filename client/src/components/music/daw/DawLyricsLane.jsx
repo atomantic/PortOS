@@ -3,8 +3,9 @@
  *
  * Section bands and chord labels from the take's analysis, and its synced lyric lines, all placed on the
  * timeline through the clip that plays the take. The line being sung follows the playhead, a click on a
- * line seeks to it, the pencil edits its text or moves its start to the playhead (saved to the track),
- * and LRC / SRT / WebVTT download from the header. Rendered inside `DawTimeline`'s scrolling area.
+ * line seeks to it, the pencil edits its text (also in the track's lyrics) or moves its start to the
+ * playhead (kept by a later Re-align), and LRC / SRT / WebVTT download from the header. Rendered inside
+ * `DawTimeline`'s scrolling area.
  */
 
 import { useEffect, useRef, useState } from 'react';
@@ -21,13 +22,6 @@ const EXPORT_FORMATS = [['lrc', 'LRC'], ['srt', 'SRT'], ['vtt', 'VTT']];
 const BAND = ['bg-port-accent/15', 'bg-port-accent/30'];
 const BTN = 'inline-flex min-h-7 items-center gap-1 rounded border border-port-border px-1.5 text-[10px] text-gray-300 hover:border-port-accent pointer-coarse:min-h-11';
 const LINE_MIN_PX = 28;
-
-/** The cue list with line `index` replaced by `change(cue)`; a timing or text edit drops its stale word timings. */
-const editCue = (cues, index, change) => cues.map((cue, i) => {
-  if (i !== index) return cue;
-  const { words: _words, matched: _matched, suspect: _suspect, unconfirmed: _unconfirmed, silentWords: _silent, ...rest } = cue;
-  return { ...rest, ...change(cue) };
-});
 
 function CueEditor({ cue, index, left, onSave, onStartAtPlayhead, onClose }) {
   const [text, setText] = useState(cue.text);
@@ -73,9 +67,13 @@ export default function DawLyricsLane({ engine, playing, pxPerSec, seconds, revi
   const intel = useDawIntel();
   const [open, setOpen] = useState(true);
   const [active, setActive] = useState(-1);
+  // `{ cue, index }` as the editor opened. An alignment can move or replace the line meanwhile, so it is followed by id.
   const [editing, setEditing] = useState(null);
   const activeRef = useRef(-1);
   const cues = intel?.data.lyricCues?.cues;
+  const movedTo = editing ? (cues ?? []).findIndex((cue) => cue.id === editing.cue.id) : -1;
+  const editIndex = movedTo < 0 ? editing?.index : movedTo;
+  const editCue = movedTo < 0 ? editing?.cue : cues[movedTo];
   const mapper = intel?.mapper;
 
   // Follow the engine clock without re-rendering every frame: state changes only when the line does.
@@ -104,15 +102,21 @@ export default function DawLyricsLane({ engine, playing, pxPerSec, seconds, revi
   const chords = timelineSegments(analysis?.chords, mapper);
   const timed = (cues ?? []).flatMap((cue, index) => (typeof cue.startSec === 'number' ? [{ cue, index, startSec: mapper.toTimeline(cue.startSec) }] : []));
   const hasTiming = timed.length > 0;
+  // Lines with no start, listed under the timed line each one follows.
+  const needStart = new Map();
+  let followed = 0;
+  for (const [index, cue] of (hasTiming ? cues : []).entries()) {
+    if (typeof cue.startSec === 'number') followed = mapper.toTimeline(cue.startSec);
+    else needStart.set(followed, [...(needStart.get(followed) ?? []), { cue, index }]);
+  }
+  const laneHeight = needStart.size ? 112 : 80;
   const lineEnd = (entry, next) => {
     const end = typeof entry.cue.endSec === 'number' ? mapper.toTimeline(entry.cue.endSec) : (next?.startSec ?? entry.startSec + 2);
     return Math.max(end, entry.startSec + LINE_MIN_PX / pxPerSec);
   };
-  const saveText = (index, text) => intel.saveCues(editCue(cues, index, () => ({ text })));
-  const startAtPlayhead = (index) => intel.saveCues(editCue(cues, index, (cue) => {
-    const startSec = Math.max(0, Math.round(mapper.toSource(engine?.position() ?? 0) * 100) / 100);
-    return { startSec, endSec: typeof cue.endSec === 'number' && cue.endSec > startSec ? cue.endSec : null };
-  }));
+  const startAtPlayhead = (id) => intel.saveLine({
+    id, startSec: Math.max(0, Math.round(mapper.toSource(engine?.position() ?? 0) * 100) / 100),
+  });
 
   return (
     <div className="flex border-t border-port-border" data-daw-lyrics-lane>
@@ -128,7 +132,7 @@ export default function DawLyricsLane({ engine, playing, pxPerSec, seconds, revi
           </div>
         )}
       </div>
-      <div className="relative min-w-0 shrink-0" style={{ width: px(seconds), height: open ? 80 : 20 }} role="group" aria-label="Lyrics and chords">
+      <div className="relative min-w-0 shrink-0" style={{ width: px(seconds), height: open ? laneHeight : 20 }} role="group" aria-label="Lyrics and chords">
         {open && (
           <>
             {sections.map((section, index) => (
@@ -147,15 +151,28 @@ export default function DawLyricsLane({ engine, playing, pxPerSec, seconds, revi
                   style={{ left: px(startSec), width }}>
                   <button type="button" className="min-w-0 flex-1 truncate px-1 text-left text-xs hover:bg-port-card" aria-current={index === active ? 'true' : undefined}
                     title={cue.text} onClick={() => onSeek(Math.max(0, startSec))}>{cue.text}</button>
-                  <button type="button" className="shrink-0 px-1.5 text-gray-400 hover:text-white pointer-coarse:min-h-11 pointer-coarse:min-w-11 port-hit-target-24" aria-label={`Edit line ${index + 1}`} onClick={() => setEditing(index)}>
+                  <button type="button" className="shrink-0 px-1.5 text-gray-400 hover:text-white pointer-coarse:min-h-11 pointer-coarse:min-w-11 port-hit-target-24" aria-label={`Edit line ${index + 1}`} onClick={() => setEditing({ cue, index })}>
                     <Pencil className="h-3 w-3" />
                   </button>
                 </div>
               );
             })}
-            {editing !== null && cues?.[editing] && (
-              <CueEditor key={editing} cue={cues[editing]} index={editing} left={px(Math.max(0, mapper.toTimeline(cues[editing].startSec ?? 0)))}
-                onSave={(text) => saveText(editing, text)} onStartAtPlayhead={() => startAtPlayhead(editing)} onClose={() => setEditing(null)} />
+            {[...needStart].map(([left, lines]) => (
+              <div key={left} className="absolute top-20 flex gap-1" style={{ left: px(Math.max(0, left)) }}>
+                {lines.map(({ cue, index }) => (
+                  <div key={cue.id ?? index} role="group" aria-label={`Line ${index + 1}`} data-line={index} className="flex">
+                    <button type="button" className={`${BTN} max-w-60 whitespace-nowrap border-port-warning bg-port-bg`} title={cue.text} onClick={() => setEditing({ cue, index })}>
+                      <span className="text-port-warning">Needs a start:</span><span className="truncate">{cue.text}</span>
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ))}
+            {editing && (
+              <CueEditor key={editCue.id} cue={editCue} index={editIndex} left={px(Math.max(0, mapper.toTimeline(editCue.startSec ?? 0)))}
+                // Text left as it was when the editor opened is not an edit, so it cannot undo a correction made elsewhere.
+                onSave={async (text) => { if (text !== editing.cue.text) await intel.saveLine({ id: editCue.id, text }); }}
+                onStartAtPlayhead={() => startAtPlayhead(editCue.id)} onClose={() => setEditing(null)} />
             )}
             {!sections.length && !chords.length && !hasTiming && (
               <p className="absolute left-2 top-2 text-[11px] text-gray-500">Analyze the take and align its lyrics from Audio intelligence to fill this lane.</p>

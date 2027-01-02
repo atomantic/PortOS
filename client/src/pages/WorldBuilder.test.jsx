@@ -121,8 +121,11 @@ describe('World Builder list', () => {
     renderAt('/world-builder');
     expect(await screen.findByText(/offline/)).toBeInTheDocument();
     expect(screen.queryByText('No worlds yet')).not.toBeInTheDocument();
+    api.listWorldProjects.mockResolvedValue([project({ pictures: ['lamp.png'] })]);
     await changed();
-    expect(await screen.findByRole('link', { name: /Reading room/ })).toHaveAttribute('href', `/world-builder/${ID}/assets`);
+    const link = await screen.findByRole('link', { name: /Reading room/ });
+    expect(link).toHaveAttribute('href', `/world-builder/${ID}/assets`);
+    expect(link.querySelector('img')).toHaveAttribute('src', '/data/image-thumbnails/lamp.webp');
   });
 
   it.each(WORLD_BUILDER_TABS.map((tab) => tab.id))('offers %s in navigation and opens it for the chosen project', async (tab) => {
@@ -1139,6 +1142,7 @@ describe('Assets', () => {
     api.getWorldProject.mockResolvedValue(fish({ model, imageKey: 'sister.png' }));
     await changed();
     expect(await cast.findByRole('img', { name: '3D model' })).toHaveAttribute('src', model.renders['three-quarter']);
+    expect(cast.getByRole('img', { name: 'Picture' })).toHaveAttribute('src', '/data/image-thumbnails/sister.webp');
     await userEvent.click(cast.getByRole('link', { name: 'Sister' }));
     expect(location()).toBe(`/world-builder/${ID}/assets/fish`);
     const drawer = within(await screen.findByRole('dialog'));

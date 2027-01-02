@@ -101,6 +101,20 @@ try {
     process.exit(result.ok && result.safe ? 0 : 1);
   }
 
+  // An agent that picked its own GitHub issue has it checked here before it claims. Only the verdict returns.
+  if (request.action === 'screen-issue') {
+    const [{ assertOthersIssueClear }, { readAllowedUpstreamFindings }, { execGh }] = await Promise.all([
+      import('../services/issueScreening.js'), import('../services/apps.js'), import('../services/github/ghCli.js'),
+    ]);
+    const held = await assertOthersIssueClear({
+      tracker: 'github', host: request.host, fullName: request.repo, issueNumber: request.number,
+      account: request.account, author: request.author, run: args => execGh(args, undefined, { cwd: process.cwd() }),
+      readAllowed: readAllowedUpstreamFindings,
+    }).then(() => null, error => error);
+    process.stdout.write(`${JSON.stringify(held ? { ok: false, code: held.code || 'screen-failed' } : { ok: true })}\n`);
+    process.exit(held ? 1 : 0);
+  }
+
   if (request.action === 'report-failure' || request.reportFailure) {
     const backend = request.backend || request.reviewer;
     const recorded = await reportReviewerFailure(backend, {

@@ -6,6 +6,7 @@ import {
   VERTICAL_FRAME_THEMES,
   VERTICAL_FRAME_WIDTH,
   VERTICAL_SAFE_ZONES,
+  VERTICAL_SUBTITLE_MAX,
   activeLyricPair,
   defaultVerticalFrameOptions,
   escapeSvgText,
@@ -52,6 +53,12 @@ describe('musicVideoVerticalFrame', () => {
     expect(defaultVerticalFrameOptions(song).subtitle).toBe('Example Artist · Official Music Video');
     expect(defaultVerticalFrameOptions({ ...song, source: { kind: 'film', timelineId: 't1' } }).subtitle).toBe('');
     expect(defaultVerticalFrameOptions({ ...song, source: { kind: 'timeline', timelineId: 't2' } }).subtitle).toBe('');
+  });
+
+  it('cuts the default header line to the characters the picture shows', () => {
+    const { subtitle } = defaultVerticalFrameOptions({ artistName: 'A'.repeat(100) });
+    expect(subtitle).toHaveLength(VERTICAL_SUBTITLE_MAX);
+    expect(verticalFrameStaticSvg({ subtitle })).toContain(subtitle.toUpperCase());
   });
 
   it('escapes XML special characters and renders valid static, dynamic, and safe-zone SVGs', () => {

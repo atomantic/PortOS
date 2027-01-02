@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from '../lib/router/index.js';
 import MediaPublish from './MediaPublish.jsx';
 import { getSettings } from '../services/apiSystem.js';
@@ -232,6 +232,30 @@ describe('Media Publish', () => {
     fireEvent.click(screen.getByLabelText('Include Suno'));
     expect(await screen.findByRole('option', { name: /Example track/ })).toBeInTheDocument();
     expect(api.getMusicVideoPublishDrafts).toHaveBeenCalled();
+  });
+
+  it('fills X main post from notes and shows the publish title on an unedited destination on the real release page', async () => {
+    const notes = 'This is the director’s own account of making the film. '.repeat(12).trim();
+    let current = { ...project, publishKit: { ...project.publishKit, notes, copy: { x: { story: 'Existing reply' } } } };
+    api.getMediaRelease.mockImplementation(async () => current);
+    api.getMusicVideoPublishPlatforms.mockResolvedValueOnce({ platforms: { youtube: { enabled: true }, x: { enabled: true }, stackerNews: { enabled: true } } });
+    api.updateMusicVideoPublishCopy.mockImplementation(async (_id, patch) => {
+      const copy = { ...current.publishKit.copy };
+      for (const [target, fields] of Object.entries(patch)) copy[target] = { ...copy[target], ...fields };
+      current = { ...current, publishKit: { ...current.publishKit, copy } };
+      return { project: current };
+    });
+    open('/media/publish/mp-final');
+    fireEvent.change(await screen.findByLabelText('Jump to destination'), { target: { value: 'stackerNews' } });
+    expect(within(screen.getByRole('group', { name: 'Stacker News' })).getByLabelText('Title')).toHaveValue(project.name);
+    fireEvent.click(screen.getByRole('button', { name: /Release copy/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Use my notes as the posts' }));
+    await waitFor(() => expect(api.updateMusicVideoPublishCopy).toHaveBeenCalledWith(project.id, { youtube: { description: notes }, x: { hook: notes }, stackerNews: { body: notes } }));
+    fireEvent.change(screen.getByLabelText('Jump to destination'), { target: { value: 'x' } });
+    expect(screen.getByLabelText('Hook post (no links)')).toHaveValue(notes);
+    expect(screen.getByText(/Longer-post support may be required/)).toBeVisible();
+    expect(screen.getByLabelText('Story reply')).toHaveValue('Existing reply');
+    expect(current.publishKit.copy.stackerNews.title).toBeUndefined();
   });
 
   it('renames the release title in place and keeps the source and edited destination copy unchanged', async () => {

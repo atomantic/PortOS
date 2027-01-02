@@ -18,6 +18,7 @@ import useGallerySidecars from './useGallerySidecars';
 import usePreviewRoute from '../../hooks/usePreviewRoute';
 import useMediaPreviewActions from '../../hooks/useMediaPreviewActions';
 import { useMediaAnnotations } from '../../hooks/useMediaAnnotations';
+import { IMAGE_AND_REF_ANNOTATION_KINDS } from '../../../../server/lib/mediaItemKey.js';
 
 // Page-level lightbox + gallery-metadata concern for the Universe Builder.
 // Extracted from UniverseBuilder.jsx (#2532) so the route shell stays thin.
@@ -61,7 +62,7 @@ export default function useUniverseGallery({ draft, runsLength }) {
     return [...refs];
   }, [draft]);
   const { byFilename: galleryByFilename, setSidecar } = useGallerySidecars(galleryFilenames, `${runsLength}:${galleryRefreshKey}`);
-  const { annotations, updateAnnotation } = useMediaAnnotations();
+  const { annotations, updateAnnotation } = useMediaAnnotations({ kinds: IMAGE_AND_REF_ANNOTATION_KINDS });
   const previewItems = useMemo(() => {
     const out = [];
     // Dedupe by full namespaced key (`image:<filename>` vs
