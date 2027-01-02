@@ -320,25 +320,84 @@ export async function setCatalogSurfaceMapOverride(ingredientId, { mapKey, use, 
 }
 
 // One local estimate per source image, and one estimate at a time: each runs a depth model process.
+const LOCAL_DEPTH_RECENT_MAX = 20;
+const LOCAL_DEPTH_RECENT_TTL_MS = 10 * 60 * 1000;
 const localRuns = new Map();
+const localRunMeta = new Map();
+let recentLocalRuns = [];
 const queueLocalDepth = createFileWriteQueue();
+
+function pruneRecentLocalRuns(now = Date.now()) {
+  recentLocalRuns = recentLocalRuns.filter((entry) => now - entry.endedAt < LOCAL_DEPTH_RECENT_TTL_MS);
+}
+
+function recordRecentLocalRun(entry, now = Date.now()) {
+  pruneRecentLocalRuns(now);
+  recentLocalRuns = [
+    { ...entry, endedAt: now },
+    ...recentLocalRuns.filter((prev) => !(prev.ingredientId === entry.ingredientId && prev.mediaKey === entry.mediaKey)),
+  ].slice(0, LOCAL_DEPTH_RECENT_MAX);
+}
+
+/** Active and recently settled local depth runs for one catalog ingredient. */
+export function listLocalDepthRuns(ingredientId, now = Date.now()) {
+  pruneRecentLocalRuns(now);
+  const active = [];
+  for (const key of localRuns.keys()) {
+    const meta = localRunMeta.get(key);
+    if (meta && meta.ingredientId === ingredientId) active.push({ ...meta });
+  }
+  const recent = recentLocalRuns
+    .filter((entry) => entry.ingredientId === ingredientId)
+    .map((entry) => ({ ...entry }));
+  return { runs: [...active, ...recent] };
+}
 
 function startLocalDepth(item, source) {
   const key = `${item.id}:${source.mediaKey}`;
   if (localRuns.has(key)) return localRuns.get(key);
+  const startedAt = Date.now();
+  // Drop any stale terminal outcome for this image once a new attempt begins.
+  recentLocalRuns = recentLocalRuns.filter((entry) => !(entry.ingredientId === item.id && entry.mediaKey === source.mediaKey));
+  localRunMeta.set(key, {
+    ingredientId: item.id,
+    mediaKey: source.mediaKey,
+    status: 'running',
+    startedAt,
+  });
   const run = queueLocalDepth(() => runLocalDepth(item, source))
     .then(({ filename, check }) => {
+      localRuns.delete(key);
+      localRunMeta.delete(key);
+      const checkSummary = check ? { ok: check.ok, reasons: check.reasons } : null;
+      recordRecentLocalRun({
+        ingredientId: item.id,
+        mediaKey: source.mediaKey,
+        status: 'completed',
+        startedAt,
+        filename,
+        check: checkSummary,
+      });
       catalogEvents.emit('primitive-changed', { ingredientId: item.id });
       catalogEvents.emit('local-depth', {
         ingredientId: item.id,
         mediaKey: source.mediaKey,
         status: 'completed',
         filename,
-        check: check ? { ok: check.ok, reasons: check.reasons } : null,
+        check: checkSummary,
       });
       return { filename };
     })
     .catch((error) => {
+      localRuns.delete(key);
+      localRunMeta.delete(key);
+      recordRecentLocalRun({
+        ingredientId: item.id,
+        mediaKey: source.mediaKey,
+        status: 'failed',
+        startedAt,
+        error: error.message,
+      });
       // Outside the request: report the failure to the person instead of crashing or dropping it.
       console.log(`⚠️ local depth map for ${item.id.slice(0, 12)} failed: ${error.message}`);
       emitErrorEvent(null, new ServerError(`Local depth map for ${item.name} failed: ${error.message}`, { status: 500, code: 'DEPTH_MAP_FAILED' }));
@@ -350,8 +409,17 @@ function startLocalDepth(item, source) {
       });
       return { error: error.message };
     })
-    .finally(() => localRuns.delete(key));
+    .finally(() => {
+      localRuns.delete(key);
+      localRunMeta.delete(key);
+    });
   localRuns.set(key, run);
+  catalogEvents.emit('local-depth', {
+    ingredientId: item.id,
+    mediaKey: source.mediaKey,
+    status: 'running',
+    startedAt,
+  });
   return run;
 }
 
@@ -380,4 +448,12 @@ async function runLocalDepth(item, source) {
   }
 }
 
-export const __testing = { localRuns };
+export const __testing = {
+  localRuns,
+  localRunMeta,
+  resetLocalDepthRuns: () => {
+    localRuns.clear();
+    localRunMeta.clear();
+    recentLocalRuns = [];
+  },
+};

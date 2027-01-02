@@ -1,13 +1,26 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
 
-vi.mock('../../services/socket', () => ({ default: { on: vi.fn(), off: vi.fn(), connected: true } }));
+const socketListeners = vi.hoisted(() => new Map());
+vi.mock('../../services/socket', () => ({
+  default: {
+    connected: true,
+    on: vi.fn((event, handler) => {
+      if (!socketListeners.has(event)) socketListeners.set(event, new Set());
+      socketListeners.get(event).add(handler);
+    }),
+    off: vi.fn((event, handler) => {
+      socketListeners.get(event)?.delete(handler);
+    }),
+  },
+}));
 vi.mock('../../services/apiCatalog', () => ({
   attachCatalogExistingSurfaceMap: vi.fn(),
   attachCatalogIngredientGeneratedImage: vi.fn(),
   createCatalogIngredient: vi.fn(),
   generateCatalogSurfaceMap: vi.fn(),
+  getCatalogLocalDepthStatus: vi.fn(),
   getCatalogImageHolders: vi.fn(),
   getCatalogIngredientDetails: vi.fn(),
   listCatalogIngredients: vi.fn(),
@@ -20,7 +33,7 @@ vi.mock('../../hooks/useImageRenderSettings', () => {
 vi.mock('../ui/Toast', () => ({ default: { success: vi.fn(), error: vi.fn() } }));
 import MediaCard from './MediaCard';
 import {
-  attachCatalogExistingSurfaceMap, attachCatalogIngredientGeneratedImage, generateCatalogSurfaceMap, getCatalogImageHolders,
+  attachCatalogExistingSurfaceMap, attachCatalogIngredientGeneratedImage, generateCatalogSurfaceMap, getCatalogLocalDepthStatus, getCatalogImageHolders,
   getCatalogIngredientDetails, listCatalogIngredients,
 } from '../../services/apiCatalog';
 
@@ -41,7 +54,9 @@ const openFromMenu = async (label) => {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  socketListeners.clear();
   getCatalogImageHolders.mockResolvedValue({ records: [holder], mapOf: [] });
+  getCatalogLocalDepthStatus.mockResolvedValue({ runs: [] });
   generateCatalogSurfaceMap.mockResolvedValue({ jobId: 'job' });
   attachCatalogIngredientGeneratedImage.mockResolvedValue({ attached: true });
   attachCatalogExistingSurfaceMap.mockResolvedValue({ attached: {}, check: { ok: true, reasons: [] } });
@@ -100,5 +115,62 @@ describe('image menu catalog and 3D maps', () => {
     // The link shown comes from the server's answer, not a guess.
     expect(await within(dialog).findByText(/of an image on/)).toBeTruthy();
     expect(getCatalogImageHolders).toHaveBeenCalledTimes(2);
+  });
+
+  const emitLocalDepth = (payload) => {
+    for (const handler of socketListeners.get('catalog:local-depth') || []) handler(payload);
+  };
+
+  it('tracks live local depth progress, refetches on completion, and surfaces errors and format-check failures with Retry', async () => {
+    generateCatalogSurfaceMap.mockResolvedValue({ started: true, local: true });
+    const dialog = await openFromMenu('Create depth map…');
+    await within(dialog).findByRole('link', { name: 'Example figure' });
+
+    const submit = within(dialog).getByRole('button', { name: 'Make depth map' });
+    fireEvent.click(submit);
+
+    await waitFor(() => expect(submit).toBeDisabled());
+    expect(within(dialog).getByText('Estimating depth on this machine…')).toBeInTheDocument();
+
+    act(() => {
+      emitLocalDepth({
+        ingredientId: 'cat-1',
+        mediaKey: 'front.png',
+        status: 'failed',
+        error: 'Python sidecar exited',
+      });
+    });
+
+    const alert = await within(dialog).findByRole('alert');
+    expect(alert).toHaveTextContent('Local depth failed: Python sidecar exited');
+    expect(submit).toBeEnabled();
+
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(generateCatalogSurfaceMap).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(submit).toBeDisabled());
+
+    act(() => {
+      emitLocalDepth({
+        ingredientId: 'cat-1',
+        mediaKey: 'front.png',
+        status: 'completed',
+        filename: 'depth-3.png',
+        check: { ok: false, reasons: ['Clipped highlights.'] },
+      });
+    });
+
+    await waitFor(() => expect(getCatalogImageHolders).toHaveBeenCalledTimes(2));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Local depth map failed the format check: Clipped highlights.');
+    expect(submit).toBeEnabled();
+  });
+
+  it('restores active local depth progress when reopened mid-run', async () => {
+    getCatalogLocalDepthStatus.mockResolvedValueOnce({
+      runs: [{ ingredientId: 'cat-1', mediaKey: 'front.png', status: 'running', startedAt: 500 }],
+    });
+    const dialog = await openFromMenu('Create depth map…');
+    await within(dialog).findByRole('link', { name: 'Example figure' });
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Make depth map' })).toBeDisabled());
+    expect(within(dialog).getByText('Estimating depth on this machine…')).toBeInTheDocument();
   });
 });

@@ -81,6 +81,7 @@ vi.mock('../../lib/errorHandler.js', async (original) => ({
 
 // Reloaded per test: the runtime's probe verdict and the run queue are module state.
 let generateCatalogSurfaceMap;
+let listLocalDepthRuns;
 let __testing;
 
 const ID = 'lamp-0001-0000-0000-000000000000';
@@ -100,7 +101,7 @@ afterAll(() => rmSync(world.imageDir, { recursive: true, force: true }));
 
 beforeEach(async () => {
   vi.resetModules();
-  ({ generateCatalogSurfaceMap, __testing } = await import('./catalogSurfaceMaps.js'));
+  ({ generateCatalogSurfaceMap, listLocalDepthRuns, __testing } = await import('./catalogSurfaceMaps.js'));
   world.images = KEYS.map((mediaKey) => ({ mediaKey, kind: 'portrait', deleted: false }));
   world.probes = 0;
   world.sidecarActive = 0;
@@ -169,7 +170,7 @@ describe('generateCatalogSurfaceMap local depth', () => {
     expect(world.attached.map((a) => a.row.library.derivedFrom.mediaKey)).toEqual([KEYS[0], KEYS[1]]);
   });
 
-  it('emits correlated local-depth completion and failure events on catalogEvents', async () => {
+  it('emits correlated local-depth running, completion, and failure events on catalogEvents', async () => {
     const { catalogEvents } = await import('./catalogEvents.js');
     const events = [];
     const listener = (payload) => events.push(payload);
@@ -179,6 +180,18 @@ describe('generateCatalogSurfaceMap local depth', () => {
       await Promise.all([requestDepth(KEYS[0]), requestDepth(KEYS[1])]);
       await finished();
       expect(events).toEqual([
+        expect.objectContaining({
+          ingredientId: ID,
+          mediaKey: KEYS[0],
+          status: 'running',
+          startedAt: expect.any(Number),
+        }),
+        expect.objectContaining({
+          ingredientId: ID,
+          mediaKey: KEYS[1],
+          status: 'running',
+          startedAt: expect.any(Number),
+        }),
         expect.objectContaining({
           ingredientId: ID,
           mediaKey: KEYS[0],
@@ -196,5 +209,62 @@ describe('generateCatalogSurfaceMap local depth', () => {
     } finally {
       catalogEvents.off('local-depth', listener);
     }
+  });
+
+  it('tracks active runs and bounded short-TTL recent outcomes in listLocalDepthRuns', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(1_000_000);
+    world.failCall = 2;
+
+    await Promise.all([requestDepth(KEYS[0]), requestDepth(KEYS[1])]);
+    expect(listLocalDepthRuns(ID).runs).toEqual([
+      expect.objectContaining({ ingredientId: ID, mediaKey: KEYS[0], status: 'running', startedAt: 1_000_000 }),
+      expect.objectContaining({ ingredientId: ID, mediaKey: KEYS[1], status: 'running', startedAt: 1_000_000 }),
+    ]);
+    expect(listLocalDepthRuns('other-ingredient').runs).toEqual([]);
+
+    await finished();
+    const settled = listLocalDepthRuns(ID).runs;
+    expect(settled).toEqual([
+      expect.objectContaining({
+        ingredientId: ID,
+        mediaKey: KEYS[1],
+        status: 'failed',
+        error: expect.stringContaining('the runner refused the image'),
+        endedAt: expect.any(Number),
+      }),
+      expect.objectContaining({
+        ingredientId: ID,
+        mediaKey: KEYS[0],
+        status: 'completed',
+        filename: expect.stringMatching(/^depth-\d+\.png$/),
+        check: { ok: true, reasons: [] },
+        endedAt: expect.any(Number),
+      }),
+    ]);
+
+    // Retrying a failed image replaces the stale failure once it starts and settles.
+    world.failCall = null;
+    await requestDepth(KEYS[1]);
+    expect(listLocalDepthRuns(ID).runs.filter((r) => r.mediaKey === KEYS[1])).toEqual([
+      expect.objectContaining({ ingredientId: ID, mediaKey: KEYS[1], status: 'running' }),
+    ]);
+    await finished();
+    expect(listLocalDepthRuns(ID).runs.find((r) => r.mediaKey === KEYS[1])).toEqual(
+      expect.objectContaining({ ingredientId: ID, mediaKey: KEYS[1], status: 'completed' }),
+    );
+
+    // Recent outcomes expire after the 10-minute TTL.
+    expect(listLocalDepthRuns(ID, Date.now() + 10 * 60 * 1000).runs).toEqual([]);
+  });
+
+  it('caps recent terminal outcomes at 20 entries', async () => {
+    const ids = ['ing-a', 'ing-b', 'ing-c'];
+    for (const ingredientId of ids) {
+      await Promise.all(KEYS.slice(0, 8).map((mediaKey) => generateCatalogSurfaceMap(ingredientId, { mediaKey, type: 'depth', mode: 'local-depth' })));
+    }
+    await finished();
+    const total = ids.reduce((sum, ingredientId) => sum + listLocalDepthRuns(ingredientId).runs.length, 0);
+    expect(total).toBe(20);
   });
 });

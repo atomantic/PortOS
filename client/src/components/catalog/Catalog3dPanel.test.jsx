@@ -1,7 +1,20 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
-vi.mock('../../services/apiCatalog', () => ({ attachCatalogExistingSurfaceMap: vi.fn(), recheckCatalogSurfaceMap: vi.fn(), setCatalogSurfaceMapOverride: vi.fn(), generateCatalogSurfaceMap: vi.fn(), generateCatalogView: vi.fn(), startCatalogMetaHumanBuild: vi.fn(), updateCatalogIngredientMediaLibrary: vi.fn(), acceptCatalogViewEdit: vi.fn() }));
+const socketListeners = vi.hoisted(() => new Map());
+vi.mock('../../services/socket', () => ({
+  default: {
+    connected: true,
+    on: vi.fn((event, handler) => {
+      if (!socketListeners.has(event)) socketListeners.set(event, new Set());
+      socketListeners.get(event).add(handler);
+    }),
+    off: vi.fn((event, handler) => {
+      socketListeners.get(event)?.delete(handler);
+    }),
+  },
+}));
+vi.mock('../../services/apiCatalog', () => ({ attachCatalogExistingSurfaceMap: vi.fn(), recheckCatalogSurfaceMap: vi.fn(), setCatalogSurfaceMapOverride: vi.fn(), generateCatalogSurfaceMap: vi.fn(), getCatalogLocalDepthStatus: vi.fn(), generateCatalogView: vi.fn(), startCatalogMetaHumanBuild: vi.fn(), updateCatalogIngredientMediaLibrary: vi.fn(), acceptCatalogViewEdit: vi.fn() }));
 vi.mock('../imageGen/GalleryImagePicker', () => ({ default: ({ onSelect, multiple, excluded }) => (
   <div data-testid="picker" data-multiple={String(multiple)} data-excluded={excluded.join(',')}>
     <button type="button" onClick={() => onSelect({ filename: 'a.png' })}>pick a</button>
@@ -43,7 +56,7 @@ vi.mock('../blenderModels/AgentBlenderReadiness.jsx', () => ({ default: () => nu
 vi.mock('../ProviderModelSelector', () => ({ default: () => <div>Agent model and effort picker</div> }));
 import { listHumanoidAvatars } from '../../services/apiHumanoidAvatars.js';
 import Catalog3dPanel from './Catalog3dPanel';
-import { attachCatalogExistingSurfaceMap, recheckCatalogSurfaceMap, setCatalogSurfaceMapOverride, generateCatalogSurfaceMap, generateCatalogView, startCatalogMetaHumanBuild, updateCatalogIngredientMediaLibrary, acceptCatalogViewEdit } from '../../services/apiCatalog';
+import { attachCatalogExistingSurfaceMap, recheckCatalogSurfaceMap, setCatalogSurfaceMapOverride, generateCatalogSurfaceMap, getCatalogLocalDepthStatus, generateCatalogView, startCatalogMetaHumanBuild, updateCatalogIngredientMediaLibrary, acceptCatalogViewEdit } from '../../services/apiCatalog';
 import { generateImage } from '../../services/apiImageVideo.js';
 import { cancelMediaJob } from '../../services/apiMediaJobs';
 
@@ -68,11 +81,13 @@ const mountReady = async (props) => { const view = mount(props); await screen.fi
 
 beforeEach(() => {
   vi.clearAllMocks();
+  socketListeners.clear();
   sessionStorage.clear();
   generateImage.mockResolvedValue({ jobId: "view-edit-job" });
   acceptCatalogViewEdit.mockResolvedValue({});
   cancelMediaJob.mockResolvedValue({});
   generateCatalogSurfaceMap.mockResolvedValue({ jobId: 'job' });
+  getCatalogLocalDepthStatus.mockResolvedValue({ runs: [] });
   recheckCatalogSurfaceMap.mockResolvedValue({ ok: true, registration: { status: 'mismatch' } });
   setCatalogSurfaceMapOverride.mockResolvedValue({ override: null });
   generateCatalogView.mockResolvedValue({ jobId: 'job' });
@@ -433,6 +448,93 @@ describe('Catalog3dPanel', () => {
     fireEvent.change(screen.getByLabelText('Camera height (m)'), { target: { value: '1.7' } });
     fireEvent.blur(screen.getByLabelText('Camera height (m)'));
     await waitFor(() => expect(updateCatalogIngredientMediaLibrary).toHaveBeenCalledWith('place', { mediaKey: 'front.png', kind: 'reference', view: { slot: 'front', cameraHeightM: 1.7 } }));
+  });
+
+  const emitLocalDepth = (payload) => {
+    for (const handler of socketListeners.get('catalog:local-depth') || []) handler(payload);
+  };
+
+  it('keeps Local disabled with live progress until catalog:local-depth settles and refreshes on completion', async () => {
+    const onChanged = vi.fn();
+    generateCatalogSurfaceMap.mockResolvedValue({ started: true, local: true });
+    await mountReady({ onChanged });
+
+    const localBtn = screen.getByRole('button', { name: 'Local' });
+    fireEvent.click(localBtn);
+
+    await waitFor(() => expect(localBtn).toBeDisabled());
+    expect(screen.getByText('Estimating depth on this machine…')).toBeInTheDocument();
+    expect(screen.getByText('Estimating depth on this machine…').closest('[role="status"]')).toBeTruthy();
+
+    act(() => {
+      emitLocalDepth({
+        ingredientId: 'prop',
+        mediaKey: 'front.png',
+        status: 'completed',
+        filename: 'new-depth.png',
+        check: { ok: true, reasons: [] },
+      });
+    });
+
+    await waitFor(() => expect(localBtn).toBeEnabled());
+    expect(screen.queryByText('Estimating depth on this machine…')).toBeNull();
+    expect(onChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows inline failure alert with Retry and surfaces format-check failures on local depth completion', async () => {
+    const onChanged = vi.fn();
+    generateCatalogSurfaceMap.mockResolvedValue({ started: true, local: true });
+    await mountReady({ onChanged });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Local' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Local' })).toBeDisabled());
+
+    act(() => {
+      emitLocalDepth({
+        ingredientId: 'prop',
+        mediaKey: 'front.png',
+        status: 'failed',
+        error: 'Depth model crashed',
+      });
+    });
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Local depth failed: Depth model crashed');
+    expect(screen.getByRole('button', { name: 'Local' })).toBeEnabled();
+
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(generateCatalogSurfaceMap).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Local' })).toBeDisabled());
+
+    act(() => {
+      emitLocalDepth({
+        ingredientId: 'prop',
+        mediaKey: 'front.png',
+        status: 'completed',
+        filename: 'flat-depth.png',
+        check: { ok: false, reasons: ['Output range is flat.'] },
+      });
+    });
+
+    const checkAlert = await screen.findByRole('alert');
+    expect(checkAlert).toHaveTextContent('Local depth map failed the format check: Output range is flat.');
+    expect(onChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it('restores active local depth progress and recent failures on mount', async () => {
+    getCatalogLocalDepthStatus.mockResolvedValueOnce({
+      runs: [{ ingredientId: 'prop', mediaKey: 'front.png', status: 'running', startedAt: 100 }],
+    });
+    const view = await mountReady();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Local' })).toBeDisabled());
+    expect(screen.getByText('Estimating depth on this machine…')).toBeInTheDocument();
+    view.unmount();
+
+    getCatalogLocalDepthStatus.mockResolvedValueOnce({
+      runs: [{ ingredientId: 'prop', mediaKey: 'front.png', status: 'failed', error: 'Out of memory', endedAt: 200 }],
+    });
+    await mountReady();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Local depth failed: Out of memory');
   });
 });
 
