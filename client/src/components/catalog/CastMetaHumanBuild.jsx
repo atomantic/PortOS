@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { Box, Loader2 } from '../icons';
 import AgentBlenderReadiness from '../blenderModels/AgentBlenderReadiness.jsx';
@@ -9,7 +9,6 @@ import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import toast from '../ui/Toast';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import useRunWithPicker from '../../hooks/useRunWithPicker';
-import useAsyncAction from '../../hooks/useAsyncAction';
 import { listHumanoidAvatars } from '../../services/apiHumanoidAvatars.js';
 import { startCatalogMetaHumanBuild } from '../../services/apiCatalog';
 import { safeReadJsonSession, safeRemoveSession, safeWriteJsonSession } from '../../lib/safeStorage.js';
@@ -51,6 +50,93 @@ function readDraft(key) {
   };
 }
 
+function draftsMatch(a, b) {
+  if (!a || !b) return false;
+  return a.base === b.base
+    && a.direction === b.direction
+    && a.likenessTarget === b.likenessTarget
+    && (a.providerPin?.provider ?? null) === (b.providerPin?.provider ?? null)
+    && (a.providerPin?.model ?? null) === (b.providerPin?.model ?? null)
+    && (a.providerPin?.effort ?? null) === (b.providerPin?.effort ?? null);
+}
+
+function clearDraftIfMatching(draftKey, draftSnapshot) {
+  const stored = readDraft(draftKey);
+  if (!stored || !draftsMatch(stored, draftSnapshot)) return false;
+  safeRemoveSession(draftKey);
+  return true;
+}
+
+/**
+ * Owns MetaHuman build submission lifetime above collapsible BuildForm instances
+ * so pending admission state survives collapse/reopen and is shared across sibling
+ * cards for the same Cast, while only clearing a draft if it still matches the
+ * submitted snapshot.
+ */
+export function useMetaHumanBuildQueue({ recordId, onActiveBuild }) {
+  const inFlightCastIdsRef = useRef(new Set());
+  const activeRecordIdRef = useRef(recordId);
+  activeRecordIdRef.current = recordId;
+  const seqRef = useRef(0);
+  const [queuingCastIds, setQueuingCastIds] = useState(() => new Set());
+  const [clearedDraft, setClearedDraft] = useState(null);
+
+  const queuing = Boolean(recordId) && queuingCastIds.has(recordId);
+
+  const queueBuild = useCallback(async ({ payload, draftKey, draftSnapshot, isRefinement }) => {
+    const targetRecordId = activeRecordIdRef.current;
+    if (!targetRecordId || inFlightCastIdsRef.current.has(targetRecordId)) return null;
+    inFlightCastIdsRef.current.add(targetRecordId);
+    setQueuingCastIds(prev => {
+      const next = new Set(prev);
+      next.add(targetRecordId);
+      return next;
+    });
+    try {
+      let result;
+      try {
+        result = await startCatalogMetaHumanBuild(targetRecordId, payload, { silent: true });
+      } catch (err) {
+        if (err?.status === 409 && err?.code === 'CAST_METAHUMAN_BUILD_ACTIVE' && err?.context?.taskId) {
+          if (activeRecordIdRef.current === targetRecordId) {
+            onActiveBuild({
+              taskId: err.context.taskId,
+              runId: err.context.runId ?? null,
+              status: err.context.status || 'in_progress',
+            });
+          }
+          toast.error(err.message);
+          return null;
+        }
+        toast.error(err?.message || 'Action failed');
+        return null;
+      }
+      if (!result?.taskId) {
+        toast.error('Modeling job was not queued');
+        return null;
+      }
+      clearDraftIfMatching(draftKey, draftSnapshot);
+      seqRef.current += 1;
+      setClearedDraft({ key: draftKey, snapshot: draftSnapshot, seq: seqRef.current });
+      if (activeRecordIdRef.current === targetRecordId) {
+        onActiveBuild({ taskId: result.taskId, runId: result.runId ?? null, status: 'pending' });
+      }
+      toast.success(isRefinement ? 'MetaHuman refinement agent queued' : 'MetaHuman modeling agent queued');
+      return result;
+    } finally {
+      inFlightCastIdsRef.current.delete(targetRecordId);
+      setQueuingCastIds(prev => {
+        if (!prev.has(targetRecordId)) return prev;
+        const next = new Set(prev);
+        next.delete(targetRecordId);
+        return next;
+      });
+    }
+  }, [onActiveBuild]);
+
+  return { queuing, queueBuild, clearedDraft };
+}
+
 async function loadBases({ signal }) {
   const result = await listHumanoidAvatars({}, { signal, silent: true });
   if (!Array.isArray(result?.avatars)) throw new Error('Invalid saved avatar list');
@@ -59,12 +145,13 @@ async function loadBases({ signal }) {
 
 const ready = avatar => isHumanoidVoiceReady(avatar?.build) && avatar.build.mappedJointCount >= 10;
 
-function BuildForm({ record, inputs, missingMedia, activeBuild, onActiveBuild, refinement }) {
+function BuildForm({ record, inputs, missingMedia, activeBuild, queuing, onQueueBuild, clearedDraft, refinement }) {
   const { data: bases, loading, error, refetch } = useSocketResource(loadBases, { events: AVATAR_EVENTS });
+  const isRefinement = Boolean(refinement);
   const draftKey = draftStorageKey(record.id, refinement);
   const [initialDraft] = useState(() => readDraft(draftKey));
   const defaultBase = refinement?.library.humanoidAvatar.avatarId || '';
-  const [base, setBase] = useState(() => (refinement ? defaultBase : initialDraft?.base || ''));
+  const [base, setBase] = useState(() => (isRefinement ? defaultBase : initialDraft?.base || ''));
   const [direction, setDirection] = useState(() => initialDraft?.direction || '');
   const [likenessTarget, setLikenessTarget] = useState(() => initialDraft?.likenessTarget || DEFAULT_CAST_LIKENESS_TARGET);
   const [draftPin, setDraftPin] = useState(() => initialDraft?.providerPin || null);
@@ -75,12 +162,21 @@ function BuildForm({ record, inputs, missingMedia, activeBuild, onActiveBuild, r
   const referenceCount = new Set(inputs.references.map(row => row.mediaKey)).size;
   const missingFiles = [...inputs.references, ...inputs.maps].filter(row => missingMedia?.has(row.mediaKey));
   const chosenBase = bases?.find(avatar => avatar.id === base);
-  const pickerSeed = draftPin ?? (refinement ? chosenBase?.build.castReferenceBuild?.execution : null);
+  const pickerSeed = draftPin ?? (isRefinement ? chosenBase?.build.castReferenceBuild?.execution : null);
   const picker = useRunWithPicker({
     seed: pickerSeed,
     preselectDefaults: draftPin ? Boolean(draftPin.provider) : true,
   });
-  const hasDraftContent = (!refinement && Boolean(base))
+  const currentDraft = useMemo(() => ({
+    base: isRefinement ? '' : base,
+    direction,
+    likenessTarget,
+    providerPin: draftPin,
+  }), [isRefinement, base, direction, likenessTarget, draftPin]);
+  const currentDraftRef = useRef(currentDraft);
+  currentDraftRef.current = currentDraft;
+  const lastHandledClearSeqRef = useRef(clearedDraft?.seq ?? 0);
+  const hasDraftContent = (!isRefinement && Boolean(base))
     || Boolean(direction)
     || likenessTarget !== DEFAULT_CAST_LIKENESS_TARGET
     || Boolean(draftPin);
@@ -88,7 +184,7 @@ function BuildForm({ record, inputs, missingMedia, activeBuild, onActiveBuild, r
   useEffect(() => {
     if (hasDraftContent) {
       safeWriteJsonSession(draftKey, {
-        ...(refinement ? {} : { base }),
+        ...(isRefinement ? {} : { base }),
         direction,
         likenessTarget,
         ...(draftPin && { providerPin: draftPin }),
@@ -96,11 +192,22 @@ function BuildForm({ record, inputs, missingMedia, activeBuild, onActiveBuild, r
     } else {
       safeRemoveSession(draftKey);
     }
-  }, [draftKey, refinement, base, direction, likenessTarget, draftPin, hasDraftContent]);
+  }, [draftKey, isRefinement, base, direction, likenessTarget, draftPin, hasDraftContent]);
+
+  useEffect(() => {
+    if (!clearedDraft || clearedDraft.seq === lastHandledClearSeqRef.current) return;
+    lastHandledClearSeqRef.current = clearedDraft.seq;
+    if (clearedDraft.key !== draftKey) return;
+    if (!draftsMatch(currentDraftRef.current, clearedDraft.snapshot)) return;
+    if (!isRefinement) setBase('');
+    setDirection('');
+    setLikenessTarget(DEFAULT_CAST_LIKENESS_TARGET);
+    setDraftPin(null);
+  }, [clearedDraft, draftKey, isRefinement]);
 
   const clearDraft = ({ resetPicker = false } = {}) => {
     safeRemoveSession(draftKey);
-    if (!refinement) setBase('');
+    if (!isRefinement) setBase('');
     setDirection('');
     setLikenessTarget(DEFAULT_CAST_LIKENESS_TARGET);
     setDraftPin(null);
@@ -135,43 +242,35 @@ function BuildForm({ record, inputs, missingMedia, activeBuild, onActiveBuild, r
     },
   };
 
-  const validParent = !refinement || (chosenBase?.castMediaKey === refinement.mediaKey
+  const validParent = !isRefinement || (chosenBase?.castMediaKey === refinement.mediaKey
     && chosenBase.spec?.castIngredientId === record.id);
   const hasFront = !inputs.missingViews.includes('front');
   const hasActiveBuild = Boolean(activeBuild?.taskId);
   const hasReadyBaseOption = Boolean(bases?.some(ready));
-  const needsBaseSelection = !refinement && !loading && !error && hasReadyBaseOption && !base;
-  const staleSelectedBase = !refinement && !loading && !error && hasReadyBaseOption && Boolean(base) && !ready(chosenBase);
+  const needsBaseSelection = !isRefinement && !loading && !error && hasReadyBaseOption && !base;
+  const staleSelectedBase = !isRefinement && !loading && !error && hasReadyBaseOption && Boolean(base) && !ready(chosenBase);
   const noProcessProviders = !picker.loading && !picker.error && picker.providers.length === 0;
   const canQueue = !hasActiveBuild && hasFront && !missingFiles.length && !loading && !error && ready(chosenBase) && validParent
     && !picker.loading && !picker.error && picker.providers.length > 0 && !isTextOverLimit(direction, DIRECTION_LIMIT);
 
-  const [queue, queuing] = useAsyncAction(async () => {
-    let result;
-    try {
-      result = await startCatalogMetaHumanBuild(record.id, {
-        baseAvatarId: base, direction, likenessTarget, ...picker.pin,
+  const handleSubmit = (event) => {
+    event.preventDefault();
+    if (!canQueue || queuing) return;
+    onQueueBuild({
+      payload: {
+        baseAvatarId: base,
+        direction,
+        likenessTarget,
+        ...picker.pin,
         ...(refinement && { refinement: { mediaKey: refinement.mediaKey, revision: humanoidModelRevision(chosenBase) } }),
-      }, { silent: true });
-    } catch (err) {
-      if (err?.status === 409 && err?.code === 'CAST_METAHUMAN_BUILD_ACTIVE' && err?.context?.taskId) {
-        onActiveBuild({
-          taskId: err.context.taskId,
-          runId: err.context.runId ?? null,
-          status: err.context.status || 'in_progress',
-        });
-        toast.error(err.message);
-        return;
-      }
-      throw err;
-    }
-    if (!result?.taskId) throw new Error('Modeling job was not queued');
-    clearDraft();
-    onActiveBuild({ taskId: result.taskId, runId: result.runId ?? null, status: 'pending' });
-    toast.success(refinement ? 'MetaHuman refinement agent queued' : 'MetaHuman modeling agent queued');
-  });
+      },
+      draftKey,
+      draftSnapshot: currentDraft,
+      isRefinement,
+    });
+  };
 
-  return <form className="space-y-3" onSubmit={event => { event.preventDefault(); if (canQueue && !queuing) queue(); }}>
+  return <form className="space-y-3" onSubmit={handleSubmit}>
     <div className="space-y-1 text-xs text-port-text-muted">
       <p>{referenceCount} identity reference{referenceCount === 1 ? '' : 's'} · {inputs.maps.length} current map candidate{inputs.maps.length === 1 ? '' : 's'}. {inputs.excludedMaps > 0 && <>{inputs.excludedMaps} failed, rejected, misaligned or out-of-date map candidates excluded.</>}</p>
       {!hasFront && <p className="text-port-warning">Choose a usable front view above before starting a model.</p>}
@@ -235,6 +334,11 @@ function BuildForm({ record, inputs, missingMedia, activeBuild, onActiveBuild, r
         </button>
       )}
     </div>
+    {!hasActiveBuild && queuing && (
+      <p className="text-xs text-port-text-muted">
+        Queueing a modeling task for this Cast…
+      </p>
+    )}
     {hasActiveBuild && (
       <p className="text-xs text-port-text-muted">
         A modeling task is already active for this Cast. Open it in Chief of Staff before queueing another.
@@ -243,7 +347,7 @@ function BuildForm({ record, inputs, missingMedia, activeBuild, onActiveBuild, r
   </form>;
 }
 
-export default function CastMetaHumanBuild({ record, media, missingMedia, refinement, activeBuild, onActiveBuild }) {
+export default function CastMetaHumanBuild({ record, media, missingMedia, refinement, activeBuild, onActiveBuild, queuing, onQueueBuild, clearedDraft }) {
   const [open, setOpen] = useState(false);
   const [localActiveBuild, setLocalActiveBuild] = useState(null);
   const currentActiveBuild = activeBuild !== undefined ? activeBuild : localActiveBuild;
@@ -251,6 +355,13 @@ export default function CastMetaHumanBuild({ record, media, missingMedia, refine
     if (onActiveBuild) onActiveBuild(next);
     else setLocalActiveBuild(next);
   }, [onActiveBuild]);
+  const localQueue = useMetaHumanBuildQueue({
+    recordId: onQueueBuild ? null : record?.id,
+    onActiveBuild: handleActiveBuild,
+  });
+  const currentQueuing = onQueueBuild ? Boolean(queuing) : localQueue.queuing;
+  const handleQueueBuild = onQueueBuild || localQueue.queueBuild;
+  const currentClearedDraft = onQueueBuild ? clearedDraft : localQueue.clearedDraft;
   const inputs = useMemo(() => catalogMetaHumanInputs(media), [media]);
   return <section className="space-y-2 rounded border border-port-border p-3" aria-label={refinement ? "MetaHuman refinement" : "MetaHuman modeling"}>
     <div className="flex flex-wrap gap-2 justify-between items-start">
@@ -277,6 +388,7 @@ export default function CastMetaHumanBuild({ record, media, missingMedia, refine
         </Link>.
       </p>
     )}
-    {open && <BuildForm record={record} inputs={inputs} missingMedia={missingMedia} activeBuild={currentActiveBuild} onActiveBuild={handleActiveBuild} refinement={refinement} />}
+    {open && <BuildForm record={record} inputs={inputs} missingMedia={missingMedia} activeBuild={currentActiveBuild}
+      queuing={currentQueuing} onQueueBuild={handleQueueBuild} clearedDraft={currentClearedDraft} refinement={refinement} />}
   </section>;
 }

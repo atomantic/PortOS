@@ -5,7 +5,7 @@ import { Box, Check, Cpu, Loader2, X } from '../icons';
 import CatalogMediaTile from './CatalogMediaTile';
 import CatalogViewEdits from './CatalogViewEdits';
 import MediaImage from '../MediaImage';
-import CastMetaHumanBuild from './CastMetaHumanBuild';
+import CastMetaHumanBuild, { useMetaHumanBuildQueue } from './CastMetaHumanBuild';
 import UseInVoiceCall from '../voice/UseInVoiceCall.jsx';
 import FilePickerButton from '../ui/FilePickerButton';
 import BackendChipStrip from '../media/BackendChipStrip';
@@ -205,6 +205,14 @@ export default function Catalog3dPanel({ record, media, missingMedia, readOnly, 
     events: METAHUMAN_BUILD_EVENTS,
     resourceKey: record?.id || null,
     enabled: canBuildMetaHuman,
+  });
+  const {
+    queuing: queuingMetaHumanBuild,
+    queueBuild: queueMetaHumanBuild,
+    clearedDraft: clearedMetaHumanDraft,
+  } = useMetaHumanBuildQueue({
+    recordId: canBuildMetaHuman ? record.id : null,
+    onActiveBuild: setActiveMetaHumanBuild,
   });
 
   const setView = useCallback(async (m, view) => {
@@ -429,7 +437,8 @@ export default function Catalog3dPanel({ record, media, missingMedia, readOnly, 
         </div>
         {canBuildMetaHuman && (
           <CastMetaHumanBuild key={record.id} record={record} media={list} missingMedia={missingMedia}
-            activeBuild={activeMetaHumanBuild} onActiveBuild={setActiveMetaHumanBuild} />
+            activeBuild={activeMetaHumanBuild} onActiveBuild={setActiveMetaHumanBuild}
+            queuing={queuingMetaHumanBuild} onQueueBuild={queueMetaHumanBuild} clearedDraft={clearedMetaHumanDraft} />
         )}
         {models.length === 0 ? <p className="text-xs text-port-text-muted">No 3D model yet. World Builder saves the one it builds here; you can also upload a GLB.</p> : (
           <div className="grid gap-2 sm:grid-cols-2">
@@ -449,7 +458,8 @@ export default function Catalog3dPanel({ record, media, missingMedia, readOnly, 
                 {canBuildMetaHuman && !m.readOnly && m.library?.humanoidAvatar?.backend === 'metahuman'
                   && m.library.humanoidAvatar.avatarId && !missingMedia?.has(m.mediaKey) && (
                   <CastMetaHumanBuild key={m.mediaKey} record={record} media={list} missingMedia={missingMedia}
-                    refinement={m} activeBuild={activeMetaHumanBuild} onActiveBuild={setActiveMetaHumanBuild} />
+                    refinement={m} activeBuild={activeMetaHumanBuild} onActiveBuild={setActiveMetaHumanBuild}
+                    queuing={queuingMetaHumanBuild} onQueueBuild={queueMetaHumanBuild} clearedDraft={clearedMetaHumanDraft} />
                 )}
               </div>
             ))}

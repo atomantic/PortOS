@@ -544,4 +544,41 @@ describe('Cast MetaHuman build', () => {
     await waitFor(() => expect(screen.queryByRole('link', { name: 'Follow the task' })).toBeNull());
     expect(within(refinementRegion).getByRole('button', { name: 'Queue refinement' })).toBeEnabled();
   });
+
+  it('shares pending admission state across initial and refinement cards while a queue POST is in flight', async () => {
+    const model = { mediaKey: 'prior.glb', kind: 'model', caption: 'Prior model', library: {
+      builtFrom: { front: 'front.png' }, humanoidAvatar: { backend: 'metahuman', avatarId: 'avatar-prior', voiceLipSyncReady: true },
+    } };
+    listHumanoidAvatars.mockResolvedValue({ avatars: [
+      { id: 'avatar-base', spec: { name: 'Base' }, build: { backend: 'metahuman', voiceLipSyncReady: true, mappedJointCount: 17 } },
+      { id: 'avatar-prior', castMediaKey: 'prior.glb',
+        spec: { name: 'Prior model', castIngredientId: 'cast-example' },
+        build: { backend: 'metahuman', voiceLipSyncReady: true, mappedJointCount: 17, builtAt: 'revision-one' } },
+    ] });
+    const pending = Promise.withResolvers();
+    startCatalogMetaHumanBuild.mockReturnValueOnce(pending.promise);
+
+    await mountReady({ media: [...media, model], record: { id: 'cast-example', type: 'character' } });
+
+    // Start queuing from the initial builder card.
+    fireEvent.click(screen.getByRole('button', { name: 'Create MetaHuman with agent' }));
+    fireEvent.change(await screen.findByLabelText('Base MetaHuman'), { target: { value: 'avatar-base' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Queue MetaHuman modeling' }));
+    await waitFor(() => expect(startCatalogMetaHumanBuild).toHaveBeenCalledOnce());
+
+    // Open the sibling refinement card while the initial POST is still pending.
+    fireEvent.click(screen.getByRole('button', { name: 'Refine with agent' }));
+    const refinementRegion = screen.getByRole('region', { name: 'MetaHuman refinement' });
+    await waitFor(() => expect(within(refinementRegion).getByText(/Queueing a modeling task for this Cast/)).toBeInTheDocument());
+    expect(within(refinementRegion).getByRole('button', { name: 'Queue refinement' })).toBeDisabled();
+
+    // Resolving the initial POST updates both cards to the active task banner.
+    await act(async () => {
+      pending.resolve({ taskId: 'task-shared-pending' });
+      await pending.promise;
+    });
+    const links = await screen.findAllByRole('link', { name: 'Follow the task' });
+    expect(links).toHaveLength(2);
+    expect(startCatalogMetaHumanBuild).toHaveBeenCalledOnce();
+  });
 });

@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
 
 vi.mock('../../services/apiCatalog', () => ({ startCatalogMetaHumanBuild: vi.fn() }));
@@ -216,4 +216,92 @@ it('renders a persistent active run banner even when collapsed and blocks queuei
   expect(screen.getByRole('button', { name: 'Queue MetaHuman modeling' })).toBeDisabled();
   expect(screen.getByText(/already active for this Cast/)).toBeInTheDocument();
   view.unmount();
+});
+
+it('retains the queuing gate across collapse/reopen and preserves a newer unsent draft when a late POST succeeds', async () => {
+  const pending = Promise.withResolvers();
+  startCatalogMetaHumanBuild.mockReturnValueOnce(pending.promise);
+
+  const view = open();
+  fireEvent.change(await screen.findByLabelText('Base MetaHuman'), { target: { value: 'avatar-base' } });
+  fireEvent.change(screen.getByLabelText('Modeling direction (optional)'), { target: { value: 'First request' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Queue MetaHuman modeling' }));
+  await waitFor(() => expect(startCatalogMetaHumanBuild).toHaveBeenCalledOnce());
+
+  // Collapse and reopen while the first POST is still pending.
+  fireEvent.click(screen.getByRole('button', { name: 'Hide modeling settings' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Create MetaHuman with agent' }));
+
+  const reopenedDirection = await screen.findByLabelText('Modeling direction (optional)');
+  expect(reopenedDirection).toHaveValue('First request');
+  expect(screen.getByRole('button', { name: 'Queue MetaHuman modeling' })).toBeDisabled();
+  expect(screen.getByText(/Queueing a modeling task for this Cast/)).toBeInTheDocument();
+
+  // Submitting again while pending is blocked.
+  fireEvent.submit(reopenedDirection.closest('form'));
+  expect(startCatalogMetaHumanBuild).toHaveBeenCalledOnce();
+
+  // Edit the restored direction to a newer unsent draft while the first POST is in flight.
+  fireEvent.change(reopenedDirection, { target: { value: 'Newer unsent draft' } });
+  expect(JSON.parse(sessionStorage.getItem('portos:cast-metahuman-draft:cast-example:new')).direction).toBe('Newer unsent draft');
+
+  // Resolve the first POST successfully: the newer unsent draft must NOT be deleted.
+  await act(async () => {
+    pending.resolve({ taskId: 'task-first-late' });
+    await pending.promise;
+  });
+  expect(await screen.findByRole('link', { name: 'Follow the task' })).toHaveAttribute('href', '/cos/tasks?task=task-first-late&source=user');
+  expect(screen.getByLabelText('Modeling direction (optional)')).toHaveValue('Newer unsent draft');
+  expect(JSON.parse(sessionStorage.getItem('portos:cast-metahuman-draft:cast-example:new')).direction).toBe('Newer unsent draft');
+
+  // Collapse and reopen again: the newer unsent draft is still intact.
+  fireEvent.click(screen.getByRole('button', { name: 'Hide modeling settings' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Create MetaHuman with agent' }));
+  expect(await screen.findByLabelText('Modeling direction (optional)')).toHaveValue('Newer unsent draft');
+  view.unmount();
+});
+
+it('clears the submitted snapshot when a deferred POST resolves after collapse/reopen with no newer edits, or while collapsed', async () => {
+  const firstPending = Promise.withResolvers();
+  startCatalogMetaHumanBuild.mockReturnValueOnce(firstPending.promise);
+
+  const view = open();
+  fireEvent.change(await screen.findByLabelText('Base MetaHuman'), { target: { value: 'avatar-base' } });
+  fireEvent.change(screen.getByLabelText('Modeling direction (optional)'), { target: { value: 'Unchanged request' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Queue MetaHuman modeling' }));
+  await waitFor(() => expect(startCatalogMetaHumanBuild).toHaveBeenCalledOnce());
+
+  // Collapse and reopen without editing, then resolve.
+  fireEvent.click(screen.getByRole('button', { name: 'Hide modeling settings' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Create MetaHuman with agent' }));
+  expect(await screen.findByLabelText('Modeling direction (optional)')).toHaveValue('Unchanged request');
+
+  await act(async () => {
+    firstPending.resolve({ taskId: 'task-unchanged' });
+    await firstPending.promise;
+  });
+  await waitFor(() => expect(screen.getByLabelText('Modeling direction (optional)')).toHaveValue(''));
+  expect(sessionStorage.getItem('portos:cast-metahuman-draft:cast-example:new')).toBeNull();
+  view.unmount();
+
+  // Resolve while collapsed: banner still appears and draft is cleared on reopen.
+  const secondPending = Promise.withResolvers();
+  startCatalogMetaHumanBuild.mockReturnValueOnce(secondPending.promise);
+  const collapsedView = open();
+  fireEvent.change(await screen.findByLabelText('Base MetaHuman'), { target: { value: 'avatar-base' } });
+  fireEvent.change(screen.getByLabelText('Modeling direction (optional)'), { target: { value: 'Collapsed request' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Queue MetaHuman modeling' }));
+  await waitFor(() => expect(startCatalogMetaHumanBuild).toHaveBeenCalledTimes(2));
+  fireEvent.click(screen.getByRole('button', { name: 'Hide modeling settings' }));
+
+  await act(async () => {
+    secondPending.resolve({ taskId: 'task-collapsed' });
+    await secondPending.promise;
+  });
+  expect(await screen.findByRole('link', { name: 'Follow the task' })).toHaveAttribute('href', '/cos/tasks?task=task-collapsed&source=user');
+  expect(sessionStorage.getItem('portos:cast-metahuman-draft:cast-example:new')).toBeNull();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Create MetaHuman with agent' }));
+  expect(await screen.findByLabelText('Modeling direction (optional)')).toHaveValue('');
+  collapsedView.unmount();
 });
