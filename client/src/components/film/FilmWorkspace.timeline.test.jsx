@@ -111,7 +111,7 @@ describe('Film timeline editing (#24805)', () => {
     expect(actions['Merge with next'].tone).toBe('danger');
     expect(actions['Merge with next'].title).toMatch(/^Shot a: Remove the next shot/);
     actions['Merge with next'].onSelect();
-    expect(onReplaceBody).toHaveBeenCalledWith('[[SHOT a 10s]]\nOne.\n\nTwo.', 'Merge with next shot');
+    expect(onReplaceBody).toHaveBeenCalledWith('[[SHOT a 10s]]\nOne.\n\nTwo.', 'Merge with next shot', { save: true, settings: undefined });
     actions['Remove shot'].onSelect();
     expect(onReplaceBody).toHaveBeenLastCalledWith('[[SHOT b 6s]]\nTwo.', 'Remove shot');
   });

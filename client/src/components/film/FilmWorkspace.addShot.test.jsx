@@ -94,7 +94,7 @@ describe('Film Merge shot', () => {
     openShotMenu();
     expect(screen.getByRole('menuitem', { name: 'Merge with previous' })).toBeDisabled();
     fireEvent.click(screen.getByRole('menuitem', { name: 'Merge with next' }));
-    expect(onReplaceBody).toHaveBeenCalledWith('INT. LAB\n\n[[SHOT a 10s]]\n[[TAKE a.png]]\n[[TAKE b.mp4]]\nOne.\n\nTwo.', 'Merge with next shot');
+    expect(onReplaceBody).toHaveBeenCalledWith('INT. LAB\n\n[[SHOT a 10s]]\n[[TAKE a.png]]\n[[TAKE b.mp4]]\nOne.\n\nTwo.', 'Merge with next shot', { save: true, settings: undefined });
   });
 
   it('extends the open shot back over the previous one', () => {
@@ -102,7 +102,7 @@ describe('Film Merge shot', () => {
     openShotMenu();
     expect(screen.getByRole('menuitem', { name: 'Merge with next' })).toBeDisabled();
     fireEvent.click(screen.getByRole('menuitem', { name: 'Merge with previous' }));
-    expect(onReplaceBody).toHaveBeenCalledWith('INT. LAB\n\n[[SHOT b 10s]]\n[[TAKE a.png]]\nOne.\n\nTwo.', 'Merge with previous shot');
+    expect(onReplaceBody).toHaveBeenCalledWith('INT. LAB\n\n[[SHOT b 10s]]\n[[TAKE a.png]]\nOne.\n\nTwo.', 'Merge with previous shot', { save: true, settings: undefined });
   });
 
   it('is withheld while the script is disabled', () => {
