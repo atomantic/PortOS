@@ -43,6 +43,41 @@ export default function VideoGenSourceInputsPanel({
   const { icWeightStatus, modelDownload } = weights;
   const browseReference = (index) => onBrowse('reference', index);
 
+  // One flag per reference panel below. With none shown, the picked pictures are
+  // not part of the request, and the kept-but-not-sent line takes the panel's place.
+  const ltx25References = !rendersOffMachine && mode === 'image' && currentModel?.runtime === 'ltx25';
+  const localReferences = !rendersOffMachine && Number(currentModel?.maxReferenceImages) > 1;
+  const geminiReferences = isGemini && mode === 'image';
+  const grokReferences = isGrok && mode === 'image';
+  const runwayReferences = isRunway && mode === 'image' && Boolean(runwayModel?.referenceImages);
+  const falReferences = isFal && Boolean(falModel?.referenceImages);
+  const higgsfieldReferences = isHiggsfield && mode === 'text' && higgsfieldModel.maxReferenceImages > 0;
+  const vivixReferences = isVivix && !vivixAvatar && vivixModel.maxReferenceImages > 0;
+  const googleReferences = isGoogle && mode === 'text' && googleModel.maxReferenceImages > 0;
+  const takesReferences = [
+    ltx25References, localReferences, geminiReferences, grokReferences, runwayReferences,
+    falReferences, higgsfieldReferences, vivixReferences, googleReferences,
+  ].some(Boolean);
+  const keptCount = takesReferences ? 0 : referenceImageFiles.filter(Boolean).length;
+  const referenceModelName = (isRunway && runwayModel?.label)
+    || (isFal && falModel?.label)
+    || (isHiggsfield && higgsfieldModel.label)
+    || (isGoogle && googleModel.label)
+    || (isVivix && vivixModel.label)
+    || (isGrok && 'Grok')
+    || (isGemini && 'Gemini')
+    || (lane.isReactor && 'reactor.inc')
+    || currentModel?.name
+    || 'This model';
+  // These take references in the other of Text and Image mode.
+  const takesInOtherMode = isGrok || isGemini || currentModel?.runtime === 'ltx25'
+    || (isRunway && Boolean(runwayModel?.referenceImages))
+    || (isHiggsfield && higgsfieldModel.maxReferenceImages > 0)
+    || (isGoogle && googleModel.maxReferenceImages > 0);
+  const removeAllReferences = () => {
+    for (let i = referenceImageFiles.length - 1; i >= 0; i -= 1) removeReferenceImage(i);
+  };
+
   return (
     <>
       {mode === 'fflf' && keyframesSupported && (
@@ -158,7 +193,7 @@ export default function VideoGenSourceInputsPanel({
         />
       )}
 
-      {!rendersOffMachine && mode === 'image' && currentModel?.runtime === 'ltx25' && (() => {
+      {ltx25References && (() => {
         const ltx25Spec = IC_LORA_MODES['ingredients-25'];
         const hasRefs = referenceImageFiles.some(Boolean);
         const frameIssue = hasRefs ? icLoraFrameIssue(ltx25Spec, numFrames) : null;
@@ -192,7 +227,7 @@ export default function VideoGenSourceInputsPanel({
         );
       })()}
 
-      {!rendersOffMachine && Number(currentModel?.maxReferenceImages) > 1 && (
+      {localReferences && (
         <ReferenceImagesPanel
           maxImages={Number(currentModel.maxReferenceImages)}
           files={referenceImageFiles}
@@ -214,7 +249,7 @@ export default function VideoGenSourceInputsPanel({
         />
       )}
 
-      {isGemini && mode === 'image' && (
+      {geminiReferences && (
         <div className="space-y-1">
           <ReferenceImagesPanel
             maxImages={GEMINI_WEB_CLIP_REFERENCE_LIMIT + 1}
@@ -231,7 +266,7 @@ export default function VideoGenSourceInputsPanel({
         </div>
       )}
 
-      {isGrok && mode === 'image' && (
+      {grokReferences && (
         <div className="space-y-1">
           <ReferenceImagesPanel
             maxImages={GROK_CLIP_REFERENCE_LIMIT + 1}
@@ -248,7 +283,7 @@ export default function VideoGenSourceInputsPanel({
         </div>
       )}
 
-      {isRunway && mode === 'image' && runwayModel?.referenceImages && (
+      {runwayReferences && (
         <div className="space-y-1">
           <ReferenceImagesPanel
             maxImages={runwayModel.referenceImages.max}
@@ -267,7 +302,7 @@ export default function VideoGenSourceInputsPanel({
         </div>
       )}
 
-      {isFal && falModel?.referenceImages && (
+      {falReferences && (
         <div className="space-y-1">
           <ReferenceImagesPanel
             maxImages={falModel.referenceImages.max}
@@ -287,7 +322,7 @@ export default function VideoGenSourceInputsPanel({
         </div>
       )}
 
-      {isHiggsfield && mode === 'text' && higgsfieldModel.maxReferenceImages > 0 && (
+      {higgsfieldReferences && (
         <div className="space-y-1">
           <ReferenceImagesPanel
             maxImages={higgsfieldModel.maxReferenceImages}
@@ -322,7 +357,7 @@ export default function VideoGenSourceInputsPanel({
         <p className="text-xs text-port-warning">Vivix A1 animates a start frame: switch to Image mode and add a face plus an audio clip.</p>
       )}
 
-      {isVivix && !vivixAvatar && vivixModel.maxReferenceImages > 0 && (
+      {vivixReferences && (
         <div className="space-y-1">
           <ReferenceImagesPanel
             maxImages={vivixModel.maxReferenceImages - (mode === 'image' ? 1 : 0)}
@@ -340,7 +375,7 @@ export default function VideoGenSourceInputsPanel({
         </div>
       )}
 
-      {isGoogle && mode === 'text' && googleModel.maxReferenceImages > 0 && (
+      {googleReferences && (
         <div className="space-y-1">
           <ReferenceImagesPanel
             maxImages={googleModel.maxReferenceImages}
@@ -355,6 +390,15 @@ export default function VideoGenSourceInputsPanel({
           <p className="text-xs text-port-text-muted">
             Optional. With references, {googleModel.label} renders an 8-second clip that keeps their subjects. Switch to Image mode to pin a start frame instead.
           </p>
+        </div>
+      )}
+
+      {keptCount > 0 && (
+        <div className="flex flex-wrap items-center gap-2 border border-port-border rounded p-3">
+          <p role="status" className="flex-1 min-w-[200px] text-xs text-port-warning">
+            {keptCount} reference picture{keptCount === 1 ? ' is' : 's are'} kept but not sent. {referenceModelName} takes none{takesInOtherMode ? ' in this mode' : ''}.
+          </p>
+          <button type="button" className="port-btn port-btn-secondary" onClick={removeAllReferences}>Remove them</button>
         </div>
       )}
 

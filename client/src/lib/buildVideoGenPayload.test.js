@@ -299,6 +299,17 @@ describe('buildVideoGenPayload — prompt additions (#11317)', () => {
     expect(buildVideoGenPayload(baseArgs({ ...args, mode: 'text' }))).not.toHaveProperty('referenceImageFiles');
   });
 
+  it('sends a Runway model only the references its limit leaves beside the start frame', () => {
+    const seven = Array.from({ length: 7 }, (_, i) => `ref-${i}.png`);
+    const send = (modelId) => buildVideoGenPayload(baseArgs({
+      hostedLane: 'runway', ...picks('runway', { modelId }), mode: 'image', sourceImageFile: 'start.png', referenceImageFiles: seven,
+    }));
+    expect(send('gen4.5')).not.toHaveProperty('referenceImageFiles');
+    expect(send('klingO3_pro').referenceImageFiles).toEqual(seven.slice(0, 6));
+    // The same list goes out whole again on a model with room for it.
+    expect(send('seedance2_5').referenceImageFiles).toEqual(seven);
+  });
+
   it('sends supporting reference images on Gemini and Grok image renders only, capped at 7', () => {
     const many = Array.from({ length: 10 }, (_, i) => `char-${i}.png`);
     for (const hostedLane of ['gemini', 'grok']) {

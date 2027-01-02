@@ -13,6 +13,17 @@ describe('ReferenceImagesPanel', () => {
     expect(screen.getByRole('button', { name: /add reference image/i }).disabled).toBe(true);
   });
 
+  it('marks the one-off uploads past the per-clip limit, which the request leaves out', () => {
+    const createObjectURL = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:ref');
+    const revokeObjectURL = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    const files = Array.from({ length: 9 }, (_, i) => new File(['x'], `ref-${i}.png`, { type: 'image/png' }));
+    const { unmount } = render(<ReferenceImagesPanel {...props()} maxImages={11} files={files} />);
+    expect(screen.getAllByText('Not sent: one clip takes 8 one-off uploads')).toHaveLength(1);
+    unmount();
+    createObjectURL.mockRestore();
+    revokeObjectURL.mockRestore();
+  });
+
   it('offers clip and voice rows only up to the model ceilings and routes their handlers', () => {
     const p = { ...props(), maxVideos: 1, videoIds: [''], history: [{ id: 'v1', prompt: 'a prior render' }],
       onAddVideo: vi.fn(), onPickVideo: vi.fn(), onRemoveVideo: vi.fn(),
