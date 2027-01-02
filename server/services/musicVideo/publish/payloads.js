@@ -6,7 +6,7 @@
  */
 import { nativeOrientation, nativeTargetUsesVideo, releaseNativeRenders, nativeRenderLabel, nativeRenderForTarget } from '../../../lib/musicVideo/releaseVariants.js';
 import { round3 } from '../../../lib/primitives/roundNumber.js';
-import { publishExportLabel, shortsMasterChoice, shortsMasterLabel } from '../../../lib/musicVideo/musicVideoPublishExports.js';
+import { publishExportLabel, releaseFrameMedia, shortsMasterChoice, shortsMasterLabel } from '../../../lib/musicVideo/musicVideoPublishExports.js';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { chaptersText } from '../../../lib/primitives/chapterTimes.js';
 import { musicVideoDependencyChanges } from '../../../lib/musicVideo/musicVideoDependencies.js';
@@ -195,7 +195,8 @@ function socialPost(target, label, limit) {
     if (!native) return { text: post, crossLinks: ['youtube'] };
 
     const chosen = selectedNativeRender(project, options, target);
-    const duration = chosen?.durationSec ?? Number(project?.audioAnalysis?.durationSec);
+    // The video runs past the song by its cold open and credits; the song length stands in only when unmeasured.
+    const duration = chosen?.durationSec ?? releaseFrameMedia(project).durationSec ?? Number(project?.audioAnalysis?.durationSec);
     if (target === 'linkedin' && duration > LINKEDIN_VIDEO_MAX_SEC) {
       throw missing(`LinkedIn takes videos up to 15 minutes; this one is ${Math.ceil(duration / 60)}`);
     }
