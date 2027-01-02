@@ -114,10 +114,32 @@ const requireApp = async (appId) => {
   return app;
 };
 
+export function summarizeGame(raw) {
+  const game = sanitizeGame(raw);
+  if (!game) return null;
+  return {
+    id: game.id,
+    appId: game.appId,
+    name: game.name,
+    spriteCount: game.spriteBindings.length,
+    musicCount: game.musicBindings.length,
+    artworkCount: game.artworkBindings.length,
+    createdAt: game.createdAt,
+    updatedAt: game.updatedAt,
+  };
+}
+
+const sortGames = (records) => records.sort((a, b) =>
+  b.updatedAt.localeCompare(a.updatedAt) || a.name.localeCompare(b.name));
+
 export async function listGames() {
   const records = (await listRaw()).map(sanitizeGame).filter(Boolean);
-  return records.sort((a, b) =>
-    b.updatedAt.localeCompare(a.updatedAt) || a.name.localeCompare(b.name));
+  return sortGames(records);
+}
+
+export async function listGameSummaries() {
+  const records = (await listRaw()).map(summarizeGame).filter(Boolean);
+  return sortGames(records);
 }
 
 export async function getGame(id) {
