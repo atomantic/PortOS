@@ -37,6 +37,21 @@ export function isMusicVideoSetOmitted(scene) {
   return scene?.omittedCatalogSubjectIds?.includes(scene?.setReference?.subjectId) === true;
 }
 
+/**
+ * The picture of one saved camera of a place, from that place's attached `media`.
+ * No `shot` means the camera was removed; no `capture` means it has no picture.
+ */
+export function greyboxCameraImage(place, media, shotId) {
+  const shots = place?.payload?.greybox?.shots;
+  const shot = Array.isArray(shots) ? shots.find((s) => s.id === shotId) : undefined;
+  if (!shot) return {};
+  const sendable = (m) => !m.deleted && m.kind === 'reference' && /^[^/\\]+\.(png|jpe?g|webp)$/i.test(m.mediaKey);
+  // The camera's finished photo plate wins over its flat capture; a plate no longer attached falls back.
+  const plate = shot.plate && media?.find((m) => sendable(m) && m.mediaKey === shot.plate);
+  const flat = media?.find((m) => sendable(m) && m.role === `${GREYBOX_SHOT_ROLE_PREFIX}${shot.id}`);
+  return { shot, plate, flat, capture: plate || flat };
+}
+
 /** Resolve only the explicitly selected camera, never a replacement plate. Browser-safe. */
 export function musicVideoGreyboxReference(project, scene, places = {}) {
   const selected = scene?.setReference;
@@ -49,13 +64,8 @@ export function musicVideoGreyboxReference(project, scene, places = {}) {
   const place = entry.ingredient;
   if (place?.type !== 'place') return fail('the place is no longer available');
   const greybox = place.payload?.greybox;
-  const shot = Array.isArray(greybox?.shots) && greybox.shots.find((s) => s.id === selected.greyboxShotId);
+  const { shot, plate, flat, capture } = greyboxCameraImage(place, entry.media, selected.greyboxShotId);
   if (!shot) return fail('the saved camera shot was removed');
-  const sendable = (m) => !m.deleted && m.kind === 'reference' && /^[^/\\]+\.(png|jpe?g|webp)$/i.test(m.mediaKey);
-  // The camera's finished photo plate wins over its flat capture; a plate no longer attached falls back.
-  const plate = shot.plate && entry.media?.find((m) => sendable(m) && m.mediaKey === shot.plate);
-  const flat = entry.media?.find((m) => sendable(m) && m.role === `${GREYBOX_SHOT_ROLE_PREFIX}${shot.id}`);
-  const capture = plate || flat;
   if (!capture) return fail('the saved shot has no capture');
   const label = `${subject.name} · ${shot.label}`;
   // Behind a plate, the flat capture still shows where the camera's figures stand
