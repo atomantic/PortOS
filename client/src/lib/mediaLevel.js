@@ -37,22 +37,38 @@ function route(media, state) {
 }
 
 function apply(media, state) {
-  if (state.gain && state.gain.gain.value !== state.level) state.gain.gain.value = state.level;
-  const volume = state.gain ? 1 : Math.min(1, state.level);
+  const level = state.level * state.fade;
+  if (state.gain && state.gain.gain.value !== level) state.gain.gain.value = level;
+  const volume = state.gain ? 1 : Math.min(1, level);
   if (media.volume !== volume) media.volume = volume;
 }
 
-/** 1 is the recorded level. Create a gain node on play for boosts and tracks in a synchronized mix. */
-export function setMediaLevel(media, level, { mix = false } = {}) {
+function stateFor(media) {
   let state = levels.get(media);
   if (!state) {
-    state = { level: 1, gain: null };
+    state = { level: 1, fade: 1, gain: null };
     levels.set(media, state);
     media.addEventListener('play', () => {
       route(media, state);
       apply(media, state);
     });
   }
+  return state;
+}
+
+/** The share of its set level an element plays at now, from 0 to 1: a fade follows the playback clock without replacing the level. */
+export function setMediaFade(media, fade) {
+  // An element that was never faded keeps its own level untouched.
+  if (fade === 1 && !levels.has(media)) return;
+  const state = stateFor(media);
+  if (state.fade === fade) return;
+  state.fade = fade;
+  apply(media, state);
+}
+
+/** 1 is the recorded level. Create a gain node on play for boosts and tracks in a synchronized mix. */
+export function setMediaLevel(media, level, { mix = false } = {}) {
+  const state = stateFor(media);
   if (state.level === level && state.connected) return;
   state.mix = mix;
   state.level = Math.max(0, level);
