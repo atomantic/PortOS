@@ -36,6 +36,12 @@ beforeEach(() => {
   api.list.mockResolvedValue({ runs: [] });
 });
 
+it('says when the saved text starts after the shot ends', async () => {
+  render(<Panel textEffect={{ ...words, startSec: 7 }} />);
+  await act(async () => {});
+  expect(screen.getByText(/The text starts at 7 s, after this 6 s shot ends/)).toBeInTheDocument();
+});
+
 it('starts with a designed title, and sends the words and the direction as typed', async () => {
   api.preview.mockResolvedValue({ prompt: 'THE WHOLE REQUEST', additions: [] });
   api.start.mockResolvedValue({ runs: [{ shotId: 'pier', draftId: 'd1', status: 'running', stage: 'designing' }] });

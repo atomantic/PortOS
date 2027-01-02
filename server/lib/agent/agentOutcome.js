@@ -19,6 +19,15 @@ export function isAgentHandoff(agent) {
 }
 
 /**
+ * True when PortOS accepted this run's published claim as waiting for GitHub CI (githubCiWait.js). The run reached no
+ * verdict: the same task resumes later, so counts treat it like a handoff. Reads the marker the server stamps on an
+ * accepted wait, never `taskOutcome.recovery`, which a refused or interrupted run's report can still carry.
+ */
+export function isAwaitingGithubCi(agent) {
+  return agent?.result?.awaitingGithubCi === true;
+}
+
+/**
  * True only when a handoff record proves a continuation was actually QUEUED (`resumedTaskId` is stamped when the same task
  * is requeued). `isAgentHandoff` alone is not proof: `retireStrandedPausedAgents` also stamps `resumed: true` on a pause
  * whose task is gone, with nothing requeued.

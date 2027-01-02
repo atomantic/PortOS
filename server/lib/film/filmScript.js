@@ -584,25 +584,119 @@ export function insertFilmShotAfter(body, afterSceneId, { id = 'shot', seconds =
   return { body: `${head}${head ? eol + eol : ''}${indent}${marker}${tail}`, sceneId };
 }
 
+/** Why shot `fromIndex` cannot move to slot `toIndex`, or null when it can. */
+export function filmShotMoveBlock(scenes, fromIndex, toIndex) {
+  const shot = scenes[fromIndex];
+  const target = scenes[toIndex];
+  if (scenes.slice(Math.max(0, Math.min(fromIndex, toIndex)), Math.max(fromIndex, toIndex) + 1).some(item => item.estimated)) return 'Name shots before reordering them on the timeline.';
+  if (!shot || !target) return 'Select a shot to move.';
+  if (shot.chapterId !== target.chapterId) return `Shot ${shot.sceneId} cannot move into another chapter. Each chapter is exported on its own.`;
+  if (shot.section !== target.section && ![shot, target].every(item => isFilmSceneHeading(item.heading))) {
+    return 'Both shots need a scene heading to move between scenes. Add one in Script first.';
+  }
+  return null;
+}
+
 /**
- * Move explicit shot `fromIndex` to slot `toIndex` (indices into `filmScript(body).scenes`) within one scene heading,
- * carrying its TAKE, SOUND, action and dialogue lines. The blank lines between shots stay where they were, so
- * headings and chapters are untouched. Returns null when an index is invalid, a shot in the move is provisional,
- * or the move would cross a scene heading or chapter.
+ * Take a shot out of its scene and put it in another scene of the same chapter, with a copy of its own heading so its
+ * place does not change. The script is the user's writing: only the shot block, its heading, and a heading around it
+ * that the move adds or leaves repeated are touched. Returns `{ body, repeated }`, or null when a heading line cannot be read.
  */
-export function reorderFilmShot(body, fromIndex, toIndex) {
-  const { scenes } = filmScript(body);
+function moveShotAcrossScenes(body, { scenes, sections }, fromIndex, toIndex) {
+  const shot = scenes[fromIndex];
+  const eol = body.includes('\r\n') ? '\r\n' : '\n';
+  const lineStart = at => body.lastIndexOf('\n', at - 1) + 1;
+  const contentEndBefore = at => body.slice(0, at).replace(/(?:\r?\n[ \t]*)+$/, '').length;
+  const contentStartAfter = at => at + body.slice(at).match(/^(?:[ \t]*\r?\n)*/)[0].length;
+  const lineAt = at => body.slice(at).match(/^[^\r\n]*/)[0];
+  const headingLine = ({ section, heading: label }) => {
+    const start = sections[section - 1].sourceStart;
+    const text = lineAt(start);
+    return text.trim() === label && isFilmSceneHeading(label) ? { start, end: start + text.length, text } : null;
+  };
+  const own = headingLine(shot);
+  if (!own) return null;
+
+  const start = lineStart(shot.markerStart);
+  const end = filmShotEnd(body, shot);
+  const block = body.slice(start, end);
+  const sameChapter = item => (item?.chapterId === shot.chapterId ? item : undefined);
+  const before = sameChapter(scenes[fromIndex - 1]);
+  const opens = before?.section !== shot.section;
+  const alone = opens && scenes[fromIndex + 1]?.section !== shot.section;
+  const headingGap = body.slice(own.end, start);
+  const bare = opens && !headingGap.trim();
+
+  // A director's note left under the heading keeps it.
+  let cut;
+  if (alone && bare) {
+    if (!before) cut = [own.start, contentStartAfter(end)];
+    else {
+      // The scene around the removed one now repeats its heading; one heading is enough. Text under the second
+      // heading would join the shot above, so it must open straight onto a shot.
+      const at = contentStartAfter(end);
+      const next = lineAt(at);
+      const repeats = next.trim() === before.heading && isFilmSceneHeading(before.heading)
+        && !body.slice(filmShotEnd(body, before), own.start).trim()
+        && marker.test(lineAt(contentStartAfter(at + next.length)).trim());
+      cut = [contentEndBefore(own.start), repeats ? at + next.length : end];
+    }
+  } else if (opens && !alone) cut = [start, contentStartAfter(end)];
+  else cut = [contentEndBefore(start), end];
+
+  const others = scenes.filter((_, index) => index !== fromIndex);
+  const prev = sameChapter(others[toIndex - 1]);
+  const next = sameChapter(others[toIndex]);
+  const headed = `${own.text}${bare ? headingGap : eol + eol}${block}`;
+  let insert;
+  let repeated = null;
+  if (prev?.heading === shot.heading) insert = [filmShotEnd(body, prev), `${eol}${eol}${block}`];
+  else if (next && !next.estimated && next.heading === shot.heading) insert = [lineStart(next.markerStart), `${block}${eol}${eol}`];
+  else if (prev) {
+    // Shots of the scene being cut into follow, so its heading is written again after the block.
+    const returns = next?.section === prev.section;
+    const back = returns ? headingLine(prev) : null;
+    if (returns && !back) return null;
+    insert = [filmShotEnd(body, prev), `${eol}${eol}${headed}${back ? `${eol}${eol}${back.text}` : ''}`];
+    if (!(alone && bare)) repeated = 'above';
+    else if (back) repeated = 'below';
+  } else {
+    const ahead = next && headingLine(next);
+    if (!ahead) return null;
+    insert = [ahead.start, `${headed}${eol}${eol}`];
+    if (!(alone && bare)) repeated = 'above';
+  }
+
+  const edits = [[...cut, ''], [insert[0], insert[0], insert[1]]].sort((a, b) => b[0] - a[0] || b[1] - a[1]);
+  return { body: edits.reduce((text, [from, to, added]) => text.slice(0, from) + added + text.slice(to), body), repeated };
+}
+
+/**
+ * Move explicit shot `fromIndex` to slot `toIndex` (indices into `filmScript(body).scenes`) within one chapter,
+ * carrying its TAKE, SOUND, action and dialogue lines. Within one scene the blank lines between shots stay where
+ * they were. Across scenes the shot's heading goes with it, and `repeated` says whether a scene heading had to be
+ * written again ('above' the shot: its own; 'below': the one it cut into). Returns null when an index is invalid
+ * or `filmShotMoveBlock` names a reason.
+ */
+export function planFilmShotMove(body, fromIndex, toIndex) {
+  const plan = filmScript(body);
+  const { scenes } = plan;
   if (![fromIndex, toIndex].every(index => Number.isInteger(index) && index >= 0 && index < scenes.length)) return null;
-  if (fromIndex === toIndex) return body;
+  if (fromIndex === toIndex) return { body, repeated: null };
+  if (filmShotMoveBlock(scenes, fromIndex, toIndex)) return null;
+  if (scenes[fromIndex].section !== scenes[toIndex].section) return moveShotAcrossScenes(body, plan, fromIndex, toIndex);
   const first = Math.min(fromIndex, toIndex);
   const moved = scenes.slice(first, Math.max(fromIndex, toIndex) + 1);
-  if (moved.some(shot => shot.estimated || shot.section !== moved[0].section)) return null;
   const spans = moved.map(shot => ({ start: body.lastIndexOf('\n', shot.markerStart - 1) + 1, end: filmShotEnd(body, shot) }));
   const texts = spans.map(({ start, end }) => body.slice(start, end));
   texts.splice(toIndex - first, 0, ...texts.splice(fromIndex - first, 1));
   const gaps = spans.slice(1).map(({ start }, index) => body.slice(spans[index].end, start));
-  return body.slice(0, spans[0].start) + texts.map((text, index) => text + (gaps[index] ?? '')).join('') + body.slice(spans.at(-1).end);
+  const next = body.slice(0, spans[0].start) + texts.map((text, index) => text + (gaps[index] ?? '')).join('') + body.slice(spans.at(-1).end);
+  return { body: next, repeated: null };
 }
+
+/** The script after `planFilmShotMove`, or null when the move is refused. */
+export const reorderFilmShot = (body, fromIndex, toIndex) => planFilmShotMove(body, fromIndex, toIndex)?.body ?? null;
 
 /**
  * Add `[[NOTE text]]` directly under explicit shot `shotId`'s SHOT note (or at the start of a provisional shot).

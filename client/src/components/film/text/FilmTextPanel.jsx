@@ -162,6 +162,11 @@ export default function FilmTextPanel({ workId, draftId, shot, picture, finishin
           {(props) => <FormField label="Ends at (s)"><input type="number" step={0.1} disabled={!effect} className={INPUT} placeholder="At the cut" {...props} /></FormField>}
         </DraftNumber>
       </div>
+      {effect?.startSec >= lengthSec && (
+        <p role="status" className="text-xs text-port-warning">
+          The text starts at {effect.startSec} s, after this {Math.round(lengthSec * 100) / 100} s shot ends, so it is not drawn. Set an earlier start.
+        </p>
+      )}
       <div role="group" aria-label="Drawn by" className="flex gap-1.5">
         {[['design', 'Designed by AI'], ['simple', 'Simple style']].map(([id, label]) => (
           <button key={id} type="button" aria-pressed={mode === id} className={`port-studio-btn flex-1 justify-center ${mode === id ? 'port-studio-btn-primary' : ''}`} onClick={() => choose(id)}>{label}</button>

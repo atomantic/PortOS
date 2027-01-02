@@ -5,7 +5,10 @@
  */
 
 import { remainingActionBudget } from '../../lib/domainBudgets.js';
-import { isNativeClaimCoordinator, nativeClaimLaneHoldReason } from './cosNativeClaimAdmission.js';
+import {
+  isNativeClaimCoordinator, loadNativeClaimLane, nativeClaimClassificationHoldReason, nativeClaimLaneHoldReason,
+  resumesAfterGithubWait, waitsForNativeLane,
+} from './cosNativeClaimAdmission.js';
 
 const globalReservations = new Map();
 const actionReservations = new Map();
@@ -52,6 +55,32 @@ export function nativeClaimOccupancy(agents = {}, nativeAppIds = new Set()) {
   const pending = [...globalReservations.values()].filter(({ reservationId, nativeClaim }) =>
     nativeClaim && !registeredTaskIds.has(reservationId)).length;
   return registered.length + pending;
+}
+
+/**
+ * The native lane as one scheduler pass sees it. `admit` counts the picks of
+ * this pass, which hold no reservation yet; `acquireCosGlobalSlot` decides again
+ * at dispatch. `inOrder` puts claims that resume after a GitHub wait first, so
+ * claims that have not started cannot keep a published one waiting for ever.
+ */
+export async function openNativeClaimLane({ agents, config }, tasks) {
+  const lane = tasks.some(waitsForNativeLane)
+    ? await loadNativeClaimLane(config) : { limit: Infinity, nativeAppIds: new Set() };
+  const isNative = task => isNativeClaimCoordinator(task, lane.nativeAppIds);
+  const occupied = nativeClaimOccupancy(agents, lane.nativeAppIds);
+  let picks = 0;
+  const rank = task => (isNative(task) && resumesAfterGithubWait(task) ? 0 : 1);
+  return {
+    inOrder: tasks.toSorted((a, b) => rank(a) - rank(b)),
+    admit(task) {
+      if (isNative(task)) picks++;
+    },
+    hold(task) {
+      if (!waitsForNativeLane(task)) return null;
+      return nativeClaimClassificationHoldReason(task, lane)
+        || (isNative(task) ? nativeClaimLaneHoldReason(occupied + picks, lane.limit) : null);
+    },
+  };
 }
 
 export function acquireCosGlobalSlot({

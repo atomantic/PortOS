@@ -30,8 +30,11 @@ import VideoTimelineCutTools from './VideoTimelineCutTools';
  * clamp, which is the one that would be committed. The reason first appears on
  * commit, not while a longer number is still being typed. `resetKey` changes
  * when the edited record does, so a refused draft never outlives it.
+ *
+ * `frameSec` makes the up and down arrows move the saved value (or a typed one)
+ * by that much. The browser's own step would start from the rounded text.
  */
-export const NumberField = memo(function NumberField({ id, label, value, step = 0.05, min = 0, max, hint, validate, resetKey, onCommit }) {
+export const NumberField = memo(function NumberField({ id, label, value, step = 0.05, decimals = 2, frameSec, min = 0, max, hint, validate, resetKey, onCommit }) {
   const [error, setError] = useState(null);
   const lastResetKey = useRef(resetKey);
   const refusalFor = (text) => {
@@ -39,7 +42,7 @@ export const NumberField = memo(function NumberField({ id, label, value, step = 
     const n = Number(text);
     return Number.isFinite(n) ? validate(clamp(n, min, max ?? Infinity)) : null;
   };
-  const draft = useFieldDraft(Number.isFinite(value) ? Number(value).toFixed(2) : '', (next) => {
+  const draft = useFieldDraft(Number.isFinite(value) ? Number(value).toFixed(decimals) : '', (next) => {
     // An emptied or non-numeric field is a discard, not a commit of zero:
     // useFieldDraft clears its buffer either way, so the input snaps back to
     // the persisted value instead of silently writing the clamped minimum.
@@ -67,8 +70,21 @@ export const NumberField = memo(function NumberField({ id, label, value, step = 
     draft.onChange(e);
     if (error) setError(refusalFor(e.target.value));
   };
+  const stepFrame = (direction, held) => {
+    const typed = draft.isDirty && String(draft.value).trim() !== '' ? Number(draft.value) : NaN;
+    const next = clamp((Number.isFinite(typed) ? typed : value) + direction * frameSec, min, max ?? Infinity);
+    const refusal = refusalFor(next);
+    setError(refusal);
+    if (refusal) return;
+    draft.reset();
+    if (next !== value) onCommit(next, { held });
+  };
   const onKeyDown = (e) => {
-    if (e.key === 'Enter') {
+    const arrow = { ArrowUp: 1, ArrowDown: -1 }[e.key];
+    if (frameSec && arrow && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) {
+      e.preventDefault();
+      stepFrame(arrow, e.repeat);
+    } else if (e.key === 'Enter') {
       // A refused value keeps focus on the field, so the user can correct it
       // without the input snapping back to the saved value.
       const refusal = refusalFor(e.currentTarget.value);
@@ -222,6 +238,7 @@ export function VideoTimelineInspector({ ref, selected, lane, position, onStep, 
   const selectedBed = lane === 'audio' ? selected : null;
   const selectedMeta = selectedSegment?.type === 'clip' ? metaFor(selectedSegment.clipId) : null;
   const selectedSourceDur = historySourceDuration(selectedMeta);
+  const sourceFrameSec = selectedMeta?.fps > 0 ? 1 / selectedMeta.fps : undefined;
   // Identifies the clip and its trim, so a refused In or Out clears when either changes.
   const trimResetKey = selectedSegment ? `${selectedSegment._key}|${selectedSegment.inSec}|${selectedSegment.outSec}` : null;
 
@@ -261,15 +278,17 @@ export function VideoTimelineInspector({ ref, selected, lane, position, onStep, 
           <ContinuityReportBadge assetId={selectedSegment.clipId} />
           <NumberField
             id="segment-in" label="In (s)" value={selectedSegment.inSec} max={selectedSourceDur ?? undefined}
+            decimals={3} frameSec={sourceFrameSec}
             resetKey={trimResetKey}
             validate={(n) => trimRefusal(selectedSegment, { inSec: n }, selectedMeta?.fps)}
-            onCommit={(n) => patchLane('segment', selectedSegment._key, (s) => clampTrim(s, { inSec: n }, selectedSourceDur, selectedMeta?.fps), 'trim')}
+            onCommit={(n, options) => patchLane('segment', selectedSegment._key, (s) => clampTrim(s, { inSec: n }, selectedSourceDur, selectedMeta?.fps), 'trim', options)}
           />
           <NumberField
             id="segment-out" label="Out (s)" value={selectedSegment.outSec} max={selectedSourceDur ?? undefined}
+            decimals={3} frameSec={sourceFrameSec}
             resetKey={trimResetKey}
             validate={(n) => trimRefusal(selectedSegment, { outSec: n }, selectedMeta?.fps)}
-            onCommit={(n) => patchLane('segment', selectedSegment._key, (s) => clampTrim(s, { outSec: n }, selectedSourceDur, selectedMeta?.fps), 'trim')}
+            onCommit={(n, options) => patchLane('segment', selectedSegment._key, (s) => clampTrim(s, { outSec: n }, selectedSourceDur, selectedMeta?.fps), 'trim', options)}
           />
           <div className="text-[10px] text-gray-500">
             trimmed: {(segmentDuration(selectedSegment) - (selectedSegment.holdSec || 0)).toFixed(2)}s

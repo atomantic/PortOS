@@ -36,10 +36,21 @@ const mergeSlots = (current, fresh, slots, draftId) => ({
   }),
 });
 
-// `onDiscardText(savedText)` runs before unsaved text is dropped for the saved one, to take back what only the unsaved text had.
+// `onDiscardText(saved)` runs before unsaved text is dropped for the text of the work `saved`, to take back what only the
+// unsaved text had. `saved` is null when that text could not be read.
 export default function useFilmWorkSync({ work, onChange, draft, renaming, onTextApplied, onDiscardText }) {
   const mounted = useMounted();
-  const [elsewhere, setElsewhere] = useState(false);
+  const [elsewhere, showElsewhere] = useState(false);
+  const [discarding, setDiscarding] = useState(false);
+  // The saved text the editor started from, `{ draftId, text }`, once that is known to be replaced. "Keep editing" only hides
+  // the notice, and an editor that moves to a newer text or version is no longer behind.
+  const replaced = useRef(null);
+  const started = () => ({ draftId: latest.current.work.activeDraftVersionId, text: latest.current.draft.savedBodyRef.current });
+  const setElsewhere = (changed) => { replaced.current = changed ? started() : null; showElsewhere(changed); };
+  const isBehind = () => {
+    const { draftId, text } = started();
+    return replaced.current?.draftId === draftId && replaced.current.text === text;
+  };
   const queue = useRef(new Map());
   const inFlight = useRef(false);
   // Counts this page's own slot saves landing, which outrank any read that began before them.
@@ -153,12 +164,28 @@ export default function useFilmWorkSync({ work, onChange, draft, renaming, onTex
     });
     if (!mounted.current || !fresh) return;
     const { draft: editor, onChange: change, onTextApplied: textApplied, onDiscardText: discardText } = latest.current;
-    discardText?.(fresh.activeDraftBody || '');
+    discardText?.(fresh);
     editor.setBody(editor.savedBodyRef.current);
     change(fresh);
     setElsewhere(false);
     textApplied?.();
   };
 
-  return { elsewhere, busyRef, flush, request, trackWrite, syncSlot, reload, keepEditing: () => setElsewhere(false), markElsewhere: () => setElsewhere(true) };
+  // Drops the unsaved text as the page is left. When the saved text is another one by now this reads it first, once the saves
+  // that run have ended (`whenStored`). The director can still choose to stay meanwhile.
+  const discard = async (whenStored) => {
+    let saved = { ...latest.current.work, activeDraftBody: latest.current.draft.savedBodyRef.current };
+    if (isBehind()) {
+      setDiscarding(true);
+      await whenStored();
+      saved = await getWritersRoomWork(latest.current.work.id, { silent: true }).catch(() => null);
+      if (!mounted.current) return;
+      setDiscarding(false);
+      if (!latest.current.draft.routeGuard.blocked) return;
+    }
+    latest.current.onDiscardText?.(saved);
+    latest.current.draft.discardAndExit();
+  };
+
+  return { elsewhere, busyRef, flush, request, trackWrite, syncSlot, reload, discard, discarding, keepEditing: () => showElsewhere(false), markElsewhere: () => setElsewhere(true) };
 }

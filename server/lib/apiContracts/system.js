@@ -180,7 +180,7 @@ export const SYSTEM_API_CONTRACTS = {
     get: { summary: 'Read exposed OpenAPI document', responses: { 200: { description: 'OpenAPI 3.0.3 document for currently exposed external APIs' } } },
   },
   '/api/api-docs/internal/openapi.json': {
-    get: { summary: 'Read complete internal OpenAPI document', responses: { 200: { description: 'OpenAPI 3.0.3 document for every mounted HTTP operation' } } },
+    get: { summary: 'Read complete internal OpenAPI document', responses: { 200: { description: 'OpenAPI 3.0.3 document for every mounted HTTP operation, or only those the path, prefix, tag and method queries select' }, 404: { description: 'No operation matches; the message names the closest paths' } } },
   },
   '/api/api-docs/catalog.json': {
     get: { summary: 'Read HTTP API catalog', responses: { 200: { description: 'Searchable generated HTTP operation metadata and coverage' } } },

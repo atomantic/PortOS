@@ -1,6 +1,6 @@
 import { Profiler, StrictMode } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import toast from '../components/ui/Toast';
 import VideoTimelineWorkspace from './VideoTimelineWorkspace';
 
@@ -726,7 +726,7 @@ it('drives playhead, slider, timecode, fade scrim, overlay opacity, video volume
   expect(ruler).toHaveAttribute('aria-valuenow', '2.5');
   expect(ruler).toHaveAttribute('aria-valuetext', '0:02.50');
   expect(splitBtn).not.toHaveAttribute('aria-disabled');
-  expect(splitBtn).toHaveAttribute('title', 'Two clips that meet at this picture');
+  expect(splitBtn).toHaveAttribute('title', 'Two clips that meet at this picture (S)');
   expect(Number(screen.getByTestId('fade-scrim').style.opacity)).toBeCloseTo(0.5);
   expect(Number(caption.style.opacity)).toBeCloseTo(0.4);
   expect(video.volume).toBeCloseTo(0.2);
@@ -840,7 +840,7 @@ it('evaluates cutClip against live playheadRef.current when clicking Split durin
   act(() => requestFrame.mock.lastCall[0](now));
 
   expect(splitBtn).not.toHaveAttribute('aria-disabled');
-  expect(splitBtn).toHaveAttribute('title', 'Two clips that meet at this picture');
+  expect(splitBtn).toHaveAttribute('title', 'Two clips that meet at this picture (S)');
 
   fireEvent.click(splitBtn);
   expect(props.cutSegment).toHaveBeenCalledOnce();
@@ -1027,4 +1027,105 @@ it('auto-scrolls lanes during rAF playback without React re-renders and cuts 600
   expect(onRender.mock.calls.length).toBeLessThanOrEqual(5);
   // At t = 10s, playhead is at 10 * 60 + 8 = 608px > clientWidth (600px), so auto-scroll moved lanes.
   expect(lanesOf().scrollLeft).toBeGreaterThan(0);
+});
+
+describe('keys that step, jump and cut', () => {
+  const playhead = () => screen.getByRole('slider', { name: 'Playhead position' });
+  const press = (key, options, target = document.body) => fireEvent.keyDown(target, { key, ...options });
+
+  it.each([24, 30])('steps one frame or one second at %i fps, and stops at both ends', (fps) => {
+    const props = { ...fixture(), metaFor: () => ({ ...meta, fps }) };
+    render(<VideoTimelineWorkspace {...props} />);
+    expect(Number(playhead().step)).toBeCloseTo(1 / fps, 10);
+    press('ArrowLeft');
+    expect(props.playheadRef.current).toBe(0);
+    for (const key of ['ArrowRight', '.']) press(key);
+    expect(props.playheadRef.current).toBeCloseTo(2 / fps);
+    press(',');
+    press('ArrowRight', { shiftKey: true, repeat: true });
+    expect(props.playheadRef.current).toBeCloseTo(1 + 1 / fps);
+    for (let i = 0; i < 5; i += 1) press('ArrowRight', { shiftKey: true });
+    expect(props.playheadRef.current).toBe(4);
+  });
+
+  it('jumps to the previous and next cut with Up and Down', () => {
+    const props = fixture();
+    render(<VideoTimelineWorkspace {...props} />);
+    for (const at of [2, 4, 4]) {
+      press('ArrowDown');
+      expect(props.playheadRef.current).toBe(at);
+    }
+    for (const at of [2, 0, 0]) {
+      press('ArrowUp');
+      expect(props.playheadRef.current).toBe(at);
+    }
+  });
+
+  it.each([
+    ['q', 'start change', 'Start here'],
+    ['s', 'split', 'Split'],
+    ['w', 'end change', 'End here'],
+  ])('%s does what the button does, once per press', (key, what, label) => {
+    const props = fixture();
+    render(<VideoTimelineWorkspace {...props} />);
+    expect(screen.getByRole('button', { name: label })).toHaveAttribute('aria-keyshortcuts', key);
+    seekTo(3);
+    press(key);
+    press(key, { repeat: true });
+    expect(props.cutSegment).toHaveBeenCalledTimes(1);
+    expect(props.cutSegment).toHaveBeenCalledWith('clip', expect.any(Array), what, expect.any(Function));
+  });
+
+  it('refuses a split at a cut with the button’s message, once', () => {
+    const props = fixture();
+    render(<VideoTimelineWorkspace {...props} />);
+    press('ArrowDown');
+    const reason = screen.getByRole('button', { name: 'Split' }).title;
+    press('s');
+    press('s', { repeat: true });
+    expect(toast).toHaveBeenCalledTimes(1);
+    expect(toast).toHaveBeenCalledWith(reason);
+    expect(props.cutSegment).not.toHaveBeenCalled();
+  });
+
+  it('leaves modified keys, fields, menus and the arrows of sliders alone', () => {
+    const props = fixture();
+    const { container } = render(
+      <>
+        <VideoTimelineWorkspace {...props} />
+        <input aria-label="Name" />
+        <input type="number" aria-label="Count" />
+        <textarea aria-label="Note" />
+        <select aria-label="Pick"><option>one</option></select>
+        <div contentEditable suppressContentEditableWarning data-testid="rich">text</div>
+        <button type="button" aria-haspopup="menu">More</button>
+      </>,
+    );
+    seekTo(3);
+    const fields = ['Name', 'Count', 'Note', 'Pick'].map((name) => screen.getByLabelText(name));
+    fields.push(screen.getByTestId('rich'));
+    // jsdom does not derive this from the attribute.
+    Object.defineProperty(screen.getByTestId('rich'), 'isContentEditable', { value: true });
+    for (const target of fields) {
+      for (const key of ['s', 'q', 'w', ',', '.', 'ArrowUp', 'ArrowDown']) press(key, {}, target);
+    }
+    // The ruler's own arrows would move the playhead, so only the page's other keys go there.
+    for (const target of [screen.getByLabelText('zoom'), playhead()]) {
+      for (const key of [',', '.', 'ArrowLeft', 'ArrowUp', 'ArrowDown']) press(key, {}, target);
+    }
+    for (const key of [',', '.', 'ArrowUp', 'ArrowDown']) press(key, {}, screen.getByRole('slider', { name: 'Timeline ruler' }));
+    for (const key of ['s', 'ArrowRight', 'ArrowUp']) {
+      for (const modifier of ['metaKey', 'ctrlKey', 'altKey']) press(key, { [modifier]: true });
+    }
+    press('S', { shiftKey: true });
+    press('ArrowUp', { shiftKey: true });
+    press('ArrowUp', {}, screen.getByRole('button', { name: 'More' }));
+    const menu = container.appendChild(document.createElement('div'));
+    menu.setAttribute('role', 'menu');
+    press('s');
+    press('ArrowRight');
+    expect(props.playheadRef.current).toBe(3);
+    expect(props.cutSegment).not.toHaveBeenCalled();
+    expect(toast).not.toHaveBeenCalled();
+  });
 });

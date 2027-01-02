@@ -224,7 +224,9 @@ export function computeLatencySplit({ startedAt, completedAt, createdAt, duratio
  *     run was never evaluated AND banking it either way would lie. Its OWN
  *     boolean field rather than a fourth state on `validationPassed`, so no
  *     consumer has to re-derive it and none of the existing true/false/null
- *     branches change meaning.
+ *     branches change meaning. Also true for a claim run that PortOS accepted
+ *     as waiting for GitHub CI (githubCiWait.js): the resumed run of the same
+ *     task reports the verdict.
  */
 export function buildTaskTelemetryContext(agent, task) {
   const meta = agent?.metadata || {};
@@ -234,7 +236,8 @@ export function buildTaskTelemetryContext(agent, task) {
   // sentinel is read FIRST, off the raw field, because `toValidationVerdict`
   // deliberately flattens it to `null` for every downstream consumer — reading it
   // afterwards would be reading a value that no longer exists.
-  const skipRecording = isSkipLearningVerdict(result.validationPassed);
+  const skipRecording = isSkipLearningVerdict(result.validationPassed)
+    || result.taskOutcome?.recovery?.mode === 'github-ci';
   // Only an explicit boolean counts as a validation verdict; anything else
   // (undefined/null/non-bool/the skip sentinel) is "no criterion declared" → null.
   const validationPassed = toValidationVerdict(result.validationPassed);

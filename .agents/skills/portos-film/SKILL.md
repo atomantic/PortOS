@@ -164,7 +164,7 @@ Stills, clips and Image/Video Gen handoffs add the facts in effect for the shot 
 
 ## Other endpoints and refusals
 
-Paths are under `/api/writers-room/works/:id` unless written in full. `GET /api/api-docs/internal/openapi.json` lists every route.
+Paths are under `/api/writers-room/works/:id` unless written in full. `node scripts/portos-api.js describe <method> <path>` shows what one call accepts (full path, parameters as `:id`). Do not download the whole API description.
 
 - **Library.** `GET /api/writers-room/works?status=` takes `active` (neither complete nor archived) or a comma list of work statuses. `GET /api/mood-boards/:id/usages` lists the films and other records linking a board.
 - **Add or edit credits.** `PUT .../works/:id/film/credits-shot` takes
@@ -224,6 +224,6 @@ A file from another work, an invalid ID or path, or missing bytes answers 404; a
 
 ## Where things live
 
-Routes: `server/routes/writersRoom.js`. Services: `server/services/writersRoom/` (`filmStills.js`, `filmClips.js`, `film/clipRefinement.js`, `film/referenceTake.js`, `filmVoiceLines.js`, `filmChapterCut.js`, `filmOtioExport.js`) and `server/services/film/filmTakeHook.js`. Script parser: `server/lib/film/filmScript.js`. Find helpers with `node scripts/lib-catalog.js --area film`.
+Routes: `server/routes/film/filmWork.js`, `film/filmDevelopment.js` and `filmBundle.js`. Services: `server/services/writersRoom/` (`filmStills.js`, `filmClips.js`, `film/clipRefinement.js`, `film/referenceTake.js`, `filmVoiceLines.js`, `filmChapterCut.js`, `filmOtioExport.js`) and `server/services/writersRoom/film/takeHook.js`. Script parser: `server/lib/film/filmScript.js`. Find helpers with `node scripts/lib-catalog.js --area film`.
 
 Details: [Film guide](../../../docs/features/film.md) and [implementation notes](../../../docs/internal/film-implementation.md).

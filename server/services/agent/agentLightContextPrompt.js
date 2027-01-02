@@ -221,6 +221,7 @@ function buildLightContextSections(task, workspaceDir, worktreeInfo, {
       workflowScope: task.metadata?.forgeWorkflowScope || null,
       workflowScopeStagedPath,
       serverCheckout: isTruthyMeta(task.metadata?.claimServerCheckout),
+      nativeLane: isTruthyMeta(task.metadata?.yieldsNativeLane),
     })),
     [COMPLETION_MODES.READ_ONLY]: () => contractSections.push(buildReadOnlyCompletionSection({ isTui, sentinelPath: lightSentinelPath(), cliSummaryFile })),
     [COMPLETION_MODES.REVIEW_LOOP_FOLLOW_UP]: () => {

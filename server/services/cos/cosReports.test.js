@@ -410,3 +410,28 @@ describe('getRecentTasks', () => {
     expect(result.summary).toMatchObject({ total: 2, succeeded: 1, failed: 1 });
   });
 });
+
+describe('runs waiting for GitHub CI', () => {
+  beforeEach(() => {
+    mock.timezone = 'UTC';
+    mock.daemonRunning = true;
+    mock.agentsByDate = {};
+  });
+
+  // An accepted wait carries the marker. A refused one does not, and stays a failure.
+  const waiting = (run) => ({ ...run, result: { ...run.result, success: false, awaitingGithubCi: true } });
+
+  it('are neither success nor failure in today, away and recent activity', async () => {
+    const recent = (id, success) => agentAt(id, { msAgo: 1000, success });
+    mock.state = stateWith([recent('ok', true), waiting(recent('parked', false)), recent('refused', false)]);
+    mock.agentsByDate[todayStr()] = [waiting(agentOnDate('archived-parked', todayStr()))];
+
+    const today = await getTodayActivity();
+    const away = await getWhileAwayActivity(new Date(Date.now() - 3600000).toISOString());
+    const tasks = await getRecentTasks();
+
+    expect(today.stats).toMatchObject({ completed: 2, succeeded: 1, failed: 1 });
+    expect(away.incidents.map(a => a.id)).toEqual(['refused']);
+    expect(tasks.summary).toMatchObject({ total: 2, succeeded: 1, failed: 1 });
+  });
+});

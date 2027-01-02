@@ -154,9 +154,10 @@ function GlitchRow({ fieldId, index, glitch, selected, spanSec, onCommit, onPrev
       {tuning && (
         <SignalTuningControls glitch={glitch} index={index} disabled={disabled} onCommit={onCommit} onPreview={onPreview} />
       )}
-      {glitch.style === 'vhs-rewind' && (
+      {/* `canRewind` is null where the page has no render mode: the box is only there to switch a saved rewind off. */}
+      {glitch.style === 'vhs-rewind' && (canRewind !== null || glitch.rewindFootage === true) && (
         <label htmlFor={id('rewind')} className={`flex min-h-[44px] items-center gap-2 pl-2 pointer-fine:sm:min-h-0 ${canRewind ? 'text-port-text' : 'text-port-text-muted'}`}>
-          <input id={id('rewind')} type="checkbox" checked={canRewind && glitch.rewindFootage === true} disabled={disabled || !canRewind}
+          <input id={id('rewind')} type="checkbox" checked={canRewind !== false && glitch.rewindFootage === true} disabled={disabled || canRewind === false}
             onChange={e => onCommit({ rewindFootage: e.target.checked || undefined })} />
           <span>
             Rewind footage and catch up{' '}
@@ -259,8 +260,8 @@ export default function SceneGlitches({ beatTrack, fieldId, scene, onChange, onP
         <ul className="space-y-2">
           {glitches.map((glitch, index) => (
             <GlitchRow key={index} fieldId={fieldId} index={index} glitch={glitch} spanSec={spanSec} disabled={disabled} selected={index === selectedIndex}
-              canRewind={canRewindFootage(scene, renderMode)}
-              rewindReason={rewindFootageUnavailableReason(scene, renderMode)}
+              canRewind={renderMode ? canRewindFootage(scene, renderMode) : null}
+              rewindReason={renderMode ? rewindFootageUnavailableReason(scene, renderMode) : 'Footage is not rewound here. Untick to remove this setting.'}
               onCommit={(patch) => save(glitchesWithEdit(glitches, index, patch))}
               onPreview={onPreview ? (patch) => previewRow(index, patch) : null}
               onRemove={() => save(glitches.filter((_, i) => i !== index))} />

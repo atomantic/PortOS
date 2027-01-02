@@ -57,7 +57,7 @@ vi.mock('../services/threejsModels/index.js', () => ({
   getModelSource: async (id) => ({ filename: 'x.js', source: library.sources[id].source }),
 }));
 
-const { createFilmRoutes } = await import('./filmRoutes.js');
+const { createFilmRoutes } = await import('./filmRenderEngine.js');
 const { hashBlenderSources, blenderImportHashes, blenderImportsChanged } = await import('../services/film/hashing.js');
 const { copyBlenderFilm } = await import('../services/film/fork.js');
 const { parseBlenderDriverLine } = await import('../services/film/protocol.js');

@@ -145,11 +145,12 @@ describe('GET /api/apps/:id/agents', () => {
     archive(
       agentFor('new-bad', { completedAt: '2026-07-13T10:00:00Z', result: { success: false } }),
       agentFor('swap', { completedAt: '2026-07-13T11:00:00Z', result: { success: false, resumed: true } }),
+      agentFor('parked', { completedAt: '2026-07-13T09:00:00Z', result: { success: false, awaitingGithubCi: true } }),
     );
 
     const response = await request(app).get('/api/apps/app-001/agents');
 
-    expect(response.body.agents.map(a => a.id)).toEqual(['run', 'swap', 'new-bad', 'old-ok']);
+    expect(response.body.agents.map(a => a.id)).toEqual(['run', 'swap', 'new-bad', 'parked', 'old-ok']);
     expect(response.body.summary).toMatchObject({ running: 1, succeeded: 1, failed: 1 });
   });
 

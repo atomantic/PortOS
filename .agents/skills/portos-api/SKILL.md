@@ -17,8 +17,10 @@ node scripts/portos-api.js post /api/music-video/autonomous @brief.json
 node scripts/portos-api.js upload /api/tracks/library/upload voice.wav --file-field track   # --file-field defaults to "file"
 node scripts/portos-api.js post /api/human-actions/plans @plan.json   # schedule steps the user must take
 node scripts/portos-api.js get /api/api-docs/catalog.json   # discover endpoints
+node scripts/portos-api.js describe put '/api/writers-room/works/:id/versions/:draftId/finishing'   # what one call accepts
 ```
 
+- To learn what a call accepts, `describe` it. Do not download `/api/api-docs/internal/openapi.json` whole: it fills your context. The same route takes `?path=`, `?prefix=` or `?tag=` (each with an optional `method=`) for a group of operations; a wrong path answers 404 with the closest ones.
 - Lists of large records (tracks, mood boards, Creative Director, media collections, 3D models) return card rows; add `?view=full` for the records, or read one by id. `/api/image-gen/gallery` and `/api/brain/memories` return pages of 50: pass `limit`/`offset` and read `total`.
 - For a footage Music Video, follow [portos-music-video](../portos-music-video/SKILL.md): stage order, the endpoint for each stage and the known traps. A Blender film uses [portos-music-video-blender](../portos-music-video-blender/SKILL.md).
 - For a Film (screenplay with shots, stills, clips, soundtrack and a cut), follow [portos-film](../portos-film/SKILL.md). To change its cut, follow [editing.md](../portos-film/editing.md).

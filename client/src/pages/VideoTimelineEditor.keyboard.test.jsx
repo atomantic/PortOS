@@ -205,7 +205,7 @@ describe('Space plays the cut (#26135)', () => {
     expect(voiceHotkey()).not.toHaveBeenCalled();
   });
 
-  it('plays it after a mouse click on a clip, and leaves the clips where they are', async () => {
+  it('plays it after a mouse click on a clip, and the arrows then step the playhead, not the clip', async () => {
     const user = userEvent.setup();
     await renderEditor();
     await user.click(await blockFor('first.png'));
@@ -213,7 +213,8 @@ describe('Space plays the cut (#26135)', () => {
 
     await user.keyboard(' ');
     expect(player('Pause')).toBeInTheDocument();
-    await user.keyboard('{ArrowRight}{ArrowRight} ');
+    // A step stops playback, as a seek on the ruler does.
+    await user.keyboard('{ArrowRight}{ArrowRight}');
     expect(player('Play')).toBeInTheDocument();
     expect(dndAnnouncement()).toBe('');
     expect(screen.getByText('Clip 1 of 2')).toBeInTheDocument();

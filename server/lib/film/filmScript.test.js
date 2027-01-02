@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { approveFilmTake, moveFilmTakeFirst, rejectFilmTakes, setFilmTakeNote, setFilmTakeReview, filmDefaultTake, filmScript, filmTakeAdditions, insertFilmNote, insertFilmShotAfter, insertFilmTake, moveFilmShotCut, removeFilmChapter, removeFilmNote, removeFilmTake, renameFilmChapter, mergeFilmShot, removeFilmShot, reorderFilmShot, setFilmShotLength, splitFilmShot } from './filmScript.js';
+import { approveFilmTake, moveFilmTakeFirst, rejectFilmTakes, setFilmTakeNote, setFilmTakeReview, filmDefaultTake, filmScript, filmTakeAdditions, insertFilmNote, insertFilmShotAfter, insertFilmTake, moveFilmShotCut, removeFilmChapter, removeFilmNote, removeFilmTake, renameFilmChapter, mergeFilmShot, removeFilmShot, filmShotMoveBlock, planFilmShotMove, reorderFilmShot,setFilmShotLength, splitFilmShot } from './filmScript.js';
 
 const body = ['EXT. PIER', '[[SHOT pier 4s | Wide.]]', '  [[TAKE pier.png | Frame]]', 'Rain.', '[[SHOT cabin 2s]]', 'A door.'].join('\r\n');
 
@@ -208,14 +208,82 @@ describe('reorderFilmShot', () => {
     const crlf = '[[SHOT a 1s]]\r\nOne.\r\n\r\n[[SHOT b 2s]]\r\nTwo.';
     expect(reorderFilmShot(crlf, 1, 0)).toBe('[[SHOT b 2s]]\r\nTwo.\r\n\r\n[[SHOT a 1s]]\r\nOne.');
   });
-  it('refuses provisional shots, moves across a scene heading or chapter, and bad indices', () => {
+  it('refuses provisional shots, moves into another chapter, and bad indices', () => {
     expect(reorderFilmShot('INT. LAB\n\nHe waits.\n\n[[SHOT a 1s]]\nHi.', 0, 1)).toBeNull();
-    expect(reorderFilmShot(chapterScript, 2, 3)).toBeNull();
     expect(reorderFilmShot(chapterScript, 3, 4)).toBeNull();
     expect(reorderFilmShot(chapterScript, 0, 4)).toBeNull();
+    expect(filmShotMoveBlock(filmScript(chapterScript).scenes, 3, 4)).toBe('Shot d cannot move into another chapter. Each chapter is exported on its own.');
     expect(reorderFilmShot(chapterScript, -1, 0)).toBeNull();
     expect(reorderFilmShot(chapterScript, 0, 9)).toBeNull();
     expect(reorderFilmShot(chapterScript, 0.5, 1)).toBeNull();
+  });
+});
+
+describe('planFilmShotMove across scenes (#28327)', () => {
+  const lines = (...items) => items.join('\n');
+  const shot = (id, text = `Text ${id}.`) => `[[SHOT ${id} ${id}s]]\n${text}`;
+  const place = text => filmScript(text).scenes.map(item => [item.sceneId, item.heading, item.endSec - item.startSec]);
+  const two = lines('INT. LAB', '', shot(1), '', shot(2), '', 'EXT. YARD', '', shot(3), '', shot(4), '');
+  // Every move is checked for the whole text, that each shot keeps its place and length, and that moving back restores it.
+  const move = (before, from, to) => {
+    const moved = planFilmShotMove(before, from, to);
+    expect(place(moved.body)).toEqual((items => { items.splice(to, 0, ...items.splice(from, 1)); return items; })(place(before)));
+    expect(filmScript(moved.body).issues).toEqual([]);
+    expect(reorderFilmShot(moved.body, to, from)).toBe(before);
+    return moved;
+  };
+
+  it('repeats the shot heading above it and the scene heading below it, and moves back exactly', () => {
+    expect(move(two, 1, 2)).toEqual({
+      body: lines('INT. LAB', '', shot(1), '', 'EXT. YARD', '', shot(3), '', 'INT. LAB', '', shot(2), '', 'EXT. YARD', '', shot(4), ''),
+      repeated: 'above',
+    });
+    expect(move(two, 2, 1).body).toBe(lines('INT. LAB', '', shot(1), '', 'EXT. YARD', '', shot(3), '', 'INT. LAB', '', shot(2), '', 'EXT. YARD', '', shot(4), ''));
+    // To the very start and the very end of the script.
+    expect(move(two, 2, 0).body).toBe(lines('EXT. YARD', '', shot(3), '', 'INT. LAB', '', shot(1), '', shot(2), '', 'EXT. YARD', '', shot(4), ''));
+    expect(move(two, 1, 3)).toEqual({ body: lines('INT. LAB', '', shot(1), '', 'EXT. YARD', '', shot(3), '', shot(4), '', 'INT. LAB', '', shot(2), ''), repeated: 'above' });
+  });
+
+  it('keeps Windows line endings, indentation, notes and action text', () => {
+    const indented = lines('INT. LAB', '', '[[SHOT 0 1s]]', 'The lab hums.', '', '  INT. LAB 2', '', '  [[SHOT 1 1s]]', '  [[NOTE keep]]', '  One.', '',
+      '  EXT. YARD', '', '  [[SHOT 2 2s]]', '  Two.', '', '  [[SHOT 3 3s]]', '  Three.', '').replaceAll('\n', '\r\n');
+    const { body: next } = move(indented, 1, 2);
+    expect(next).toContain('  Two.\r\n\r\n  INT. LAB 2\r\n\r\n  [[SHOT 1 1s]]\r\n  [[NOTE keep]]\r\n  One.\r\n\r\n  EXT. YARD\r\n\r\n  [[SHOT 3 3s]]');
+    expect(next.replaceAll('\r\n', '')).not.toContain('\n');
+  });
+
+  it('removes the heading of an emptied scene only when no text is left under it', () => {
+    const three = lines('INT. LAB', '', shot(1), '', 'INT. HALL', '', shot(2), '', 'EXT. YARD', '', shot(3), '', shot(4));
+    expect(move(three, 1, 2)).toEqual({
+      body: lines('INT. LAB', '', shot(1), '', 'EXT. YARD', '', shot(3), '', 'INT. HALL', '', shot(2), '', 'EXT. YARD', '', shot(4)),
+      repeated: 'below',
+    });
+    const noted = three.replace('INT. HALL\n', 'INT. HALL\n[[NOTE dim]]\n');
+    expect(reorderFilmShot(noted, 1, 2)).toBe(lines('INT. LAB', '', shot(1), '', 'INT. HALL', '[[NOTE dim]]', '', 'EXT. YARD', '', shot(3), '', 'INT. HALL', '', shot(2), '', 'EXT. YARD', '', shot(4)));
+    // A heading with nothing under it stays where it is, and action text keeps its scene.
+    const bare = lines('INT. LAB', '', shot(1), '', 'INT. ATTIC', '', 'INT. HALL', '', 'A bell.', '', shot(2), '', 'EXT. YARD', '', shot(3));
+    expect(reorderFilmShot(bare, 2, 3)).toBe(lines('INT. LAB', '', shot(1), '', 'INT. ATTIC', '', 'INT. HALL', '', 'A bell.', '', 'EXT. YARD', '', shot(3), '', 'INT. HALL', '', shot(2)));
+  });
+
+  it('keeps a heading two scenes use on purpose, and joins it instead of writing it again', () => {
+    const twice = lines('INT. LAB', '', shot(1), '', 'EXT. YARD', '', shot(2), '', shot(3), '', 'INT. LAB', '', shot(4), '', shot(5));
+    expect(move(twice, 0, 2)).toEqual({ body: lines('EXT. YARD', '', shot(2), '', shot(3), '', 'INT. LAB', '', shot(1), '', shot(4), '', shot(5)), repeated: null });
+    expect(move(twice, 0, 3).body).toBe(lines('EXT. YARD', '', shot(2), '', shot(3), '', 'INT. LAB', '', shot(4), '', shot(1), '', shot(5)));
+    expect(planFilmShotMove(twice, 3, 1)).toEqual({ body: lines('INT. LAB', '', shot(1), '', shot(4), '', 'EXT. YARD', '', shot(2), '', shot(3), '', 'INT. LAB', '', shot(5)), repeated: null });
+  });
+
+  it('moves inside a chapter, to its very start and end, and leaves the chapter notes alone', () => {
+    const chapters = lines('[[CHAPTER one | One]]', '', two, '[[CHAPTER two | Two]]', '', 'INT. HALL', '', shot(5));
+    expect(move(chapters, 2, 0).body.startsWith('[[CHAPTER one | One]]\n\nEXT. YARD\n\n[[SHOT 3 3s]]')).toBe(true);
+    expect(move(chapters, 1, 3).body).toContain('Text 4.\n\nINT. LAB\n\n[[SHOT 2 2s]]\nText 2.\n\n[[CHAPTER two | Two]]');
+    expect(planFilmShotMove(chapters, 3, 4)).toBeNull();
+  });
+
+  it('refuses to move a shot between scenes when one of them has no heading to take', () => {
+    const untitled = lines(shot(1), '', 'INT. LAB', '', shot(2));
+    expect(planFilmShotMove(untitled, 0, 1)).toBeNull();
+    expect(planFilmShotMove(untitled, 1, 0)).toBeNull();
+    expect(filmShotMoveBlock(filmScript(untitled).scenes, 1, 0)).toMatch(/need a scene heading/);
   });
 });
 

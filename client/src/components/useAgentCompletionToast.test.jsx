@@ -68,6 +68,16 @@ describe('AgentCompletionToast', () => {
   beforeEach(() => { toast.dismiss.mockClear(); getCosAgent.mockReset(); });
   afterEach(cleanup);
 
+  it('says a run waiting for GitHub CI is waiting, not failed', () => {
+    render(
+      <MemoryRouter>
+        <AgentCompletionToast t={{ id: 'toast-1' }} agentData={completed({ result: { success: false, awaitingGithubCi: true } })} />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText('Waiting for GitHub')).toBeInTheDocument();
+    expect(screen.queryByText('Agent failed')).not.toBeInTheDocument();
+  });
+
   it('shows the task, outcome, run link and output on demand, asks for no rating and closes in one click', async () => {
     getCosAgent.mockResolvedValue({ output: [] });
     render(

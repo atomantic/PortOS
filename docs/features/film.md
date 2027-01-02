@@ -59,6 +59,14 @@ humanoid avatar at each instance's blocking marks. Use **Attach to Cast** in the
 Humanoid Avatar editor to make the model available to the Stage. Cast without a
 supported avatar still appear as capsule figures.
 
+To move a shot, drag it on the Timeline or use the **Move** buttons. It can
+move anywhere in its chapter. A shot that moves into another scene takes a copy of
+its own scene heading, so its place and prompts do not change. When shots of the
+scene it cut into follow, that heading is written again after it. Moving the shot
+back removes the extra headings. A heading with no text left under it is removed.
+A shot cannot move into another chapter, and both shots need a scene heading to
+move between scenes. **Undo** reverses the move in one step.
+
 To split a shot, move the playhead to the new cut and press the scissors on the
 Timeline toolbar. The second half takes the fade out, the effect on the cut, the
 end frame, and the text and glitches that come after the cut. Both halves keep
@@ -441,6 +449,23 @@ picture yourself. The take brings its own sound unless you choose
 The marks belong to one take, and opening another take clears them. They are not
 saved and never change the take in Media History.
 
+### Cut with the keyboard
+
+These keys work in Video Timeline while no field or menu has the focus. A
+focused ruler, playhead slider or trim handle keeps the arrows for itself; S, Q,
+W and Space still work there.
+
+| Key | In the cut |
+| --- | --- |
+| Left and Right, or , and . | One frame back or forward (Shift with an arrow: one second) |
+| Up and Down | Previous or next cut |
+| S | Split at the playhead |
+| Q, W | Start here, End here |
+| Space | Play or pause |
+
+In the **In** and **Out** fields, Up and Down move the value by one frame of the
+source file.
+
 ### Slip and roll a cut
 
 Select a clip in Video Timeline to finish its cuts a frame at a time.
@@ -577,7 +602,12 @@ the same file.
 Choices about takes save by themselves, and **Undo** reverses the last one. If you
 have typed script changes that are not saved, your choices and splits wait with
 them for **Save script**. If you discard those changes instead, the effects a
-split moved go back to its shot.
+split moved go back to its shot. If the script changed elsewhere meanwhile and you
+choose **Keep both**, the older version keeps the shot settings that go with its
+script and your new version has those that go with yours. If a new version was
+already made elsewhere, yours starts from that one's settings. Other settings you
+changed meanwhile, on shots that both scripts have, then stay in your older version
+only. If a shot setting is still waiting for **Retry**, choose that first.
 
 Stills, clips and some voices cost money or quota. You choose the provider, and
 the page shows what will be sent before you start. You can also render on your

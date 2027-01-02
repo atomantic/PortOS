@@ -9,6 +9,9 @@ import ScreenTravelSelect from '../media/ScreenTravelSelect.jsx';
 import ShotLengthControl from './ShotLengthControl.jsx';
 import { commitOnEnterToGroup } from '../../lib/a11yKeyboard.js';
 
+// Common speeds as frames per second added to the 24 fps grid.
+const SPEED_PRESETS = [[-18, '¼×'], [-12, '½×'], [0, '1×'], [12, '1½×'], [24, '2×'], [48, '3×']];
+
 const roundSec = (value) => Math.round(value * 100) / 100;
 const roundFrameSec = (sec, fps) => Math.round(Math.round(sec * fps) / fps * 1000) / 1000;
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
@@ -322,9 +325,11 @@ export default function ShotClipTimingBar({
     }
   };
 
+  // A reversed Film cut ends on its start offset, so the frame on screen opens the shot only from a start one shot's footage earlier.
+  const reversedFromStart = reverse && !offsetFromEnd;
   const setInFromPlayhead = () => {
     if (disabled || !onChangeStartSec || playheadSec == null) return;
-    commitStart(playheadSec);
+    commitStart(reversedFromStart ? Math.max(0, playheadSec + 1 / fps - shotSec * rate) : playheadSec);
   };
 
   const commitSpeed = (next) => {
@@ -332,6 +337,13 @@ export default function ShotClipTimingBar({
     const clamped = clamp(next, CLIP_SPEED_FPS_RANGE.min, CLIP_SPEED_FPS_RANGE.max);
     if (clamped !== speedFps) onChangeSpeedFps(clamped);
   };
+
+  // The field holds the playing rate in fps; the saved value is its distance from 24. A blank field changes nothing.
+  const speedDraft = useFieldDraft(CLIP_TIMING_FPS + speedFps, (text) => {
+    const next = Number(text);
+    if (text.trim() && Number.isFinite(next)) commitSpeed(Math.round(next) - CLIP_TIMING_FPS);
+  });
+  const speedPreset = SPEED_PRESETS.some(([value]) => value === speedFps) ? speedFps : '';
 
   // Ends the shot after the frame on screen, at the clip's speed. A reversed cut ends on its start frame, which the length does not move.
   const endHereSec = playheadSec == null || reverse ? null
@@ -426,7 +438,7 @@ export default function ShotClipTimingBar({
                 className="port-studio-btn ml-1"
                 disabled={disabled}
                 onClick={setInFromPlayhead}
-                title="Set clip start offset to the current preview frame"
+                title={reversedFromStart ? 'Open the reversed shot on the current preview frame' : 'Set clip start offset to the current preview frame'}
               >
                 <Scissors size={12} aria-hidden="true" /> Set In here
               </button>
@@ -436,7 +448,17 @@ export default function ShotClipTimingBar({
 
         {onChangeSpeedFps && (
           <div className="flex flex-wrap items-center gap-1 text-xs text-port-text-muted">
-            <span>Speed</span>
+            <label htmlFor={`${idPrefix}-speed`}>Speed</label>
+            <select
+              aria-label="Speed preset"
+              className={field}
+              disabled={disabled}
+              value={speedPreset}
+              onChange={(event) => commitSpeed(Number(event.target.value))}
+            >
+              {speedPreset === '' && <option value="">Custom</option>}
+              {SPEED_PRESETS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
             <button
               type="button"
               className={stepBtn}
@@ -446,8 +468,23 @@ export default function ShotClipTimingBar({
             >
               <Minus size={12} aria-hidden="true" />
             </button>
-            <span className="min-w-[5.5rem] text-center tabular-nums text-port-text" data-testid="clip-speed-readout">
-              {CLIP_TIMING_FPS + speedFps} fps ({Number(rate.toFixed(2))}×)
+            <span role="group" aria-label="Speed" className="inline-flex">
+              <input
+                id={`${idPrefix}-speed`}
+                type="number"
+                min={CLIP_TIMING_FPS + CLIP_SPEED_FPS_RANGE.min}
+                max={CLIP_TIMING_FPS + CLIP_SPEED_FPS_RANGE.max}
+                step="1"
+                disabled={disabled}
+                className={`${field} w-14`}
+                value={speedDraft.value}
+                onChange={speedDraft.onChange}
+                onKeyDown={commitOnEnterToGroup}
+                onBlur={speedDraft.onBlur}
+              />
+            </span>
+            <span className="min-w-[4rem] tabular-nums text-port-text" data-testid="clip-speed-readout">
+              fps ({Number(rate.toFixed(2))}×)
             </span>
             <button
               type="button"

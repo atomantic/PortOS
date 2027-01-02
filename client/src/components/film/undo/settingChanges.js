@@ -31,6 +31,15 @@ export function joinChanges(first = {}, second = {}) {
 }
 
 /**
+ * Whether `entries` are a copy of `own` that has the edit `changes`: each of its fields is as the edit left it, or as
+ * `own` has it now. One field alone proves nothing, as a field that the edit cleared can have been cleared by hand.
+ */
+export const hasEdit = (entries, own, changes, direction) => Object.entries(changes).every(([id, change]) => (
+  Object.entries(change[direction === 'redo' ? 'before' : 'after'])
+    .every(([field, left]) => same(entries[id]?.[field], left) || same(entries[id]?.[field], own[id]?.[field]))
+));
+
+/**
  * `entries` with the fields of `changes` put back (`direction` 'undo') or made again ('redo'). A field whose value is no
  * longer the one the edit left was changed since, so it is kept. An entry left with no field is dropped. Returns the
  * same object when nothing changes.
