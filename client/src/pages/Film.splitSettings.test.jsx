@@ -131,12 +131,14 @@ describe('Film split and its settings (#28318)', () => {
     expect(stored.finishing.shots).toEqual({ pier: reversed });
   });
 
-  it('keeps a fade set by hand after the split', async () => {
+  it('keeps a fade that another page set after the split', async () => {
     await openShot({ shots: { pier: EFFECTS } });
     await split();
     await splitSaved();
     await settled();
-    await act(async () => { timeline.props.onEditShot('pier', { transitionOut: 'flash' }); });
+    const { shots } = stored.finishing;
+    stored.finishing = { ...stored.finishing, revision: 'elsewhere', shots: { ...shots, pier: { ...shots.pier, transitionOut: 'flash' } } };
+    await pushWorkChanged({ draftId: 'one', part: 'finishing' });
     await settled();
     await undo();
     await waitFor(() => expect(stored.body).toBe(SCRIPT));

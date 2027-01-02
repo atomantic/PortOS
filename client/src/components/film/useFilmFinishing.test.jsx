@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import useFilmFinishing from './useFilmFinishing.js';
 import { saveWritersRoomFinishing } from '../../services/apiFilm';
-import { assignCameraSetup } from '../../../../server/lib/film/camera/filmCameraEdits.js';
+import { assignCameraSetup, removeCameraSetup } from '../../../../server/lib/film/camera/filmCameraEdits.js';
 import { filmScript, splitFilmShot } from '../../../../server/lib/film/filmScript.js';
 import { clipSpeedRate } from '../../../../server/lib/musicVideo/musicVideoLayers.js';
 import { planCoverage } from '../../../../server/lib/video/coveragePlan.js';
@@ -159,7 +159,7 @@ describe('useFilmFinishing split of a retimed shot (#25487)', () => {
     // The same calls the workspace's Apply makes.
     act(() => {
       applied.splits.forEach(({ fromId, toId, firstSec, lengthSec, video }) => result.current.splitShot(fromId, toId, firstSec, { video, lengthSec }));
-      Object.entries(applied.clipStarts).forEach(([sceneId, clipStartSec]) => result.current.patchShot(sceneId, { clipStartSec, speedFps: null, reverse: false }));
+      Object.entries(applied.clipStarts).forEach(([sceneId, clipStartSec]) => result.current.patchShotWithScript(sceneId, { clipStartSec, speedFps: null, reverse: false }));
     });
     await waitFor(() => expect(saveWritersRoomFinishing).toHaveBeenCalled());
     expectSamePicture(shots, applied.body, result.current.shots);
@@ -196,5 +196,57 @@ describe('useFilmFinishing camera setups (#25113)', () => {
     act(() => { split.current.splitShot('door', 'door-2', 2); });
     await waitFor(() => expect(saveWritersRoomFinishing).toHaveBeenCalledTimes(1));
     expect(vi.mocked(saveWritersRoomFinishing).mock.calls[0][2].shots['door-2'].camera).toEqual({ setupId: 'cam-pov' });
+  });
+
+  it('records a removed setup with the shots that used it, and puts both back in one save (#28323)', async () => {
+    vi.mocked(saveWritersRoomFinishing).mockReset().mockResolvedValue({ revision: 2 });
+    const shots = { door: { camera: { setupId: 'cam-observer' } }, hall: { mirror: true } };
+    const work = { id: 'example', activeDraftVersionId: 'a', drafts: [{ id: 'a', contentHash: 'h', finishing: { revision: 1, shots, cameras } }] };
+    const onRecord = vi.fn();
+    const { result } = renderHook(() => useFilmFinishing({ work, onChange: vi.fn(), onRecord }));
+    act(() => { result.current.editCameras((state) => removeCameraSetup(state, 'cam-observer')); });
+    expect(result.current.shots).toEqual({ hall: { mirror: true } });
+    const [[changes]] = onRecord.mock.calls;
+    expect(Object.keys(changes.finishing)).toEqual(['door']);
+    expect(result.current.canRestore(changes, 'undo')).toBe(true);
+    act(() => { result.current.restoreFields(changes.finishing, 'undo', changes.film); });
+    expect(result.current).toMatchObject({ shots, cameras });
+    await waitFor(() => expect(saveWritersRoomFinishing).toHaveBeenCalledTimes(2));
+    expect(result.current.canRestore(changes, 'undo')).toBe(false);
+    expect(onRecord).toHaveBeenCalledOnce();
+  });
+
+  it('leaves a shot’s camera alone when another page changed the setups after the removal (#28323)', async () => {
+    vi.mocked(saveWritersRoomFinishing).mockReset().mockResolvedValue({ revision: 3 });
+    const workAt = (finishing) => ({ id: 'example', activeDraftVersionId: 'a', drafts: [{ id: 'a', contentHash: 'h', finishing }] });
+    const before = { shots: { door: { camera: { setupId: 'cam-observer' }, mirror: true } }, cameras };
+    const removed = removeCameraSetup(before, 'cam-observer');
+    const elsewhere = { ...removed.cameras, setups: [...removed.cameras.setups, { id: 'cam-roof', name: 'Roof' }] };
+    const work = workAt({ revision: 2, shots: { door: { mirror: false } }, cameras: elsewhere });
+    const { result } = renderHook(() => useFilmFinishing({ work, onChange: vi.fn() }));
+    const camera = { before: { camera: { setupId: 'cam-observer' } }, after: { camera: undefined } };
+    const film = { before: { cameras }, after: { cameras: removed.cameras } };
+    expect(result.current.canRestore({ finishing: { door: camera }, film }, 'undo')).toBe(false);
+    const both = { before: { ...camera.before, mirror: true }, after: { ...camera.after, mirror: false } };
+    act(() => { result.current.restoreFields({ door: both }, 'undo', film); });
+    expect(result.current).toMatchObject({ shots: { door: { mirror: true } }, cameras: elsewhere });
+    expect(result.current.shots.door).not.toHaveProperty('camera');
+    await waitFor(() => expect(saveWritersRoomFinishing).toHaveBeenCalledOnce());
+  });
+
+  it('records one step for holding several shots, and none for an edit that changes nothing or belongs to a script edit (#28323)', async () => {
+    vi.mocked(saveWritersRoomFinishing).mockReset().mockResolvedValue({ revision: 2 });
+    const work = { id: 'example', activeDraftVersionId: 'a', drafts: [{ id: 'a', contentHash: 'h', finishing: { revision: 1, shots: { door: { mirror: true } } } }] };
+    const onRecord = vi.fn();
+    const { result } = renderHook(() => useFilmFinishing({ work, onChange: vi.fn(), onRecord }));
+    act(() => {
+      result.current.patchShot('door', { mirror: true });
+      result.current.patchShotWithScript('door', { clipStartSec: 2 });
+    });
+    expect(onRecord).not.toHaveBeenCalled();
+    act(() => { result.current.holdShots(['door', 'hall']); });
+    const held = { before: { holdLastFrame: undefined }, after: { holdLastFrame: true } };
+    expect(onRecord.mock.calls).toEqual([[{ finishing: { door: held, hall: held } }]]);
+    await waitFor(() => expect(saveWritersRoomFinishing).toHaveBeenCalledTimes(2));
   });
 });

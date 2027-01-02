@@ -115,8 +115,13 @@ export const ingestCatalogBrain = (body = {}, options) =>
 
 // --- Ingredients --------------------------------------------------------
 
-export const listCatalogIngredients = ({ type, tag, q, refKind, refId, unlinked, orphaned, scrapId, limit, offset, ...options } = {}) => {
+// One tag added to or removed from many ingredients (`action`: 'add' | 'remove').
+export const tagCatalogIngredients = (body, options) =>
+  request('/catalog/ingredients/tags', { method: 'POST', body: JSON.stringify(body), ...options });
+
+export const listCatalogIngredients = ({ sort, type, tag, q, refKind, refId, unlinked, orphaned, scrapId, limit, offset, ...options } = {}) => {
   const params = new URLSearchParams();
+  if (sort) params.set('sort', sort);
   if (type) params.set('type', type);
   if (tag) params.set('tag', tag);
   if (q) params.set('q', q);

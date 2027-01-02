@@ -140,13 +140,15 @@ export default function useUnsavedSettings({ draft, activeDraftVersionId, autosa
       const open = saved.drafts.find(({ id }) => id === activeDraftVersionId);
       const active = activeVersion(saved);
       const nameOf = (version) => version?.label || 'this version';
-      const refusal = (version) => new Error(`The shot settings of ${nameOf(version)} could not be saved, so no version was made.`);
-      if (active !== open && !await stored(takeBack(edits, added, active))) throw refusal(active);
-      const taken = takeBack(edits, added);
-      if (!await stored(taken)) {
-        putBack(taken);
-        throw refusal(open);
-      }
+      const clean = async (version) => {
+        const taken = takeBack(edits, added, version);
+        if (await stored(taken)) return taken;
+        putBack(taken, version); // Or a second try would find nothing to take back, and go on.
+        throw new Error(`The shot settings of ${nameOf(version ?? open)} could not be saved, so no version was made.`);
+      };
+      // The open version last: then it has nothing to get back when the other one fails.
+      if (active !== open) await clean(active);
+      const taken = await clean();
       return async (next) => {
         const version = next ? activeVersion(next) : undefined;
         if (await stored(putBack(taken, version))) return;

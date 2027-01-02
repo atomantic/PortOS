@@ -280,11 +280,41 @@ describe('Film shot settings after the script changed elsewhere (#28448)', () =>
     expectedErrors = ['Save failed: Changed elsewhere'];
   });
 
+  it('undoes a setting changed before Keep both on the new version only', async () => {
+    const mine = await openWaiting([(props) => props.onEditShot('pier', { transitionOut: 'flash' })]);
+    expect(mine.pier.transitionOut).toBe('flash');
+    await changeElsewhere();
+    await keepBoth();
+    await waitFor(() => expect(version('two')?.body).toContain('A boat sails.'));
+    await settled();
+    await undo();
+    await waitFor(() => expect(shotsOf('two')).toEqual(SHOTS));
+    expectVersion('one', 'Come in now.', mine);
+  });
+
   describe('when the other tab made a version after the split', () => {
     it('Keep both cleans that version and mine, and makes a third one', async () => {
       const mine = await openWaiting([split, fadeSecondHalf]);
       await changeElsewhere(copyVersion);
       expect(shotsOf('two')).toEqual(mine);
+      await keepBoth();
+      await waitFor(() => expect(version('three')?.body).toContain('A boat sails.'));
+      await settled();
+      expectVersion('one', 'A boat drifts.', SHOTS);
+      expectVersion('two', 'Come in now.', SHOTS);
+      expectVersion('three', 'A boat sails.', mine);
+    });
+
+    it('Keep both cleans that version on a second try when the first could not save it', async () => {
+      const mine = await openWaiting([split]);
+      await changeElsewhere(copyVersion);
+      saveWritersRoomFinishing.mockImplementationOnce(offline);
+      await keepBoth();
+      expectedErrors = ['Save failed: The shot settings of Draft 2 could not be saved, so no version was made.'];
+      await waitFor(() => expect(errors()).toEqual(expectedErrors));
+      await settleFilm();
+      expect(film.versions).toHaveLength(2);
+      expect(shotsOf('one')).toEqual(mine);
       await keepBoth();
       await waitFor(() => expect(version('three')?.body).toContain('A boat sails.'));
       await settled();

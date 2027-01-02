@@ -850,7 +850,10 @@ function ingredientTextSearchSql(textParam, likeParam) {
   };
 }
 
-export async function listIngredients({ ids, type, tag, query: q, refKind = null, refId = null, unlinked = false, orphaned = false, scrapId = null, limit = 50, offset = 0, includeEmbedding = false, embeddingMissing = false, staleEmbeddingModel = null, skipDecorations = false, summary = false } = {}) {
+// Each order ends in `id`, so offset pages neither repeat nor skip a row.
+const LIST_ORDER_SQL = { created: 'created_at DESC, id', updated: 'updated_at DESC, id', name: 'lower(name), id' };
+
+export async function listIngredients({ sort = 'created', ids, type, tag, query: q, refKind = null, refId = null, unlinked = false, orphaned = false, scrapId = null, limit = 50, offset = 0, includeEmbedding = false, embeddingMissing = false, staleEmbeddingModel = null, skipDecorations = false, summary = false } = {}) {
   const conditions = ['deleted = false', survivingIngredientPredicate('catalog_ingredients')];
   const params = [];
   let idx = 1;
@@ -940,7 +943,7 @@ export async function listIngredients({ ids, type, tag, query: q, refKind = null
     params.push(staleEmbeddingModel);
   }
   const where = `WHERE ${conditions.join(' AND ')}`;
-  const orderBy = `ORDER BY ${textSearch?.orderBy ?? 'created_at DESC'}`;
+  const orderBy = `ORDER BY ${textSearch?.orderBy ?? LIST_ORDER_SQL[sort]}`;
   params.push(limit, offset);
   // Card decorations (thumbnailKey, usage) are computed for the returned page
   // only, and only on the light-column path — the includeEmbedding admin paths

@@ -42,6 +42,7 @@ import { DEFAULT_VERIFICATION_PROFILE } from '../lib/imageVerificationProfiles';
 import { normalizeMediaRow } from '../components/media/normalize';
 import { useMediaCompletionRefresh } from '../hooks/useMediaCompletionRefresh';
 import { useMediaAnnotations } from '../hooks/useMediaAnnotations';
+import { ITEM_KINDS } from '../../../server/lib/mediaItemKey.js';
 import useMediaLibraryActions from '../hooks/useMediaLibraryActions';
 import useHydratedPreviewRoute from '../hooks/useHydratedPreviewRoute';
 import ListLoadError from '../components/ui/ListLoadError';
@@ -196,7 +197,7 @@ export default function MediaHistory() {
   // at enqueue: a repeat POST of the same ids returns the live job server-side.
   const stitchJobsRef = useRef(new Set());
   const mounted = useMounted();
-  const { annotations, updateAnnotation: saveAnnotation, updateAnnotationsBulk: saveAnnotations, getCardProps } = useMediaAnnotations();
+  const { annotations, filterRevision = 0, updateAnnotation: saveAnnotation, updateAnnotationsBulk: saveAnnotations, getCardProps } = useMediaAnnotations({ kinds: ITEM_KINDS });
   const [annotationSaves, setAnnotationSaves] = useState(0);
   const countSave = useCallback(async (save) => {
     setAnnotationSaves(n => n + 1);
@@ -205,7 +206,7 @@ export default function MediaHistory() {
   const updateAnnotation = useCallback((...args) => countSave(() => saveAnnotation(...args)), [countSave, saveAnnotation]);
   const updateAnnotationsBulk = useCallback((...args) => countSave(() => saveAnnotations(...args)), [countSave, saveAnnotations]);
   const toggleStar = useCallback(item => item?.key && updateAnnotation(item.key, { starred: !annotations[item.key]?.starred }), [annotations, updateAnnotation]);
-  const annotationRevision = favoritesOnly || ratingFilter ? JSON.stringify(Object.entries(annotations).map(([key, value]) => [key, value.starred, value.rating, value.updatedAt]).sort()) : '';
+  const annotationRevision = favoritesOnly || ratingFilter ? filterRevision : '';
   // Visible rows only, as compact cards (#8292): the full record — prompt,
   // negative prompt, settings — is read when a card is opened or handed to a
   // generator, never for the whole page. Search and counts stay server-side

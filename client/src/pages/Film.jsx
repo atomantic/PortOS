@@ -123,10 +123,11 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
   const plan = useMemo(() => filmScript(draft.body), [draft.body]);
   const soundtrack = useFilmSoundtrack({ work: data, plan, onChange: trackWrite, onConflict: () => syncSlot('soundtrack'),
     onCueConflict: id => { request('audioCue', id); request('soundtrack', id); } });
-  const finishing = useFilmFinishing({ work: data, onChange: trackWrite, onConflict: () => syncSlot('finishing') });
+  const finishing = useFilmFinishing({ work: data, onChange: trackWrite, onConflict: () => { dropSettingEdits(); syncSlot('finishing'); },
+    onRecord: changes => recordSettings(changes), onPrune: ids => dropSettingEdits(ids) });
   const previz = useFilmPreviz({ work: data, onChange: trackWrite, onConflict: () => { syncSlot('previz'); request('body'); } });
-  const { editBody, replaceBody, dropDeletedTake, revertUnsavedSettings, separateSettings, autosaving, lastEdit, nextEdit, announcement } = useFilmBodyEdits({
-    draft, activeDraftVersionId: data.activeDraftVersionId, setScriptEditReset, finishing, soundtrack, previz,
+  const { editBody, replaceBody, dropDeletedTake, recordSettings, dropSettingEdits, revertUnsavedSettings, separateSettings, autosaving, lastEdit, nextEdit, announcement } = useFilmBodyEdits({
+    draft, activeDraftVersionId: data.activeDraftVersionId, setScriptEditReset, finishing, soundtrack, previz, scenes: plan.scenes,
   });
   const development = useFilmDevelopment({ workId });
   const developmentCount = development.count;
@@ -286,7 +287,7 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
     >
       <FilmImportNotices filmBundle={data.filmBundle} />
       <DraftTextNotice work={data} draft={draft} sync={sync} busy={writing} />
-      <div role="status" aria-live="polite" aria-atomic="true" aria-label="Script undo status" className="sr-only">
+      <div role="status" aria-live="polite" aria-atomic="true" aria-label="Undo status" className="sr-only">
         {announcement.message ? <span key={announcement.id}>{announcement.message}</span> : null}
       </div>
       <UnsavedChangesConfirm

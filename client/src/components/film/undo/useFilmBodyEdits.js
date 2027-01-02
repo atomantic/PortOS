@@ -3,14 +3,31 @@
 //
 // An edit can change saved settings with the text. It passes them as `settings`, and its Undo and Redo change both:
 // `{ finishing, soundtrack }` are the fields it changed (settingChanges.js), and `blocking` is a split (blockingSplits.js).
+//
+// A change of a look, crop, speed, transition, effect or text has no script text. Its entry is `{ draftId, settings }`, in
+// the same list and in the order the director made the changes, so Undo always reverses the last one. Such an entry does
+// not look at the script: typing does not block it, and Save keeps it. It is gone when its version is left, and
+// `dropSettingEdits` removes it when its settings were replaced from elsewhere.
 import { useCallback, useEffect, useRef } from 'react';
 import toast from '../../ui/Toast';
 import { showBoardUndoToast } from '../../ui/BoardUndoToast.jsx';
 import useBoardUndoShortcut from '../../../hooks/useBoardUndoShortcut.js';
 import useUndoStack from '../../../hooks/useUndoStack.js';
 import useUnsavedSettings from './useUnsavedSettings.js';
+import { joinChanges } from './settingChanges.js';
+import { settingLabel } from './settingLabels.js';
 
-export default function useFilmBodyEdits({ draft, activeDraftVersionId, setScriptEditReset, finishing, soundtrack, previz }) {
+// Steps of the same settings closer together than this are one: arrow keys on a slider, clicks on the speed buttons.
+const JOIN_MS = 1000;
+const isSettingEdit = ({ draftId }) => draftId !== undefined;
+const fieldsKey = (changes = {}) => Object.entries(changes).map(([id, { after }]) => [id, Object.keys(after).sort()]);
+const settingsKey = ({ finishing, film }) => JSON.stringify([fieldsKey(finishing), fieldsKey(film && { film })]);
+const joinSettings = (first, second) => ({
+  ...(first.finishing && { finishing: joinChanges(first.finishing, second.finishing) }),
+  ...(first.film && joinChanges({ film: first.film }, { film: second.film })),
+});
+
+export default function useFilmBodyEdits({ draft, activeDraftVersionId, setScriptEditReset, finishing, soundtrack, previz, scenes }) {
   const { body, savedBody, saving, switchingDraft, setBody, bodyRef, savedBodyRef, saveQuietly } = draft;
   // `own` is the text whose unsaved part is only choices that save themselves; `sent` is the last text sent for one.
   // After a failed save the text stays `sent`, so it waits for the Save button or the next choice instead of retrying.
@@ -46,13 +63,29 @@ export default function useFilmBodyEdits({ draft, activeDraftVersionId, setScrip
   if (base.draftId !== activeDraftVersionId || (base.savedBody !== savedBody && savedBody !== sent.current)) base.moves += 1;
   base.draftId = activeDraftVersionId;
   base.savedBody = savedBody;
+  // The newest settings entry while the next step can still join it: `{ id, key, at }`.
+  const joinable = useRef(null);
+  // A change of shots that all left the script shows nowhere, so its Undo would say it did something nobody can see.
+  const isOutOfFilm = ({ finishing: shots = {}, film }) => !film && !Object.keys(shots).some((id) => scenes.some(({ sceneId }) => sceneId === id));
   // Typing after an edit would be lost by restoring the text from before it, so an edit is undone only from the text it
   // left, and redone only from the text the undo left. A redo of an edit that waited for Save waits for it again. While
   // another version opens, its settings are between two states, so nothing applies.
   const bodyUndo = useUndoStack({ baseline: base.moves,
-    applies: ({ after }) => !switchingDraft && bodyRef.current === after,
-    capture: ({ before, after, saves, settings }) => ({ before: after, after: before, waits: !saves, settings }),
-    restore: ({ before, waits, settings }, _label, redo = false) => {
+    applies: (value) => !switchingDraft && (isSettingEdit(value) || bodyRef.current === value.after),
+    passes: (value) => isSettingEdit(value) && (isOutOfFilm(value.settings) || !finishing.canRestore(value.settings, value.redo ? 'redo' : 'undo')),
+    survives: (value) => isSettingEdit(value) && value.draftId === activeDraftVersionId,
+    capture: (value) => {
+      if (isSettingEdit(value)) return { ...value, redo: true };
+      const { before, after, saves, settings } = value;
+      return { before: after, after: before, waits: !saves, settings };
+    },
+    restore: (value, _label, redo = false) => {
+      joinable.current = null;
+      const { before, waits, settings } = value;
+      if (isSettingEdit(value)) {
+        finishing.restoreFields(settings.finishing, redo ? 'redo' : 'undo', settings.film);
+        return;
+      }
       if (settings) {
         applySettings(settings, redo);
         if (before !== bodyRef.current) track(settings, redo, before);
@@ -60,7 +93,20 @@ export default function useFilmBodyEdits({ draft, activeDraftVersionId, setScrip
       if (!waits) savesItself(before);
       replaceBodyRaw(before);
     } });
-  const { record, undo, clear } = bodyUndo;
+  const { record, amend, undo, newerThan, drop } = bodyUndo;
+  /** Lists a change of saved settings made without the script: `{ finishing, film }` from useFilmFinishing. */
+  const recordSettings = (settings) => {
+    const key = settingsKey(settings);
+    const at = Date.now();
+    const last = joinable.current;
+    const joins = last?.key === key && at - last.at < JOIN_MS
+      && amend(last.id, (value) => ({ ...value, settings: joinSettings(value.settings, settings) }));
+    joinable.current = { id: joins ? last.id : record(settingLabel(settings, scenes), { draftId: activeDraftVersionId, settings }), key, at };
+  };
+  /** Forgets the settings changes, or only those of the shots `ids`. */
+  const dropSettingEdits = (ids = null) => {
+    drop((value) => isSettingEdit(value) && (!ids || ids.some((id) => Object.hasOwn(value.settings.finishing ?? {}, id))));
+  };
   // The shot editor shows its own Undo button, so its edits raise no toast (`announce: false`).
   const recordEdit = useCallback((next, label, announce, saves, settings) => {
     // An edit that changes nothing is not undoable, and leaves what can be redone.
@@ -69,17 +115,25 @@ export default function useFilmBodyEdits({ draft, activeDraftVersionId, setScrip
     const id = record(label, { before: bodyRef.current, after: next, saves, settings });
     if (announce) showBoardUndoToast(label, async () => {
       if (undo(id)) return true;
-      toast('That edit can no longer be undone.', { icon: 'ℹ️' });
+      // Undoing the newer changes brings this edit within reach again, unless the script was typed in since.
+      const newer = newerThan(id);
+      const script = newer?.findLast((value) => !isSettingEdit(value))?.after ?? next;
+      const waiting = newer?.length > 0 && bodyRef.current === script;
+      toast(waiting ? 'Undo your newer changes first.' : 'That edit can no longer be undone.', { icon: 'ℹ️' });
       return false;
     });
-  }, [record, undo, bodyRef, track]);
+  }, [record, undo, newerThan, bodyRef, track]);
   // Only typing passes no label. Stable, because the script editor's keystrokes go through it.
   const editBody = useCallback((next, label, { announce = true, settings } = {}) => {
     if (label) { recordEdit(next, label, announce, true, settings); savesItself(next); }
     setBody(next);
   }, [recordEdit, savesItself, setBody]);
-  // A deleted file leaves the script for good: an earlier text would list it again.
-  const dropDeletedTake = useCallback((next) => { clear(); savesItself(next); setBody(next); }, [clear, savesItself, setBody]);
+  // A deleted file leaves the film for good: an earlier text, or a setting that names the file, would list it again.
+  const dropDeletedTake = useCallback((next, filename) => {
+    drop((value) => !isSettingEdit(value) || JSON.stringify(value.settings).includes(JSON.stringify(filename)));
+    savesItself(next);
+    setBody(next);
+  }, [drop, savesItself, setBody]);
   const replaceBody = (next, label, { save = false, announce = true, settings } = {}) => {
     recordEdit(next, label || 'Edit script', !!label && announce, save, settings);
     if (save) savesItself(next);
@@ -96,8 +150,8 @@ export default function useFilmBodyEdits({ draft, activeDraftVersionId, setScrip
   };
   const undoEdit = () => { bodyUndo.undo(); };
   const redoEdit = () => { bodyUndo.redo(); };
-  useBoardUndoShortcut({ locked: switchingDraft || (saving && !autosaving), boardUndo: bodyUndo, undoing: false, onUndo: undoEdit, onRedo: redoEdit });
+  useBoardUndoShortcut({ locked: switchingDraft || (saving && !autosaving), boardUndo: bodyUndo, undoing: false, onUndo: undoEdit, onRedo: redoEdit, fromChoices: true });
   const lastEdit = bodyUndo.top ? { label: bodyUndo.top.label, undo: undoEdit } : null;
   const nextEdit = bodyUndo.redoTop ? { label: bodyUndo.redoTop.label, redo: redoEdit } : null;
-  return { editBody, replaceBody, dropDeletedTake, revertUnsavedSettings, separateSettings, autosaving, lastEdit, nextEdit, announcement: bodyUndo.announcement };
+  return { editBody, replaceBody, dropDeletedTake, recordSettings, dropSettingEdits, revertUnsavedSettings, separateSettings, autosaving, lastEdit, nextEdit, announcement: bodyUndo.announcement };
 }

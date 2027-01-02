@@ -119,7 +119,8 @@ A domain with five or more cohesive modules lives in its own named subdirectory 
   Register completion hooks before resuming completion recovery.
 - [Docker discovery](dockerEngine.js) selects a local engine. The contained
   [executor](dockerContainment.js) applies the install/test runtime policy. `dockerEngineStart.js` starts a
-  stopped engine, and [app sandboxing](appSandbox.js) gets Docker ready for
+  stopped engine, [`dockerInstall.js`](dockerInstall.js) installs a missing one and removes only what it
+  installed, and [app sandboxing](appSandbox.js) gets Docker ready for
   managed apps that run their installs and tests in it.
 - [Server conventions](../AGENTS.md) cover service boundaries, write serialization
   and provider selection. Search the module catalog with

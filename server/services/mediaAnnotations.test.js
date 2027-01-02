@@ -554,4 +554,43 @@ describe('mediaAnnotations service (multi-author)', () => {
       expect(atomicWrite).not.toHaveBeenCalled();
     });
   });
+
+  describe('summary projection', () => {
+    it('projects compact card fields without note text or others arrays when summary is true', async () => {
+      await svc.setAnnotation('image:a.png', { starred: true, rating: 'good', note: 'local note text' });
+      await svc.setAnnotation('track:trk-1', { rating: 'bad', note: 'creative note' });
+      await svc.mergePeerAnnotations({
+        instanceId: 'peer-1',
+        authorName: 'Peer',
+        annotations: {
+          'image:a.png': { starred: false, note: 'peer comment', updatedAt: '2026-01-02T00:00:00.000Z' },
+          'video:v1': { starred: false, note: 'peer only note', updatedAt: '2026-01-03T00:00:00.000Z' },
+        },
+      });
+
+      const summary = await svc.listAnnotations({ kind: ['image', 'video'], summary: true });
+      expect(Object.keys(summary).sort()).toEqual(['image:a.png', 'video:v1']);
+      expect(summary['image:a.png']).toEqual({
+        starred: true,
+        rating: 'good',
+        hasNote: true,
+        updatedAt: expect.any(String),
+      });
+      expect(summary['image:a.png']).not.toHaveProperty('note');
+      expect(summary['image:a.png']).not.toHaveProperty('own');
+      expect(summary['image:a.png']).not.toHaveProperty('others');
+      expect(summary['video:v1']).toEqual({
+        starred: false,
+        rating: null,
+        hasNote: true,
+        updatedAt: null,
+      });
+
+      // Default listAnnotations without summary keeps the full { own, others } structure.
+      const full = await svc.listAnnotations({ kind: ['image', 'video'] });
+      expect(full['image:a.png'].own).toMatchObject({ starred: true, rating: 'good', note: 'local note text' });
+      expect(full['image:a.png'].others).toHaveLength(1);
+      expect(full['image:a.png'].others[0].note).toBe('peer comment');
+    });
+  });
 });

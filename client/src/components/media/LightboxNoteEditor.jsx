@@ -12,7 +12,7 @@ const unsavedNotes = new Map();
 // parent's render churn — page components pass inline-arrow
 // onAnnotationChange callbacks, which would otherwise restart the timer every
 // time a media-gen event arrived.
-export default function LightboxNoteEditor({ itemKey, annotation, onAnnotationChange }) {
+export default function LightboxNoteEditor({ itemKey, annotation, onAnnotationChange, detailStatus = 'ready', onRetryDetail = null }) {
   const [noteDraft, setNoteDraft] = useState(unsavedNotes.get(itemKey) ?? annotation?.note ?? '');
   const [saveStatus, setSaveStatus] = useState('idle');
   // The text whose save failed. It waits for an edit, for Retry or for the next opening.
@@ -60,7 +60,10 @@ export default function LightboxNoteEditor({ itemKey, annotation, onAnnotationCh
     };
   }, [itemKey]);
   useEffect(() => {
-    if (!onSaveRef.current) return undefined;
+    if (!onSaveRef.current || detailStatus !== 'ready') {
+      pendingNoteRef.current = null;
+      return undefined;
+    }
     if (isTextOverLimit(noteDraft, NOTE_MAX) || noteDraft === (annotation?.note ?? '')) {
       pendingNoteRef.current = null;
       // Nothing left to save: an edit typed back to the saved text, or the
@@ -81,12 +84,52 @@ export default function LightboxNoteEditor({ itemKey, annotation, onAnnotationCh
       void save(itemKey, noteDraft);
     }, NOTE_DEBOUNCE_MS);
     return () => clearTimeout(handle);
-  }, [noteDraft, annotation?.note, failedNote]);
+  }, [noteDraft, annotation?.note, failedNote, detailStatus]);
   useEffect(() => {
     if (saveStatus !== 'saved') return undefined;
     const handle = setTimeout(() => setSaveStatus('idle'), SAVED_INDICATOR_MS);
     return () => clearTimeout(handle);
   }, [saveStatus]);
+
+  if (detailStatus === 'loading') {
+    return (
+      <div>
+        <div className="flex items-center justify-between mb-1">
+          <span className="text-gray-500 uppercase tracking-wide">My note</span>
+          <span className="text-[10px] text-gray-500">Loading…</span>
+        </div>
+        <div
+          role="status"
+          className="w-full min-h-[4.5rem] bg-port-bg/60 border border-port-border rounded p-2 text-xs text-gray-400 flex items-center"
+        >
+          Loading saved note…
+        </div>
+      </div>
+    );
+  }
+
+  if (detailStatus === 'error') {
+    return (
+      <div>
+        <div className="flex items-center justify-between mb-1">
+          <span className="text-gray-500 uppercase tracking-wide">My note</span>
+          <span className="text-[10px] text-port-error">Unavailable</span>
+        </div>
+        <div className="w-full bg-port-bg/60 border border-port-border rounded p-2 text-xs text-gray-400 flex items-center justify-between gap-2">
+          <span role="alert" className="text-port-error">Could not load saved note.</span>
+          {onRetryDetail && (
+            <button
+              type="button"
+              onClick={onRetryDetail}
+              className="min-h-[44px] px-2 text-xs text-port-accent hover:underline shrink-0"
+            >
+              Retry
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div>

@@ -1,8 +1,10 @@
 /**
  *   GET    /api/media/annotations
- *     Optional kind and up to 100 keys (repeat kind or keys for each value). Both filters apply when supplied.
- *     → { annotations: { [key]: { own: { authorName, starred, note, updatedAt } | null,
- *                                  others: [{ instanceId, authorName, starred, note, updatedAt }] } } }
+ *     Optional kind and up to 100 keys (repeat kind or keys for each value), plus optional summary=true.
+ *     Both kind and keys filters apply when supplied.
+ *     Default → { annotations: { [key]: { own: { authorName, starred, note, updatedAt } | null,
+ *                                         others: [{ instanceId, authorName, starred, note, updatedAt }] } } }
+ *     summary=true → { annotations: { [key]: { starred, rating, hasNote, updatedAt } } }
  *   PATCH  /api/media/annotations/bulk
  *     body: { keys: string[], patch: { starred?: boolean, rating?: 'good' | 'bad' | null, note?: string } }
  *     → { entries: { [key]: { own, others } } }

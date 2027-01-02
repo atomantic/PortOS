@@ -14,6 +14,7 @@ import { tmpdir } from 'node:os';
 import { PATHS } from '../../lib/fileUtils.js';
 import { setHttpsEnabledAtBoot } from '../../lib/httpsState.js';
 import { buildLightContextPrompt, buildAgentPrompt, getAppWorkspace, buildUiAuditRuntimeRule, UI_AUDIT_TASK_TYPES, UNATTENDED_RUN_RULE } from './agentPromptBuilder.js';
+import { DECLINE_FILE_EDIT_EXCEPTION } from '../../lib/agent/agentDeclineException.js';
 import { getAgentInstructionsContext, detectSkillTemplates, loadSkillTemplates } from '../promptSections/instructions.js';
 import { reconcileSplitContext } from '../promptSections/taskContext.js';
 import { getCodeReviewDefaults } from '../codeReview.js';
@@ -1087,6 +1088,21 @@ describe('unattended-run rule reaches every prompt path', () => {
 
   it('names no slashdo slash-command form — skill-style CLIs cannot type one', () => {
     expect(UNATTENDED_RUN_RULE).not.toMatch(/\/do:/);
+  });
+
+  it('adds the shell-command prevention rule for Claude Code runs only', async () => {
+    const promptFor = (providerId, providerCommand) => buildAgentPrompt(
+      makeTask(), {}, '/r', wt, { providerType: 'tui', providerId, providerCommand });
+
+    const claude = await promptFor('claude-code-tui', 'claude');
+    expect(claude).toContain('Create and change files with the Write and Edit tools');
+    expect(claude).toContain('"${VAR:?}"/name');
+    expect(claude).toContain(DECLINE_FILE_EDIT_EXCEPTION);
+    // A blank command is inferred from the provider id, as the spawner does.
+    for (const codex of [await promptFor('codex-tui', 'codex'), await promptFor('codex-tui', null)]) {
+      expect(codex).toMatch(RULE_HEADING);
+      expect(codex).not.toContain('Create and change files with the Write and Edit tools');
+    }
   });
 });
 

@@ -38,6 +38,20 @@ describe('X campaign planner', () => {
     api.createXDraft.mockResolvedValue({ id: 'draft-1', state: 'draft' });
   });
 
+  it('preselects the only enabled X account, and asks when there are two', async () => {
+    const { unmount } = mount();
+    fireEvent.click(screen.getByRole('button', { name: 'X campaign planner' }));
+    await screen.findByRole('option', { name: 'Example (@example)' });
+    expect(screen.getByLabelText('X account for this draft')).toHaveValue('account-1');
+    unmount();
+    localStorage.clear();
+    api.getXAccounts.mockResolvedValue({ accounts: ['one', 'two'].map(id => ({ id, label: id, username: id, enabled: true })) });
+    mount();
+    fireEvent.click(screen.getByRole('button', { name: 'X campaign planner' }));
+    await screen.findByRole('option', { name: 'one (@one)' });
+    expect(screen.getByLabelText('X account for this draft')).toHaveValue('');
+  });
+
   it('loads accounts only when opened and saves the native release master as a separate local draft', async () => {
     mount();
     expect(api.getXAccounts).not.toHaveBeenCalled();

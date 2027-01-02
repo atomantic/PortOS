@@ -512,8 +512,8 @@ export function evaluateSuperColliderStatus({ docker, image = null, evidence = n
   });
 
   if (!docker?.installed) {
-    return verdict('docker-missing', 'Docker is not installed. Install Docker Desktop (macOS/Windows) or Docker Engine (Linux) and start it — PortOS never installs or reconfigures Docker for you.',
-      'Install and start Docker, then run: ' + SUPERCOLLIDER_SETUP_COMMAND);
+    return verdict('docker-missing', 'Docker is not installed.',
+      'Install Docker in Settings > Software, then run: ' + SUPERCOLLIDER_SETUP_COMMAND);
   }
   if (!docker.running) {
     return verdict('docker-stopped', `Docker is installed but its engine is not reachable${docker.error ? ` (${docker.error})` : ''}. Start Docker and try again.`,

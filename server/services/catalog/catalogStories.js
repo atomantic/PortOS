@@ -74,12 +74,26 @@ export async function listCatalogStories({ type }) {
         JOIN catalog_ingredients i ON i.id = m.cid AND i.deleted = false),
     story_counts AS (
       SELECT kind, id, COUNT(DISTINCT cid)::int AS count FROM live WHERE type = $1 GROUP BY kind, id),
-    member_universe_stories AS (
-      SELECT l.kind, l.id, COALESCE(array_agg(DISTINCT u.id ORDER BY u.id), '{}') AS member_universes
-        FROM live l
-        JOIN canonical_refs r ON r.cid = l.cid AND r.ref_kind = 'universe'
+    -- Stories and universes meet by grouping on the member, not by joining on it:
+    -- the planner estimates one row out of the identity view and nested-loops
+    -- such a join over every member.
+    member_links AS (
+      SELECT cid, kind, id, NULL::text AS universe_id FROM live WHERE kind IN ('storyboard', 'work')
+      UNION ALL
+      SELECT r.cid, NULL, NULL, u.id FROM canonical_refs r
         JOIN universes u ON u.id = r.ref_id AND u.deleted = false
-       WHERE l.kind IN ('storyboard', 'work') GROUP BY l.kind, l.id)
+       WHERE r.ref_kind = 'universe'),
+    member_groups AS (
+      SELECT array_agg(kind) FILTER (WHERE kind IS NOT NULL) AS kinds,
+        array_agg(id) FILTER (WHERE kind IS NOT NULL) AS story_ids,
+        array_agg(universe_id) FILTER (WHERE universe_id IS NOT NULL) AS universe_ids
+        FROM member_links GROUP BY cid),
+    member_universe_stories AS (
+      SELECT s.kind, s.id, array_agg(DISTINCT u.id ORDER BY u.id) AS member_universes
+        FROM member_groups g
+        CROSS JOIN LATERAL unnest(g.kinds, g.story_ids) AS s(kind, id)
+        CROSS JOIN LATERAL unnest(g.universe_ids) AS u(id)
+       GROUP BY s.kind, s.id)
     SELECT st.kind, st.id, st.name, st.universe_id, st.updated_at,
       COALESCE(sc.count, 0) AS count,
       CASE WHEN st.universe_id IS NULL AND st.kind IN ('storyboard', 'work') THEN COALESCE(su.member_universes, '{}') END AS member_universes

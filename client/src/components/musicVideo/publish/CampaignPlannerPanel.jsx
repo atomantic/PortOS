@@ -25,7 +25,7 @@ function CampaignDraftEditor({ project }) {
     ({ signal }) => getXAccounts({ signal, silent: true }), { events: ACCOUNT_EVENTS, resourceKey: project.id, coalesceMs: 150 },
   );
   const accounts = (data?.accounts || []).filter(account => account.enabled);
-  const account = accounts.find(row => row.id === accountId);
+  const account = accounts.find(row => row.id === accountId) || (!accountId && accounts.length === 1 ? accounts[0] : undefined);
   const role = CAMPAIGN_ROLES.find(item => item.id === roleId);
   const draft = drafts[roleId];
   const update = patch => setDrafts(previous => ({ ...previous, [roleId]: { ...previous[roleId], ...patch } }));

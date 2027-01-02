@@ -320,6 +320,8 @@ export const catalogIngredientQuerySchema = z.object({
   type: ingredientTypeGate.optional(),
   tag: tag.optional(),
   q: z.string().trim().max(500).optional(),
+  // A text search keeps its own rank, whatever this says.
+  sort: z.enum(['created', 'updated', 'name']).optional(),
   // Album/facet filters (#1762). `refKind`+`refId` list ingredients linked to a
   // universe/series; `unlinked` = the "Raw" album (no universe/series ref at
   // all); `orphaned` = the "Orphaned" album (has a ref, none resolve live). The
@@ -351,6 +353,13 @@ export const catalogIngredientQuerySchema = z.object({
     message: 'refKind/refId, unlinked, and orphaned are mutually exclusive',
     path: ['unlinked'],
   });
+
+// One tag added to, or removed from, a selection of ingredients.
+export const catalogIngredientBulkTagSchema = z.object({
+  ids: z.array(z.string().trim().min(1).max(200)).min(1).max(500),
+  tag,
+  action: z.enum(['add', 'remove']),
+}).strict();
 
 // Tag-autocomplete query — `q` is an optional prefix/substring filter, absent
 // returns the most-recently-created tags. Drives the tag-picker autocomplete on

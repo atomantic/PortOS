@@ -15,6 +15,7 @@ import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
 import useMounted from '../../hooks/useMounted';
 import { useModelInputPreview } from '../../hooks/useModelInputPreview';
 import { useMediaAnnotations } from '../../hooks/useMediaAnnotations';
+import { IMAGE_AND_REF_ANNOTATION_KINDS } from '../../../../server/lib/mediaItemKey.js';
 import { LEGACY_SHEET_VARIANT_ID, readSheetPointer, listSheetPointers } from '../../lib/sheetPointers.js';
 import { SHEET_ROLE_PREFIX } from '../../lib/creativeLibraries';
 import { formsOf, splitSheetRole } from '../../lib/catalogForms';
@@ -178,7 +179,7 @@ export default function CatalogSheetsPanel({
   const [armedDetach, setArmedDetach] = useState(null);
   const [armedPointer, setArmedPointer] = useState(null);
   const [savingReview, setSavingReview] = useState(null); // mediaKey whose review is saving
-  const { annotations } = useMediaAnnotations();
+  const { annotations } = useMediaAnnotations({ kinds: IMAGE_AND_REF_ANNOTATION_KINDS });
   const ratedBad = (key) => annotations?.[key]?.rating === 'bad';
 
   useEffect(() => {

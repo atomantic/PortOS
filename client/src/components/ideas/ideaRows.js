@@ -13,8 +13,8 @@ const WAITING = { ...WAITING_DRAFT, queued: 'Being made', running: 'Being made' 
 /** What a sketch with nothing to show yet waits for; undefined for every other. Only a draft of a Brain idea waits for the night. */
 export const waitingText = ({ status, idea_id: ideaId }) => (ideaId ? WAITING_DRAFT : WAITING)[status];
 
-/** Whether the server can render this unfinished idea again: a picture or clip of a commission that still exists. */
-export const canTryAgain = ({ status, kind, source, source_name: commission }) => status === 'failed' && ['image', 'clip'].includes(kind) && source === 'commission' && !!commission;
+/** Whether the server can try this unfinished idea again: a picture, clip or tune of a commission that still exists. */
+export const canTryAgain = ({ status, kind, source, source_name: commission }) => status === 'failed' && ['image', 'clip', 'synth'].includes(kind) && source === 'commission' && !!commission;
 
 /** The status a parked idea comes back to: a failed one can then be tried again. Null for one that was never made. */
 export const statusBeforePark = ({ excerpt, output, media_key: media, failure_reason: reason }) => (excerpt || output || media ? 'ready' : reason ? 'failed' : null);
