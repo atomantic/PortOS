@@ -121,11 +121,11 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
     onDiscardText: saved => revertUnsavedSettings(saved) });
   const { ownSave, trackWrite, syncSlot, request } = sync;
   const plan = useMemo(() => filmScript(draft.body), [draft.body]);
-  const soundtrack = useFilmSoundtrack({ work: data, plan, onChange: trackWrite, ownSave, onConflict: () => syncSlot('soundtrack'),
+  const soundtrack = useFilmSoundtrack({ work: data, plan, onChange: trackWrite, ownSave, onConflict: onUnread => syncSlot('soundtrack', onUnread),
     onCueConflict: id => { request('audioCue', id); request('soundtrack', id); } });
-  const finishing = useFilmFinishing({ work: data, onChange: trackWrite, ownSave, onConflict: () => { finishingRefused(); syncSlot('finishing'); },
+  const finishing = useFilmFinishing({ work: data, onChange: trackWrite, ownSave, onConflict: onUnread => { finishingRefused(); syncSlot('finishing', onUnread); },
     onRecord: changes => recordSettings(changes), onPrune: ids => dropSettingEdits(ids) });
-  const previz = useFilmPreviz({ work: data, onChange: trackWrite, ownSave, onConflict: () => { syncSlot('previz'); request('body'); } });
+  const previz = useFilmPreviz({ work: data, onChange: trackWrite, ownSave, onConflict: onUnread => { syncSlot('previz', onUnread); request('body'); } });
   const { editBody, replaceBody, dropDeletedTake, recordSettings, dropSettingEdits, finishingRefused, revertUnsavedSettings, separateSettings, settingsStored, autosaving, lastEdit, nextEdit, announcement } = useFilmBodyEdits({
     draft, workId, activeDraftVersionId: data.activeDraftVersionId, setScriptEditReset, finishing, soundtrack, previz, scenes: plan.scenes,
   });

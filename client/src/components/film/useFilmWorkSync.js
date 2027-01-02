@@ -62,6 +62,8 @@ export default function useFilmWorkSync({ work, onChange, draft, renaming, onTex
     return replaced.current?.draftId === draftId && replaced.current.text === text;
   };
   const queue = useRef(new Map());
+  // What to call when the next read fails, for the refused saves that asked for it.
+  const refused = useRef([]);
   const inFlight = useRef(false);
   // Counts this page's own saves landing, which outrank any read that began before them.
   const ownWrites = useRef(0);
@@ -112,15 +114,33 @@ export default function useFilmWorkSync({ work, onChange, draft, renaming, onTex
     if (inFlight.current || writing() || !queue.current.size) return;
     const requests = [...queue.current.values()];
     queue.current.clear();
+    const refusals = refused.current.splice(0);
+    const putBack = () => requests.forEach((item) => {
+      const key = `${item.part}:${item.draftId}`;
+      if (!queue.current.has(key)) queue.current.set(key, item);
+    });
     inFlight.current = true;
     const startWrites = ownWrites.current;
     const { id, activeDraftVersionId: slotsFor } = latest.current.work;
     const fresh = await getWritersRoomWork(id, { silent: true, slotsFor }).catch(() => null);
     inFlight.current = false;
-    // A failed read is covered by the next event, reconnect or tab show.
-    if (!mounted.current || !fresh) return;
+    if (!mounted.current) return;
+    if (!fresh) {
+      // Only what was asked for during this read is tried now. The rest waits for the flush after this page's next save, whose
+      // own event is skipped, or for the next event, reconnect or tab show.
+      const asked = queue.current.size > 0;
+      putBack();
+      if (asked) {
+        refused.current.push(...refusals);
+        flush();
+      } else {
+        refusals.forEach((onUnread) => onUnread());
+      }
+      return;
+    }
     if (ownWrites.current !== startWrites || writing()) {
-      requests.forEach((item) => queue.current.set(`${item.part}:${item.draftId}`, item));
+      putBack();
+      refused.current.push(...refusals);
       // While a write runs, the caller's busy effect flushes once it settles.
       if (!writing()) flush();
       return;
@@ -169,18 +189,21 @@ export default function useFilmWorkSync({ work, onChange, draft, renaming, onTex
     request(payload.part, payload.draftId ?? null);
   }, { reconcile: () => request('all') });
 
-  /** Sends a save of this page: `send(options)` gets the request options that name this tab. The caller shows the reply. */
+  /**
+   * Sends a save of this page: `send(options)` gets the request options that name this tab. The caller shows the reply.
+   * A Retry message outlives its page. Its save names no tab, so that the page open by then reads it.
+   */
   const ownSave = useCallback((part, draftId, send) => {
     const key = `${part}:${draftId}`;
     ownSaves.current.set(key, false);
-    return send(ownWrite()).catch((err) => {
+    return send(mounted.current ? ownWrite() : { silent: true }).catch((err) => {
       // The server can have stored it although the answer was lost. The page then needs the event, skipped or still to come.
       const missed = ownSaves.current.get(key);
       ownSaves.current.delete(key);
       if (missed) request(part, draftId);
       throw err;
     });
-  }, [request]);
+  }, [mounted, request]);
 
   const trackWrite = useCallback((updater) => {
     ownWrites.current += 1;
@@ -195,8 +218,12 @@ export default function useFilmWorkSync({ work, onChange, draft, renaming, onTex
     return { ...updated, drafts: updated.drafts.map((item) => (item.id === shown.id ? { ...item, ...slotsOf(shown) } : item)) };
   }), [trackWrite]);
 
-  // The active draft's slot after a refused save: adopt the revision that won, so the next edit saves.
-  const syncSlot = useCallback((slot) => request(slot, latest.current.work.activeDraftVersionId), [request]);
+  // The active draft's slot after a refused save: adopt the revision that won, so the next edit saves. `onUnread` runs when
+  // that revision could not be read.
+  const syncSlot = useCallback((slot, onUnread) => {
+    if (onUnread) refused.current.push(onUnread);
+    request(slot, latest.current.work.activeDraftVersionId);
+  }, [request]);
 
   const reload = async () => {
     const fresh = await getWritersRoomWork(latest.current.work.id, { silent: true }).catch((err) => {

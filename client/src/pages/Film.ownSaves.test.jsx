@@ -29,6 +29,7 @@ let film;
 let revision;
 let old; // A server from before this change: it knows no tab name and no `slotsFor`, and sends a second event for each save.
 let reads;
+let expectedErrors;
 const version = (id = film.active) => film.versions.find((item) => item.id === id);
 const work = () => structuredClone({ ...draft, activeDraftVersionId: film.active, activeDraftBody: version().body, drafts: film.versions.map(({ body: _body, ...row }) => row) });
 const announce = (draftId, part, origin) => {
@@ -82,6 +83,7 @@ const readsSince = () => getWritersRoomWork.mock.calls.length - reads;
 beforeEach(() => {
   revision = 0;
   old = false;
+  expectedErrors = [];
   editor.props = null;
   editor.shown = [];
   socket.id = 'tab-a';
@@ -112,7 +114,7 @@ afterEach(() => {
   delete socket.id;
   vi.restoreAllMocks();
   for (const mock of [getWritersRoomWork, saveWritersRoomDraft, setWritersRoomActiveDraft, saveWritersRoomFinishing, saveWritersRoomSoundtrack, saveWritersRoomPreviz]) mock.mockReset();
-  expect(errors).toEqual([]);
+  expect(errors).toEqual(expectedErrors);
 });
 
 describe.each([['this server', false], ['a server from before the change', true]])('Film on %s', (_name, before) => {
@@ -238,6 +240,50 @@ describe('Film after its own saves', () => {
     await settled();
     expect(editor.props.finishing.error).toBeNull();
     expect(shown().finishing.pier).toEqual({ clipStartSec: 1, speedFps: 12 });
+  });
+
+  describe('when the read for another tab failed', () => {
+    const REFUSED = ['The latest version is loaded; make your change again.',
+      'The latest version could not be loaded. Reload the page, then make your change again.'].map((next) => `Changed elsewhere. ${next}`);
+    const openStale = async () => {
+      await openPage();
+      getWritersRoomWork.mockRejectedValueOnce(new Error('Offline'));
+      await otherTab('finishing', (next) => { next.shots.cabin = { mirror: true }; });
+      await settled();
+      expect(shown().finishing).not.toHaveProperty('cabin');
+    };
+    // A reply that takes time, or the page never shows that it saves.
+    const slowly = (mock) => {
+      const answer = mock.getMockImplementation();
+      mock.mockImplementationOnce(async (...args) => { await new Promise((resolve) => { setTimeout(resolve, 20); }); return answer(...args); });
+    };
+
+    it('reads it after the next save of this page, so a change of the same settings is stored', async () => {
+      await openStale();
+      slowly(saveWritersRoomSoundtrack);
+      await edit(SLOTS.soundtrack.edit);
+      await waitFor(() => expect(shown().finishing.cabin).toEqual({ mirror: true }));
+      await edit(SLOTS.finishing.edit);
+      await settled();
+      expect(version().finishing.shots).toEqual({ pier: { clipStartSec: 1, speedFps: 12 }, cabin: { mirror: true } });
+      expectShown(version());
+    });
+
+    it('corrects the message of a refused save when the latest version could not be read either', async () => {
+      await openStale();
+      slowly(saveWritersRoomFinishing);
+      getWritersRoomWork.mockRejectedValueOnce(new Error('Offline'));
+      expectedErrors = REFUSED;
+      await edit(SLOTS.finishing.edit);
+      await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(2));
+      // The second message takes the place of the first.
+      expect(toast.error.mock.calls[1][1].id).toBe(toast.error.mock.results[0].value);
+      expect(shown().finishing).not.toHaveProperty('cabin');
+      slowly(saveWritersRoomSoundtrack);
+      await edit(SLOTS.soundtrack.edit);
+      await waitFor(() => expect(shown().finishing.cabin).toEqual({ mirror: true }));
+      expectShown(version());
+    });
   });
 
   it('retries a change of a version that was left on what another tab saved there since', async () => {

@@ -220,6 +220,40 @@ describe('useFilmWorkSync saves of this page (#28455)', () => {
     expect(page.work).toEqual(switched);
   });
 
+  it('names no tab for a save sent after the page was left, so the page open by then reads it', async () => {
+    const view = renderHook(() => useFilmWorkSync({ work: two(version('one', 'r0'), omitted), onChange: vi.fn(), draft, renaming: false, onTextApplied: vi.fn() }));
+    const { ownSave } = view.result.current;
+    view.unmount();
+    const send = vi.fn(async () => ({}));
+    await ownSave('finishing', 'one', send);
+    expect(send).toHaveBeenCalledWith({ silent: true });
+  });
+
+  it('keeps what a failed read was for until the next flush, and does not try again by itself', async () => {
+    const page = mount();
+    push({ part: 'finishing', draftId: 'one', origin: 'tab-b' });
+    await settle();
+    expect(getWritersRoomWork).toHaveBeenCalledTimes(1);
+    getWritersRoomWork.mockResolvedValueOnce(two(version('one', 'r1'), omitted));
+    await act(async () => { page.hook.current.flush(); });
+    expect(page.work.drafts[0].finishing).toEqual({ revision: 'r1' });
+    await act(async () => { page.hook.current.flush(); });
+    expect(getWritersRoomWork).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([['fails too', null, 1], ['works', two(version('one', 'r1'), omitted), 0]])('reads what a refused save asked for during a read that failed, and says so only when that one %s', async (_how, second, said) => {
+    const page = mount();
+    let answer;
+    getWritersRoomWork.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; })).mockResolvedValueOnce(second);
+    push({ part: 'soundtrack', draftId: 'one' });
+    const onUnread = vi.fn();
+    act(() => { page.hook.current.syncSlot('finishing', onUnread); });
+    await act(async () => { answer(null); });
+    expect(getWritersRoomWork).toHaveBeenCalledTimes(2);
+    expect(onUnread).toHaveBeenCalledTimes(said);
+    expect(page.work.drafts[0].soundtrack).toEqual({ revision: second ? 'r1' : 'r0' });
+  });
+
   it('reads again when a save of the script landed during a read', async () => {
     const page = mount();
     let answer;

@@ -19,11 +19,10 @@ const sendSilently = (_slot, _draftId, send) => send({ silent: true });
 
 /**
  * `save({ draftId, body, meta, baseRevision, options })` persists one body, with the request options that `ownSave` gives it
- * (useFilmWorkSync.js). Edits made while a save runs
- * coalesce into the next one, sent with the revision the previous save returned. A 409 drops the
- * edit, toasts the server's explanation and calls `onConflict` so the caller can adopt the slot
- * revision that won; any other failure keeps the edit on screen (`pending`, `error`) until
- * `retry()` or a newer edit. `inFlight` is true only while a request runs, so a failed edit never
+ * (useFilmWorkSync.js). Edits made while a save runs coalesce into the next one, sent with the revision the previous save
+ * returned. A 409 drops the edit, toasts the server's explanation and calls `onConflict(onUnread)`, so the caller can adopt the
+ * slot revision that won, or call `onUnread` when it could not be read. Any other failure keeps the edit on screen (`pending`,
+ * `error`) until `retry()` or a newer edit. `inFlight` is true only while a request runs, so a failed edit never
  * blocks callers that merely wait for writes to settle. `commit(transform, { base, meta, version })` applies `transform` to the latest
  * desired body (or `base`); a null/identical result is ignored. It saves to `draftId`, or to `version`: the draft that is
  * about to open, with `base` from it. `whenStored()` resolves once no save runs: to 'failed' while an edit waits for Retry,
@@ -102,6 +101,7 @@ export default function useDraftSlotSave({ work, draftId, slot, baseRevision, sa
     running.current = true;
     if (mounted.current) setInFlight(true);
     let outcome = null; // 'saved' or 'conflict', of the edits made with commit()
+    let onUnread = null; // corrects the message of a 409
     while (queued.current.size || others.current.length) {
       const next = takeNext();
       if (!next) continue;
@@ -130,7 +130,9 @@ export default function useDraftSlotSave({ work, draftId, slot, baseRevision, sa
           // The edit is dropped, so the next one starts from the rendered slot, body and revision alike.
           desired.current.delete(next.draftId);
           savedSlots.current.delete(next.draftId);
-          toast.error(`${failure.message || `${latest.current.label} changed elsewhere.`} The latest version is loaded; make your change again.`, { label: `${latest.current.label} changed elsewhere` });
+          const say = (next, id) => toast.error(`${failure.message || `${latest.current.label} changed elsewhere.`} ${next}`, { id, label: `${latest.current.label} changed elsewhere` });
+          const toastOfIt = say('The latest version is loaded; make your change again.');
+          onUnread = () => say('The latest version could not be loaded. Reload the page, then make your change again.', toastOfIt);
         } else {
           clearError(); // of another draft
           kept.current = latestEdit;
@@ -178,7 +180,7 @@ export default function useDraftSlotSave({ work, draftId, slot, baseRevision, sa
     if (outcome && kept.current?.draftId !== latest.current.draftId) {
       if (mounted.current) setPending(null);
       latest.current.onSettled?.(outcome);
-      if (outcome === 'conflict') latest.current.onConflict?.();
+      if (outcome === 'conflict') latest.current.onConflict?.(onUnread);
     }
     return kept.current ? 'failed' : outcome ?? 'saved';
   };
