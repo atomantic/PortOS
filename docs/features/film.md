@@ -514,8 +514,10 @@ volumes in the timeline. It gets no picture and no sound.
 The answer waits for your review and the timeline stays as it is. The panel
 lists every edit and what else it reaches: overlays, audio tracks and scene looks
 that now play over another picture or past the end, those that move with the clip
-they are attached to, and cut effects that join another clip. **Original** and **Proposed** switch the preview between the two
-cuts at the same time. The same two buttons beside an edit play each cut from a
+they are attached to, and cut effects that join another clip. A removed clip, or
+removed part of a split clip, is listed as **Removed** with its name and where it
+played in the original cut. Its file stays in the library. **Original** and
+**Proposed** switch the preview between the two cuts at the same time. The same two buttons beside an edit play each cut from a
 second before the edit to a second after it.
 
 **Apply edits** makes all of them one edit of the timeline, and one Undo takes
@@ -674,12 +676,12 @@ still or take. It only reads and calls no model.
 - In the Video Timeline, Undo and Redo go back and forth over 30 edits of the
   cut, saved ones too. **Update cut** in Film, or a save from another tab, clears
   both.
-- **Suggest edits** can move, trim and split clips, and change their volume and
-  fades. It cannot add, replace or remove a clip, or change overlays, audio
+- **Suggest edits** can move, trim, split and remove clips, and change their
+  volume and fades. It cannot add or replace a clip, or change overlays, audio
   tracks, looks and effects. One edit that breaks a rule, such as a trim past the
-  end of its source, rejects the whole answer. So does one that cuts out the
-  moment an overlay or sound is attached to: detach it first, or ask for edits
-  that keep that moment.
+  end of its source or the removal of every clip, rejects the whole answer. So
+  does one that cuts out or removes the moment an overlay or sound is attached
+  to: detach it first, or ask for edits that keep that moment.
 - Suggested edits need an API provider, or a command-line provider that can run
   without tools. PortOS sends no second request when an answer cannot be used.
 - The newest five suggestions of a timeline are kept, only on this machine.

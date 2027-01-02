@@ -33,6 +33,7 @@ Return only one JSON object with exactly these two keys: "reason", one to three 
 - {"op": "move", "index": N, "fingerprint": F, "after": {"index": N, "fingerprint": F}} plays the clip right after another one. "after": null plays it first.
 - {"op": "trim", "index": N, "fingerprint": F, "inSec": S, "outSec": S} changes which seconds of its source a clip plays. Give one or both. They must stay between 0 and sourceLengthSec. A clip without sourceLengthSec can only be made shorter. A still takes "durationSec" instead.
 - {"op": "split", "index": N, "fingerprint": F, "atSec": S} cuts a clip in two, that many seconds after its own start as it plays by then. After a split, every edit that means this clip must add "part": "first" or "part": "second".
+- {"op": "remove", "index": N, "fingerprint": F} takes a clip, or with "part" one part of a split clip, out of the cut. Its file stays in the library. Remove only when the director asks for a shorter or different cut. At least one clip must stay, and no later edit may name a removed clip. Do not remove a clip, or a part of one, that an overlay or audio track is attached to.
 - {"op": "volume", "index": N, "fingerprint": F, "volume": V} sets the clip's own sound, from 0 to ${MAX_VOLUME}. 1 is unchanged. Stills have no sound.
 - {"op": "fades", "index": N, "fingerprint": F, "fadeInSec": S, "fadeOutSec": S} sets one or both fades. Together they cannot be longer than the clip.
 
