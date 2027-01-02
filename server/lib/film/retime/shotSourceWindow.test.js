@@ -65,6 +65,7 @@ describe('filmSourceFrameSec', () => {
   it('lands well inside the frame, and near its top when the clip plays on', () => {
     expect(frameAt({ clipStartSec: 0.458 }, 0)).toBeCloseTo(11.49, 6);
     expect(frameAt({ clipStartSec: 0.458 }, 0, { playing: true })).toBeCloseTo(11.05, 6);
+    expect(frameAt({}, 0, { playing: true })).toBe(0);
   });
 
   it('stays on the last frame of a take that has run out, or that the shot starts past', () => {

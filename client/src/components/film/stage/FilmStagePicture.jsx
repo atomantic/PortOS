@@ -102,8 +102,7 @@ export default function FilmStagePicture({
               ? reverseCueSec(nextStartSec ?? 0, nextShot.endSec - nextShot.startSec, clipSpeedRate(nextShot), e.currentTarget.duration)
               : filmSourceFrameSec(nextShot, { clipStartSec: nextStartSec, speedFps: nextShot.speedFps }, 0,
                 { durationSec: e.currentTarget.duration, fps: FILM_FPS, playing: true });
-            // A clip rests on its first frame without a seek.
-            if (cue > 1 / FILM_FPS) e.currentTarget.currentTime = cue;
+            if (cue > 0) e.currentTarget.currentTime = cue;
           }
         }}
         onLoadedData={decoded} onCanPlay={decoded} onSeeked={decoded} onError={active ? failed : undefined} />

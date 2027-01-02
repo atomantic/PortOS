@@ -46,7 +46,8 @@ export function filmShotSourceWindow(shot, finishingEntry, { durationSec, fps } 
 
 // Where inside the film frame a seek lands. The cut resamples a take of another rate to the nearest film frame, so a
 // picture at rest is looked up just short of half a frame on: the last moment at which the take still shows what the cut
-// shows. A clip that goes on to play starts near the top of the frame, or it would run past its out point at the next cut.
+// shows. A clip that goes on to play starts near the top of the frame, or it would run past its out point at the next cut,
+// and from 0 when that is its first frame: there is no earlier one to land on.
 const AT_REST = 0.49;
 const PLAYING = 0.05;
 
@@ -63,5 +64,6 @@ export function filmSourceFrameSec(shot, finishingEntry, withinSec, { durationSe
   const filmFrame = Math.floor((shot.startSec + withinSec) * frameRate + 1e-6) - Math.round(shot.startSec * frameRate + 1e-6);
   const lastFrame = durationSec > 0 ? Math.max(1, Math.round(durationSec * frameRate)) - 1 : Infinity;
   const frame = Math.min(lastFrame, shownSourceFrame(segment, Math.max(0, filmFrame), frameRate));
+  if (playing && frame === 0) return 0;
   return (frame + (playing ? PLAYING : AT_REST)) / frameRate;
 }
