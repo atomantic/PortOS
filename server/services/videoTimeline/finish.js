@@ -14,17 +14,16 @@
  * - wipe: holds the outgoing frame over the incoming segment before concat.
  * - beat toggle: preview-only here (it needs a beat grid).
  */
-import { blenderCutEffects, sceneCutEffect } from '../../lib/musicVideo/musicVideoCutEffects.js';
-import { isWholeShotSignal } from '../../lib/musicVideo/signalTuning.js';
 import { sceneFinishFilters } from '../../lib/musicVideo/musicVideoSceneFinish.js';
 import { sceneWipeCuts } from '../../lib/musicVideo/musicVideoTransitions.js';
 import { timelinePictureFields } from '../../lib/video/videoTimelineConstraints.js';
-import { dissolveHasFootage } from '../../lib/video/videoTimelineCutFrames.js';
+import { planTimelineScenes } from '../../lib/video/videoTimelineScenes.js';
 
 const NONE = Object.freeze({ filters: [], dissolves: [], notes: [] });
 
-const effectKeys = ['cutEffect', 'transitionIn', 'transitionOut', 'wipeIn', 'wipeOut', 'glitches'];
-const hasEffects = (segment) => effectKeys.some((key) => segment[key]);
+const plainCutNote = ({ index, style }) => (style === 'beat-toggle'
+  ? `Clip ${index + 1}: the beat toggle into clip ${index + 2} is preview-only, so it plays as a cut.`
+  : `Clip ${index + 1}: the dissolve into clip ${index + 2} needs spare footage past both clips' trims, so it plays as a cut.`);
 
 /**
  * `{ filters, dissolves, wipes?, notes }` for the resolved video lane at `fps` and the
@@ -34,49 +33,21 @@ const hasEffects = (segment) => effectKeys.some((key) => segment[key]);
  * effect left unrendered.
  */
 export function planTimelineFinish(segments, { bounds, fps, width, height }) {
-  if (!segments.some(hasEffects)) return NONE;
-  const shots = segments.map((segment, index) => ({ segment, index, startFrame: bounds[index], endFrame: bounds[index + 1] }));
-  const scenes = shots.map(({ segment, index, startFrame, endFrame }) => {
-    const span = (endFrame - startFrame) / fps;
-    return {
-      sceneId: String(index), startSec: startFrame / fps, endSec: endFrame / fps,
-      ...(segment.cutEffect ? { cutEffect: segment.cutEffect } : {}),
-      ...(segment.transitionIn ? { transitionIn: segment.transitionIn } : {}),
-      ...(segment.transitionOut ? { transitionOut: segment.transitionOut } : {}),
-      ...(segment.wipeIn ? { wipeIn: segment.wipeIn } : {}),
-      ...(segment.wipeOut ? { wipeOut: segment.wipeOut } : {}),
-      // A glitch set past the segment's end has no frame in it; never let it land on the cut.
-      ...(segment.glitches ? { glitches: segment.glitches.filter((glitch) => isWholeShotSignal(glitch) || glitch.atSec < span) } : {}),
-    };
-  });
+  const plan = planTimelineScenes(segments, { bounds, fps });
+  if (!plan.scenes.length) return NONE;
+  const { scenes } = plan;
   const filters = sceneFinishFilters(scenes, { width, height, fps, endSec: bounds.at(-1) / fps });
   const wipes = scenes.some(scene => scene.wipeIn || scene.wipeOut) ? sceneWipeCuts(scenes, fps) : [];
-  const notes = [];
-  const dissolves = [];
-  const cutEffects = scenes.map((scene) => sceneCutEffect(scene));
-  const planned = blenderCutEffects(shots.map(({ index, startFrame, endFrame }) => ({
-    id: index, startFrame, endFrame, cutEffect: cutEffects[index],
-  })), { fps });
-  for (const { index, endFrame } of shots) {
-    const effect = cutEffects[index];
-    if (!effect?.enabled || index === shots.length - 1) continue;
-    if (effect.style === 'beat-toggle') notes.push(`Clip ${index + 1}: the beat toggle into clip ${index + 2} is preview-only, so it plays as a cut.`);
-    if (effect.style !== 'dissolve') continue;
-    const blend = planned.find((entry) => entry.style === 'dissolve' && entry.index === index);
-    const outgoing = shots[index].segment;
-    const incoming = shots[index + 1].segment;
-    const fits = blend && dissolveHasFootage(outgoing, incoming, blend, fps);
-    if (!fits) {
-      notes.push(`Clip ${index + 1}: the dissolve into clip ${index + 2} needs spare footage past both clips' trims, so it plays as a cut.`);
-      continue;
-    }
+  const dissolves = plan.dissolves.map(({ index, cutFrame, beforeFrames, afterFrames }) => {
+    const outgoing = segments[index];
+    const incoming = segments[index + 1];
     // The grid can end the outgoing clip a frame before its out point: its footage carries on from the last frame shown.
-    const afterStart = Math.min(Math.round(outgoing.outSec * fps), Math.round(outgoing.inSec * fps) + endFrame - bounds[index]);
-    dissolves.push({
-      cutFrame: endFrame,
-      ...(blend.beforeFrames ? { before: { path: incoming.videoPath, ...timelinePictureFields(incoming), startFrame: Math.round(incoming.inSec * fps) - blend.beforeFrames, frames: blend.beforeFrames } } : {}),
-      ...(blend.afterFrames ? { after: { path: outgoing.videoPath, ...timelinePictureFields(outgoing), startFrame: afterStart, frames: blend.afterFrames } } : {}),
-    });
-  }
-  return { filters, dissolves, ...(wipes.length ? { wipes } : {}), notes };
+    const afterStart = Math.min(Math.round(outgoing.outSec * fps), Math.round(outgoing.inSec * fps) + cutFrame - bounds[index]);
+    return {
+      cutFrame,
+      ...(beforeFrames ? { before: { path: incoming.videoPath, ...timelinePictureFields(incoming), startFrame: Math.round(incoming.inSec * fps) - beforeFrames, frames: beforeFrames } } : {}),
+      ...(afterFrames ? { after: { path: outgoing.videoPath, ...timelinePictureFields(outgoing), startFrame: afterStart, frames: afterFrames } } : {}),
+    };
+  });
+  return { filters, dissolves, ...(wipes.length ? { wipes } : {}), notes: plan.plainCuts.map(plainCutNote) };
 }
