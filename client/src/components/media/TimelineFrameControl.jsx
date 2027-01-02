@@ -5,7 +5,7 @@
  * manages the cut, the panel only says where the values come from.
  */
 import { useId, useRef, useState } from 'react';
-import { isFilmMadeCut } from '../../../../server/lib/film/filmCutStatus.js';
+import { updateCutNote } from '../../../../server/lib/film/filmCutStatus.js';
 import { filmSourceAspect, FRAME_ASPECTS, FRAME_HEIGHTS, frameSize, PORTRAIT_HEIGHTS } from '../../../../server/lib/film/filmFrame.js';
 import { validTimelineCanvas } from '../../../../server/lib/video/videoTimelineConstraints.js';
 
@@ -92,8 +92,7 @@ export default function TimelineFrameControl({ canvas, fps, source, onChange }) 
                 </select>
               </label>
               <p className="basis-full">
-                The export has this size and rate, whichever clip comes first.
-                {isFilmMadeCut(source) && !source.copy && !source.shotIds && ' Update cut in Film refreshes this timeline from the film and replaces them.'}
+                The export has this size and rate, whichever clip comes first.{updateCutNote(source)}
                 {' '}A clip of another shape that is not cropped gets black bars. At a new rate each cut moves to the nearest frame.
               </p>
             </>

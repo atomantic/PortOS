@@ -513,7 +513,8 @@ saved and never change the take in Media History.
 
 These keys work in Video Timeline while no field or menu has the focus. A
 focused ruler, playhead slider or trim handle keeps the arrows for itself; S, Q,
-W and Space still work there.
+W and Space still work there. A focused slider or checkbox under **Effects**
+keeps its keys: only Space still plays from a slider, and it ticks a checkbox.
 
 | Key | In the cut |
 | --- | --- |
@@ -555,6 +556,62 @@ shortened to fit. These are not offered or are refused, with the reason shown:
 - rolling past a clip that holds its last frame (the clip after it can hold one)
 - a roll that leaves a clip too short for a dissolve, wipe or fade through black
 
+### Change the speed of a clip
+
+Select a clip in Video Timeline to change how it plays.
+
+- **Speed** counts frames a second around 24: 12 plays the clip at 1.5×, -12 at
+  half speed. **Normal speed** puts it back.
+- **Hold last frame (s)** keeps the last picture on screen for up to 30 seconds.
+- **Reverse** plays the clip backwards, sound too. The player shows it without
+  sound.
+- **Mirror** flips the picture left to right. It is the only one of these for a
+  still, whose **Hold (s)** sets its length.
+
+Speed and hold change the length of the clip. Each is one edit, and one Undo
+takes it back:
+
+- Later clips move with the end of the clip.
+- Text and timed glitches in the clip stay on their pictures at a new speed. What
+  starts after the new end does not show, and is kept.
+- Fades that no longer fit are shortened together.
+- Something [attached to the clip](#keep-an-overlay-or-sound-with-a-clip) stays
+  on the same moment of the footage. The editor asks first when its distance
+  from the start of the clip changes. Other overlays and sounds keep their time.
+- The playhead keeps its time, or stops at the end of a cut that got shorter.
+- At a dissolve, a clip that is retimed, reversed or holding shows its picture at
+  the cut instead of moving through it.
+
+These edits change this timeline, not the film it came from. In Film, **Update
+cut** refreshes the timeline from the film and replaces them.
+
+### Change the effects of a clip
+
+Select a clip or still in Video Timeline and open **Effects** in the inspector.
+The controls are the ones in the shot editor.
+
+- **Effect in** and **Effect out** put a glitch or a wipe over the cut before or
+  after the clip, and **Into next shot** a dissolve or a fade through black. A
+  cut plays one effect. When two are set on it, a line says which one does not
+  play. A beat toggle plays as a cut, because a timeline has no beat grid.
+- **In-shot effects** are glitches at a time inside the clip.
+- **Film look** gives the clip its own look, or the look of the whole cut.
+- **Text** draws words over the clip. Leave **Ends at (s)** empty to keep them
+  until the cut. A designed title can be hidden or switched to the simple style
+  here. Change its design in Film.
+
+The player shows a change while you drag or type, and a paused playhead goes to
+an effect that it does not show yet. Each change is one edit, and one Undo takes
+it back. To remove an effect, choose **Off**, **Cut** or the look of the whole
+cut, or use **Remove text** or the cross of an in-shot effect.
+
+The last clip has no next clip, so it offers only a glitch at the end and a fade
+to black. The first clip offers a glitch at the start. A clip with an effect has
+a mark on its block, and the tooltip names its effects.
+
+As with speed, these edits do not change the film, and **Update cut** replaces
+them.
+
 ### Keep an overlay or sound with a clip
 
 In Video Timeline, an overlay or sound is pinned to program time: moving or
@@ -562,11 +619,11 @@ trimming clips does not move it. To keep it with a clip, select it and choose
 **Attach to clip at playhead**, or pick a **Clip** and choose **Attach to this
 clip**. It stays where it is and from then on moves with that clip. PortOS
 attaches nothing by itself, so the film's score and mix stay put. **Detach and
-keep this time** pins it again. When you trim, split or remove a clip around
-something attached to it, or a move would put it outside the timeline, the
-editor asks before it changes anything: stay with the clip, detach, or remove
-it from the timeline. **Update cut** keeps attachments to the shots that the
-film still has and names the ones it had to detach.
+keep this time** pins it again. When you trim, split, retime or remove a clip
+around something attached to it, or a move would put it outside the timeline,
+the editor asks before it changes anything: stay with the clip, detach, or
+remove it from the timeline. **Update cut** keeps attachments to the shots that
+the film still has and names the ones it had to detach.
 
 ### Search the dialogue of a take
 

@@ -1,4 +1,4 @@
-// Transient in-shot effect edits shared by a workspace's timeline and its Stage.
+// Transient effect edits shared by a workspace's controls and its player: `{ sceneId, glitches }`, and in Video Timeline any effect field.
 
 import { createContext, useState } from 'react';
 import { sceneShotGlitchFrames } from '../../../../server/lib/musicVideo/musicVideoTransitions.js';

@@ -14,6 +14,9 @@ import LoadFailedState from '../components/ui/LoadFailedState';
 import InlineConfirmRow from '../components/ui/InlineConfirmRow';
 import UnsavedChangesConfirm from '../components/ui/UnsavedChangesConfirm';
 import { VideoTimelineInspector } from '../components/media/VideoTimelineInspector';
+import VideoTimelineClipTiming from '../components/media/VideoTimelineClipTiming';
+import VideoTimelineClipEffects from '../components/media/VideoTimelineClipEffects';
+import GlitchPreview from '../components/videoEditor/GlitchPreview.jsx';
 import FitMusicToCut from '../components/media/FitMusicToCut';
 import VideoTimelineLibrary from '../components/media/VideoTimelineLibrary';
 import VideoTimelineAttachment from '../components/media/VideoTimelineAttachment';
@@ -41,7 +44,7 @@ export default function VideoTimelineEditor() {
   const { projectId, workId } = useParams();
   return <>
     <h1 className="sr-only">{workId ? 'Film cut editor' : 'Video timeline editor'}</h1>
-    <TimelineProjectEditor key={`${workId || ""}:${projectId}`} projectId={projectId} workId={workId} />
+    <GlitchPreview><TimelineProjectEditor key={`${workId || ""}:${projectId}`} projectId={projectId} workId={workId} /></GlitchPreview>
   </>;
 }
 
@@ -106,8 +109,8 @@ function TimelineProjectEditor({ projectId, workId }) {
   // Placement callbacks in the library read the live playhead without
   // subscribing the whole editor to the preview's animation-frame state.
   const playheadRef = useRef(0);
-  // Lets the cut and the library stop each other.
-  const playersRef = useRef({ stopCut: null, stopLibrary: null, stopSource: null, stopFit: null });
+  // Lets the cut and the library stop each other, and the inspector show an effect at its place in the paused cut.
+  const playersRef = useRef({ stopCut: null, showAt: null, stopLibrary: null, stopSource: null, stopFit: null });
   // Real lengths the browser measured for the beds' audio files, keyed by asset
   // identity (`music/<file>`). The preview resolves each placement against its
   // file's length exactly as the export's probe does; an asset with no entry
@@ -288,7 +291,7 @@ function TimelineProjectEditor({ projectId, workId }) {
                     {lanes.finishing && (
                       <span
                         className="inline-flex shrink-0 items-center gap-1 rounded-full border border-port-border px-2 py-0.5 text-xs text-port-text-muted"
-                        title="The render grades this cut with the film's look. Remove leaves the shots' own looks. Clear those on each clip."
+                        title="The render grades this cut with the film's look. Remove leaves the shots' own looks. Change those under Effects on each clip."
                       >
                         Film Look from Film
                         <button
@@ -465,6 +468,13 @@ function TimelineProjectEditor({ projectId, workId }) {
               bedName={bedName}
               isSegmentMissing={isSegmentMissing}
               playheadRef={playheadRef}
+              timingPanel={clipIndex >= 0 && <VideoTimelineClipTiming segment={segments[clipIndex]} source={project.source} patchLane={patchLane} />}
+              effectsPanel={clipIndex >= 0 && (
+                <VideoTimelineClipEffects
+                  key={selection.key} segment={segments[clipIndex]} index={clipIndex} segments={playSegments} storedFps={storedFps} source={project.source} finishing={lanes.finishing}
+                  metaFor={metaFor} playheadRef={playheadRef} playersRef={playersRef} patchLane={patchLane}
+                />
+              )}
               linkPanel={selected && selection.lane !== 'segment' && (
                 <VideoTimelineAttachment key={`attachment-${selected._key}`} lane={selection.lane} entry={selected} segments={playSegments} playheadRef={playheadRef} entryName={entryName} patchLane={patchLane} />
               )}

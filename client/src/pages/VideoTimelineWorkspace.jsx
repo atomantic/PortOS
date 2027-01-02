@@ -175,7 +175,8 @@ export default function VideoTimelineWorkspace({
 
   useEffect(() => {
     playersRef.current.stopCut = () => { if (playing) togglePlaying(); };
-  }, [playing, togglePlaying, playersRef]);
+    playersRef.current.showAt = (sec) => { if (!playing) seek(clamp(sec, 0, total)); };
+  }, [playing, togglePlaying, seek, total, playersRef]);
   useEffect(() => { if (playing) { playersRef.current.stopLibrary?.(); playersRef.current.stopFit?.(); } }, [playing, playersRef]);
 
   useKeyCapture({
@@ -184,6 +185,8 @@ export default function VideoTimelineWorkspace({
       if (event.metaKey || event.ctrlKey || event.altKey) return false;
       // The source monitor has its own keys while the keyboard is in it.
       if (event.target.closest?.('[data-source-monitor]')) return false;
+      // While a slider of the clip's effects has the focus, a letter must not cut the clip and Delete must not remove it.
+      if (event.code !== 'Space' && event.target.closest?.('[data-clip-effects] input')) return false;
       if (event.key === 'Delete' || event.key === 'Backspace') {
         const focusedKey = event.target.closest?.('[data-entry-key]')?.dataset.entryKey;
         // Tab reaches a block without selecting it. The key must not remove another one than the ring shows.

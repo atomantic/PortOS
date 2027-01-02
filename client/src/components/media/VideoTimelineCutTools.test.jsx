@@ -50,7 +50,8 @@ const open = async (block = /^first/) => {
   const router = createMemoryRouter([{ path: '/media/timeline/:projectId', element: <VideoTimelineEditor /> }], { initialEntries: ['/media/timeline/p1'] });
   const view = render(<RouterProvider router={router} />);
   await awaitPageLoaded('Loading timeline project');
-  fireEvent.click(screen.getByRole('button', { name: block }));
+  // The inspector's look list reads the saved looks when it first shows.
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: block })); });
   return view;
 };
 const button = (name) => screen.getByRole('button', { name });

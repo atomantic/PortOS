@@ -1,19 +1,22 @@
 // The Video Timeline's picture with its effects, in the order the export puts them on: the picture, the cut effects and
 // glitches, the timeline's own picture overlays, the film look, then the shot text. Film's Stage draws with the same parts.
-import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef } from 'react';
-import { effectsSecAt, finishingLook, finishingWindowAt } from '../../lib/timelineEffectsPlan.js';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef } from 'react';
+import { effectsSecAt, finishingLook, finishingWindowAt, withEffectsDraft } from '../../lib/timelineEffectsPlan.js';
 import CutEffectOverlay from '../film/CutEffectOverlay.jsx';
 import FilmShotTextOverlay from '../film/stage/FilmShotTextOverlay.jsx';
 import { useSongFrames } from '../musicVideo/animaticTiming.js';
 import TransitionGlitch from '../musicVideo/TransitionGlitch.jsx';
+import { GlitchDraft } from '../videoEditor/GlitchPreview.jsx';
 import FilmLookFrame from './FilmLookFrame.jsx';
 
 /**
  * `picture` is the cut's picture, and `children` its picture overlays. `plan` is a `timelineEffectsPlan`, or null to show
  * them alone. They stay mounted either way, so switching the effects loads no clip again. Playback paints from
- * `playheadRef`; React renders only where the look or the text changes.
+ * `playheadRef`; React renders only where the look or the text changes, and while an effect of the inspector is dragged.
  */
-export default function TimelineEffectsFrame({ plan, playheadRef, t, playing, aspect, picture, children }) {
+export default function TimelineEffectsFrame({ plan: saved, playheadRef, t, playing, aspect, picture, children }) {
+  const draft = useContext(GlitchDraft);
+  const plan = useMemo(() => withEffectsDraft(saved, draft), [saved, draft]);
   const figureRef = useRef(null);
   const [picturesIn, countPicture] = useReducer((count) => count + 1, 0);
   // Paused, the effects paint once more when `read` changes, which a late picture (`picturesIn`) makes it do.
