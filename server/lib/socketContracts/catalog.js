@@ -44,6 +44,34 @@ export const CATALOG_SOCKET_CONTRACTS = {
     summary: 'Refresh creative primitive ownership, membership and usage views after a durable change.',
     payloadSchema: { type: 'object', properties: { ingredientId: { type: 'string' } }, required: ['ingredientId'], additionalProperties: false },
   },
+  'catalog:local-depth': {
+    direction: 'server-to-client',
+    summary: 'Local Depth Anything estimation for a catalog record’s image started, completed, or failed.',
+    payloadSchema: {
+      type: 'object',
+      required: ['ingredientId', 'mediaKey', 'status', 'serverEpoch', 'runId', 'revision'],
+      properties: {
+        serverEpoch: { type: 'string' },
+        runId: { type: 'string' },
+        revision: { type: 'number' },
+        ingredientId: { type: 'string' },
+        mediaKey: { type: 'string' },
+        status: { type: 'string', enum: ['running', 'completed', 'failed'] },
+        startedAt: { type: 'number' },
+        filename: { type: 'string' },
+        check: {
+          type: ['object', 'null'],
+          properties: {
+            ok: { type: 'boolean' },
+            reasons: { type: 'array', items: { type: 'string' } },
+          },
+          additionalProperties: false,
+        },
+        error: { type: 'string' },
+      },
+      additionalProperties: false,
+    },
+  },
   'catalog:assets-changed': {
     direction: 'server-to-client',
     summary: 'A catalog record’s media or references changed after the owning write committed.',
@@ -55,6 +83,20 @@ export const CATALOG_SOCKET_CONTRACTS = {
     payloadSchema: {
       type: 'object', required: ['refKind', 'refId'],
       properties: { refKind: { type: 'string' }, refId: { type: 'string' } }, additionalProperties: false,
+    },
+  },
+  'catalog:metahuman-build-changed': {
+    direction: 'server-to-client',
+    summary: 'A Cast MetaHuman build reservation was acquired or released; refresh the matching Cast active build status.',
+    payloadSchema: {
+      type: 'object',
+      required: ['ingredientId', 'runId', 'phase'],
+      properties: {
+        ingredientId: { type: 'string' },
+        runId: { type: 'string' },
+        phase: { type: 'string', enum: ['staging', 'queued', 'released'] },
+      },
+      additionalProperties: false,
     },
   },
 };

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { subscribeSocketEvent, subscribeSocketReconcile } from '../../hooks/useSocketEvent';
 import socket from '../../services/socket';
-import { getMusicVideoCatalogCompletion, getMusicVideoProject } from '../../services/apiMusicVideo.js';
+import { getMusicVideoCatalogCompletion, getMusicVideoProjectCard } from '../../services/apiMusicVideo.js';
 import { matchesMusicVideoLibraryFilter } from '../../../../server/lib/musicVideo/musicVideoSummary.js';
 
 const CATALOG_BATCH_MS = 50;
@@ -9,8 +9,8 @@ const MAX_INGREDIENTS_PER_READ = 50;
 
 /**
  * Keeps the project index and header picker (`summaries`, a usePagedCollection)
- * current with projects changed elsewhere (#15724): a listed project is read
- * again by id (dropped on a 404), an unlisted one refreshes the first page. The
+ * current with projects changed elsewhere (#15724): a listed project's card is
+ * read again by id (dropped on a 404), an unlisted one refreshes the first page. The
  * open project and this tab's own writes are skipped; the page follows those.
  */
 export default function useProjectSummarySync({ summaries, selectedId, enabled, statusFilter = null, matches = null }) {
@@ -40,7 +40,7 @@ export default function useProjectSummarySync({ summaries, selectedId, enabled, 
       const slot = inflight.get(id);
       if (slot) { slot.queued = true; slot.checkUnlisted ||= checkUnlisted; return; }
       inflight.set(id, { queued: false, checkUnlisted });
-      getMusicVideoProject(id, { silent: true })
+      getMusicVideoProjectCard(id, { silent: true })
         .then((fresh) => {
           if (!active || !fresh) return;
           const current = summarySyncRef.current;

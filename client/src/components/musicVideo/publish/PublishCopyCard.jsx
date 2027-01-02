@@ -202,7 +202,8 @@ export default function PublishCopyCard({ project, publishKit, enabledTargets, c
   }, showReplaceConfirmation);
   const [notesMessage, setNotesMessage] = useState('');
   const [shared, setShared] = useState(false);
-  const [title, setTitle] = useState(project?.name || '');
+  const [editedTitle, setTitle] = useState(null);
+  const title = editedTitle ?? project?.name ?? '';
   const [sharedBody, setBody] = useState(null);
   const body = sharedBody ?? notes;
   const applyText = async (text, heading) => {
@@ -271,9 +272,9 @@ export default function PublishCopyCard({ project, publishKit, enabledTargets, c
                 </label>
               ))}
             </fieldset>
-            <PromptPreview summary="What Draft copy will send" inputKey={JSON.stringify(draftInput)}
+            <PromptPreview summary="What Draft copy will send" inputKey={JSON.stringify({ ...draftInput, title: draftInput.include.title ? project?.name : null })}
               disabled={!project?.id || platformsUnknown || noPlatforms || isTextOverLimit(notes, COPY_NOTE_LIMIT)}
-              load={(options) => previewMusicVideoPublishCopy(project.id, draftInput, options)} />
+              load={(options) => previewMusicVideoPublishCopy(project.id, draftInput, { ...options, ...(project.filmVersion ? { headers: { 'x-portos-release-render': project.renderHistoryId } } : {}) })} />
             <div className="flex flex-wrap items-end gap-2">
               <DefaultModelRunsOn />
               <button type="button" onClick={onDraft} disabled={publishKit.drafting || publishKit.saving || platformsUnknown || noPlatforms || confirmReplace || isTextOverLimit(notes, COPY_NOTE_LIMIT)}

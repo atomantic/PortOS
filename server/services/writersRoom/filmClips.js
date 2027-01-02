@@ -528,7 +528,8 @@ export async function getFilmClipProvenance(workId, shotId, filename) {
 
   const job = getJob(row.id);
   const tag = job?.params?.filmShot;
-  const matches = candidate => candidate?.workId === workId && candidate.shotId === shotId && draftLineage(manifest.drafts, active.id).includes(candidate.draftId);
+  // No shot check: a split or "Use in shot" lists one clip on several shots of the work.
+  const matches = candidate => candidate?.workId === workId && draftLineage(manifest.drafts, active.id).includes(candidate.draftId);
   const archived = job?.id === row.id && job.status === 'completed' && job.result?.filename === filename
     && (!job.result.generationId || job.result.generationId === row.id) && matches(tag) ? job : null;
   const stored = matches(row.filmClipProvenance) && row.filmClipProvenance.historyId === row.id && row.filmClipProvenance.filename === filename ? row.filmClipProvenance : null;

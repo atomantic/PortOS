@@ -33,9 +33,9 @@ vi.mock('../projects/projects.js', async original => {
   return { ...store, getProject: vi.fn(async id => id === fixture.project?.id ? fixture.project : store.getProject(id)) };
 });
 
-const { planShotSegments, shotSegmentDir } = await import('./shotSegmentPlan.js');
+const { planShotSegments, shotSegmentDir, rememberSegmentOwners } = await import('./shotSegmentPlan.js');
 const { renderMissingSegments, renderSegment, segmentConcurrency, stitchSegments, segmentRendering } = await import('./shotSegmentRender.js');
-const { pruneSegments, cleanupShotSegments, getSegmentCleanup } = await import('./shotSegmentCleanup.js');
+const { pruneSegments, cleanupShotSegments, getSegmentCleanup, cleanupAfterShot } = await import('./shotSegmentCleanup.js');
 const { listFilmLooks, deleteFilmLook } = await import('./shotFilmLooks.js');
 const { buildRenderPreview } = await import('./shotRenderPreview.js');
 const { getShotRenderStatus, startShotRender, cancelShotRender } = await import('./shotRenderJobs.js');
@@ -520,6 +520,68 @@ describe.skipIf(!hasFfmpeg)('shot segments', () => {
       expect(calls).toBe(2);
     }, 60000);
   });
+
+  it('retires a replaced look only after current shot success, retaining earlier settings and sources', async () => {
+    const id = 'mv-retire-comparison-look';
+    fixture.project = project({ id, filmLook: { preset: 'vhs', grain: 0.15 } });
+    const before = await planShotSegments(fixture.project);
+    await renderMissingSegments(before, { concurrency: 2 });
+    fixture.project = project({ id, filmLook: { preset: 'super8', grain: 0.2 } });
+    const after = await planShotSegments(fixture.project);
+    await pruneSegments(before, { current: true });
+    expect(existsSync(before.segments[0].path)).toBe(true);
+    await renderSegment(after, after.segments[0]);
+    await cleanupAfterShot(id, 'a');
+    expect(existsSync(before.segments[0].path)).toBe(false);
+    expect(existsSync(after.segments[0].path)).toBe(true);
+    expect(existsSync(after.segments[0].basePath)).toBe(true);
+    expect(existsSync(before.segments[1].path)).toBe(true);
+    expect(existsSync(join(media, 'a.mp4'))).toBe(true);
+    await renderMissingSegments(after, { concurrency: 2 });
+    await pruneSegments(after, { current: true });
+    const listed = await listFilmLooks(id);
+    expect(listed.looks.map(l => [l.look.preset, l.rendered])).toEqual([['super8', 3], ['vhs', 0]]);
+    expect(existsSync(before.segments[1].path)).toBe(false);
+  }, 60000);
+
+  it.each(['garbage', 'short', 'wrong-size', 'wrong-fps'])('holds previous valid cache for %s replacement', async kind => {
+    const id = 'mv-invalid-replacement-' + kind;
+    fixture.project = project({ id, filmLook: { preset: 'vhs', grain: 0.15 } });
+    const before = await planShotSegments(fixture.project);
+    await renderSegment(before, before.segments[0]);
+    fixture.project = project({ id, filmLook: { preset: 'super8', grain: 0.2 } });
+    const after = await planShotSegments(fixture.project);
+    const replacement = after.segments[0].path;
+    if (kind === 'garbage') writeFileSync(replacement, 'not a movie');
+    else run(['-f', 'lavfi', '-i', 'testsrc2=s=' + (kind === 'wrong-size' ? '160x90' : after.width + 'x' + after.height) + ':r=' + (kind === 'wrong-fps' ? 12 : after.fps),
+      '-frames:v', String(kind === 'short' ? 2 : after.segments[0].frames), '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', replacement]);
+    await cleanupAfterShot(id, 'a');
+    expect(existsSync(before.segments[0].path)).toBe(true);
+    rmSync(replacement);
+    await renderSegment(after, after.segments[0]);
+    await cleanupAfterShot(id, 'a');
+    expect(existsSync(before.segments[0].path)).toBe(false);
+  }, 60000);
+
+  it('holds a shared earlier segment while another owner lacks a complete replacement', async () => {
+    const id = 'mv-retire-shared-derivative';
+    fixture.project = project({ id, filmLook: { preset: 'vhs', grain: 0.15 } });
+    const before = await planShotSegments(fixture.project);
+    await renderMissingSegments(before, { concurrency: 2 });
+    const shared = before.segments[0];
+    await rememberSegmentOwners(before, [{ ...shared, sceneId: 'b' }]);
+    fixture.project = project({ id, filmLook: { preset: 'super8', grain: 0.2 } });
+    const after = await planShotSegments(fixture.project);
+    await renderSegment(after, after.segments[0]);
+    writeFileSync(after.segments[1].path, '');
+    await cleanupAfterShot(id, 'a');
+    expect(existsSync(shared.path)).toBe(true);
+    rmSync(after.segments[1].path);
+    await renderMissingSegments(after, { concurrency: 2 });
+    await pruneSegments(after, { current: true });
+    expect(existsSync(shared.path)).toBe(false);
+    expect(existsSync(after.segments[0].path)).toBe(true);
+  }, 60000);
 
   it('lists a look rendered only shot by shot, and drops an un-pinned shot\'s old look', async () => {
     const id = 'mv-segments-shot-test';

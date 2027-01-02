@@ -29,6 +29,7 @@ export async function getAllTasks() {
 // from the private snapshot, or page completed history straight from the table,
 // and clone only what the response carries. Nothing returned here aliases the cache.
 const COMPLETED_FIRST_PAGE = 25;
+const ACTIVE_TASK_STATUSES = new Set(['pending', 'in_progress', 'blocked']);
 const isCompleted = (task) => task.status === 'completed';
 
 // Per-snapshot derivations, dropped with the snapshot on any version change.
@@ -332,4 +333,19 @@ export async function findTaskWithSource(taskId) {
 export async function getTaskById(taskId) {
   const found = await findTaskWithSource(taskId);
   return found ? { ...found.task, taskType: found.source } : null;
+}
+
+/**
+ * Find the first active (`pending`, `in_progress`, or `blocked`) task matching
+ * `predicate` from the bounded open-queue snapshot without cloning completed
+ * history. Returns a clone of the matching task or `null`.
+ */
+export async function findActiveTask(predicate, { source = 'user' } = {}) {
+  const sources = source ? [source] : TASK_SOURCES;
+  for (const type of sources) {
+    const { open } = snapshotPartitions(await readTaskSnapshot(type));
+    const match = open.find((task) => ACTIVE_TASK_STATUSES.has(task.status) && predicate(task));
+    if (match) return structuredClone(match);
+  }
+  return null;
 }

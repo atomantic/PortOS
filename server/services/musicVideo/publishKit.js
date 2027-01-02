@@ -89,6 +89,13 @@ const readPublishPlatforms = async () => (await import('./publish/platforms.js')
 // The final's cold open (`songStartSec`) and song length, as its history entry recorded them.
 const finalLeadSec = (entry) => (Number.isFinite(entry?.songStartSec) && entry.songStartSec > 0 ? entry.songStartSec : 0);
 const finalSongSec = (entry) => (Number.isFinite(entry?.songDurationSec) && entry.songDurationSec > 0 ? entry.songDurationSec : null);
+// The choices this build used, so the next Rebuild starts from them. Frame text is kept only where
+// it differs from the project's defaults, so a header nobody edited keeps following the title.
+const builtOptions = (project, { loudnessPreset, vertical: { mode: _mode, span = 'hook', ...frame } = {}, mode, cropPosition }) => {
+  const defaults = defaultVerticalFrameOptions(project);
+  const edited = mode === 'framed' ? Object.fromEntries(Object.entries(frame).filter(([key, value]) => value !== defaults[key])) : {};
+  return { loudnessPreset, vertical: { mode, span, ...edited }, ...(mode === 'crop' ? { cropPosition } : {}) };
+};
 // Hook windows are chosen on the song's clock; the master plays `leadSec` of cold open first.
 const shiftWindow = (window, leadSec) => (window && leadSec ? { ...window, startSec: round3(window.startSec + leadSec), endSec: round3(window.endSec + leadSec) } : window);
 const publishWindows = (project, platforms, leadSec = 0) => {
@@ -374,6 +381,8 @@ async function beginPublishKitBuild(projectId, jobId, { crop, loudnessPreset, ve
           thumbnail: thumbnails.includes(kit.thumbnail) ? kit.thumbnail : (thumbnails[0] || null),
           captionsFilename,
           chapters: buildChapters(current, { leadSec: entry.songStartSec, songSec: finalSongSec(entry) }),
+          buildOptions: builtOptions(project, { loudnessPreset, vertical: verticalOptions, cropPosition: crop?.position,
+            mode: framedVertical ? 'framed' : rect ? 'crop' : 'auto' }),
         } } };
       });
       if (signal.aborted) return;

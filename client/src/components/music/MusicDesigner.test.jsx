@@ -425,9 +425,9 @@ describe('<MusicDesigner>', () => {
       fireEvent.click(await screen.findByRole('button', { name: 'Import result 1' }));
       await waitFor(() => expect(lastEventSource()).toBeDefined());
       expect(importTrackFromSuno).toHaveBeenLastCalledWith(urls[0], { trackId: 'track-saved', silent: true });
-      await act(async () => { lastEventSource().emit({ type: 'complete', track: { id: 'track-saved', title: 'My title' }, source: 'suno' }); });
+      await act(async () => { lastEventSource().emit({ type: 'complete', track: { id: 'track-saved', title: 'My title' }, renderId: 'render-suno', source: 'suno' }); });
 
-      expect(screen.getByRole('link', { name: 'Open in DAW' })).toHaveAttribute('href', '/music/daw/track/track-saved');
+      expect(screen.getByRole('link', { name: 'Open in DAW' })).toHaveAttribute('href', '/music/daw/track/track-saved?renderId=render-suno');
       expect(screen.getByTestId('location')).toHaveTextContent('/music/generate/render');
       fireEvent.click(screen.getByRole('button', { name: 'Import result 2' }));
       await waitFor(() => expect(lastEventSource().url).toContain('job-2'));
@@ -444,7 +444,7 @@ describe('<MusicDesigner>', () => {
     it('opens a finished take directly in the DAW', async () => {
       renderAt('/music/generate/render?trackId=track-draft');
       fireEvent.click(await screen.findByRole('button', { name: 'Finish generation' }));
-      await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/music/daw/track/track-draft'));
+      await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/music/daw/track/track-draft?renderId=render-2'));
     });
 
     it('swaps to the drawn-waveform engine and keeps it across step navigation', async () => {

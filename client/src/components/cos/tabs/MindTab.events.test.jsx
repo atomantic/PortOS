@@ -571,7 +571,7 @@ describe('MindTab', () => {
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     expect(within(toggle).queryByTestId('mind-turn-runtime')).not.toBeInTheDocument();
     expect(screen.getByText('Here is the recommendation.')).toBeVisible();
-    expect(screen.getByText('I connected this with the prior decision.')).not.toBeVisible();
+    expect(screen.queryByText('I connected this with the prior decision.')).not.toBeInTheDocument();
     await userEvent.setup().click(toggle);
     expect(screen.getByText('I connected this with the prior decision.')).toBeVisible();
   });

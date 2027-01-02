@@ -194,4 +194,12 @@ describe('validateEditAppForm', () => {
       error: `Deployment model for quality audits must be ${DEPLOYMENT_MODEL_LIMIT.toLocaleString('en-US')} characters or fewer.`,
     });
   });
+
+  it('validates issueFilingLabels count and characters on the workflow tab', () => {
+    expect(validateEditAppForm({ ...makeForm({ issueFilingLabels: 'conductor:skip, area:ui' }) })).toBeNull();
+    expect(validateEditAppForm({ ...makeForm({ issueFilingLabels: Array.from({ length: 11 }, (_, i) => `l${i}`).join(',') }) }))
+      .toMatchObject({ tab: 'workflow', error: expect.stringContaining('at most 10') });
+    expect(validateEditAppForm({ ...makeForm({ issueFilingLabels: 'bad"label' }) }))
+      .toMatchObject({ tab: 'workflow', error: expect.stringContaining('without quotes') });
+  });
 });

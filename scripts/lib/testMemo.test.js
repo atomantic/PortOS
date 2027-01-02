@@ -642,4 +642,159 @@ describe('floor key', () => {
     expect(clientWithCompose.floor.key).toBe(clientBase.floor.key);
     expect(clientWithCompose.recorded.key).toBe(clientBase.recorded.key);
   });
+
+  it('keys deterministic env gates and refuses TEST_MEMO_NEVER_ENV flags in floor and recorded verdicts', async () => {
+    const { TEST_MEMO_NEVER_ENV } = await import('./testMemo.js');
+
+    // Deterministic env gate stays memoizable with a distinct key.
+    const benchmark = keyOf(TREE, 'server/lib/a.test.js', { env: { ...ENV, PORTOS_INBOX_BENCHMARK: '1' } });
+    expect(benchmark.floor.memoizable).toBe(true);
+    expect(benchmark.floor.key).not.toBe(baseline.floor.key);
+
+    // Every TEST_MEMO_NEVER_ENV flag stays memoizable when empty and refuses both floor and recorded verdicts when set.
+    const neverEnvSamples = {
+      ASSET_REFERENCE_TEST_WEBKIT: '/usr/bin/webkit',
+      PORTOS_AUDIT_CDP: 'http://127.0.0.1:9222',
+      PORTOS_H3_TEST_PYTHON: '/tmp/torch-venv/bin/python3',
+      PORTOS_TEST_AVATAR_PORT: '5599',
+      PORTOS_TEST_AVATAR_WAV: '/tmp/avatar.wav',
+      SPRITE_WALK_PARITY_RUN: '/tmp/parity-run',
+    };
+    expect(Object.keys(neverEnvSamples).sort()).toEqual(Object.keys(TEST_MEMO_NEVER_ENV).sort());
+    const syntheticRecords = new Map([['server/lib/a.test.js', ['server/lib/a.js']]]);
+    for (const [name, value] of Object.entries(neverEnvSamples)) {
+      const empty = keyOf(TREE, 'server/lib/a.test.js', { env: { ...ENV, [name]: '' }, records: syntheticRecords });
+      expect(empty.floor.memoizable, `${name} empty floor`).toBe(true);
+      expect(empty.floor.key, `${name} empty key`).toBe(baseline.floor.key);
+      const active = keyOf(TREE, 'server/lib/a.test.js', { env: { ...ENV, [name]: value }, records: syntheticRecords });
+      const expected = { key: null, memoizable: false, reason: TEST_MEMO_NEVER_ENV[name], declared: true };
+      expect(active.floor, `${name} active floor`).toMatchObject(expected);
+      expect(active.recorded, `${name} active recorded`).toMatchObject(expected);
+    }
+  });
+
+  it('opts out live suites and refuses live/external opt-in env gates on real repository suites', async () => {
+    const nodeFs = await import('node:fs');
+    const nodePath = await import('node:path');
+    const { createDiskFs, createTestMemoAnalyzer, TEST_MEMO_NEVER_ENV } = await import('./testMemo.js');
+    const { WORKSPACE_BASE_INPUTS, WORKSPACE_SETUP_ENTRIES } = await import('./testMemo/constants.js');
+    const { createFactsCache } = await import('./testMemo/factsCache.js');
+    const { listRepositoryFiles } = await import('./testMemoRunner.js');
+    const { workspaceOf } = await import('./workspaceTests.js');
+
+    const repoRoot = nodePath.resolve(import.meta.dirname, '..', '..');
+    const fs = createDiskFs(repoRoot, nodeFs, nodePath);
+    const repoFiles = listRepositoryFiles(repoRoot);
+    const listFiles = () => repoFiles;
+    const factsCache = createFactsCache();
+    const analyzeGroup = (scope, files, env = {}, { withRecorded = false } = {}) => {
+      const analyzer = createTestMemoAnalyzer({
+        fs,
+        scope,
+        workspaceRel: workspaceOf(scope),
+        env,
+        listFiles,
+        factsCache,
+        planBeforeClientSetup: true,
+      });
+      const baseClosure = analyzer.workspaceBase(WORKSPACE_BASE_INPUTS[scope], WORKSPACE_SETUP_ENTRIES[scope]);
+      return Object.fromEntries(files.map((file) => {
+        const result = analyzer.analyzeTest(file, { baseClosure, recorded: withRecorded ? [] : null });
+        return [file, { floor: result.floor, recorded: result.recorded }];
+      }));
+    };
+
+    // Unconditionally opted-out live, smoke, benchmark, and crash-recovery suites.
+    const serverOptedOut = [
+      'server/lib/nativeTrash.smoke.test.js',
+      'server/services/superColliderRender.live.test.js',
+      'scripts/ml/ltx25_guard_probe.test.js',
+    ];
+    const dbOptedOut = [
+      'server/services/memory/memoryDB.graphBenchmark.db.test.js',
+      'server/routes/dawBundleCrash.db.test.js',
+      'server/routes/filmBundleCrash.db.test.js',
+      'server/routes/musicVideoBundleCrash.db.test.js',
+      'server/routes/productionFilmBundleCrash.db.test.js',
+    ];
+    for (const verdicts of [
+      analyzeGroup('server', serverOptedOut, {}, { withRecorded: true }),
+      analyzeGroup('server', serverOptedOut, { PORTOS_LTX25_TEST_PYTHON: '' }, { withRecorded: true }),
+      analyzeGroup('server', serverOptedOut, { PORTOS_NATIVE_TRASH_SMOKE: '1', PORTOS_SUPERCOLLIDER_LIVE: '1', PORTOS_LTX25_TEST_PYTHON: '/tmp/ltx25-venv/bin/python3' }, { withRecorded: true }),
+    ]) {
+      for (const file of serverOptedOut) {
+        const expected = { key: null, memoizable: false, reason: 'test-memo: never marker', declared: true };
+        expect(verdicts[file].floor, `${file} floor`).toMatchObject(expected);
+        expect(verdicts[file].recorded, `${file} recorded`).toMatchObject(expected);
+      }
+    }
+    for (const verdicts of [
+      analyzeGroup('db', dbOptedOut, {}),
+      analyzeGroup('db', dbOptedOut, { MEMORY_GRAPH_BENCHMARK: '1', PORTOS_BUNDLE_CRASH_PHASE: 'kill' }),
+    ]) {
+      for (const file of dbOptedOut) {
+        expect(verdicts[file].floor, file).toMatchObject({ memoizable: false, reason: 'test-memo: never marker' });
+      }
+    }
+
+    // Actual analyzer verdicts for mixed suites whose opt-in mode reaches live runtimes or external inputs.
+    const cdpSuites = [
+      'client/src/components/ui/OverflowMenu.browser.test.js',
+      'client/src/components/Drawer.browser.test.js',
+      'client/src/components/cos/tabs/RunsTab.browser.test.js',
+    ];
+    const clientMixed = [
+      ...cdpSuites,
+      'client/src/pages/VoiceCall.browser.test.js',
+      'client/src/components/media/AssetReferences.browser.test.js',
+    ];
+    const clientDefault = analyzeGroup('client', clientMixed, {});
+    for (const file of clientMixed) {
+      expect(clientDefault[file].floor.memoizable, `${file} default`).toBe(true);
+    }
+
+    const cdpActive = analyzeGroup('client', cdpSuites, { PORTOS_AUDIT_CDP: 'http://127.0.0.1:9222' }, { withRecorded: true });
+    for (const file of cdpSuites) {
+      const expected = { key: null, memoizable: false, reason: TEST_MEMO_NEVER_ENV.PORTOS_AUDIT_CDP, declared: true };
+      expect(cdpActive[file].floor, `${file} active CDP floor`).toMatchObject(expected);
+      expect(cdpActive[file].recorded, `${file} active CDP recorded`).toMatchObject(expected);
+    }
+
+    for (const [env, expectedReason] of [
+      [{ PORTOS_TEST_AVATAR_PORT: '5599' }, TEST_MEMO_NEVER_ENV.PORTOS_TEST_AVATAR_PORT],
+      [{ PORTOS_TEST_AVATAR_WAV: '/tmp/avatar.wav' }, TEST_MEMO_NEVER_ENV.PORTOS_TEST_AVATAR_WAV],
+      [{ PORTOS_TEST_AVATAR_PORT: '5599', PORTOS_TEST_AVATAR_WAV: '/tmp/avatar.wav' }, TEST_MEMO_NEVER_ENV.PORTOS_TEST_AVATAR_PORT],
+    ]) {
+      const voice = analyzeGroup('client', ['client/src/pages/VoiceCall.browser.test.js'], env, { withRecorded: true })['client/src/pages/VoiceCall.browser.test.js'];
+      const expected = { key: null, memoizable: false, reason: expectedReason, declared: true };
+      expect(voice.floor, JSON.stringify(env)).toMatchObject(expected);
+      expect(voice.recorded, JSON.stringify(env)).toMatchObject(expected);
+    }
+
+    const webkitActive = analyzeGroup('client', ['client/src/components/media/AssetReferences.browser.test.js'], { ASSET_REFERENCE_TEST_WEBKIT: '/usr/bin/webkit' }, { withRecorded: true })['client/src/components/media/AssetReferences.browser.test.js'];
+    expect(webkitActive.floor).toMatchObject({ key: null, memoizable: false, reason: TEST_MEMO_NEVER_ENV.ASSET_REFERENCE_TEST_WEBKIT, declared: true });
+    expect(webkitActive.recorded).toMatchObject({ key: null, memoizable: false, reason: TEST_MEMO_NEVER_ENV.ASSET_REFERENCE_TEST_WEBKIT, declared: true });
+
+    const serverMixed = [
+      'server/services/sprites/walkPostprocess.e2e.test.js',
+      'server/routes/messageInboxRead.test.js',
+      'scripts/ml/minimax_h3_cuda_lora.test.js',
+    ];
+    const serverDefault = analyzeGroup('server', serverMixed, {});
+    for (const file of serverMixed) {
+      expect(serverDefault[file].floor.memoizable, `${file} default`).toBe(true);
+    }
+
+    const walkParity = analyzeGroup('server', ['server/services/sprites/walkPostprocess.e2e.test.js'], { SPRITE_WALK_PARITY_RUN: '/tmp/parity-run' }, { withRecorded: true })['server/services/sprites/walkPostprocess.e2e.test.js'];
+    expect(walkParity.floor).toMatchObject({ key: null, memoizable: false, reason: TEST_MEMO_NEVER_ENV.SPRITE_WALK_PARITY_RUN, declared: true });
+    expect(walkParity.recorded).toMatchObject({ key: null, memoizable: false, reason: TEST_MEMO_NEVER_ENV.SPRITE_WALK_PARITY_RUN, declared: true });
+
+    const h3Active = analyzeGroup('server', ['scripts/ml/minimax_h3_cuda_lora.test.js'], { PORTOS_H3_TEST_PYTHON: '/tmp/torch-venv/bin/python3' }, { withRecorded: true })['scripts/ml/minimax_h3_cuda_lora.test.js'];
+    expect(h3Active.floor).toMatchObject({ key: null, memoizable: false, reason: TEST_MEMO_NEVER_ENV.PORTOS_H3_TEST_PYTHON, declared: true });
+    expect(h3Active.recorded).toMatchObject({ key: null, memoizable: false, reason: TEST_MEMO_NEVER_ENV.PORTOS_H3_TEST_PYTHON, declared: true });
+
+    const inboxBench = analyzeGroup('server', ['server/routes/messageInboxRead.test.js'], { PORTOS_INBOX_BENCHMARK: '1' })['server/routes/messageInboxRead.test.js'];
+    expect(inboxBench.floor.memoizable).toBe(true);
+    expect(inboxBench.floor.key).not.toBe(serverDefault['server/routes/messageInboxRead.test.js'].floor.key);
+  }, 120_000);
 });

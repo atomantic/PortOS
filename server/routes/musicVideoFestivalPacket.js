@@ -11,12 +11,19 @@ router.get('/:id/festival-packet', asyncHandler(async (req, res) => {
 router.put('/:id/festival-packet', asyncHandler(async (req, res) => {
   const packet = validateRequest(festivalPacketSchema, req.body);
   const { saveFestivalPacket } = await import('../services/mediaPublish/owners.js');
-  const project = await saveFestivalPacket(req.params.id, packet);
-  res.json({ packet: project.festivalPacket });
+  const { reserveFilmReleaseRequest } = await import('../services/mediaPublish/filmCanonical.js');
+  const release = await reserveFilmReleaseRequest(req.params.id, req.get('x-portos-release-render'));
+  try {
+    const project = await saveFestivalPacket(req.params.id, packet);
+    res.json({ packet: project.festivalPacket });
+  } finally { release(); }
 }));
 router.post('/:id/festival-packet/preview', asyncHandler(async (req, res) => {
   const packet = validateRequest(festivalPacketSchema, req.body);
   const { previewFestivalPacket } = await import('../services/musicVideo/festivalPacket.js');
-  res.json(await previewFestivalPacket(req.params.id, packet));
+  const { reserveFilmReleaseRequest } = await import('../services/mediaPublish/filmCanonical.js');
+  const release = await reserveFilmReleaseRequest(req.params.id, req.get('x-portos-release-render'));
+  try { res.json(await previewFestivalPacket(req.params.id, packet)); }
+  finally { release(); }
 }));
 export default router;

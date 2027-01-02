@@ -381,6 +381,7 @@ async function createAppUnlocked(appData) {
     // host at dispatch time — see server/lib/workTracker.js.
     workTracker: appData.workTracker || 'auto',
     ...(appData.contributionMode !== undefined ? { contributionMode: appData.contributionMode } : {}),
+    ...(Array.isArray(appData.issueFilingLabels) && appData.issueFilingLabels.length ? { issueFilingLabels: appData.issueFilingLabels } : {}),
     // Preserve explicit workflow choices at creation as well as update. Missing
     // fields inherit the current defaults when a new task is queued.
     ...(typeof appData.defaultUseWorktree === 'boolean' ? { defaultUseWorktree: appData.defaultUseWorktree } : {}),
@@ -465,6 +466,9 @@ async function updateAppUnlocked(id, updates, { expectedPrivateLaunchIdentity } 
     }
     : null;
 
+  if (Array.isArray(cleanUpdates.issueFilingLabels) && cleanUpdates.issueFilingLabels.length === 0) {
+    cleanUpdates.issueFilingLabels = undefined;
+  }
   const app = {
     ...existing,
     ...cleanUpdates,
@@ -472,6 +476,9 @@ async function updateAppUnlocked(id, updates, { expectedPrivateLaunchIdentity } 
     createdAt: existing.createdAt, // Preserve creation date
     updatedAt: new Date().toISOString()
   };
+  if (cleanUpdates.issueFilingLabels === undefined && 'issueFilingLabels' in cleanUpdates) {
+    delete app.issueFilingLabels;
+  }
   if (app.lifecycle && (!canUseAppLifecycle({ ...existing, id }) || !canUseAppLifecycle({ ...app, id }))) {
     throw new ServerError('This built-in runtime requires its original update and recovery controls', { status: 422, code: 'APP_LIFECYCLE_UNSUPPORTED' });
   }

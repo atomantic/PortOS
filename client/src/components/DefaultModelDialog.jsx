@@ -13,6 +13,7 @@ import ProviderModelSelector from './ProviderModelSelector';
 import useProviderModels from '../hooks/useProviderModels';
 import { clearBrowserPick, saveDefaultModel } from '../hooks/useDefaultModel';
 import { isCompositeProviderId } from '../lib/providers/providerRef.js';
+import { isMoaProvider, isMoaProviderId } from '../lib/providers/providerTypes';
 import { describeSelection } from './defaultModelLabel';
 
 export default function DefaultModelDialog({ snapshot, onClose }) {
@@ -38,7 +39,10 @@ export default function DefaultModelDialog({ snapshot, onClose }) {
   const save = async () => {
     setSaving(true);
     const record = providers.find((p) => p.id === selectedProviderId);
-    const pick = { providerId: selectedProviderId, providerName: record?.name, model, effort };
+    const toolFreeOneShot = combination || isMoaProviderId(selectedProviderId) || isMoaProvider(record)
+      ? true
+      : (typeof record?.toolFreeOneShot === 'boolean' ? record.toolFreeOneShot : null);
+    const pick = { providerId: selectedProviderId, providerName: record?.name, model, effort, toolFreeOneShot };
     const saved = await saveDefaultModel(pick, { system, stored: record })
       .then(() => true, (error) => { toast.error(error.message || 'Could not save the model'); return false; });
     setSaving(false);

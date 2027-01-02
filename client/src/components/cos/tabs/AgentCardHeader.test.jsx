@@ -19,3 +19,17 @@ it('keeps keyboard focus through the remove agent confirmation and cancellation'
   expect(screen.getByRole('button', { name: 'Remove agent example-agent' })).toHaveFocus();
   expect(onDelete).not.toHaveBeenCalled();
 });
+
+it('shows a Waiting for permission badge instead of Working when a running agent has a pending request', () => {
+  render(
+    <AgentCardHeader
+      agent={{ id: 'example-agent', metadata: {} }}
+      inactive={false}
+      pendingPermission={{ id: 'perm-1', toolName: 'Bash' }}
+      controls={{}}
+    />
+  );
+
+  expect(screen.getByText('Waiting for permission')).toBeTruthy();
+  expect(screen.queryByText('Working')).toBeNull();
+});

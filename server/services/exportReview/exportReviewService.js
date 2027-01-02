@@ -9,6 +9,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
+import { withExportReviewMedia } from './exportReviewActivity.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { canonicalSnapshotChecksum } from '../../lib/snapshotChecksum.js';
 import {
@@ -82,7 +83,11 @@ async function createExportReview({ historyId, entry, path, mediaRevision, durat
  * Start a review of the export behind `historyId`, or return the review already open on its current
  * revision. Refuses an export whose file cannot be read: nothing in it could be judged.
  */
-export async function startExportReview(historyId) {
+export function startExportReview(historyId) {
+  return withExportReviewMedia(historyId, () => startReview(historyId));
+}
+
+async function startReview(historyId) {
   const { entry, path } = await resolveExport(historyId);
   if (!path) throw new ServerError('The exported file is missing, so it cannot be played or reviewed. Re-render it, then review the new export.', { status: 409, code: 'EXPORT_REVIEW_UNAVAILABLE' });
   const [mediaRevision, { durationSec, hasAudio }] = await Promise.all([mediaRevisionOf(path), probeExport(path)]);
@@ -120,18 +125,20 @@ export async function listExportReviews(historyId) {
 /** Apply one change to a review under the store's write tail, after checking the file is still the one judged. */
 async function writeReview(id, mediaRevision, change) {
   const review = await requireReview(id);
-  const current = await exportFileState(review);
-  const at = new Date().toISOString();
-  const { item, saved } = await mutateExportReviews((reviews) => {
-    const stored = reviews.find((entry) => entry.id === id);
-    if (!stored) throw new ServerError('Review not found', { status: 404, code: 'NOT_FOUND' });
-    const next = structuredClone(stored);
-    assertReviewWritable(next, { mediaRevision, current });
-    const changed = change(next, at);
-    return { reviews: reviews.map((entry) => (entry.id === id ? next : entry)), result: { item: changed, saved: next } };
+  return withExportReviewMedia(review.historyId, async () => {
+    const current = await exportFileState(review);
+    const at = new Date().toISOString();
+    const { item, saved } = await mutateExportReviews((reviews) => {
+      const stored = reviews.find((entry) => entry.id === id);
+      if (!stored) throw new ServerError('Review not found', { status: 404, code: 'NOT_FOUND' });
+      const next = structuredClone(stored);
+      assertReviewWritable(next, { mediaRevision, current });
+      const changed = change(next, at);
+      return { reviews: reviews.map((entry) => (entry.id === id ? next : entry)), result: { item: changed, saved: next } };
+    });
+    announce(saved);
+    return { item, review: await presentReview(saved) };
   });
-  announce(saved);
-  return { item, review: await presentReview(saved) };
 }
 
 export const recordVerdict = (id, itemId, { mediaRevision, ...verdict }) =>
@@ -167,10 +174,12 @@ export async function exportReviewBadges(historyIds) {
 /** The navigation contact sheet of a review's export (videoInspection's sheet and detected hard cuts). */
 export async function exportReviewContactSheet(id) {
   const review = await requireReview(id);
-  const path = await reviewedFile(review, 'its contact sheet');
-  const { inspectVideoVisuals, videoThumbnailUrl } = await import('../videoInspection.js');
-  const { meta, sheetName } = await inspectVideoVisuals(path, { cachePrefix: 'export-review', keyframeFractions: [], unreadableStatus: 409, unreadableCode: 'EXPORT_REVIEW_UNAVAILABLE', unreadableMessage: 'The export could not be read for a contact sheet.' });
-  return { url: videoThumbnailUrl(sheetName), timesSec: meta.sheetTimesSec, columns: meta.sheetColumns, rows: meta.sheetRows, detectedCuts: meta.cuts };
+  return withExportReviewMedia(review.historyId, async () => {
+    const path = await reviewedFile(review, 'its contact sheet');
+    const { inspectVideoVisuals, videoThumbnailUrl } = await import('../videoInspection.js');
+    const { meta, sheetName } = await inspectVideoVisuals(path, { cachePrefix: 'export-review', keyframeFractions: [], unreadableStatus: 409, unreadableCode: 'EXPORT_REVIEW_UNAVAILABLE', unreadableMessage: 'The export could not be read for a contact sheet.' });
+    return { url: videoThumbnailUrl(sheetName), timesSec: meta.sheetTimesSec, columns: meta.sheetColumns, rows: meta.sheetRows, detectedCuts: meta.cuts };
+  });
 }
 
 // A listening sample is at most this long (videoInspection/audioPreviews.js caps a preview at 6 s).
@@ -182,25 +191,27 @@ const LISTEN_MAX_SEC = 6;
  */
 export async function exportReviewListeningSample(id, itemId) {
   const review = await requireReview(id);
-  const item = review.items.find((entry) => entry.id === itemId);
-  if (!item) throw new ServerError('This review has no such item.', { status: 404, code: 'NOT_FOUND' });
-  const path = await reviewedFile(review, 'a sample');
-  const range = item.mapping.ranges[0];
-  if (!range) throw new ServerError('This event is not placed in the export. Set its timing first.', { status: 422, code: 'EXPORT_REVIEW_UNPLACED' });
-  if (review.hasAudio !== true) return { status: review.hasAudio === false ? 'absent' : 'unavailable', clips: [] };
-  const [{ findFfmpeg }, { inspectVideoAudioPreviews }, { videoThumbnailUrl }, { ensureDir, PATHS }, { join }] = await Promise.all([
-    import('../../lib/ffmpeg.js'), import('../videoInspection/audioPreviews.js'), import('../videoInspection.js'), import('../../lib/fileUtils.js'), import('node:path'),
-  ]);
-  const ffmpeg = await findFfmpeg();
-  if (!ffmpeg) return { status: 'unavailable', clips: [] };
-  const middle = (range.startSec + range.endSec) / 2;
-  const half = Math.min(LISTEN_MAX_SEC, range.endSec - range.startSec) / 2;
-  const startSec = Math.round(Math.max(0, middle - half) * 1000) / 1000;
-  const sample = { startSec, endSec: Math.round(Math.min(review.durationSec, startSec + 2 * half) * 1000) / 1000 };
-  await ensureDir(PATHS.videoThumbnails);
-  return inspectVideoAudioPreviews(path, {
-    ffmpeg, key: review.mediaRevision.slice(0, 16), durationSec: review.durationSec, audioStatus: 'ready', cachedRanges: [sample],
-    at: (name) => join(PATHS.videoThumbnails, name), url: videoThumbnailUrl, cachePrefix: 'export-review',
+  return withExportReviewMedia(review.historyId, async () => {
+    const item = review.items.find((entry) => entry.id === itemId);
+    if (!item) throw new ServerError('This review has no such item.', { status: 404, code: 'NOT_FOUND' });
+    const path = await reviewedFile(review, 'a sample');
+    const range = item.mapping.ranges[0];
+    if (!range) throw new ServerError('This event is not placed in the export. Set its timing first.', { status: 422, code: 'EXPORT_REVIEW_UNPLACED' });
+    if (review.hasAudio !== true) return { status: review.hasAudio === false ? 'absent' : 'unavailable', clips: [] };
+    const [{ findFfmpeg }, { inspectVideoAudioPreviews }, { videoThumbnailUrl }, { ensureDir, PATHS }, { join }] = await Promise.all([
+      import('../../lib/ffmpeg.js'), import('../videoInspection/audioPreviews.js'), import('../videoInspection.js'), import('../../lib/fileUtils.js'), import('node:path'),
+    ]);
+    const ffmpeg = await findFfmpeg();
+    if (!ffmpeg) return { status: 'unavailable', clips: [] };
+    const middle = (range.startSec + range.endSec) / 2;
+    const half = Math.min(LISTEN_MAX_SEC, range.endSec - range.startSec) / 2;
+    const startSec = Math.round(Math.max(0, middle - half) * 1000) / 1000;
+    const sample = { startSec, endSec: Math.round(Math.min(review.durationSec, startSec + 2 * half) * 1000) / 1000 };
+    await ensureDir(PATHS.videoThumbnails);
+    return inspectVideoAudioPreviews(path, {
+      ffmpeg, key: review.mediaRevision.slice(0, 16), durationSec: review.durationSec, audioStatus: 'ready', cachedRanges: [sample],
+      at: (name) => join(PATHS.videoThumbnails, name), url: videoThumbnailUrl, cachePrefix: 'export-review',
+    });
   });
 }
 
@@ -214,9 +225,11 @@ const motionScans = new Map();
  */
 export async function scanReviewMotion(id, { mediaRevision }) {
   const review = await requireReview(id);
-  assertReviewWritable(review, { mediaRevision, current: await exportFileState(review) });
-  if (!motionScans.has(id)) motionScans.set(id, runMotionScan(id).finally(() => motionScans.delete(id)));
-  return motionScans.get(id);
+  return withExportReviewMedia(review.historyId, async () => {
+    assertReviewWritable(review, { mediaRevision, current: await exportFileState(review) });
+    if (!motionScans.has(id)) motionScans.set(id, runMotionScan(id).finally(() => motionScans.delete(id)));
+    return motionScans.get(id);
+  });
 }
 
 async function runMotionScan(id) {
@@ -238,11 +251,13 @@ async function runMotionScan(id) {
 /** Stills of the frames immediately before, during and after a motion candidate. */
 export async function exportReviewMotionFrames(id, itemId) {
   const review = await requireReview(id);
-  const frames = review.items.find((entry) => entry.id === itemId)?.motion?.frames;
-  if (!frames) throw new ServerError('This review has no such motion candidate.', { status: 404, code: 'NOT_FOUND' });
-  const path = await reviewedFile(review, 'its frames');
-  const names = await motionFrameStills(path, { mediaRevision: review.mediaRevision, frames });
-  if (!names) return { status: 'unavailable', frames: [] };
-  const { videoThumbnailUrl } = await import('../videoInspection.js');
-  return { status: 'ready', frames: frames.map((frame, n) => ({ ...frame, url: videoThumbnailUrl(names[n]) })) };
+  return withExportReviewMedia(review.historyId, async () => {
+    const frames = review.items.find((entry) => entry.id === itemId)?.motion?.frames;
+    if (!frames) throw new ServerError('This review has no such motion candidate.', { status: 404, code: 'NOT_FOUND' });
+    const path = await reviewedFile(review, 'its frames');
+    const names = await motionFrameStills(path, { mediaRevision: review.mediaRevision, frames });
+    if (!names) return { status: 'unavailable', frames: [] };
+    const { videoThumbnailUrl } = await import('../videoInspection.js');
+    return { status: 'ready', frames: frames.map((frame, n) => ({ ...frame, url: videoThumbnailUrl(names[n]) })) };
+  });
 }

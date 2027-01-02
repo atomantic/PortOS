@@ -167,7 +167,10 @@ export default function GreyboxShotsSidebar({
                   return <li key={m.mediaKey} className="min-w-0">
                     <button type="button" ref={chosen ? selectedPlate : null} aria-pressed={chosen} aria-label={label} title={label} aria-disabled={blocked || undefined} onClick={() => setPlate(m.mediaKey)}
                       className={`aria-disabled:opacity-40 block min-w-0 w-full rounded border p-1 text-left focus-visible:outline-2 focus-visible:-outline-offset-2! focus-visible:outline-port-accent ${chosen ? 'border-port-accent bg-port-accent/10' : 'border-port-border'}`}>
-                      <MediaImage thumbnail src={`/data/images/${encodeURIComponent(m.mediaKey)}`} alt="" loading="lazy" decoding="async" className="aspect-video w-full rounded object-cover" />
+                      {/* A broken image ignores its own aspect ratio and grows. The fixed box keeps a failing thumbnail from moving the revealed plate. */}
+                      <span className="block aspect-video w-full overflow-hidden rounded">
+                        <MediaImage thumbnail src={`/data/images/${encodeURIComponent(m.mediaKey)}`} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
+                      </span>
                       <span className="mt-1 block truncate px-0.5 text-[11px] text-port-text">{label}</span>
                       {chosen && <span className="block px-0.5 text-[10px] font-medium text-port-accent">Selected</span>}
                     </button>

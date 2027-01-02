@@ -19,6 +19,8 @@ export default function WorkflowTab({
   handleGuardedLink,
 }) {
   const upstreamMode = formData.contributionMode === 'upstream';
+  const collaboratorMode = formData.contributionMode === 'collaborator';
+  const sharedRepoMode = upstreamMode || collaboratorMode;
   const [repositoryResult, setRepositoryResult] = useState(null);
   const savedTopologyKey = JSON.stringify([app.id, app.repoPath, app.forgeAccount, app.contributionMode]);
   const repositorySources = repositoryResult?.key === savedTopologyKey ? repositoryResult.result : null;
@@ -40,17 +42,29 @@ export default function WorkflowTab({
         <select
           id="edit-app-contribution-mode"
           value={formData.contributionMode}
-          onChange={e => setFormData(prev => ({ ...prev, contributionMode: e.target.value }))}
+          onChange={e => {
+            const nextMode = e.target.value;
+            setFormData(prev => ({
+              ...prev,
+              contributionMode: nextMode,
+              ...(nextMode === 'collaborator' && prev.contributionMode === 'origin' && prCompletionMerges(prev.defaultPrCompletion)
+                ? { defaultPrCompletion: 'leave-open' }
+                : {}),
+            }));
+          }}
           aria-describedby="edit-app-contribution-help"
           className="w-full rounded border border-port-border bg-port-bg p-2 text-port-text"
         >
           <option value="origin">Own repository (origin)</option>
+          <option value="collaborator">Collaborator on shared repository</option>
           <option value="upstream">Contribute to upstream from a fork</option>
         </select>
         <p id="edit-app-contribution-help" className="mt-2 text-xs text-port-text-muted">
           {upstreamMode
             ? 'Issues and pull requests target verified upstream. Agents work in isolated branches, push only to the fork, and leave PRs open for upstream maintainers. Runtime checkout updates remain available; ordinary release, PR review, replan, quality publication and all-branch sync are held. Switch back to Own repository for future fork-only work.'
-            : 'Ordinary issue and PR work uses the origin repository and your selected workflow settings.'}
+            : collaboratorMode
+              ? 'Branches, issues and pull requests target the shared origin repository directly without a fork. Defaults PR completion to leave-open, holds release, PR review, replan, issue reconcile, repo sync and quality snapshot publication, and avoids creating new repository labels when filing issues.'
+              : 'Ordinary issue and PR work uses the origin repository and your selected workflow settings.'}
         </p>
         {upstreamMode && (
           <div className="mt-2 space-y-1 text-sm text-port-text-muted" aria-live="polite">
@@ -232,12 +246,28 @@ export default function WorkflowTab({
           Non-maintainer GitHub users whose issues are accepted automatically under the collaborators claim filter, for this GitHub repository only. Never grants forge write trust or bypasses PR screening. Leave blank to clear.
         </p>
       </div>
+      <div>
+        <label htmlFor="edit-app-issue-filing-labels" className="mb-1 block text-sm text-port-text">Extra labels on filed issues</label>
+        <input
+          id="edit-app-issue-filing-labels"
+          type="text"
+          value={formData.issueFilingLabels}
+          disabled={upstreamMode}
+          onChange={e => setFormData(prev => ({ ...prev, issueFilingLabels: e.target.value }))}
+          placeholder="conductor:skip"
+          aria-describedby="edit-app-issue-filing-labels-help"
+          className="w-full rounded border border-port-border bg-port-bg px-3 py-2 text-sm text-port-text focus:border-port-accent focus:outline-hidden disabled:opacity-40"
+        />
+        <p id="edit-app-issue-filing-labels-help" className="mt-1 text-xs text-port-text-muted">
+          Comma-separated existing repository labels PortOS always attaches when filing new issues (for example <code>conductor:skip</code> on a repo with an issue bridge). Leave blank for none.
+        </p>
+      </div>
       <label htmlFor="edit-app-publish-quality-snapshot" className="flex items-center gap-2 cursor-pointer">
         <input
           id="edit-app-publish-quality-snapshot"
           type="checkbox"
-          checked={!upstreamMode && formData.publishQualitySnapshot}
-          disabled={upstreamMode}
+          checked={!sharedRepoMode && formData.publishQualitySnapshot}
+          disabled={sharedRepoMode}
           onChange={e => setFormData(prev => ({ ...prev, publishQualitySnapshot: e.target.checked }))}
           className="rounded border-port-border bg-port-bg text-port-accent focus:ring-port-accent"
         />

@@ -8,7 +8,7 @@ import { hasClaimFlowContract } from '../../lib/claimFlowTaskTypes.js';
 import { isTruthyMeta } from '../../lib/metadataFlags.js';
 
 const NATIVE_APP_TYPES = new Set(['ios-native', 'macos-native', 'xcode']);
-export const NATIVE_CLAIM_REGISTRY_HOLD = 'Managed app types unavailable; waiting for the native claim admission check';
+const NATIVE_CLAIM_REGISTRY_HOLD = 'Managed app types unavailable; waiting for the native claim admission check';
 
 export function nativeClaimLimit(config, platform = process.platform) {
   const guard = normalizeResourceGuard(config?.resourceGuard);

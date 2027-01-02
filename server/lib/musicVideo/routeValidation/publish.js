@@ -192,6 +192,7 @@ export const musicVideoPublishPlatformsPatchSchema = z.object(Object.fromEntries
 
 export const musicVideoPublishPostSchema = z.object({
   url: publishUrl.nullable(),
+  releaseRenderId: z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/),
   // Marks the platform done without a link (a DistroKid upload has none until the stores go live).
   posted: z.literal(true),
   reception: z.enum(['good', 'mixed', 'poor']).nullable(),
@@ -240,6 +241,7 @@ export const musicVideoPublishPrepareSchema = z.object({
   // A gallery image (data/images/<file>) for the story reply, in place of a video frame.
   storyImageFile: z.string().min(1).max(255).regex(/^[^/\\]+$/).refine((f) => f !== '.' && f !== '..'),
   cutId: z.string().min(1).max(100),
+  releaseRenderId: z.string().regex(/^(?:[a-zA-Z0-9_-]{1,128})?$/),
   // Fill a draft for a platform the release was already posted to.
   again: z.boolean(),
   // Fill again after a failed fill left an upload on the platform (a YouTube Private draft).

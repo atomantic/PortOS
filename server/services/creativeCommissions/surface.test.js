@@ -23,12 +23,12 @@ beforeEach(() => vi.clearAllMocks());
 // The brain inbox federates and commissions do not, so only the local
 // notification store is written.
 describe('surfaceCommissionBlocked', () => {
-  it('links the commission and states the reason', async () => {
+  it('links the run and states the reason', async () => {
     await surfaceCommissionBlocked(commission, run);
     expect(addNotificationMock).toHaveBeenCalledWith(expect.objectContaining({
       type: 'creative_commission',
       description: 'budget',
-      link: '/creative-commission/commission-1',
+      link: '/creative-commission/commission-1?run=run-A',
       metadata: { commissionId: 'commission-1', runId: 'run-A' },
     }));
   });

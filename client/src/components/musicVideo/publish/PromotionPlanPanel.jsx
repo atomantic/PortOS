@@ -48,7 +48,7 @@ function PromotionPlanBody({ project }) {
     planMusicVideoPromotion(projectId, {
       ...pickedSelection(selection),
       ...planInput,
-    })
+    }, ...project?.filmVersion ? [{ headers: { 'x-portos-release-render': project.renderHistoryId } }] : [])
       .then((res) => { if (res?.created) setSteps(res.created); })
       .catch(() => {})
       .finally(() => setPlanning(false));

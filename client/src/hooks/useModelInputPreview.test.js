@@ -123,4 +123,71 @@ describe('useModelInputPreview', () => {
     await act(async () => { vi.advanceTimersByTime(500); });
     expect(fetchPreview).not.toHaveBeenCalled();
   });
+
+  it('does not resurrect a previous preview when returning to the same serialized body key (A→B→A)', async () => {
+    vi.useFakeTimers();
+    let resolveSecond;
+    const fetchPreview = vi.fn()
+      .mockResolvedValueOnce({ sentPrompt: 'first A' })
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveSecond = resolve; }));
+    const { result, rerender } = renderHook(
+      ({ body }) => useModelInputPreview(fetchPreview, body),
+      { initialProps: { body: { prompt: 'A' } } },
+    );
+
+    await act(async () => { vi.advanceTimersByTime(500); });
+    expect(fetchPreview).toHaveBeenCalledTimes(1);
+    expect(result.current.preview).toEqual({ sentPrompt: 'first A' });
+
+    rerender({ body: { prompt: 'B' } });
+    expect(result.current.preview).toBeNull();
+
+    // Immediately return to A before B debounces or settles.
+    rerender({ body: { prompt: 'A' } });
+    expect(fetchPreview).toHaveBeenCalledTimes(1);
+    expect(result.current.preview).toBeNull();
+
+    // Still null through the debounce window and while the fresh A fetch is in flight.
+    await act(async () => { vi.advanceTimersByTime(499); });
+    expect(fetchPreview).toHaveBeenCalledTimes(1);
+    expect(result.current.preview).toBeNull();
+
+    await act(async () => { vi.advanceTimersByTime(1); });
+    expect(fetchPreview).toHaveBeenCalledTimes(2);
+    expect(fetchPreview).toHaveBeenLastCalledWith({ prompt: 'A' }, { silent: true });
+    expect(result.current.preview).toBeNull();
+
+    await act(async () => { resolveSecond({ sentPrompt: 'fresh A' }); });
+    expect(result.current.preview).toEqual({ sentPrompt: 'fresh A' });
+  });
+
+  it('does not resurrect a previous preview across disable and re-enable with the same body', async () => {
+    vi.useFakeTimers();
+    let resolveSecond;
+    const fetchPreview = vi.fn()
+      .mockResolvedValueOnce({ sentPrompt: 'first A' })
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveSecond = resolve; }));
+    const { result, rerender } = renderHook(
+      ({ enabled }) => useModelInputPreview(fetchPreview, { prompt: 'A' }, { enabled }),
+      { initialProps: { enabled: true } },
+    );
+
+    await act(async () => { vi.advanceTimersByTime(500); });
+    expect(fetchPreview).toHaveBeenCalledTimes(1);
+    expect(result.current.preview).toEqual({ sentPrompt: 'first A' });
+
+    rerender({ enabled: false });
+    expect(result.current.preview).toBeNull();
+
+    rerender({ enabled: true });
+    expect(fetchPreview).toHaveBeenCalledTimes(1);
+    expect(result.current.preview).toBeNull();
+
+    await act(async () => { vi.advanceTimersByTime(500); });
+    expect(fetchPreview).toHaveBeenCalledTimes(2);
+    expect(result.current.preview).toBeNull();
+
+    await act(async () => { resolveSecond({ sentPrompt: 'fresh A' }); });
+    expect(result.current.preview).toEqual({ sentPrompt: 'fresh A' });
+  });
 });

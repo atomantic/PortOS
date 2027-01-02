@@ -105,7 +105,7 @@ export default function CleanupStage({ board }) {
         <div className="min-w-0 max-w-2xl">
           <h3 className="font-semibold">Production cleanup</h3>
           <p className="text-sm text-port-text-muted">A successful final rerender replaces older final copies and superseded shot segments. Source takes, stills, and cutting-room content stay in Assets.</p>
-          <p className="mt-2 text-sm text-port-text-muted">Cleanup permanently removes derived render files. The current final, current shot renders, and referenced composites stay. Film-look comparisons stay until you remove unused looks below.</p>
+          <p className="mt-2 text-sm text-port-text-muted">Cleanup permanently removes derived render files. The current final, current shot renders, and referenced composites stay. Older comparison renders are retired after their replacements finish. Film-look settings remain available.</p>
           {recoverable.length > 0 && <p className="mt-2 text-sm text-port-text-muted">Cleanup can restore retained upscales ({formatCount(recoverable.length)}) to video history without removing their files.</p>}
         </div>
         <div className="flex flex-wrap gap-2">

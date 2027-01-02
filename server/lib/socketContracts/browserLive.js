@@ -26,9 +26,10 @@ export const BROWSER_LIVE_SOCKET_CONTRACTS = {
     viewId: uuid, seq: { type: 'integer', minimum: 1 }, mime: { type: 'string', enum: ['image/jpeg'] }, data: str,
     page: shape({ width: number, height: number, top: number }, ['width', 'height', 'top']),
   }, ['viewId', 'seq', 'mime', 'data', 'page'])),
-  'browser-live:control': output('Who controls the tab now, sent when it changes, when a view attaches and when input was refused. `controlId` is set for the holder only. `ended` tells why this view lost control.', shape({
+  'browser-live:control': output('Who controls the tab now, sent when it changes, when a view attaches and when input was refused. `controlId` is set for the holder only. `ended` tells why this view lost control. `takeSeq` echoes the `browser-live:take-control` generation when reporting that request\'s definitive outcome.', shape({
     viewId: uuid, holder: { type: 'string', enum: ['none', 'you', 'other'] }, controlId: { anyOf: [uuid, { type: 'null' }] },
     ended: { anyOf: [{ type: 'string', enum: ['released', 'taken-over', 'failed'] }, { type: 'null' }] },
+    takeSeq: { type: 'integer', minimum: 1 },
   }, ['viewId', 'holder', 'controlId', 'ended'])),
   'browser-live:input-done': output('The tab took this batch. `answered` is false when the page did not react in time, so its later presses were dropped.', shape({
     viewId: uuid, controlId: uuid, seq: { type: 'integer', minimum: 1 }, answered: { type: 'boolean' },

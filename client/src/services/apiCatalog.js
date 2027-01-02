@@ -357,6 +357,9 @@ export const refineCatalogMedia = (id, body, { preview = false, ...options } = {
 // 3D tab (#25639): one candidate depth map, normal map or cutout mask for a view image.
 export const generateCatalogSurfaceMap = (id, body, { preview = false, ...options } = {}) =>
   request(`/catalog/ingredients/${enc(id)}/media/maps${preview ? '/compose' : ''}`, { method: 'POST', body: JSON.stringify(body), ...options });
+// Active and recently settled local Depth Anything runs for an ingredient.
+export const getCatalogLocalDepthStatus = (id, options) =>
+  request(`/catalog/ingredients/${enc(id)}/media/maps/local-depth`, options);
 // An image already in the library filed as a candidate map of one of the record's images (#25731).
 export const attachCatalogExistingSurfaceMap = (id, body, options) =>
   request(`/catalog/ingredients/${enc(id)}/media/maps/existing`, { method: 'POST', body: JSON.stringify(body), ...options });
@@ -375,6 +378,9 @@ export const generateCatalogView = (id, body, { preview = false, ...options } = 
 // Use one contextual edit only if its original view still owns the slot.
 export const acceptCatalogViewEdit = (id, body, options) =>
   request(`/catalog/ingredients/${enc(id)}/media/views/accept-edit`, { method: 'POST', body: JSON.stringify(body), ...options });
+
+export const getActiveCatalogMetaHumanBuild = (id, options) =>
+  request(`/catalog/ingredients/${enc(id)}/media/metahuman-build/active`, options);
 
 export const startCatalogMetaHumanBuild = (id, body, options) =>
   request(`/catalog/ingredients/${enc(id)}/media/metahuman-build`, { method: 'POST', body: JSON.stringify(body), ...options });
