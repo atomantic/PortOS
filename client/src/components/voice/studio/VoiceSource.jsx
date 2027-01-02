@@ -2,7 +2,7 @@
 
 import { memo, useEffect, useRef, useState } from 'react';
 import { createStreamAnalyser } from '../../../lib/audioRecorder';
-import VoiceDirection, { performanceRequest } from './VoiceDirection';
+import VoiceDirection, { validatePerformanceRequest } from './VoiceDirection';
 import ZonosSetup from './ZonosSetup';
 import { isDirectedEngine } from '../../../../../server/lib/voice/performance.js';
 import { TTS_ENGINE_REGISTRY } from '../../../../../server/lib/voice/engines.js';
@@ -53,10 +53,28 @@ function Generator({ take, status, showSetup }) {
   }, { enabled: !directed && (!size || miniReady), resourceKey: engine, events: NO_EVENTS });
   const voices = catalog.data || [];
   const voice = choice ? voices.find(item => voiceKey(item) === choice) : voices.find(item => item.downloaded !== false) || voices[0];
-  const render = directed ? performanceRequest(take.draft) : voice?.downloaded !== false && voice && { engine, voice: voiceKey(voice), text };
+  const directedValidation = directed ? validatePerformanceRequest(take.draft) : null;
+  const render = directed ? directedValidation.request : voice?.downloaded !== false && voice && { engine, voice: voiceKey(voice), text };
   const ready = size ? status?.zonos?.[size] && !status.zonos.busy
     : !auk || (status?.ready && !status.busy && status.state !== 'running');
   const canGenerate = Boolean(render && ready && text.trim() && !isTextOverLimit(text, 1000) && !take.busy);
+  const submitHint = !canGenerate && !take.busy ? (
+    !ready ? (
+      size
+        ? (!status?.zonos ? 'Checking Zonos setup…'
+          : !status.zonos.supported ? 'Local Zonos requires Apple Silicon.'
+            : status.zonos.busy ? 'Wait for Zonos setup to finish.'
+              : 'Install this Zonos model above first.')
+        : (!status ? 'Checking AuK setup…'
+          : status.busy || status.state === 'running' ? 'Wait for AuK to finish.'
+            : 'Set up AuK-Flash before generating.')
+    ) : !text.trim() ? 'Enter a line to speak.'
+      : isTextOverLimit(text, 1000) ? 'Shorten the line to 1,000 characters or fewer.'
+        : directed ? directedValidation.blockers[0]
+          : !voice ? 'Choose an available voice.'
+            : voice.downloaded === false ? 'Download the selected voice first.'
+              : ''
+  ) : '';
   const submit = event => {
     event.preventDefault();
     if (canGenerate) take.importTake(null, render);
@@ -85,6 +103,7 @@ function Generator({ take, status, showSetup }) {
       </div>
       <div className="flex flex-wrap items-center gap-3">
         <button type="submit" className="port-btn port-btn-primary gap-2" disabled={!canGenerate}><Wand2 size={16} /> Generate base</button>
+        {submitHint && <p role="status" className="text-xs text-port-text-muted">{submitHint}</p>}
         {!auk && <Link className="text-xs text-port-accent underline" to="/settings/voice">Voice setup</Link>}
       </div>
     </fieldset>
@@ -157,7 +176,15 @@ export default function VoiceSource({ take, status, showSetup, reference, recipe
   const blocked = mic.unsaved || mic.opening;
   const upload = file => { if (file) take.importTake(file); };
   return <div className="space-y-3 text-sm">
-    {take.busy && <div role="status" className="flex items-center gap-2 p-4"><Loader2 size={18} className="animate-spin" />{take.busy}</div>}
+    {take.busy && (
+      <div role="status" className="flex flex-wrap items-center gap-2 p-4">
+        <Loader2 size={18} className="animate-spin" />
+        <span>{take.busy}</span>
+        {!reference && take.cancelImport && (
+          <button type="button" className="port-studio-btn" onClick={take.cancelImport}>Cancel</button>
+        )}
+      </div>
+    )}
     {take.error && <p role="alert" className="text-port-error">{take.error} {reference && <button className="underline" onClick={take.retry}>Retry</button>}</p>}
     {recipe && <p className="text-port-accent break-words">Using settings from {recipe.label}</p>}
     {!reference && !take.busy && (generating ? <button type="button" className="port-studio-btn" onClick={() => { setGenerating(false); take.clearError(); }}>

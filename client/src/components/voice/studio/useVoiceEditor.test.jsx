@@ -253,6 +253,79 @@ describe('useVoiceEditor async lifetime, naming and session isolation', () => {
     expect(result.current.take.samples).toBeUndefined();
   });
 
+  it('cancels an active renderStudioBase via cancelImport without error and allows immediate resubmission', async () => {
+    const firstReq = deferred();
+    const secondReq = deferred();
+    const signals = [];
+    apiVoice.renderStudioBase
+      .mockImplementationOnce((_recipe, opts) => {
+        signals.push(opts?.signal);
+        return firstReq.promise;
+      })
+      .mockImplementationOnce((_recipe, opts) => {
+        signals.push(opts?.signal);
+        return secondReq.promise;
+      });
+    sampleAudio.decodeSample.mockResolvedValue({
+      samples: new Float32Array([0.2, 0.3]),
+      baseWav: new ArrayBuffer(8),
+    });
+
+    const { result } = renderHook(
+      (props) => useVoiceEditor(props),
+      {
+        wrapper,
+        initialProps: {
+          profile: null,
+          reference: null,
+          recipe: null,
+          generator: null,
+          sessionKey: 'sample:::0',
+          onCreated: vi.fn(),
+          onChanged: vi.fn(),
+          onDeleted: vi.fn(),
+        },
+      },
+    );
+
+    let firstImport;
+    act(() => {
+      firstImport = result.current.take.importTake(null, { engine: 'zonos-small', instructions: 'Warm alto', seed: 42, text: 'Hello' });
+    });
+    expect(result.current.take.busy).toBe('Generating base voice…');
+    expect(signals[0]?.aborted).toBe(false);
+
+    act(() => {
+      result.current.take.cancelImport();
+    });
+    expect(signals[0]?.aborted).toBe(true);
+    expect(result.current.take.busy).toBe('');
+    expect(result.current.take.error).toBe('');
+
+    // Immediate resubmission succeeds while the aborted promise settles with AbortError
+    let secondImport;
+    act(() => {
+      secondImport = result.current.take.importTake(null, { engine: 'zonos-small', instructions: 'Warm alto', seed: 43, text: 'Hello again' });
+    });
+    expect(result.current.take.busy).toBe('Generating base voice…');
+    expect(signals[1]?.aborted).toBe(false);
+
+    await act(async () => {
+      firstReq.reject(new DOMException('Aborted', 'AbortError'));
+      await firstImport;
+    });
+    expect(result.current.take.error).toBe('');
+    expect(result.current.take.busy).toBe('Generating base voice…');
+
+    await act(async () => {
+      secondReq.resolve(new Uint8Array([1, 2, 3, 4]).buffer);
+      await secondImport;
+    });
+    expect(result.current.take.busy).toBe('');
+    expect(result.current.take.name).toBe('Zonos voice');
+    expect(result.current.take.samples).toEqual(new Float32Array([0.2, 0.3]));
+  });
+
   it('ignores delayed save and deleteVoice callbacks after navigating to another session', async () => {
     const saveReq = deferred();
     const deleteReq = deferred();

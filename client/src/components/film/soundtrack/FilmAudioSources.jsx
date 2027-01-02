@@ -1,8 +1,7 @@
 // Pick where a soundtrack cue's audio comes from, hear the result against the picture, then apply it.
-import { Suspense, useRef, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import { useEditorAudio } from '../../../hooks/useEditorMonitor.js';
 import useMounted from '../../../hooks/useMounted.js';
-import { useSingleFlight } from '../../../hooks/useSingleFlight.js';
 import { lazyWithReload } from '../../../lib/lazyWithReload.js';
 import { formatDurationSec, formatTimecode, libraryAudioName } from '../../../lib/formatters.js';
 import { takeLengthNote } from '../../../lib/filmScript.js';
@@ -83,6 +82,17 @@ export default function FilmAudioSources({ direct = false, target, track = null,
   const mounted = useMounted();
   // A result that arrives after the user moved on stays in the library instead of replacing what they are looking at.
   const request = useRef(0);
+  const controllerRef = useRef(null);
+  const abortActive = () => {
+    if (!controllerRef.current) return;
+    request.current += 1;
+    controllerRef.current.abort();
+    controllerRef.current = null;
+  };
+  useEffect(() => () => {
+    controllerRef.current?.abort();
+    controllerRef.current = null;
+  }, []);
   const stopAudition = () => { if (take && auditioning === take.filename) onStopAudition?.(); };
   const offer = (next) => {
     stopAudition();
@@ -94,26 +104,42 @@ export default function FilmAudioSources({ direct = false, target, track = null,
     offer(next);
   };
   const leave = () => {
+    abortActive();
     request.current += 1;
     stopAudition();
     setTake(null);
     setError('');
+    setBusy(false);
   };
-  const run = useSingleFlight(async (work) => {
+  const cancel = () => {
+    abortActive();
+    setError('');
+    setBusy(false);
+  };
+  const run = async (work) => {
+    if (controllerRef.current) return;
     const mine = ++request.current;
+    const controller = new AbortController();
+    controllerRef.current = controller;
     setBusy(true);
     setError('');
     try {
       await work((next) => {
+        if (controller.signal.aborted) return;
         soundtrack.libraryChanged();
         if (mounted.current && mine === request.current && next) offer(next);
-      });
+      }, { signal: controller.signal });
     } catch (err) {
-      if (mounted.current && mine === request.current) setError(err.message);
+      if (mounted.current && mine === request.current && !controller.signal.aborted && err?.name !== 'AbortError') {
+        setError(err.message);
+      }
     } finally {
-      if (mounted.current) setBusy(false);
+      if (controllerRef.current === controller) {
+        controllerRef.current = null;
+        if (mounted.current && mine === request.current) setBusy(false);
+      }
     }
-  });
+  };
   const bringFile = (file) => run(async (done) => done(await soundtrack.importTake(file)));
   const disabled = soundtrack.busy || Boolean(soundtrack.error);
   const apply = (keep) => {
@@ -147,7 +173,7 @@ export default function FilmAudioSources({ direct = false, target, track = null,
             </option>)}
         </select>
       )}
-      {source === 'voice' && <FilmVoiceRead direct={direct} key={shot?.sceneId} workId={workId} shot={shot} voices={soundtrack.voices} busy={busy} run={run} />}
+      {source === 'voice' && <FilmVoiceRead direct={direct} key={shot?.sceneId} workId={workId} shot={shot} voices={soundtrack.voices} busy={busy} run={run} cancel={cancel} />}
       {source === 'elevenlabs' && <FilmElevenLabsRead key={shot?.sceneId} workId={workId} shot={shot} busy={busy} run={run} />}
       {source === 'runway' && (
         <div className="space-y-1">
