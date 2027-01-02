@@ -733,25 +733,41 @@ describe('Film undo of shot settings (#28323)', () => {
         editFullText();
         fireEvent.change(fullScreenplay(), { target: { value: SCRIPT.replace('[[SHOT cabin 6s', '[[SHOT cabin 12s') } });
         await act(async () => { timeline.props.onMoveCut('pier', 'end', 3); });
+        await settled();
         await act(async () => { screen.getByRole('tab', { name: 'Script' }).focus(); });
-        await key();
-        await act(async () => { timeline.props.onMoveCut('pier', 'end', 3); });
-        await save('[[SHOT pier 3s');
+        expect(saveWritersRoomDraft).toHaveBeenCalledOnce();
+        expect(stored.body).toContain('[[SHOT pier 3s');
         expect(stored.body).toContain('[[SHOT cabin 13s');
         expect(ana(stored.previz.shots.pier)).toEqual([[0, 0], [0.333, 1], [0.667, 3], [1, expect.closeTo(3.5, 1)]]);
         // The marks of `cabin` were made for film seconds 4 and 10, and it now plays from 3 to 16.
         expect(cabinAna()).toEqual([[0.077, 5], [0.538, 6]]);
+        const both = structuredClone(blocking());
+
+        await undo();
+        expect(stored.body).toBe(SCRIPT.replace('[[SHOT cabin 6s', '[[SHOT cabin 12s'));
+        expect(stored.previz.shots.pier).toEqual(SHOTS.pier);
+        expect(cabinAna()).toEqual([[0, 5], [0.5, 6]]);
+        await undo();
+        expect(stored.body).toBe(SCRIPT);
+        expect(blocking()).toEqual(before);
+        await redo();
+        await redo();
+        expect(stored.body).toContain('[[SHOT cabin 13s');
+        expect(blocking()).toEqual(both);
       });
 
-      it('gives back the exact keys when the cut was taken back before that save', async () => {
+      it('gives back the exact keys when the cut whose save failed is taken back', async () => {
         await openBlocking();
         await act(async () => { fireEvent.click(screen.getByRole('tab', { name: 'Script' })); });
         editFullText();
         fireEvent.change(fullScreenplay(), { target: { value: SCRIPT.replace('[[SHOT cabin 6s', '[[SHOT cabin 12s') } });
+        saveWritersRoomDraft.mockRejectedValueOnce(new Error('Offline'));
         await act(async () => { timeline.props.onMoveCut('pier', 'end', 3); });
+        await settleFilm();
+        expect(stored.body).toBe(SCRIPT);
         await act(async () => { screen.getByRole('tab', { name: 'Script' }).focus(); });
-        await key();
-        await save('[[SHOT cabin 12s');
+        await undo();
+        expect(stored.body).toBe(SCRIPT.replace('[[SHOT cabin 6s', '[[SHOT cabin 12s'));
         expect(stored.previz.shots.pier).toEqual(SHOTS.pier);
         expect(cabinAna()).toEqual([[0, 5], [0.5, 6]]);
       });

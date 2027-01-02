@@ -1,4 +1,4 @@
-// The open shot's length as an unsaved script edit: either the film changes length, or the next shot makes up the difference.
+// The open shot's length as a script edit: either the film changes length, or the next shot makes up the difference.
 
 import { useEffect, useRef, useState } from 'react';
 import { FILM_MAX_SHOT_SEC, FILM_MIN_SHOT_SEC, filmScript, moveFilmShotCut, setFilmShotLength } from '../../lib/filmScript.js';

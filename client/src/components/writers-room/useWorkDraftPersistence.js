@@ -75,6 +75,11 @@ export default function useWorkDraftPersistence({ work, onChange, exercisePendin
   // re-renders, so rapid Cmd+S key-repeats can slip past it otherwise.
   const savingRef = useRef(false);
   const handleSaveRef = useRef(null);
+  // For a page with edits that save themselves (film/undo/useFilmBodyEdits.js): the newest one as `{ text, sent }`. `saveQuietly`
+  // sends its text, without what was typed since. Any other save sends the screen, which has that edit too.
+  const selfSave = useRef(null);
+  // The text of the last save.
+  const sentBodyRef = useRef(null);
   // A failure without an HTTP status (a client timeout sets its own) can follow a stored write, and the old baseline would
   // then refuse the next save. Returns the work if `draftId`, the version written to, is active and holds `sent`.
   const readStoredSave = async (err, draftId, sent) => {
@@ -92,9 +97,13 @@ export default function useWorkDraftPersistence({ work, onChange, exercisePendin
     if (beginDraftMutation && !transaction) return false;
     savingRef.current = true;
     setSaving(true);
-    const send = (options) => saveWritersRoomDraft(work.id, body, { ...options, ...writeOptions(), ...(replacePendingText ? { replacePendingText } : {}) });
+    const edit = quiet ? selfSave.current : null;
+    selfSave.current = edit && { ...edit, sent: true };
+    const text = edit?.text ?? body;
+    sentBodyRef.current = text;
+    const send = (options) => saveWritersRoomDraft(work.id, text, { ...options, ...writeOptions(), ...(replacePendingText ? { replacePendingText } : {}) });
     const updated = await (ownSave ? ownSave('body', work.activeDraftVersionId, send) : send()).catch(async (err) => {
-      const stored = mountedRef.current ? await readStoredSave(err, work.activeDraftVersionId, body) : null;
+      const stored = mountedRef.current ? await readStoredSave(err, work.activeDraftVersionId, text) : null;
       if (stored) return stored;
       if (mountedRef.current) {
         toast.error(`Save failed: ${err.message}`);
@@ -108,9 +117,9 @@ export default function useWorkDraftPersistence({ work, onChange, exercisePendin
     if (!mountedRef.current) return false;
     setSaving(false);
     if (!updated || ownerKeyRef.current !== startOwner) return false;
-    setSavedBody(body);
+    setSavedBody(text);
     onChange?.(updated);
-    if (bodyRef.current !== body) {
+    if (bodyRef.current !== text) {
       if (!quiet) toast('Earlier changes saved. New edits are still unsaved.');
       return false;
     }
@@ -272,8 +281,11 @@ export default function useWorkDraftPersistence({ work, onChange, exercisePendin
     onChange?.(fresh);
   }, [work.id, onChange, mountedRef, exercisePending]);
 
-  // Move the editor onto a newer saved revision in one step, keeping `nextBody` as the unsaved buffer.
-  const rebase = useCallback((freshWork, nextBody) => {
+  // Move the editor onto a newer saved revision in one step, keeping `nextBody` as the unsaved buffer. `replay(text)` adds to an
+  // older text what the newer revision has. With it, an edit that saves itself is sent again. Without it, that edit is dropped.
+  const rebase = useCallback((freshWork, nextBody, replay = null) => {
+    const edit = selfSave.current;
+    selfSave.current = edit && replay ? { text: replay(edit.text), sent: false } : null;
     prevKey.current = { id: freshWork.id, draftId: freshWork.activeDraftVersionId };
     bodyRef.current = nextBody;
     savedBodyRef.current = freshWork.activeDraftBody || '';
@@ -333,7 +345,7 @@ export default function useWorkDraftPersistence({ work, onChange, exercisePendin
 
   return {
     rebase, body, savedBody, setBody, title, setTitle, status, dirty, saving, switchingDraft, polishBusy, setPolishBusy,
-    bodyRef, savedBodyRef, titleRef, ownerKeyRef, mountedRef, savingRef, draftTransitionRef,
+    bodyRef, savedBodyRef, selfSave, sentBodyRef, titleRef, ownerKeyRef, mountedRef, savingRef, draftTransitionRef,
     handleSave, saveQuietly, saveOverPendingText, keepMine, handleSnapshot, commitTitle, commitImageStyle, commitStatus, switchToDraft,
     publishMetadata, applyFormatText, reloadBodyFromServer, routeGuard, discardAndExit,
   };

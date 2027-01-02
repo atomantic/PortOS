@@ -95,18 +95,23 @@ move between scenes. **Undo** reverses the move in one step.
 To split a shot, move the playhead to the new cut and press the scissors on the
 Timeline toolbar. The second half takes the fade out, the effect on the cut, the
 end frame, and the text and glitches that come after the cut. Both halves keep
-the look, and 3D blocking keeps its timing. A split, a coverage plan and a
-lengthened shot save by themselves. **Undo** restores the shot with its effects,
-clip start, speed and blocking. Changes you made after the split are undone first,
-one by one.
+the look, and 3D blocking keeps its timing. **Undo** restores the shot with its
+effects, clip start, speed and blocking. Changes you made after the split are
+undone first, one by one.
 
 To join two shots, select one and use **Merge with previous** or **Merge with
 next** on the Timeline toolbar or in the Shots panel's **More shot actions**
 menu. On a narrow Timeline the toolbar shows these actions as icons; each keeps
 its name as a tooltip. The other shot goes away, its script text joins this one, and its stills
 and clips become alternate takes here. **Remove shot** deletes a shot, its takes
-and its text; the files stay in the gallery. Undo reverses both. A merge saves by
-itself, as a split does; **Save script** keeps a removal.
+and its text; the files stay in the gallery. Undo reverses both.
+
+Every edit of a shot saves the script at once: a move, a split, a merge, a new
+length, a coverage plan, and a shot you add or remove. So does every edit of a
+take. Only what you type, and a change of the chapters, waits for **Save
+script**. If you typed something and then edit a shot or take, both are saved.
+**Undo** then takes back the edit, and a second **Undo** takes back what you typed
+before it, which is called **Script typing**. Undo and Redo save too.
 
 A merged shot takes its settings from both sides, whichever shot you keep:
 
@@ -793,15 +798,15 @@ with **Clip from gallery**. The take has **Open the 3D shot**. If you render tha
 shot again, the take says so, and **Use the new render** puts the new file in the
 cut. The old take and the shot's settings stay.
 
-Choices about takes save by themselves, and **Undo** reverses the last one. If you
-have typed script changes that are not saved, your choices and splits wait with
-them for **Save script**. If you discard those changes instead, the effects a
-split moved go back to its shot. If the script changed elsewhere meanwhile and you
-choose **Keep both**, the older version keeps the shot settings that go with its
-script and your new version has those that go with yours. If a new version was
-already made elsewhere, yours starts from that one's settings. Other settings you
-changed meanwhile, on shots that both scripts have, then stay in your older version
-only. If a shot setting is still waiting for **Retry**, choose that first.
+Choices about takes save the script, with what you typed before them, and **Undo**
+reverses the last one. If a save fails, **Save script** or your next edit tries
+again. If you discard the unsaved script instead, the effects a split moved go back
+to its shot. An edit is not saved over a script that changed elsewhere meanwhile. If
+you then choose **Keep both**, the older version keeps the shot settings that go
+with its script and your new version has those that go with yours. If a new version
+was already made elsewhere, yours starts from that one's settings. Other settings
+you changed meanwhile, on shots that both scripts have, then stay in your older
+version only. If a shot setting is still waiting for **Retry**, choose that first.
 
 Stills, clips and some voices cost money or quota. You choose the provider, and
 the page shows what will be sent before you start. You can also render on your
@@ -1025,8 +1030,9 @@ still or take. It only reads and calls no model.
   Saved prompts, motion text, references and the soundtrack are not steps, nor is
   removing, discarding or relinking the blocking of a shot that is not in the
   script.
-- Saving the script or deleting a take's file clears the script's edits from Undo,
-  and typing blocks them. Changes of settings stay until you open another version
+- **Save script** and deleting a take's file clear the script's edits from Undo.
+  What you type after an edit blocks the Undo of it, until the next edit of a shot
+  or take makes a step of it. Changes of settings stay until you open another version
   or another page changes the settings while yours are saving. Undo leaves a
   setting alone when something else changed it since, and steps over changes of
   shots that are no longer in the script. The 3D blocking of a shot comes back

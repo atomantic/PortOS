@@ -1,6 +1,6 @@
-// A split, a merge or a moved cut saves shot settings at once while its script can wait. When the saved script changes elsewhere
-// meanwhile, each version must end with the settings of its own script, whatever the director then chooses, and no setting may
-// be lost on the way. These follow each choice against a stand-in for the server's versions, which refuses a stale base.
+// A split, a merge or a moved cut saves shot settings at once, and the save of its script can fail. When the saved script changes
+// elsewhere meanwhile, each version must end with the settings of its own script, whatever the director then chooses, and no
+// setting may be lost on the way. These follow each choice against a stand-in for the server's versions, which refuses a stale base.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { allDraftsLink, answerSlotsFor, draft, editFullText, editShot, fullScreenplay, keepEditing, openFilm, pushWorkChanged, saveScript, saveScriptButton, settleFilm, slotsSaved } from '../test/filmPageMocks.jsx';
@@ -117,6 +117,15 @@ const retry = () => act(async () => {
 });
 const type = (text) => fireEvent.change(editShot(), { target: { value: text } });
 
+const NOT_SAVED = 'Save failed: No connection';
+/** Makes edits whose script does not reach the server, so that it waits for the next save. */
+async function editUnsaved(...edits) {
+  const save = saveWritersRoomDraft.getMockImplementation();
+  saveWritersRoomDraft.mockImplementation(async () => { throw new Error('No connection'); });
+  for (const run of edits) await edit(run);
+  await settleFilm();
+  saveWritersRoomDraft.mockImplementation(save);
+}
 /**
  * Opens the film, types, and makes each edit. Returns the shot settings they left; none of it is in the saved script.
  * `before` runs in another tab first, which this page has not heard of.
@@ -126,8 +135,7 @@ async function openWaiting(edits, { before, ...options } = {}) {
   await openFilm(undefined, '/film/example/script/pier');
   before?.();
   type('A boat sails.');
-  for (const run of edits) await edit(run);
-  await settleFilm();
+  await editUnsaved(...edits);
   expect(version('one').body).toBe(SCRIPT);
   return structuredClone(shotsOf('one'));
 }
@@ -150,7 +158,7 @@ const discard = async () => { await askToLeave(); await press('Discard'); };
 
 describe('Film shot settings after the script changed elsewhere (#28448)', () => {
   let expectedErrors;
-  const errors = () => toast.error.mock.calls.map(([message]) => message).filter((message) => typeof message === 'string');
+  const errors = () => toast.error.mock.calls.map(([message]) => message).filter((message) => typeof message === 'string' && message !== NOT_SAVED);
   beforeEach(() => { expectedErrors = []; vi.spyOn(toast, 'error'); });
   afterEach(() => {
     const raised = errors();
@@ -212,6 +220,41 @@ describe('Film shot settings after the script changed elsewhere (#28448)', () =>
     });
   });
 
+  describe('when the save of a split and what was typed before it is refused (#28720)', () => {
+    const openRefused = async () => {
+      serve();
+      await openFilm(undefined, '/film/example/script/pier');
+      storeText(ELSEWHERE);
+      type('A boat sails.');
+      await edit(split);
+      await expectError('Save failed: Changed elsewhere');
+      await settleFilm();
+      expect(version('one').body).toBe(ELSEWHERE);
+      expect(saveScriptButton()).toBeEnabled();
+      return structuredClone(shotsOf('one'));
+    };
+
+    it('Keep both gives the new version the typed text and the split', async () => {
+      const mine = await openRefused();
+      await keepBoth();
+      await expectBothKept(mine);
+      expect(version('two').body).toContain('[[SHOT pier-2 2s');
+      await undo();
+      await undo();
+      await waitFor(() => expect(version('two').body).toBe(SCRIPT));
+      await expectShots('two', SHOTS);
+      await settled();
+      expectVersion('one', 'Come in now.', SHOTS);
+    });
+
+    it('Discard drops both and the settings of the split', async () => {
+      await openRefused();
+      await discard();
+      await expectShots('one', SHOTS);
+      expect(version('one').body).toBe(ELSEWHERE);
+    });
+  });
+
   it('makes no settings request when only the text was changed', async () => {
     await openWaiting([]);
     await changeElsewhere();
@@ -233,8 +276,7 @@ describe('Film shot settings after the script changed elsewhere (#28448)', () =>
 
   it('takes back a moved cut of a new shot that the saved script has as well, and keeps the split', async () => {
     const halves = await openWaiting([split]);
-    await edit((props) => props.onMoveCut('pier', 'end', 1));
-    await settleFilm();
+    await editUnsaved((props) => props.onMoveCut('pier', 'end', 1));
     expect(shotsOf('one')['pier-2']).not.toEqual(halves['pier-2']);
     await changeElsewhere(() => {}, splitFilmShot(ELSEWHERE, 'pier', 2).body);
     await reload();
@@ -414,8 +456,7 @@ describe('Film shot settings after the script changed elsewhere (#28448)', () =>
         nextFinishing('one', offline);
         await openFilm(undefined, '/film/example/script/pier');
         type('A boat sails.');
-        await edit((props) => props.onMoveCut('pier', 'end', 3));
-        await settleFilm();
+        await editUnsaved((props) => props.onMoveCut('pier', 'end', 3));
         storeShots('one', (shots) => { shots.pier = { clipVolume: 0.3 }; shots.cabin.textEffect.text = 'Inside'; });
         await pushWorkChanged({ draftId: 'one', part: 'finishing' });
         await settleFilm();
@@ -590,8 +631,7 @@ describe('Film shot settings after the script changed elsewhere (#28448)', () =>
       await settled();
       const kept = structuredClone(shotsOf('two'));
       type('A boat waits.');
-      await edit((props) => props.onSplitShot('cabin', 7));
-      await edit((props) => props.onEditShot('cabin-2', { transitionIn: 'fade' }));
+      await editUnsaved((props) => props.onSplitShot('cabin', 7), (props) => props.onEditShot('cabin-2', { transitionIn: 'fade' }));
       await waitFor(() => expect(shotsOf('two')['cabin-2']).toMatchObject({ transitionIn: 'fade' }));
       // So it needs no read to know which settings go with the unsaved text.
       getWritersRoomWork.mockImplementation(offline);

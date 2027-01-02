@@ -1,9 +1,9 @@
 // Keeps the settings a script edit changed in step with the script that reaches the disk.
 //
-// Finishing and sound save at once while the script can wait, so discarding the script has to take them back. 3D blocking
-// goes the other way: the server refuses blocking for a shot its saved script does not have, or that was sent against an
-// older script, so it waits until the script is saved and no other save of it is due. A length that was typed has no edit
-// here, so the blocking follows it by comparing the scripts that this page saved.
+// Finishing and sound save at once, and the save of the script can fail or be refused, so discarding the script has to take
+// them back. 3D blocking goes the other way: the server refuses blocking for a shot its saved script does not have, or that
+// was sent against an older script, so it waits until the script is saved and no other save of it is due. A typed length that
+// Save script saves has no edit here, so the blocking follows it by comparing the scripts that this page saved.
 
 import { useCallback, useEffect, useRef } from 'react';
 import toast from '../../ui/Toast';
@@ -71,10 +71,11 @@ function addMoves(moves, edits) {
 
 /**
  * `track(settings, redo, text, from)` notes that an edit was made or made again (`redo`), or undone, and took the script
- * from `from` to `text`. `finishing` and `soundtrack` are the page's slots, which edit any version of the work through `versions`.
+ * from `from` to `text`. `saveDue` is true while such an edit still has to be sent. `finishing` and `soundtrack` are the page's
+ * slots, which edit any version of the work through `versions`.
  */
-export default function useUnsavedSettings({ draft, workId, activeDraftVersionId, autosaving, finishing, soundtrack, previz }) {
-  const { body, savedBody, saving, switchingDraft, bodyRef, savedBodyRef } = draft;
+export default function useUnsavedSettings({ draft, workId, activeDraftVersionId, saveDue, finishing, soundtrack, previz }) {
+  const { body, savedBody, saving, switchingDraft, bodyRef, savedBodyRef, sentBodyRef } = draft;
   // Edits whose text is not saved yet, oldest first, and the texts sent since then, each with the edits it covers.
   const unsaved = useRef([]);
   const sends = useRef([]);
@@ -146,7 +147,7 @@ export default function useUnsavedSettings({ draft, workId, activeDraftVersionId
     let from = followed.current;
     const follow = (to) => {
       const retimes = own && to !== from ? blockingRetimes(filmScript(from).scenes, filmScript(to).scenes) : [];
-      if (retimes.length) ready.current.push({ blocking: { retimes }, redo: true, typed: true });
+      if (retimes.length) ready.current.push({ blocking: { retimes, typed: true }, redo: true });
     };
     for (const edit of landed) {
       follow(edit.from);
@@ -171,10 +172,10 @@ export default function useUnsavedSettings({ draft, workId, activeDraftVersionId
     let cutOff = [];
     previz.commit((current) => {
       cutOff = [];
-      const moved = moves.reduce((state, { blocking, redo, typed }, index) => {
+      const moved = moves.reduce((state, { blocking, redo }, index) => {
         let move = blocking;
-        // Typing has no Undo, so the director is told what it took.
-        if (typed) cutOff.push(...shotsLosingMarks(state, blocking.retimes));
+        // Typing shows no message of its own, so the director is told what it took.
+        if (blocking.typed && redo) cutOff.push(...shotsLosingMarks(state, blocking.retimes));
         if (blocking.splits && redo) {
           // The saved script can lack a new shot: the split was undone, or the shot typed away, before the save. A shot a
           // later merge took is still split, so the merge joins both halves and its undo has the second one to bring back.
@@ -201,7 +202,7 @@ export default function useUnsavedSettings({ draft, workId, activeDraftVersionId
   useEffect(() => {
     // "Keep both" sends the text too, while `switchingDraft`.
     if (saving || switchingDraft) {
-      if (!sending.current) sends.current.push({ text: body, count: unsaved.current.length });
+      if (!sending.current) sends.current.push({ text: saving ? sentBodyRef.current : body, count: unsaved.current.length });
       sending.current = true;
       return;
     }
@@ -209,8 +210,8 @@ export default function useUnsavedSettings({ draft, workId, activeDraftVersionId
     const count = body === savedBody ? unsaved.current.length : savedCount(savedBody);
     if (count || body === savedBody || isOwnSave(savedBody)) land(count, savedBody);
     followed.current = savedBody;
-    if (!autosaving) carry();
-  }, [body, savedBody, saving, switchingDraft, autosaving]);
+    if (!saveDue) carry();
+  }, [body, savedBody, saving, switchingDraft, saveDue]);
 
   return {
     track: useCallback((settings, redo, text, from) => { unsaved.current.push({ settings, redo, text, from }); }, []),
@@ -227,7 +228,7 @@ export default function useUnsavedSettings({ draft, workId, activeDraftVersionId
         return;
       }
       addMoves(ready.current, [{ settings: { blocking: changes }, redo }]);
-      if (!saving && !switchingDraft && !autosaving) carry();
+      if (!saving && !switchingDraft && !saveDue) carry();
     },
     /** For a save of 3D blocking that was refused: nobody knows whether the stored blocking has the moves made before it. */
     blockingRefused: () => {

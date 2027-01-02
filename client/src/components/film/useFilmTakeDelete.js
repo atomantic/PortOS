@@ -8,6 +8,9 @@ import { filmTakeAssetId } from './filmTakes.js';
 const NO_ROWS = Object.freeze([]);
 const ignorePending = () => {};
 
+/** The script `body` with no take of the file `filename`. */
+export const withoutTakeFile = (body, filename) => removeFilmTakes(body, filmScript(body).scenes.flatMap((shot) => shot.takes).filter((take) => take.filename === filename));
+
 /**
  * Returns `(take, { force }) => Promise`. The deleted file leaves every shot that lists it through
  * `onDropDeleted(body, filename)`, which allows no undo of it, because undoing would list a missing file. A delete still waiting for the owning machine keeps the take.
@@ -21,7 +24,7 @@ export default function useFilmTakeDelete({ body, onDropDeleted, setTakes, poste
     onRemoved: ({ filename, src }) => {
       if (!mounted.current) return;
       const now = latest.current;
-      const next = removeFilmTakes(now.body, filmScript(now.body).scenes.flatMap((shot) => shot.takes).filter((take) => take.filename === filename));
+      const next = withoutTakeFile(now.body, filename);
       if (next !== now.body) now.onDropDeleted(next, filename);
       setTakes((prev) => Object.fromEntries(Object.entries(prev).map(([id, list]) => [id, list.filter((item) => item.src !== src)])));
       if (now.posterFile === filename) now.onSetPoster?.('');

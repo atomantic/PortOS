@@ -2,9 +2,18 @@
 // server/lib/film/retime/rolledCutPatch.js), splits shots, `{ splits: [{ fromId, toId, ratio }] }`, or merges two,
 // `{ merge: { keptId, removedId, side, fraction } }`. A coverage plan moves cuts first and then splits, `{ retimes, splits }`.
 
+import { filmScript } from '../../../lib/filmScript.js';
 import { joinFilmPrevizShot, retimeFilmPreviz, splitFilmPrevizShot } from '../../../../../server/lib/film/filmPreviz.js';
+import { blockingRetimes } from '../../../../../server/lib/film/retime/rolledCutPatch.js';
 import { isByHand, restoreBlocking } from './blockingChanges.js';
 import { fieldChanges, restoreChanges, same, swapChanges } from './settingChanges.js';
+
+/** All the `settings` of a step from the script `from` to `to` that gave a shot of the slot `previz` another length, or undefined. */
+export function lengthSettings({ available, previz }, from, to) {
+  if (!available || !Object.keys(previz.shots).length) return undefined;
+  const retimes = blockingRetimes(filmScript(from).scenes, filmScript(to).scenes);
+  return retimes.length ? { blocking: { retimes } } : undefined;
+}
 
 /** The shots of `previz` that `retimes` moves a mark or camera key out of, so that it ends at an edge. */
 export const shotsLosingMarks = (previz, retimes) => retimes.filter(({ shotId, startDelta, oldLengthSec, newLengthSec }) => {

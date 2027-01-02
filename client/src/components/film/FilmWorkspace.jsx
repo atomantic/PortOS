@@ -137,8 +137,8 @@ function FilmCastPane({ workId, title, universeId, loaded, onLoad, onChange }) {
 
 // onChange applies a script edit the open shot editor follows (it folds any outside body change into its frozen excerpt);
 // onReplaceBody is for a rewrite it cannot follow and remounts the editor.
-// Both take the edit's undo label as a second argument; the script editor's typing passes none and is not undoable here.
-// A labelled onChange also saves itself when nothing else was unsaved (`autosaving` until it lands); a rewrite does with `{ save: true }`.
+// Both take the edit's undo label as a second argument; the script editor's typing passes none, and is undoable once an edit saves it.
+// A labelled onChange also saves the script (`autosaving` until it lands); a rewrite does with `{ save: true }`.
 // `settings` names the saved settings the edit changed with the text, so its Undo takes both back (undo/useFilmBodyEdits.js).
 export default function FilmWorkspace({
   workId, posterFile = '', onSetPoster = null, title, moodBoardId = null, universeId = null, body, plan, shotId, reading, scriptEditReset, onChange: onEditScript, onReplaceBody, onDropDeleted, lastEdit = null, nextEdit = null, onSave, saving, autosaving = false, onView, onGenerate, generateBlocked = false, worldStyle = '', imageStyle, onStyleChange,
@@ -440,7 +440,7 @@ export default function FilmWorkspace({
     keeping, handingOff, changeTakes, choose, onTryFiles, setStartFrame, keepTake, trimTake, takeNewRender, addGalleryTake, startFromPrevious,
     reviewTake, placeIngredient, noteTake, rejectTakes, addNote, doneNote, removeTake, deleteTake,
   } = useFilmTakeActions({
-    workId, activeDraftId, body, bodyRef, shot, choices, disabled, dirty, autosaving, finishing, playback, setTakes, setStage3d,
+    workId, activeDraftId, body, bodyRef, shot, choices, disabled, finishing, playback, setTakes, setStage3d,
     onChange, onDropDeleted, posterFile, onSetPoster, showRecoveryError, recoveryActionFor,
   });
   const lines = useMemo(() => (ready ? cueSheet(plan) : ''), [ready, plan]);

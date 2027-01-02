@@ -10,11 +10,12 @@ export function rebaseFilmTakeAdditions(editor, fresh, current, onDropped) {
   if (fresh.activeDraftVersionId !== current.activeDraftVersionId) return false;
   const additions = filmTakeAdditions(editor.savedBodyRef.current, fresh.activeDraftBody ?? '');
   if (!additions?.length) return false;
-  const merged = additions.reduce((text, item) => insertFilmTake(text, item.shotId, item.filename, item.label), editor.bodyRef.current);
+  const replay = (body) => additions.reduce((text, item) => insertFilmTake(text, item.shotId, item.filename, item.label), body);
+  const merged = replay(editor.bodyRef.current);
   const landed = filmScript(merged).scenes;
   const dropped = additions.filter((item) => !landed.some((shot) => shot.sceneId === item.shotId && shot.takes.some((take) => take.filename === item.filename)));
   if (dropped.length) onDropped?.(dropped);
   // No editor remount: the open editor keeps its caret, scroll and focus.
-  editor.rebase(fresh, merged);
+  editor.rebase(fresh, merged, replay);
   return true;
 }

@@ -1,11 +1,13 @@
 // The edits that change which shots a film has, their order and their cuts. filmScript.js rewrites the script and the slot hooks carry
 // the settings along (server/lib/film); these call both, save them as one undoable edit, and say why when one cannot be made.
+// Every one passes `{ save: true }`: an edit of shots always saves the script (undo/useFilmBodyEdits.js).
 
 import { useCallback, useRef } from 'react';
 import { filmScript, insertFilmShotAfter, lengthenFilmShot, mergeFilmShot, moveFilmShotCut, planFilmShotMove, removeFilmShot, splitFilmShot } from '../../../lib/filmScript.js';
 import toast from '../../ui/Toast';
+import { lengthSettings as blockingLengths } from '../undo/blockingSplits.js';
 import { joinChanges } from '../undo/settingChanges.js';
-import { blockingRetimes, filmRollLosses, rolledCuts } from '../../../../../server/lib/film/retime/rolledCutPatch.js';
+import { filmRollLosses, rolledCuts } from '../../../../../server/lib/film/retime/rolledCutPatch.js';
 import { filmShotRefusal } from '../../../../../server/lib/film/shotEditRefusal.js';
 import { filmMergeLosses, filmShotMerge, mergedSound } from '../../../../../server/lib/film/shotMergeCarry.js';
 import { filmShotSplit } from '../../../../../server/lib/film/shotSplitCarry.js';
@@ -46,11 +48,7 @@ export default function useFilmShotEdits({
 
   // The 3D blocking keeps its film time too. It follows once the script is saved (undo/useUnsavedSettings.js).
   // These are all the `settings` of a script edit that gave one shot another length.
-  const lengthSettings = (from, to) => {
-    if (!previz.available || !Object.keys(previz.previz.shots).length) return undefined;
-    const retimes = blockingRetimes(filmScript(from).scenes, filmScript(to).scenes);
-    return retimes.length ? { blocking: { retimes } } : undefined;
-  };
+  const lengthSettings = (from, to) => blockingLengths(previz, from, to);
   // `from` and `to` are the script around an edit that only moves cuts. The pictures, text, glitches, cues and 3D blocking of the
   // shots beside them stay where they are in film time. Returns the `settings` of the script edit (undo/useFilmBodyEdits.js).
   // `clipStarts` are the clip starts the edit sets next, by shot, so nothing is lost where those clips cannot keep their place.
@@ -67,7 +65,7 @@ export default function useFilmShotEdits({
     if (lost.length) toast.warning(`${lost.join(' ')} Undo brings it back.`);
     return { finishing: shots.changes, soundtrack: sound?.changes, cuts, ...blocking };
   }
-  // A moved cut is a script edit that saves itself; a provisional shot or an out-of-range length cannot be edited this way.
+  // A provisional shot or an out-of-range length cannot be edited this way.
   const moveCut = (sceneId, edge, t) => {
     const next = moveFilmShotCut(bodyRef.current, sceneId, edge, t);
     if (next === null) {
@@ -134,7 +132,7 @@ export default function useFilmShotEdits({
       showRefusal({ op: 'move', shotId: sceneId, from: fromIndex, to: toIndex });
       return;
     }
-    onReplaceBody(moved.body, 'Reorder shot');
+    onReplaceBody(moved.body, 'Reorder shot', { save: true });
     if (moved.repeated) {
       toast.success(`Shot ${sceneId} moved. ${moved.repeated === 'above' ? 'Its scene heading was repeated above it.' : 'The scene heading was repeated below it.'}`);
     }
@@ -146,11 +144,11 @@ export default function useFilmShotEdits({
       toast.error(filmShotRefusal(filmScript(bodyRef.current).scenes, { op: 'insert', afterShotId: afterSceneId }).message);
       return;
     }
-    onReplaceBody(added.body, 'Add shot');
+    onReplaceBody(added.body, 'Add shot', { save: true });
     editShot(added.sceneId);
   }, [plan.scenes.length, onReplaceBody, editShot]);
   // Merging removes the other shot's SHOT note: its script text joins this shot and its takes become this shot's
-  // alternate takes, so the default take and every later shot's time hold. Its effects join too, and it saves as a split does.
+  // alternate takes, so the default take and every later shot's time hold. Its effects join too.
   const mergeShot = useCallback((sceneId, side) => {
     const made = mergeFilmShot(bodyRef.current, sceneId, side);
     if (made === null) {
@@ -177,7 +175,7 @@ export default function useFilmShotEdits({
       liveRef.current.showRefusal({ op: 'remove', shotId: sceneId });
       return;
     }
-    onReplaceBody(next, 'Remove shot');
+    onReplaceBody(next, 'Remove shot', { save: true });
     const remaining = filmScript(next).scenes;
     const neighbour = remaining[Math.min(at, remaining.length - 1)];
     if (neighbour) select(neighbour);

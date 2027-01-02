@@ -14,7 +14,7 @@ import useFilmTakeDelete from '../useFilmTakeDelete.js';
  * shot's last frame is made. `choices` are the takes the Stage offers now, and `setTakes` changes the ones tried but not saved.
  */
 export default function useFilmTakeActions({
-  workId, activeDraftId, body, bodyRef, shot, choices, disabled, dirty, autosaving, finishing, playback, setTakes, setStage3d,
+  workId, activeDraftId, body, bodyRef, shot, choices, disabled, finishing, playback, setTakes, setStage3d,
   onChange, onDropDeleted, posterFile, onSetPoster, showRecoveryError, recoveryActionFor,
 }) {
   const [keeping, setKeeping] = useState(false);
@@ -81,11 +81,6 @@ export default function useFilmTakeActions({
   // A trimmed copy of a saved clip (the server writes a new gallery video) is listed as a take of the open shot and made its default.
   const trimTake = async (item, range) => {
     if (!shot || keeping || disabled || !item.filename) return;
-    // The trim moves the clip start at once, which Discard could not take back from a script that waits for Save.
-    if (dirty && !autosaving) {
-      toast.error('Save the script before trimming a clip.');
-      return;
-    }
     const { sceneId } = shot;
     const startFence = { expectedBody: bodyRef.current, expectedWorkId: workId, expectedDraftId: activeDraftId };
     setKeeping(true);
