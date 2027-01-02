@@ -19,6 +19,8 @@ const api = vi.hoisted(() => ({
   getAppPullRequests: vi.fn(),
   getAppsIssues: vi.fn(),
   getAppsPullRequests: vi.fn(),
+  getAppsGitCheckouts: vi.fn(),
+  getAppGitCheckout: vi.fn(),
   resolveAppPullRequest: vi.fn(),
   reviewAppPullRequest: vi.fn(),
   doReviewAppPullRequest: vi.fn(),
@@ -50,6 +52,7 @@ function renderAt(path) {
       <Routes>
         <Route path="/apps/issues" element={<AppsMaintenance />} />
         <Route path="/apps/pull-requests" element={<AppsMaintenance />} />
+        <Route path="/apps/git" element={<AppsMaintenance />} />
       </Routes>
     </MemoryRouter>,
   );
@@ -85,6 +88,8 @@ beforeEach(() => {
     : { forge: 'github', reason: 'no-open-pull-requests', transient: false, pullRequests: [] }));
   api.getAppsIssues.mockReset().mockImplementation(batchOf(id => api.getAppIssues(id)));
   api.getAppsPullRequests.mockReset().mockImplementation(batchOf(id => api.getAppPullRequests(id)));
+  api.getAppsGitCheckouts.mockReset().mockResolvedValue({ results: {}, errors: {} });
+  api.getAppGitCheckout.mockReset().mockResolvedValue(null);
 });
 
 describe('AppsMaintenance', () => {
@@ -653,5 +658,31 @@ describe('AppsMaintenance', () => {
     await userEvent.click(within(row).getByRole('button', { name: 'Retry' }));
     expect(await screen.findByRole('region', { name: 'Alpha' })).toHaveTextContent('Recovered issue');
     expect(api.getAppIssues.mock.calls.slice(callsBefore).map(([id]) => id)).toEqual(['app-alpha']);
+  });
+
+  it('loads only git checkouts on /apps/git and does not fetch issues or pull requests', async () => {
+    api.getAppsGitCheckouts.mockResolvedValue({
+      results: {
+        'app-alpha': {
+          appId: 'app-alpha',
+          appName: 'Alpha',
+          repoPath: '/repos/alpha',
+          reason: 'ok',
+          isRepo: true,
+          canRecoverWorldSave: false,
+          gitInfo: { isRepo: true, branch: 'main', baseBranch: 'main', status: { clean: true, files: [] }, pendingOperations: [] },
+          branches: [],
+          repositorySources: null,
+        },
+      },
+      errors: {},
+    });
+
+    renderAt('/apps/git');
+    const alpha = await screen.findByRole('region', { name: 'Alpha' });
+    expect(within(alpha).getByText('main')).toBeInTheDocument();
+    expect(api.getAppsGitCheckouts).toHaveBeenCalledTimes(1);
+    expect(api.getAppsIssues).not.toHaveBeenCalled();
+    expect(api.getAppsPullRequests).not.toHaveBeenCalled();
   });
 });

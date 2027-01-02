@@ -67,6 +67,12 @@ describe('page shells', () => {
     expect(page.closest('main')?.dataset.shell).toBe('full');
   });
 
+  it('opens App Maintenance Git tab rather than treating git as an app id', async () => {
+    const page = await renderAt('/apps/git');
+    expect(page.dataset.page).toBe('AppsMaintenance');
+    expect(page.closest('main')?.dataset.shell).toBe('full');
+  });
+
   it('opens the browser call console in the full-width shell', async () => {
     const page = await renderAt('/voice/call');
     expect(page.dataset.page).toBe('VoiceCall');

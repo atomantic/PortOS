@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import toast from '../../../ui/Toast';
-import { triggerCosOnDemandTask, forceCosEvaluate } from '../../../../services/apiAgents.js';
 import {
   checkoutBranch,
   pushBranch,
@@ -8,10 +7,10 @@ import {
   mergeBranch,
   deleteBranch,
   checkoutRemoteBranch,
-  cleanupMergedBranches,
   getBranches,
 } from '../../../../services/apiGit.js';
 import { branchDeleteOutcome } from './branchDeleteOutcome.js';
+import { queueBranchReconcileAgent, runCleanupMergedBranches } from './gitCheckoutActions.js';
 
 // Per-row branch actions for the Local and Remote Branches panels: in-flight
 // markers (the branch name being acted on), the open inline confirm, and the
@@ -36,15 +35,8 @@ export default function useBranchActions({ appId, appName, repoPath, setBranches
   const handleReconcileBranches = async () => {
     if (!appId || reconciling) return;
     setReconciling(true);
-    const result = await triggerCosOnDemandTask('branch-reconcile', appId, { silent: true }).catch((err) => {
-      toast.error(`Could not queue branch reconcile: ${err.message}`);
-      return null;
-    });
+    await queueBranchReconcileAgent({ appId, appName });
     setReconciling(false);
-    if (result) {
-      toast.success(`Branch reconcile queued for ${appName} — check Chief of Staff → Tasks`);
-      await forceCosEvaluate({ silent: true, hostControlOptional: true }).catch(() => null);
-    }
   };
 
   const handleCheckout = async (branchName) => {
@@ -161,39 +153,10 @@ export default function useBranchActions({ appId, appName, repoPath, setBranches
     setCleaningUp(branchName || true);
     setCleanupConfirm(false);
     setMergedDeleteConfirm(null);
-    const result = await cleanupMergedBranches(repoPath, { silent: true, ...(branchName && { branches: [branchName] }) }).catch((err) => {
-      toast.error(`${branchName ? `Delete ${branchName}` : 'Cleanup'} failed: ${err.message}`);
-      return null;
-    });
+    const outcome = await runCleanupMergedBranches(repoPath, { branchName });
     setCleaningUp(false);
-    if (result) {
-      const deleted = Array.isArray(result.deleted) ? result.deleted : [];
-      const skipped = Array.isArray(result.skipped) ? result.skipped : [];
-      const count = deleted.length;
-      const removedWorktrees = deleted.filter(d => d.worktree === 'removed').length;
-      // Each entry already reads "<branch> (local: <why it survived>)" — the
-      // answer to "why is this branch still here?", which a bare count isn't.
-      const preserved = `${skipped.slice(0, 2).join('; ')}${skipped.length > 2 ? ` (+${skipped.length - 2} more)` : ''}`;
-      if (count === 0) {
-        if (branchName) {
-          toast.error(skipped.length > 0 ? `Not deleted — ${preserved}` : `Not deleted — ${branchName} is no longer a merged branch`);
-        } else {
-          toast(
-            skipped.length > 0 ? `No branches deleted — preserved ${preserved}` : 'No merged branches to clean up',
-            { icon: skipped.length > 0 ? '⚠️' : 'ℹ️' }
-          );
-        }
-        return;
-      }
-      if (branchName) {
-        toast.success(`Deleted ${branchName}${removedWorktrees > 0 ? ' and its worktree' : ''}`);
-      } else {
-        const worktreeSuffix = removedWorktrees > 0
-          ? ` and ${removedWorktrees} worktree${removedWorktrees === 1 ? '' : 's'}`
-          : '';
-        toast.success(`Cleaned up ${count} merged branch${count === 1 ? '' : 'es'}${worktreeSuffix}`);
-      }
-      if (skipped.length > 0) toast(`Preserved ${preserved}`, { icon: '⚠️' });
+    if (outcome && outcome.count > 0) {
+      const { deleted, removedWorktrees } = outcome;
       const deletedRemotes = new Set(deleted.filter(d => d.remote === 'deleted').map(d => d.name));
       setRemoteBranches(prev => prev.filter(b => !deletedRemotes.has(b.name)));
       // A reap also clears the `worktree` flag on whatever survived, so re-read
