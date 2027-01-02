@@ -458,7 +458,7 @@ describe('controlling', () => {
     expect(sent('input')).toEqual([]);
   });
 
-  it('styles Done below Control this tab while watch-only, promotes it while controlling, and releases control on Done', async () => {
+  it('styles Done below Control this tab while watch-only, promotes it while controlling, and coordinates release ack before reporting done', async () => {
     getBrowserHelpRequests.mockResolvedValue([{ targetId: 'TAB1', reason: 'Finish sign-in', status: 'waiting' }]);
     resolveReviewQueueItem.mockResolvedValue({ resolved: true });
     renderPage();
@@ -474,8 +474,170 @@ describe('controlling', () => {
     expect(doneControlling).toHaveClass('port-btn-primary');
 
     await userEvent.click(doneControlling);
-    expect(resolveReviewQueueItem).toHaveBeenCalledExactlyOnceWith('browser-tab:TAB1', { operation: 'complete' });
     expect(sent('release-control')).toEqual([{ viewId, controlId: CONTROL_ID }]);
+    expect(resolveReviewQueueItem).not.toHaveBeenCalled();
+
+    lose('none', 'released');
+    await waitFor(() => expect(resolveReviewQueueItem).toHaveBeenCalledExactlyOnceWith('browser-tab:TAB1', { operation: 'complete' }));
+    await waitFor(() => expect(screen.queryByText('Finish sign-in')).not.toBeInTheDocument());
+  });
+
+  it('releases an auto-control grant that arrives during a deferred Done HTTP wait and awaits release ack', async () => {
+    getBrowserHelpRequests.mockResolvedValue([{ targetId: 'TAB1', reason: 'Sign in', status: 'waiting' }]);
+    let resolveDone;
+    resolveReviewQueueItem.mockImplementation(() => new Promise((resolve) => { resolveDone = resolve; }));
+    renderPage('/browser/live/TAB1?control=1');
+    goLive();
+    viewId = sent('open')[0].viewId;
+    expect(sent('take-control')).toEqual([{ viewId, takeover: false }]);
+
+    // Click Done while the control=1 grant is still pending.
+    await userEvent.click(await screen.findByRole('button', { name: 'Done' }));
+    expect(resolveReviewQueueItem).toHaveBeenCalledExactlyOnceWith('browser-tab:TAB1', { operation: 'complete' });
+
+    // Auto-control grant arrives while the HTTP request is in flight.
+    grant();
+    expect(sent('release-control')).toEqual([]);
+
+    // HTTP completes: the pending auto-control grant must now be released and acknowledged before finishing.
+    await act(async () => { resolveDone({ resolved: true }); });
+    await waitFor(() => expect(sent('release-control')).toEqual([{ viewId, controlId: CONTROL_ID }]));
+    expect(screen.getByText('Sign in')).toBeInTheDocument();
+
+    lose('none', 'released');
+    await waitFor(() => expect(screen.queryByText('Sign in')).not.toBeInTheDocument());
+  });
+
+  it('immediately releases a late auto-control grant that arrives after Done completes and suppresses pre-live auto-control', async () => {
+    getBrowserHelpRequests.mockResolvedValue([{ targetId: 'TAB1', reason: 'Sign in', status: 'waiting' }]);
+    resolveReviewQueueItem.mockResolvedValue({ resolved: true });
+    renderPage('/browser/live/TAB1?control=1');
+    goLive();
+    viewId = sent('open')[0].viewId;
+    expect(sent('take-control')).toEqual([{ viewId, takeover: false }]);
+
+    // Done completes before the auto-control grant arrives.
+    await userEvent.click(await screen.findByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(screen.queryByText('Sign in')).not.toBeInTheDocument());
+
+    // Late auto-control grant arrives: immediately released without entering controlling mode.
+    grant();
+    expect(sent('release-control')).toEqual([{ viewId, controlId: CONTROL_ID }]);
+    expect(screen.queryByLabelText('Type into the tab')).not.toBeInTheDocument();
+    cleanup();
+
+    // Done clicked before goLive suppresses auto-control when frames arrive later.
+    socket.emit.mockClear();
+    renderPage('/browser/live/TAB1?control=1');
+    await userEvent.click(await screen.findByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(screen.queryByText('Sign in')).not.toBeInTheDocument());
+    goLive();
+    expect(sent('take-control')).toEqual([]);
+  });
+
+  it('never releases a newer explicit grant acquired while Done is in flight', async () => {
+    const CONTROL_B = '00000000-0000-4000-8000-0000000000bb';
+    getBrowserHelpRequests.mockResolvedValue([{ targetId: 'TAB1', reason: 'Sign in', status: 'waiting' }]);
+    let resolveDone;
+    resolveReviewQueueItem.mockImplementation(() => new Promise((resolve) => { resolveDone = resolve; }));
+    renderPage();
+    goLive();
+    viewId = sent('open')[0].viewId;
+    grant();
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Done' }));
+    expect(sent('release-control')).toEqual([{ viewId, controlId: CONTROL_ID }]);
+    lose('none', 'released');
+    await waitFor(() => expect(resolveReviewQueueItem).toHaveBeenCalledTimes(1));
+
+    // User explicitly acquires grant B while the Done HTTP request is still pending.
+    await userEvent.click(screen.getByRole('button', { name: 'Control this tab' }));
+    receive('control', { holder: 'you', controlId: CONTROL_B, ended: null });
+    expect(screen.getByLabelText('Type into the tab')).toBeInTheDocument();
+
+    // Old Done completes: grant B must NOT be released.
+    await act(async () => { resolveDone({ resolved: true }); });
+    await waitFor(() => expect(screen.queryByText('Sign in')).not.toBeInTheDocument());
+    expect(sent('release-control')).toEqual([{ viewId, controlId: CONTROL_ID }]);
+    expect(screen.getByLabelText('Type into the tab')).toBeInTheDocument();
+  });
+
+  it('does not release a newer explicit grant when an earlier auto-control grant was manually stopped during Done wait', async () => {
+    const CONTROL_B = '00000000-0000-4000-8000-0000000000bb';
+    getBrowserHelpRequests.mockResolvedValue([{ targetId: 'TAB1', reason: 'Sign in', status: 'waiting' }]);
+    let resolveDone;
+    resolveReviewQueueItem.mockImplementation(() => new Promise((resolve) => { resolveDone = resolve; }));
+    renderPage('/browser/live/TAB1?control=1');
+    goLive();
+    viewId = sent('open')[0].viewId;
+
+    // Click Done while control=1 grant is pending.
+    await userEvent.click(await screen.findByRole('button', { name: 'Done' }));
+    // Grant A arrives, user explicitly stops it, then explicitly acquires grant B.
+    grant();
+    await userEvent.click(screen.getByRole('button', { name: 'Stop controlling' }));
+    lose('none', 'released');
+    await userEvent.click(screen.getByRole('button', { name: 'Control this tab' }));
+    receive('control', { holder: 'you', controlId: CONTROL_B, ended: null });
+
+    socket.emit.mockClear();
+    await act(async () => { resolveDone({ resolved: true }); });
+    await waitFor(() => expect(screen.queryByText('Sign in')).not.toBeInTheDocument());
+    expect(sent('release-control')).toEqual([]);
+    expect(screen.getByLabelText('Type into the tab')).toBeInTheDocument();
+  });
+
+  it('does not release control on a newer view if the tab reconnects or target changes while Done is in flight', async () => {
+    const CONTROL_B = '00000000-0000-4000-8000-0000000000bb';
+    getBrowserHelpRequests.mockResolvedValue([{ targetId: 'TAB1', reason: 'Sign in', status: 'waiting' }]);
+    let resolveDone;
+    resolveReviewQueueItem.mockImplementation(() => new Promise((resolve) => { resolveDone = resolve; }));
+    renderPage('/browser/live/TAB1?control=1');
+    goLive();
+    viewId = sent('open')[0].viewId;
+
+    // Click Done while control=1 grant on view 1 is pending.
+    await userEvent.click(await screen.findByRole('button', { name: 'Done' }));
+
+    // Connection drops and reconnects into a new view, where user explicitly takes control.
+    connection(false);
+    connection(true);
+    goLive();
+    const viewId2 = sent('open').at(-1).viewId;
+    expect(viewId2).not.toBe(viewId);
+    await userEvent.click(screen.getByRole('button', { name: 'Control this tab' }));
+    receive('control', { viewId: viewId2, holder: 'you', controlId: CONTROL_B, ended: null });
+
+    socket.emit.mockClear();
+    await act(async () => { resolveDone({ resolved: true }); });
+    await waitFor(() => expect(screen.queryByText('Sign in')).not.toBeInTheDocument());
+    expect(sent('release-control')).toEqual([]);
+    expect(screen.getByLabelText('Type into the tab')).toBeInTheDocument();
+  });
+
+  it('does not mark done when release acknowledgement times out', async () => {
+    vi.useFakeTimers();
+    try {
+      getBrowserHelpRequests.mockResolvedValue([{ targetId: 'TAB1', reason: 'Sign in', status: 'waiting' }]);
+      resolveReviewQueueItem.mockResolvedValue({ resolved: true });
+      renderPage();
+      goLive();
+      viewId = sent('open')[0].viewId;
+      grant();
+
+      await act(async () => {});
+      const doneButton = screen.getByRole('button', { name: 'Done' });
+      fireEvent.click(doneButton);
+      expect(sent('release-control')).toEqual([{ viewId, controlId: CONTROL_ID }]);
+      expect(resolveReviewQueueItem).not.toHaveBeenCalled();
+
+      await act(async () => { vi.advanceTimersByTime(3100); });
+      expect(resolveReviewQueueItem).not.toHaveBeenCalled();
+      expect(screen.getByText('Sign in')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Done' })).toBeEnabled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
@@ -499,13 +661,32 @@ describe('return navigation', () => {
     expect(screen.getByText('Origin X page')).toBeInTheDocument();
   });
 
+  it('canonicalizes valid same-origin returnTo paths with query and hash', () => {
+    renderPage({ pathname: '/browser/live/TAB1', state: { returnTo: '/x/../messages?tab=inbox#top' } });
+    const link = screen.getByRole('link', { name: 'Back' });
+    expect(link).toHaveAttribute('href', '/messages?tab=inbox#top');
+    expect(new URL(link.getAttribute('href'), window.location.origin).origin).toBe(window.location.origin);
+  });
+
   it.each([
     ['https://evil.example/phish'],
     ['//evil.example/phish'],
+    ['///evil.example/phish'],
     ['/\\evil.example/phish'],
+    ['/\t/evil.example/phish'],
+    ['/\n/evil.example/phish'],
+    ['/\r/evil.example/phish'],
+    ['/\u0000/evil.example/phish'],
+    ['/x\t?next=1'],
+    ['/browser/live'],
     ['/browser/live/OTHER'],
-  ])('ignores unsafe returnTo state %s and falls back to /browser', (returnTo) => {
+    ['/x/../browser/live/OTHER'],
+    ['/browser/./live/OTHER'],
+    ['/Browser/Live/OTHER'],
+  ])('ignores unsafe or normalized-loop returnTo state %j and falls back to same-origin /browser', (returnTo) => {
     renderPage({ pathname: '/browser/live/TAB1', state: { returnTo } });
-    expect(screen.getByRole('link', { name: 'Browser' })).toHaveAttribute('href', '/browser');
+    const link = screen.getByRole('link', { name: 'Browser' });
+    expect(link).toHaveAttribute('href', '/browser');
+    expect(new URL(link.getAttribute('href'), window.location.origin).origin).toBe(window.location.origin);
   });
 });
