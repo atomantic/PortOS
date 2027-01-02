@@ -621,3 +621,79 @@ it('stops a credits render quietly when the tab closes, leaving the draft and th
     error.mockRestore();
   }
 });
+
+it('cuts a teaser from chosen shots as its own timeline and leaves the film as it was (#28339)', async () => {
+  const work = (await request(app).post('/api/writers-room/works').send({ title: 'Teaser Film', kind: 'screenplay' })).body;
+  const base = `/api/writers-room/works/${work.id}`;
+  const names = ['a', 'b', 'c', 'd'];
+  const body = `INT. ROOM\n${names.map((id, index) => `[[SHOT ${id} ${index + 2}s]]\n[[TAKE ${id}.png]]\nWait.`).join('\n')}`;
+  const saved = (await request(app).put(`${base}/draft`).send({ body })).body;
+  const draft = saved.drafts.find(item => item.id === saved.activeDraftVersionId);
+  await Promise.all([...names.map(id => ['images', `${id}.png`]), ['music', 'song.wav']].map(async ([area, name]) => {
+    await mkdir(join(ROOT(), area), { recursive: true });
+    await writeFile(join(ROOT(), area, name), 'fixture');
+  }));
+  const sound = (await request(app).put(`${base}/versions/${draft.id}/soundtrack`).send({ baseRevision: null, tracks: [{ role: 'score', filename: 'song.wav' }] })).body;
+  const filmLook = filmLookPreset('kodak-double-x');
+  const textEffect = { text: 'Soon', font: 'mono', position: 'lower-left', entrance: 'type', size: 70, entranceSec: 0.8 };
+  const dissolve = { style: 'dissolve', overlapSec: 0.5 };
+  // c dissolved into d in the film; b, which ends the teaser, dissolved into c.
+  const finishing = (await request(app).put(`${base}/versions/${draft.id}/finishing`)
+    .send({ baseRevision: null, filmLook, shots: { c: { cutEffect: dissolve, textEffect }, b: { cutEffect: dissolve } } })).body;
+  const input = { draftId: draft.id, contentHash: draft.contentHash, soundtrackRevision: sound.revision, finishingRevision: finishing.revision };
+  const post = (query, scope) => request(app).post(`${base}/film-chapter-cut${query}`).send({ ...input, ...scope });
+  const full = (await post('', { target: 'film' })).body;
+  await saveHistory([{ id: 'full', filename: 'full.mp4', createdAt: '2026-01-01T00:00:00.000Z', timelineProjectId: full.id, timelineCutHash: timelineCutHash(await getProject(full.id)) }]);
+  const filmBefore = (await request(app).get(base)).body;
+  const cutsBefore = (await request(app).get(`${base}/film-cuts`)).body;
+  const storedBefore = await getProject(full.id);
+
+  const shotIds = ['c', 'a', 'b'];
+  const refused = await post('', { target: 'shots', shotIds });
+  expect(refused.status).toBe(400);
+  expect(refused.body.error).toContain('?independent=true');
+  const bad = await post('?independent=true', { target: 'shots', shotIds: ['a', 'zz', 'a'] });
+  expect(bad.status).toBe(422);
+  expect(bad.body.error).toContain('Unknown shot id: zz. Repeated shot id: a.');
+  expect(bad.body.error).toContain('Valid ids: a, b, c, d.');
+  expect((await post('?independent=true', { target: 'film', shotIds })).status).toBe(400);
+  expect((await post('?independent=true', { target: 'shots' })).status).toBe(400);
+  expect((await request(app).post(`${base}/film-render`).send({ ...input, target: 'shots', shotIds })).status).toBe(400);
+  expect(await loadProjects()).toEqual(expect.not.arrayContaining([expect.objectContaining({ name: 'Teaser Film teaser' })]));
+
+  const made = await post('?independent=true', { target: 'shots', shotIds });
+  expect(made.status, JSON.stringify(made.body)).toBe(201);
+  expect(made.body.notes).toEqual([expect.stringContaining('sound was left out')]);
+  const teaser = await getProject(made.body.id);
+  expect(teaser).toMatchObject({
+    name: 'Teaser Film teaser', finishing: { filmLook },
+    source: { independent: true, copy: true, chapterId: null, shotIds },
+    segments: [
+      { assetFile: 'c.png', durationSec: 4, cutEffect: dissolve, textEffect },
+      { assetFile: 'a.png', durationSec: 2 },
+      { assetFile: 'b.png', durationSec: 3, cutEffect: dissolve },
+    ],
+  });
+  expect(teaser.audio.tracks).toEqual([]);
+  // The first shot's way out now leads into a new neighbour; the last shot has nothing to dissolve into.
+  const { planTimelineFinish } = await import('../../services/videoTimeline/finish.js');
+  const plan = planTimelineFinish(teaser.segments, { bounds: [0, 96, 144, 216], fps: 24, width: 640, height: 360 });
+  expect(plan.dissolves.map(entry => entry.cutFrame)).toEqual([96]);
+
+  expect((await post('?independent=true', { target: 'shots', shotIds: ['d'] })).body.name).toBe('Teaser Film teaser (2)');
+  expect((await request(app).get(base)).body).toEqual(filmBefore);
+  expect(await getProject(full.id)).toEqual(storedBefore);
+  const cutsAfter = (await request(app).get(`${base}/film-cuts`)).body;
+  expect(cutsAfter.filter(row => !row.shotIds)).toEqual(cutsBefore);
+  expect(cutsAfter.find(row => row.projectId === teaser.id)).toMatchObject({ copy: true, independent: true, shotIds });
+
+  // A video take keeps its trim, speed and level.
+  const { filmChapterCutPlan } = await import('../../services/writersRoom/filmChapterCut.js');
+  const clipBody = 'INT. ROOM\n[[SHOT a 2s]]\n[[TAKE a.png]]\nWait.\n[[SHOT b 2s]]\n[[TAKE b.mp4]]\nRun.';
+  const clipDraft = (await request(app).put(`${base}/draft`).send({ body: clipBody })).body;
+  const version = clipDraft.drafts.find(item => item.id === clipDraft.activeDraftVersionId);
+  const manifest = { ...clipDraft, drafts: [{ ...version, soundtrack: null, finishing: { shots: { b: { clipStartSec: 1, speedFps: 12, clipVolume: 0.5 } } } }] };
+  const lanes = filmChapterCutPlan(manifest, clipBody, { target: 'shots', shotIds: ['b', 'a'], draftId: version.id, contentHash: version.contentHash, soundtrackRevision: null },
+    [{ id: 'clip-b', filename: 'b.mp4' }]);
+  expect(lanes.segments).toMatchObject([{ type: 'clip', clipId: 'clip-b', inSec: 1, speedFps: 12, volume: 0.5 }, { type: 'still', assetFile: 'a.png' }]);
+});

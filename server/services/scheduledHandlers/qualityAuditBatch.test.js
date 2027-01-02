@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const apps = vi.hoisted(() => [{ id: 'app-1', repoPath: '/repo' }, { id: 'app-2', repoPath: '/other' }]);
-const mocks = vi.hoisted(() => ({ listMaintenanceRuns: vi.fn(), startMaintenanceRun: vi.fn(), enrichAppsWithQuality: vi.fn() }));
+const mocks = vi.hoisted(() => ({ listMaintenanceRuns: vi.fn(), startMaintenanceRun: vi.fn(), enrichAppsWithQuality: vi.fn(), readLaneIssues: vi.fn() }));
 vi.mock('../apps.js', () => ({ getActiveApps: async () => apps }));
 vi.mock('../maintenanceRun.js', () => mocks);
 vi.mock('../appQuality.js', () => ({ enrichAppsWithQuality: mocks.enrichAppsWithQuality }));
+vi.mock('../appLaneHealth.js', () => ({ readLaneIssues: mocks.readLaneIssues }));
 vi.mock('../appQualitySchedule.js', () => ({ inapplicableAuditReasons: vi.fn() }));
 
 import { run } from './qualityAuditBatch.js';
@@ -35,6 +36,47 @@ describe('scheduled quality batch', () => {
     expect(mocks.startMaintenanceRun).toHaveBeenCalledExactlyOnceWith({
       appId: 'app-1', taskTypes, ...job, mode: 'fix', auditDepth: 'quick', prCompletion: 'draft',
       claimBetweenAudits: false, explicitCheck: selection === 'accessibility', exclusive: true,
+    });
+  });
+
+  describe('after a finding was closed', () => {
+    const now = Date.parse('2026-09-09T12:00:00Z');
+    const monday = '2026-09-07T09:00:00.000Z';
+    const scanned = (category, worstSeverity) => ({ app_id: 'app-1', category, agent_id: `${category}-run`, assessed_at: new Date(monday), slice: null,
+      report: { version: 1, category, score: 100, worstSeverity, coverage: 'broad', confidence: 'high', summary: 'Scan.', scannedFiles: 10, totalFiles: 10 } });
+    const finding = { number: 1, title: 'Finding', labels: ['security'], createdAt: '2026-09-07T09:30:00Z', closedAt: null, state: 'open', stateReason: null };
+    const saved = { ok: true, fetchedAt: '2026-09-07T12:00:00Z', truncated: false, issues: [finding], failedAt: null };
+    const belowComposite = (params = {}) => run({ job, params: { qualityAuditBatch: { appId: 'app-1', selection: 'below-composite', ...params } } });
+
+    beforeEach(async () => {
+      const { enrichAppsWithQuality } = await vi.importActual('../appQuality.js');
+      mocks.enrichAppsWithQuality.mockImplementation((targets, deps) => enrichAppsWithQuality(targets, { now, readFile: async () => null, getPeers: async () => [],
+        query: async () => ({ rows: [scanned('security', 7), scanned('privacy', 0)] }), readLaneIssues: deps.readLaneIssues }));
+    });
+
+    it('asks the tracker again on Wednesday and starts no audit for the finding that was closed on Tuesday', async () => {
+      const tuesday = { ...saved, fetchedAt: '2026-09-09T12:00:00Z', issues: [{ ...finding, state: 'closed', closedAt: '2026-09-08T15:00:00Z', stateReason: 'COMPLETED' }] };
+      mocks.readLaneIssues.mockImplementation(async (_app, { fresh }) => (fresh ? tuesday : saved));
+      expect(await belowComposite()).toEqual({ dispatched: false, reason: 'No quality checks match the selection' });
+      expect(mocks.readLaneIssues).toHaveBeenCalledTimes(1);
+      // Still open on Wednesday: the category is picked.
+      mocks.readLaneIssues.mockResolvedValue({ ...saved, fetchedAt: '2026-09-09T12:00:00Z' });
+      expect(await belowComposite()).toMatchObject({ dispatched: true });
+      expect(mocks.startMaintenanceRun).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ taskTypes: ['security'] }));
+    });
+
+    it('leaves a repository out of the low-score selection when the tracker cannot be read, and says so', async () => {
+      mocks.readLaneIssues.mockResolvedValue({ ok: false, reason: 'issues', failedAt: '2026-09-09T12:00:00.000Z' });
+      expect(await belowComposite()).toEqual({ dispatched: false, reason: 'Could not check the tracker for one or more repositories, so their open findings are not known' });
+      // A repository without a tracker still runs.
+      mocks.readLaneIssues.mockResolvedValue({ ok: false, reason: 'forge-unavailable', failedAt: null });
+      expect(await belowComposite()).toMatchObject({ dispatched: true });
+      expect(mocks.startMaintenanceRun).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ taskTypes: ['security'] }));
+    });
+
+    it.each(['all', 'missing', 'security'])('starts the "%s" selection without waiting for the tracker, which it does not use', async selection => {
+      expect(await belowComposite({ selection })).toMatchObject({ dispatched: true });
+      expect(mocks.readLaneIssues).not.toHaveBeenCalled();
     });
   });
 

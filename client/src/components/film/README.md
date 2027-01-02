@@ -34,7 +34,7 @@ The [Film page](../../pages/Film.jsx) hosts the script-driven Film suite.
 | `FilmTakeShortfall.jsx`, `filmTakes.js`, `useFilmTakeShortfalls.js` | Take counts short of a shot and take list helpers. |
 | `FilmPrevizView.jsx`, `useFilmPreviz.js`, `useFilmPrevizCatalog.js` | 3D blocking view and its state and catalog. |
 | `useFilmFinishing.js`, `useFilmSoundtrack.js`, `useFilmPromptCast.js` | Finishing, soundtrack and prompt cast state. |
-| `useDraftSlotSave.js`, `useFilmWorkSync.js` | Draft slot saves and work change events. |
+| `useDraftSlotSave.js`, `draftSlotMerge.js`, `useFilmWorkSync.js` | Draft slot saves, an unsaved edit on top of what another page saved, and work change events. |
 | `useFilmShotLength.js` | The open shot's length edit: change the film's length, or let the next shot make up the difference. |
 | `useFilmPlayback.js`, `useFilmShotJobs.js` | Preview clock and render job state. |
 

@@ -415,9 +415,10 @@ describe('retireDeadAgent with a reported GitHub CI wait', () => {
     const workspacePath = await mkdtemp(join(tmpdir(), 'github-ci-wait-'));
     try {
       await writeFile(join(workspacePath, '.agent-done-agent-dead'), JSON.stringify({ taskOutcome }));
-      await retireDeadAgent({ agent: { ...AGENT, metadata: { workspacePath } }, task: TASK,
+      await retireDeadAgent({ agent: { ...AGENT, metadata: { workspacePath, runId: 'run-wait' } }, task: TASK,
         success: true, exitCode: 0, duration: 100 });
       expect(completeAgent.mock.calls.at(-1)[1].awaitingGithubCi).toBe(accepted ? true : undefined);
+      expect(completeAgentRun.mock.calls.at(-1)[6].outcome).toBe(accepted ? 'waiting' : undefined);
     } finally { await rm(workspacePath, { recursive: true, force: true }); }
   });
 });

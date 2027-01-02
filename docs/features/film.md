@@ -51,7 +51,12 @@ I used to count the carriages.
    the file against the saved Film. An MP4 from before January 2027 can play a
    dissolve as a hard cut, so a film with a dissolve then renders once more.
    **Timeline options → Prepare full-film cut** makes an independent editing
-   copy. Choose **Render chapter** for a named chapter.
+   copy. Choose **Render chapter** for a named chapter. An agent can also cut a
+   teaser from chosen shots in any order, where each shot keeps its own way in
+   and out (a dissolve or wipe out of it now leads into whichever shot follows,
+   and the last shot has none to dissolve into) and the film's sound is left out
+   while each clip keeps its own level. In Publish a teaser is a release of its
+   own, as a plain timeline's is, and never replaces the film's release.
 8. **Check the export.** See [Review an exported cut](#review-an-exported-cut).
 
 In the 3D Stage, a character linked from Cast uses its attached Mixamo or CC3
@@ -251,6 +256,8 @@ In **Shots**, filter by **With active effects** to find treated shots. Choose
 the lightning bolt beside a shot or expand **Shot effects** in the editor.
 The editor keeps that section open when you step between shots. Its settings
 save automatically for all takes. If a save fails, choose **Retry** in the footer.
+A different setting that another page saved meanwhile is kept with yours. If it
+changed the same one, Film says so and shows the saved value.
 
 - **Transitions** controls the cuts. Choose **Effect in** and **Effect out**,
   then set **Into next shot** or **At the end** for the last shot. Watch the
