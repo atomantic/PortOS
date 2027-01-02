@@ -4,8 +4,10 @@
  * Native build tooling must separately manage actual Xcode test concurrency.
  */
 import { normalizeResourceGuard } from '../../lib/cos/resourceGuardConfig.js';
+import { isScheduledClaimTask } from '../../lib/cos/scheduledClaimCpuAdmission.js';
 import { hasClaimFlowContract } from '../../lib/claimFlowTaskTypes.js';
 import { isTruthyMeta } from '../../lib/metadataFlags.js';
+import { PR_COMPLETIONS } from '../../lib/prDisposition.js';
 
 const NATIVE_APP_TYPES = new Set(['ios-native', 'macos-native', 'xcode']);
 const NATIVE_CLAIM_REGISTRY_HOLD = 'Managed app types unavailable; waiting for the native claim admission check';
@@ -32,19 +34,41 @@ export function isNativeClaimCoordinator(task, nativeAppIds) {
     && isNativeClaimWork(task);
 }
 
+/** A claim that ended to wait for GitHub CI and is due to run again
+ * (githubCiWait.js). The marker stays until the task settles. */
+export const resumesAfterGithubWait = task => Boolean(task?.metadata?.githubCiWait);
+
+/** The claims that start only while the lane is free. A claim that a person
+ * started skips the lane once; after a GitHub wait another claim can be
+ * building, so its resumed run takes its turn like a scheduled one. */
+export const waitsForNativeLane = task => isScheduledClaimTask(task) || resumesAfterGithubWait(task);
+
+/** Ending this run to wait for GitHub frees a slot that other claims need. The
+ * last run of the spawn budget has no successor, so it must finish by itself.
+ * The wait never ends for a draft PR, and has no time left for a task whose
+ * window has passed, so those runs watch CI themselves too. */
+export async function canYieldNativeLane(task, config, options) {
+  if (!hasClaimFlowContract(task) || task.metadata.prCompletion === PR_COMPLETIONS.DRAFT
+    || Date.parse(task.metadata.githubCiWait?.expiresAt) <= Date.now()) return false;
+  const { MAX_TOTAL_SPAWNS } = await import('../../lib/cos/cosTaskMetadata.js');
+  if ((Number(task.metadata?.totalSpawnCount) || 0) + 1 >= MAX_TOTAL_SPAWNS) return false;
+  const lane = await loadNativeClaimLane(config, options);
+  return isNativeClaimCoordinator(task, lane.nativeAppIds);
+}
+
 /** Missing/deleted app rows cannot be assumed nonnative. This is called only
- * for clocked claim admission; other work remains unaffected. */
+ * for claims that wait for the lane; other work remains unaffected. */
 export function nativeClaimClassificationHoldReason(task, lane) {
   if (!Number.isFinite(lane.limit)) return null;
   if (lane.unavailable) return NATIVE_CLAIM_REGISTRY_HOLD;
   const appId = task?.metadata?.taskApp || task?.metadata?.app;
-  return lane.knownAppIds?.has(appId) ? null
+  return !appId || lane.knownAppIds?.has(appId) ? null
     : 'Managed app is not in the registry; waiting for native claim classification';
 }
 
 export function nativeClaimLaneHoldReason(occupancy, limit) {
   return occupancy >= limit
-    ? `Native claim coordinators at capacity (${occupancy}/${limit}); waiting for native work to finish before starting another scheduled claim`
+    ? `Native claim coordinators at capacity (${occupancy}/${limit}); waiting for native work to finish before starting another claim`
     : null;
 }
 

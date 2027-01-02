@@ -441,6 +441,23 @@ picture yourself. The take brings its own sound unless you choose
 The marks belong to one take, and opening another take clears them. They are not
 saved and never change the take in Media History.
 
+### Cut with the keyboard
+
+These keys work in Video Timeline while no field or menu has the focus. A
+focused ruler, playhead slider or trim handle keeps the arrows for itself; S, Q,
+W and Space still work there.
+
+| Key | In the cut |
+| --- | --- |
+| Left and Right, or , and . | One frame back or forward (Shift with an arrow: one second) |
+| Up and Down | Previous or next cut |
+| S | Split at the playhead |
+| Q, W | Start here, End here |
+| Space | Play or pause |
+
+In the **In** and **Out** fields, Up and Down move the value by one frame of the
+source file.
+
 ### Slip and roll a cut
 
 Select a clip in Video Timeline to finish its cuts a frame at a time.
@@ -577,7 +594,12 @@ the same file.
 Choices about takes save by themselves, and **Undo** reverses the last one. If you
 have typed script changes that are not saved, your choices and splits wait with
 them for **Save script**. If you discard those changes instead, the effects a
-split moved go back to its shot.
+split moved go back to its shot. If the script changed elsewhere meanwhile and you
+choose **Keep both**, the older version keeps the shot settings that go with its
+script and your new version has those that go with yours. If a new version was
+already made elsewhere, yours starts from that one's settings. Other settings you
+changed meanwhile, on shots that both scripts have, then stay in your older version
+only. If a shot setting is still waiting for **Retry**, choose that first.
 
 Stills, clips and some voices cost money or quota. You choose the provider, and
 the page shows what will be sent before you start. You can also render on your
@@ -765,6 +787,13 @@ still or take. It only reads and calls no model.
   last frame show their picture at the cut instead. The Stage always shows held
   pictures. Wipes fit inside the incoming shot and need no spare footage.
 - The editable timeline export leaves out looks, fades and other effects.
+- A save refuses an unknown key in an effect, and a text that ends before it
+  starts, and names the field. An in-shot effect set past the end of its shot is
+  kept but not drawn.
+- A rendered cut keeps a note for each effect its MP4 does not draw (a beat
+  toggle, an effect past the end of its shot), naming the shot by id. The film's
+  list of cuts returns the notes with the latest render.
+- Comparing two versions names the shot settings that changed.
 - A soundtrack upload is at most 256 MB, and a track keeps up to 24 alternative
   takes. A development file is at most 512 MiB.
 

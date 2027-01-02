@@ -57,6 +57,7 @@ const PRIORITIES = new Set(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']);
 export const USAGE = `Usage:
   portos-api whoami [--timeout <seconds>]
   portos-api <get|post|put|patch|delete> <path> [json | @file | -] [--timeout <seconds>]
+  portos-api describe <method> <path> [--timeout <seconds>]   (what one call accepts and answers; path as /api/.../:id or {id})
   portos-api upload <path> <file> [json | @file | -] [--file-field <name>] [--timeout <seconds>]   (multipart: file as --file-field or "file", each top-level JSON key as a field; e.g. upload /api/tracks/library/upload voice.wav --file-field track)
   portos-api fableloom-export <preflight|start|status|watch|download> <loom-id> [job-id] [--episodes id1,id2] [--player true|false] [--characters true|false] [--voice true|false] [--allow-draft true|false] [--profile source|web-720p|web-1080p] [--webm true|false] [--output file.zip] [--timeout seconds]
   portos-api notepad <list|get|set|delete|clear> <job-id> [key] [value | @file | -] [--timeout <seconds>]
@@ -70,7 +71,7 @@ The text is screened by the abuse guard first unless --untrusted false, which is
 --decision asks a registered own-text decision with its own wording; it is answered only while the operator set that decision to prefer.
 
 Requests wait up to 30 minutes by default, including the response body.
-Discover endpoints: portos-api get /api/api-docs/catalog.json`;
+Discover endpoints: portos-api get /api/api-docs/catalog.json, then describe the one you need.`;
 
 /** `/cos/tasks` → `/api/cos/tasks`; `/api/...` and `/data/...` pass through. */
 export const normalizePath = (path) => {
@@ -220,6 +221,20 @@ const parseHttpArgs = ({ command, rest }) => {
   return { method: command.toUpperCase(), path: normalizePath(path), body };
 };
 
+const parseDescribeArgs = ({ flags, rest }) => {
+  const [verb, path, ...extra] = rest;
+  if (!verb || !METHODS.has(verb.toLowerCase()) || !path || extra.length || Object.keys(flags).some(key => key !== 'timeout')) {
+    throw new Error('describe needs a method and a path');
+  }
+  const query = new URLSearchParams({ path: normalizePath(path), method: verb.toLowerCase() });
+  return { method: 'GET', path: `/api/api-docs/internal/openapi.json?${query}`, body: null, describe: true };
+};
+
+const describeOperations = (paths) => Object.entries(paths)
+  .flatMap(([path, item]) => Object.entries(item)
+    .map(([method, operation]) => JSON.stringify({ method: method.toUpperCase(), path, ...operation })))
+  .join('\n');
+
 const parseTimeout = (value) => {
   if (value === undefined) return {};
   const seconds = Number(value);
@@ -246,6 +261,7 @@ const parseUploadArgs = ({ flags, rest }) => {
 
 const SUBCOMMAND_PARSERS = new Map([
   ['upload', parseUploadArgs],
+  ['describe', parseDescribeArgs],
   ['fableloom-export', parseFableLoomExportArgs],
   ['notepad', parseNotepadArgs],
   ['whoami', () => ({ method: 'GET', path: '/api/auth/whoami', body: null })],
@@ -387,6 +403,8 @@ export const main = async (argv = process.argv.slice(2), env = process.env) => {
   let out = text;
   try { out = JSON.stringify(JSON.parse(text), null, 2); } catch { /* not JSON: print as-is */ }
   if (status >= 200 && status < 300) {
+    // One line per operation, without the document around it: indentation alone doubles a large request schema.
+    if (parsed.describe) out = describeOperations(JSON.parse(text).paths);
     if (out) console.log(out);
     return 0;
   }

@@ -11,4 +11,4 @@
  * digest cannot drift on whether a provider swap was a failure. The file stays so
  * every `lib/agentOutcome` import path in the client is unchanged.
  */
-export { isAgentHandoff, agentHandoffReason, normalizeTaskOutcome, isTaskDeliveryComplete } from '../../../server/lib/agent/agentOutcome.js';
+export { isAgentHandoff, isAwaitingGithubCi, agentHandoffReason, normalizeTaskOutcome, isTaskDeliveryComplete } from '../../../server/lib/agent/agentOutcome.js';

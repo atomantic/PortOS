@@ -374,6 +374,7 @@ describe('portless / desktop apps (#2991)', () => {
     [undefined, ['my-pm2-app']],
     ['ios-native', []],
     ['xcode', []],
+    ['tooling', []],
   ])('createApp normalizes empty pm2ProcessNames: [] for type %s', async (type, expected) => {
     readJSONFile.mockResolvedValue({ apps: { [PORTOS_APP_ID]: { name: 'PortOS' } } });
 
@@ -388,12 +389,26 @@ describe('portless / desktop apps (#2991)', () => {
     expect(atomicWrite.mock.calls.at(-1)[1].apps[created.id].pm2ProcessNames).toEqual(expected);
   });
 
+  it('omits default startCommands and pm2ProcessNames for non-runnable tooling apps', async () => {
+    readJSONFile.mockResolvedValue({ apps: { [PORTOS_APP_ID]: { name: 'PortOS' } } });
+
+    const created = await createApp({
+      name: 'Example Tooling',
+      repoPath: '/tmp/example-tooling',
+      type: 'tooling',
+    });
+
+    expect(created.pm2ProcessNames).toEqual([]);
+    expect(created.startCommands).toEqual([]);
+  });
+
 });
 
 describe('cleared app process names', () => {
   it.each([
     ['express', ['my-app']],
     ['xcode', []],
+    ['tooling', []],
   ])('stores the default name for a %s app only when PM2 runs it', async (type, expected) => {
     readJSONFile.mockResolvedValue({ apps: { 'app-1': { name: 'My App', type, pm2ProcessNames: ['old-name'] } } });
     invalidateCache();

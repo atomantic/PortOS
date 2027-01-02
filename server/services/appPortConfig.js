@@ -34,7 +34,13 @@ export async function applyEcosystemPortEdits(existing, data) {
   // Diff against the ACTUAL config values (apps.json fields may be stale). The
   // edit modal submits every field even on a rename, so a value equal to the
   // config's port is a no-op echo and a differing one is a genuine edit.
-  const { processes: cfgProcs, portsEditable } = await parseEcosystemFromPath(existing.repoPath);
+  const { processes: cfgProcs, portsEditable, hasEcosystem } = await parseEcosystemFromPath(existing.repoPath);
+  // Repos without an in-repo ecosystem config (e.g. command-launched apps or
+  // collaborator repos using PortOS-local process launch specs) have no file
+  // to rewrite — the PortOS app record is the source of truth for their ports.
+  if (hasEcosystem === false) {
+    return { persistFailed: false, uiPortOverride: undefined, changedKeys: [], portCollision: null };
+  }
   if (portsEditable === false) {
     const changedKeys = PORT_KEYS.filter(key => Number.isInteger(data[key]) && data[key] !== existing[key]);
     return { persistFailed: changedKeys.length > 0, changedKeys, portCollision: null };

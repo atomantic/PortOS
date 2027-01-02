@@ -480,7 +480,7 @@ describe('recordCompletionArtifacts', () => {
   });
 
   describe('while waiting for GitHub checks', () => {
-    async function recordCiWait() {
+    async function recordCiWait(waitAgentId = 'agent-stage-1') {
       const app = { id: 'app-1', name: 'Widget', repoPath: '/repo' };
       getAppDataForTaskMock.mockResolvedValue(app);
       // The default `skip` signal records nothing, which would hide a missing guard.
@@ -497,7 +497,7 @@ describe('recordCompletionArtifacts', () => {
         deliverySuccess: false,
         taskOutcome: { status: 'no-action-needed' },
         taskUpdate: { status: 'blocked', metadata: {
-          githubCiWait: { sourceAgentId: 'agent-stage-1' },
+          githubCiWait: { sourceAgentId: waitAgentId },
           taskOutcome: { status: 'blocked', recovery: { mode: 'github-ci' } },
         } },
       });
@@ -508,6 +508,14 @@ describe('recordCompletionArtifacts', () => {
       await recordCiWait();
       expect(recordTaskTypeFailureMock).not.toHaveBeenCalled();
       expect(recordTaskTypeSuccessMock).not.toHaveBeenCalled();
+    });
+
+    it('marks the run as waiting only for the wait this run filed', async () => {
+      await recordCiWait();
+      expect(completeAgentMock.mock.calls.at(-1)[1].awaitingGithubCi).toBe(true);
+      // A task still carrying an earlier run's wait does not excuse this run.
+      await recordCiWait('agent-earlier');
+      expect(completeAgentMock.mock.calls.at(-1)[1]).not.toHaveProperty('awaitingGithubCi');
     });
 
     it('keeps the issue claim', async () => {

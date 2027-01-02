@@ -788,6 +788,20 @@ export async function getLogs(name, lines = 100, pm2Home = null, { errorOnly = f
   return errorOnly ? stderr : stdout;
 }
 
+function buildCommandLaunchEnv(port, extraEnv) {
+  const merged = {};
+  if (port) merged.PORT = String(port);
+  if (extraEnv && typeof extraEnv === 'object' && !Array.isArray(extraEnv)) {
+    for (const [key, value] of Object.entries(extraEnv)) {
+      if (INHERITED_PM2_CONFIG_KEYS.includes(key) || key === 'PM2_HOME') continue;
+      if (typeof value === 'string' || (typeof value === 'number' && Number.isFinite(value))) {
+        merged[key] = String(value);
+      }
+    }
+  }
+  return merged;
+}
+
 /**
  * Start an app using a specific command in cwd
  * @param {string} name PM2 process name
@@ -808,16 +822,37 @@ export async function getLogs(name, lines = 100, pm2Home = null, { errorOnly = f
  *   child's environment so PortOS's inherited PORT cannot reach it. Pass null
  *   when no single port applies (a portless app, or several processes sharing
  *   one start call) — see the EADDRINUSE note at the env assignment below.
+ * @param {Record<string, string|number>|null} [options.env=null] Optional
+ *   per-process environment variables for PortOS-local process launches.
+ * @param {boolean} [options.recreate=false] When true, deletes an existing PM2
+ *   entry with the same name first so changed cwd/command/env/port take effect.
  */
 export async function startWithCommand(name, cwd, command, options = {}) {
-  const { autorestart = true, maxRestarts = 10, maxMemoryRestart = '500M', pm2Home = null, port = null } = options;
+  const {
+    autorestart = true,
+    maxRestarts = 10,
+    maxMemoryRestart = '500M',
+    pm2Home = null,
+    port = null,
+    env = null,
+    recreate = false,
+  } = options;
   // Parse with quote-awareness so `node --opt "arg with spaces"` survives;
   // a bare split(' ') would shred quoted segments. PM2 accepts `args` as an
   // array, which avoids re-joining and re-splitting on the way through.
   const [script, ...args] = parseCommandArgs(command);
 
+  if (recreate) {
+    const existing = await getAppStatus(name, pm2Home).catch(() => null);
+    if (existing && existing.status !== 'not_found' && existing.status !== 'error') {
+      await deleteApp(name, pm2Home);
+    }
+  }
+
+  const launchEnv = buildCommandLaunchEnv(port, env);
+
   if (pm2Home) {
-    return spawnPm2StartCommand(name, cwd, script, args, { autorestart, maxRestarts, maxMemoryRestart, pm2Home, port });
+    return spawnPm2StartCommand(name, cwd, script, args, { autorestart, maxRestarts, maxMemoryRestart, pm2Home, launchEnv });
   }
 
   return connectAndRun((pm2) => {
@@ -848,7 +883,7 @@ export async function startWithCommand(name, cwd, command, options = {}) {
         // pin the app's own recorded port instead. Last writer wins, so this
         // also overrides the app's env file — they agree by construction, since
         // PortOS generates that file from the same port it records.
-        ...(port ? { env: { PORT: String(port) } } : {}),
+        ...(Object.keys(launchEnv).length > 0 ? { env: launchEnv } : {}),
         filter_env: serverSecretFilterEnv(),
         windowsHide: IS_WIN
       };
@@ -874,7 +909,7 @@ export async function startWithCommand(name, cwd, command, options = {}) {
  * tunes the autorestart=true nursing behavior, which no current caller uses
  * together with a custom pm2Home.
  */
-async function spawnPm2StartCommand(name, cwd, script, args, { autorestart, maxRestarts, maxMemoryRestart, pm2Home, port = null }) {
+async function spawnPm2StartCommand(name, cwd, script, args, { autorestart, maxRestarts, maxMemoryRestart, pm2Home, launchEnv = {} }) {
   const cliArgs = ['start', script, '--name', name, '--cwd', cwd];
   if (!isJsScript(script)) cliArgs.push('--interpreter', 'none');
   if (autorestart) {
@@ -883,8 +918,7 @@ async function spawnPm2StartCommand(name, cwd, script, args, { autorestart, maxR
     cliArgs.push('--no-autorestart');
   }
   if (args.length > 0) cliArgs.push('--', ...args);
-  const env = buildEnv(pm2Home);
-  if (port) env.PORT = String(port);
+  const env = { ...buildEnv(pm2Home), ...launchEnv };
   await execPm2(cliArgs, { env });
   clearJlistCache(pm2Home);
   return { success: true };

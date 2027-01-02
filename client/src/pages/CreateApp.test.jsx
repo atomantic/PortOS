@@ -23,13 +23,31 @@ vi.mock('../services/apiScaffold.js', () => ({
 }));
 vi.mock('../services/apiApps.js', () => ({
   createApp: vi.fn(() => Promise.resolve({ id: 'app-1' })),
+  setupAppProject: vi.fn(() => Promise.resolve({ success: true, task: { id: 'setup-task-1' } })),
+}));
+vi.mock('../hooks/useRunWithPicker.js', () => ({
+  default: vi.fn(() => ({
+    selectorProps: {
+      providers: [],
+      selectedProviderId: '',
+      selectedModel: '',
+      availableModels: [],
+      loading: false,
+      onProviderChange: vi.fn(),
+      onModelChange: vi.fn(),
+    },
+    pin: { provider: undefined, model: undefined, effort: undefined },
+  })),
+}));
+vi.mock('../components/ProviderModelSelector', () => ({
+  default: () => <div data-testid="provider-model-selector" />,
 }));
 
 vi.mock('../components/ui/Toast');
 
 import CreateApp from './CreateApp';
 import { getDirectories } from '../services/apiScaffold.js';
-import { createApp } from '../services/apiApps.js';
+import { createApp, setupAppProject } from '../services/apiApps.js';
 import toast from '../components/ui/Toast';
 
 /**
@@ -458,5 +476,87 @@ describe('CreateApp — detected PM2 metadata is saved with the app', () => {
     expect(data).not.toHaveProperty('pm2Home');
     expect(data).not.toHaveProperty('processes');
     expect(data.updateCommand).toBeUndefined();
+  });
+});
+
+describe('CreateApp — opt-in agent project setup after saving', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    emit.mockClear();
+    for (const key of Object.keys(handlers)) delete handlers[key];
+    createApp.mockResolvedValue({ id: 'app-42', name: 'Example App' });
+    setupAppProject.mockResolvedValue({ success: true, task: { id: 'task-setup-7' } });
+  });
+
+  it('keeps project setup opt-in and off by default', async () => {
+    const user = userEvent.setup();
+    await detectApp();
+
+    const checkbox = screen.getByLabelText(/Run agent project setup after saving/);
+    expect(checkbox).not.toBeChecked();
+    expect(screen.queryByLabelText('Setup notes (optional)')).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Save App' }));
+    expect(createApp).toHaveBeenCalledTimes(1);
+    expect(setupAppProject).not.toHaveBeenCalled();
+  });
+
+  it('saves the app, queues project setup, and navigates to the queued CoS task', async () => {
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter initialEntries={['/apps/create']}>
+        <Routes>
+          <Route path="/apps/create" element={<CreateApp />} />
+          <Route path="/cos/tasks" element={<div data-testid="cos-tasks-page">CoS Tasks</div>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await act(async () => {});
+    await act(async () => {
+      handlers['detect:complete']({ success: true, result: { type: 'single-node-server', name: 'Example App' } });
+    });
+
+    await user.click(screen.getByLabelText(/Run agent project setup after saving/));
+    await user.type(screen.getByLabelText('Setup notes (optional)'), 'No external keys');
+    expect(screen.getByLabelText('Start and verify after setup')).toBeChecked();
+
+    await user.click(screen.getByRole('button', { name: 'Save App' }));
+
+    expect(createApp).toHaveBeenCalledTimes(1);
+    expect(setupAppProject).toHaveBeenCalledWith(
+      'app-42',
+      { notes: 'No external keys', startAfterSetup: true },
+      { silent: true },
+    );
+    expect(toast.success).toHaveBeenCalledWith('Added Example App and queued project setup');
+    expect(await screen.findByTestId('cos-tasks-page')).toBeInTheDocument();
+  });
+
+  it('keeps the saved app and navigates to its Overview tab if queueing setup fails', async () => {
+    const user = userEvent.setup();
+    setupAppProject.mockRejectedValueOnce(new Error('Setup already running'));
+
+    render(
+      <MemoryRouter initialEntries={['/apps/create']}>
+        <Routes>
+          <Route path="/apps/create" element={<CreateApp />} />
+          <Route path="/apps/:id" element={<div data-testid="app-detail-page">App Detail</div>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await act(async () => {});
+    await act(async () => {
+      handlers['detect:complete']({ success: true, result: { type: 'single-node-server', name: 'Example App' } });
+    });
+
+    await user.click(screen.getByLabelText(/Run agent project setup after saving/));
+    await user.click(screen.getByRole('button', { name: 'Save App' }));
+
+    expect(createApp).toHaveBeenCalledTimes(1);
+    expect(setupAppProject).toHaveBeenCalledTimes(1);
+    expect(toast.error).toHaveBeenCalledWith(
+      'Saved Example App, but failed to queue project setup: Setup already running. You can retry from the Overview tab.',
+    );
+    expect(await screen.findByTestId('app-detail-page')).toBeInTheDocument();
   });
 });

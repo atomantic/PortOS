@@ -253,13 +253,30 @@ export default function WorkflowTab({
           Non-maintainer GitHub users whose issues are accepted automatically under the collaborators claim filter, for this GitHub repository only. Never grants forge write trust or bypasses PR screening. Leave blank to clear.
         </p>
       </div>
+      {sharedRepoMode && (
+        <div className="space-y-1">
+          <label htmlFor="edit-app-use-standard-issue-labels" className="flex items-center gap-2 cursor-pointer">
+            <input
+              id="edit-app-use-standard-issue-labels"
+              type="checkbox"
+              checked={formData.useStandardIssueLabels}
+              onChange={e => setFormData(prev => ({ ...prev, useStandardIssueLabels: e.target.checked }))}
+              className="rounded border-port-border bg-port-bg text-port-accent focus:ring-port-accent"
+            />
+            <span className="text-sm text-port-text">Use PortOS standard issue labels</span>
+          </label>
+          <p className="ml-6 text-xs text-port-text-muted">
+            Create and attach PortOS’s standard category, severity, and dispatch labels when filing issues on this shared or upstream repository (instead of body-only suggested labels). Requires label permissions on the repository.
+          </p>
+        </div>
+      )}
       <div>
         <label htmlFor="edit-app-issue-filing-labels" className="mb-1 block text-sm text-port-text">Extra labels on filed issues</label>
         <input
           id="edit-app-issue-filing-labels"
           type="text"
           value={formData.issueFilingLabels}
-          disabled={upstreamMode}
+          disabled={upstreamMode && !formData.useStandardIssueLabels}
           onChange={e => setFormData(prev => ({ ...prev, issueFilingLabels: e.target.value }))}
           placeholder="conductor:skip"
           aria-describedby="edit-app-issue-filing-labels-help"

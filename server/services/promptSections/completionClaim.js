@@ -248,7 +248,20 @@ const REVIEW_AFTER_MERGE_LINES = [
   'This review writes no receipt or status file. A reviewer without a verdict blocks nothing. Put what each reviewer found, what you fixed and who gave no verdict in the completion summary.',
 ];
 
-export function buildClaimFlowCompletionSection({ isTui = false, sentinelPath = null, reviewersCsv = '', prStaysOpen = false, rawPrCompletion = null, claimResume = null, swarmClaim = false, agentId = null, autoMerge = false, autoApprove = false, adminMerge = false, workflowScope = null, workflowScopeStagedPath = null, mergeHandoff = false, serverCheckout = false } = {}) {
+const GITHUB_CI_WAIT_GUIDE = `${PATHS.root}/docs/internal/COS_GITHUB_CI_WAIT.md`;
+
+/**
+ * A native claim holds a build slot of this Mac until its run ends, so it must
+ * end when only GitHub still has work. The resumed run takes a slot again.
+ */
+function buildNativeLaneCiRule(swarmClaim) {
+  const watch = swarmClaim
+    ? 'After each push, when local checks and the reviews due before the merge are done, a child watches the CI its merge needs for at most 10 minutes, then returns the PR URL, branch and head to the parent. If a check is still queued or running, missing or renamed when every child has returned, the parent reports ONE wait that names every open PR:'
+    : 'After each push, when local checks and the reviews due before the merge are done, watch the CI the merge needs for at most 10 minutes. If a check is then still queued or running, missing or renamed:';
+  return `**Free the build slot while GitHub works.** This run holds a native build slot of this Mac that other apps wait for. ${watch} leave auto-merge, the branch, the worktree and the claim markers as they are, read \`${GITHUB_CI_WAIT_GUIDE}\`, report \`blocked\` with its \`github-ci\` recovery, and stop. PortOS resumes this task when CI settles. This overrides every longer CI wait in this prompt and the files it names.`;
+}
+
+export function buildClaimFlowCompletionSection({ isTui = false, sentinelPath = null, reviewersCsv = '', prStaysOpen = false, rawPrCompletion = null, claimResume = null, swarmClaim = false, agentId = null, autoMerge = false, autoApprove = false, adminMerge = false, workflowScope = null, workflowScopeStagedPath = null, mergeHandoff = false, serverCheckout = false, nativeLane = false } = {}) {
   // A PR that a human lands gets its review first, whatever the stored policy says.
   const timing = claimReviewTiming(rawPrCompletion);
   const review = prStaysOpen && timing === 'after' ? 'before' : timing;
@@ -292,7 +305,8 @@ export function buildClaimFlowCompletionSection({ isTui = false, sentinelPath = 
       'Required-review publication rule: follow the Phase 5 rule when any required local reviewer cannot return a verdict.',
       '',
     ] : []),
-    `For missing/renamed CI checks, read \`${PATHS.root}/docs/internal/COS_GITHUB_CI_WAIT.md\` before reporting blocked.`,
+    nativeLane ? buildNativeLaneCiRule(swarmClaim)
+      : `For missing/renamed CI checks, read \`${GITHUB_CI_WAIT_GUIDE}\` before reporting blocked.`,
     'Signal success only after the prescribed delivery and cleanup. For other exits, follow the leave-open or stand-down path.'
   ];
   if (isTui && sentinelPath) {

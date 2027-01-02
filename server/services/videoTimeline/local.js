@@ -62,6 +62,7 @@ import {
 } from './segments.js';
 import { AUDIO_NORM, buildAudioBedMix, fmtSec } from './audioBedMix.js';
 import { dissolveHalfFilters, hasDissolve, planTimelineFinish } from './finish.js';
+import { timelineRenderNotes } from './renderNotes.js';
 import { verifiedFilmExport } from './filmRenderVerification.js';
 import { nativeRenderCurrent } from '../../lib/musicVideo/releaseVariants.js';
 import { removeTimelineProposals } from './proposalStore.js';
@@ -1043,7 +1044,8 @@ async function renderAdmittedProject(job, { posterSec, refuseUnchanged = false, 
   }
   const filename = `timeline-${projectId.slice(0, 8)}-${Date.now()}.mp4`;
   const outputPath = join(PATHS.videos, filename);
-  const { args, totalDuration, frameBounds, canonW, canonH, fps, notes } = buildFfmpegArgs(timeline, outputPath, { colorTagFilter: await bt709TagFilter() });
+  const { args, totalDuration, frameBounds, canonW, canonH, fps, notes: finishNotes } = buildFfmpegArgs(timeline, outputPath, { colorTagFilter: await bt709TagFilter() });
+  const notes = timelineRenderNotes(finishNotes, { project, segments: timeline.segments, bounds: frameBounds, fps });
   // Loaded only for a Film cut: the pass pulls in the composition browser and the look runtimes.
   const finishing = timelineFinishing(project, timeline.segments, frameBounds.map((frame) => frame / fps));
   const filmLook = finishing ? await import('../musicVideo/filmLookFinish.js') : null;
@@ -1174,6 +1176,8 @@ async function renderAdmittedProject(job, { posterSec, refuseUnchanged = false, 
               timelineCutHash: cutHash,
               // Where each take plays in this file, for an export review (lib/video/exportReviewMap.js).
               exportEditMap: videoTimelineEditMap(timeline),
+              // What this file does not draw, kept so it can be read after the render's toast is gone.
+              ...(notes.length && { notes: [...notes] }),
             };
             // Serialized append through the single shared history tail so a concurrent
             // download/render/timeline write can't clobber this entry.

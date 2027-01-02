@@ -13,7 +13,7 @@ vi.mock('../../browser/signInTab.js', () => ({ signInTabPath }));
 import {
   connectPortosBrowser, serializeBrowserOperation, browserOperationInProgress,
   loginRequired, step, pageTargetId, landedOnPost, cannotChoose,
-  pollUntil, waitForPageReady, pasteInto,
+  pollUntil, waitForPageReady, pasteInto, ensureToggleBeside,
 } from './browser.js';
 import { ServerError } from '../../../lib/errorHandler.js';
 
@@ -367,5 +367,19 @@ describe('pasteInto', () => {
       ['press', 'Enter'],
       ['insert', 'Line 2'],
     ]);
+  });
+});
+
+describe('explicit creator label switch', () => {
+  it.each([['true', true, 0], ['false', true, 1], [null, null, 0]])('only turns on a known-off switch (%s)', async (initial, result, clicks) => {
+    let state = initial;
+    const control = { getAttribute: () => state, click: vi.fn(() => { state = 'true'; }) };
+    const label = { children: [], textContent: 'Add AI label', parentElement: { querySelector: () => control } };
+    vi.stubGlobal('document', { querySelectorAll: () => [label] });
+    try {
+      const page = { evaluate: async (fn, input) => fn(input) };
+      expect(await ensureToggleBeside(page, 'Add AI label', { requireKnownState: true })).toBe(result);
+      expect(control.click).toHaveBeenCalledTimes(clicks);
+    } finally { vi.unstubAllGlobals(); }
   });
 });

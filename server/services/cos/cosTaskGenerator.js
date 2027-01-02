@@ -28,8 +28,8 @@ import { loadState, saveState, withStateLock, isDaemonRunning } from './cosState
 import { getDomainMode } from '../../lib/domainAutonomy.js';
 import { remainingActionBudget } from '../../lib/domainBudgets.js';
 import { getDomainBudgetStatus } from '../domainUsage.js';
-import { nativeClaimOccupancy, pendingCosActionReservations } from './cosAdmissionReservations.js';
-import { isNativeClaimCoordinator, loadNativeClaimLane, nativeClaimLaneHoldReason, nativeClaimClassificationHoldReason } from './cosNativeClaimAdmission.js';
+import { openNativeClaimLane, pendingCosActionReservations } from './cosAdmissionReservations.js';
+import { resumesAfterGithubWait } from './cosNativeClaimAdmission.js';
 import { emitLog } from './cosEvents.js';
 import { updateTask, getAllTasks, reconcileLegacyForgeMaintenanceTasks } from './cosTaskStore.js';
 import { recordDecision, DECISION_TYPES } from '../decisionLog.js';
@@ -85,6 +85,8 @@ export function exceedsMaxSpawns(task) {
  *     task on that app, so a run on a busy app would never reach its next step.
  *     Read through `hasStepProvenance` rather than a raw key, so a task written by
  *     any release, in either the flat or the block shape, is exempt.
+ *   - **Claims that resume after a GitHub wait** — the run that parked the task
+ *     stamped the cooldown itself, and the resume only finishes its open PR.
  *
  * `metadata.perpetual` is a bare boolean set upstream, but rows stored before #16407 and peers on older versions
  * hold it as the STRING `"true"`. So accept BOTH — a `=== true` check alone would
@@ -99,7 +101,8 @@ export function isCooldownExemptTask(task) {
   return meta.pipeline?.currentStage > 0
     || isTruthyMeta(meta.perpetual)
     || hasStepProvenance(meta)
-    || isScheduledClaimBatchTask(task);
+    || isScheduledClaimBatchTask(task)
+    || resumesAfterGithubWait(task);
 }
 
 
@@ -437,16 +440,7 @@ export async function admitAutoApprovedSystemTasks(ctx, adapter) {
   // Native claim orchestration is a host-wide lane, not a project slot.
   // Track virtual picks in both walks; the dispatch chokepoint holds a real
   // global reservation across the asynchronous spawn window.
-  const nativeLane = autoApproved.some(isScheduledClaimTask)
-    ? await loadNativeClaimLane(state.config) : { limit: Infinity, nativeAppIds: new Set() };
-  const initialNative = nativeClaimOccupancy(state.agents, nativeLane.nativeAppIds);
-  let nativePicks = 0;
-  const onNativeAdmit = task => {
-    if (isNativeClaimCoordinator(task, nativeLane.nativeAppIds)) nativePicks++;
-  };
-  const nativeHold = task => nativeClaimClassificationHoldReason(task, nativeLane)
-    || (isNativeClaimCoordinator(task, nativeLane.nativeAppIds)
-      && nativeClaimLaneHoldReason(initialNative + nativePicks, nativeLane.limit));
+  const nativeLane = await openNativeClaimLane(state, autoApproved);
 
   // One hook set feeds both walks, so the dry-run plan and the execute pass
   // cannot disagree about what each gate means.
@@ -454,18 +448,18 @@ export async function admitAutoApprovedSystemTasks(ctx, adapter) {
     isOnCooldown: (appId) => isAppOnCooldown(appId, state.config.appReviewCooldownMs),
     cooldownExempt: isCooldownExemptTask,
     extraSkip: (task) => isDisabledAnalysisType(task, taskSchedule)
-      || (isScheduledClaimTask(task) && (scheduledClaimCpuHoldReason(state.config) || nativeHold(task))),
+      || (isScheduledClaimTask(task) && scheduledClaimCpuHoldReason(state.config)) || nativeLane.hold(task),
     notRunnableHere: (task) => getSkipReason(task.metadata, instanceId)
   };
 
   if (cosAutonomyMode !== 'execute') {
     if (cosAutonomyMode !== 'dry-run') return [];
-    const wouldSpawn = await selectDryRunAutoApproved(autoApproved, {
+    const wouldSpawn = await selectDryRunAutoApproved(nativeLane.inOrder, {
       availableSlots: autonomousSlotCeiling,
       alreadySpawned,
       perProjectLimit,
       spawnProjectCounts,
-      onAdmit: onNativeAdmit,
+      onAdmit: nativeLane.admit,
       ...gateHooks
     });
     for (const task of wouldSpawn) {
@@ -476,7 +470,7 @@ export async function admitAutoApprovedSystemTasks(ctx, adapter) {
 
   const admitted = [];
   let spawned = alreadySpawned;
-  for (const task of autoApproved) {
+  for (const task of nativeLane.inOrder) {
     if (spawned >= autonomousSlotCeiling) break;
     const rejection = await firstRejectingGate(task, gateHooks);
     if (rejection) {
@@ -493,7 +487,7 @@ export async function admitAutoApprovedSystemTasks(ctx, adapter) {
     }
     emitSpawn(sysTask);
     trackSpawn(sysTask);
-    onNativeAdmit(sysTask);
+    nativeLane.admit(sysTask);
     admitted.push(sysTask);
     spawned++;
   }
@@ -505,10 +499,11 @@ export async function admitAutoApprovedSystemTasks(ctx, adapter) {
  * ordered not-runnable-here, approval, and max-spawn gates for pending user
  * tasks; the adapter only decides how an admitted task is emitted, how
  * per-cycle capacity is tracked, and (optionally) what happens when capacity
- * denies a candidate.
+ * denies a candidate. Its optional `holdReason` keeps a task queued because of
+ * the tasks that this pass already started.
  */
 export async function admitPendingUserTasks({ pendingUserTasks, instanceId }, adapter) {
-  const { capacityExhausted, canSpawn, emitSpawn, trackSpawn, isOwned = () => false, onDefer = async () => {} } = adapter;
+  const { capacityExhausted, canSpawn, emitSpawn, trackSpawn, isOwned = () => false, holdReason = () => null, onDefer = async () => {} } = adapter;
 
   const admitted = [];
   for (const task of pendingUserTasks) {
@@ -533,6 +528,11 @@ export async function admitPendingUserTasks({ pendingUserTasks, instanceId }, ad
     }
     if (exceedsMaxSpawns(task)) {
       await blockMaxSpawnsExceeded(task, 'user');
+      continue;
+    }
+    const held = holdReason(task);
+    if (held) {
+      emitLog('debug', `⏳ Queued user task ${task.id} - ${held}`, { taskId: task.id });
       continue;
     }
     const userTask = { ...task, taskType: 'user' };

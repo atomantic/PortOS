@@ -6,9 +6,10 @@
 import { describe, expect, it } from 'vitest';
 import { shortsAdapter, youtubeAdapter } from './youtube.js';
 
-function fakePage({ url = 'https://studio.youtube.com/', captionsInput = false, link = null, thumbnailInput = false, published = true, radioChecked = true, menuOpensOnClick = 1, panelsSlow = false, category = 'Music' } = {}) {
+function fakePage({ url = 'https://studio.youtube.com/', captionsInput = false, link = null, thumbnailInput = false, published = true, radioChecked = true, aiYesState = false, aiClickSticks = true, menuOpensOnClick = 1, panelsSlow = false, category = 'Music' } = {}) {
   const log = [];
   let menuClicks = 0;
+  let aiSelection = aiYesState === true ? 'yes' : null;
   let visibilityWaits = 0;
   const element = (sel, name) => {
     const el = {
@@ -23,9 +24,10 @@ function fakePage({ url = 'https://studio.youtube.com/', captionsInput = false, 
       },
       isVisible: async () => false,
       waitFor: async (opts) => { if (panelsSlow && opts?.state === 'visible' && /PUBLIC|UNLISTED/.test(sel) && ++visibilityWaits < 2) throw new Error('Timeout'); },
-      click: async () => { log.push(['click', sel]); },
+      click: async () => { log.push(['click', sel]); if (aiClickSticks && /VIDEO_HAS_ALTERED_CONTENT_(YES|NO)/.test(sel)) aiSelection = sel.includes('_YES') ? 'yes' : 'no'; },
       setInputFiles: async (path) => { log.push(['setFiles', sel, path]); },
-      evaluate: async () => radioChecked,
+      evaluate: async () => /VIDEO_HAS_ALTERED_CONTENT_YES/.test(sel) ? (aiSelection ? aiSelection === 'yes' : aiYesState)
+        : /VIDEO_HAS_ALTERED_CONTENT_NO/.test(sel) ? aiSelection === 'no' : radioChecked,
     };
     return el;
   };
@@ -80,6 +82,19 @@ describe.each([['YouTube', youtubeAdapter], ['YouTube Shorts', shortsAdapter]])(
     expect(clicked(page).filter((sel) => sel.includes('VIDEO_HAS_ALTERED_CONTENT'))).toEqual([
       `tp-yt-paper-radio-button[name=VIDEO_HAS_ALTERED_CONTENT_${youtubeAiDisclosure.toUpperCase()}]`,
     ]);
+  });
+
+  it.each([true, null])('leaves an existing affirmative or unknown AI state untouched (%s)', async aiYesState => {
+    const page = fakePage({ aiYesState });
+    const summary = await adapter.prepare(page, { ...payload, youtubeAiDisclosure: 'no' });
+    expect(clicked(page).filter(sel => sel.includes('VIDEO_HAS_ALTERED_CONTENT'))).toEqual([]);
+    expect(summary).toMatchObject({ aiDisclosureNeedsReview: true, aiDisclosure: expect.stringMatching(/left unchanged/) });
+  });
+
+  it.each(['yes', 'no'])('requires review if the explicit %s choice does not stick', async youtubeAiDisclosure => {
+    const page = fakePage({ aiClickSticks: false });
+    const summary = await adapter.prepare(page, { ...payload, youtubeAiDisclosure });
+    expect(summary.aiDisclosureNeedsReview).toBe(true);
   });
 
   it('fails the draft when the selected disclosure radio is missing', async () => {

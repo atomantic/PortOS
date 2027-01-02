@@ -30,7 +30,7 @@ import {
   getAgentDir, recordArchivedAgentOrder, moveAgentDir, writeArchivedAgentMetadata,
 } from './cosAgentIndex.js';
 import { boundCheckoutBranches, hasClaimCheckoutBindings } from '../completedCheckoutEvidence.js';
-import { isAgentHandoff } from '../../lib/agent/agentOutcome.js';
+import { isAgentHandoff, isAwaitingGithubCi } from '../../lib/agent/agentOutcome.js';
 import { collectProtectedCleanupOwners } from '../../lib/taskRetryHold.js';
 import { releaseAgentReservation } from '../agent/agentMaintenanceReservations.js';
 import { COMPLETION_RECEIPT_VERSION } from '../../lib/agent/agentCompletionStages.js';
@@ -366,7 +366,8 @@ export async function completeAgent(agentId, result = {}) {
 
       if (result.success) {
         state.stats.tasksCompleted++;
-      } else if (!isAgentHandoff({ result })) {
+      } else if (!isAgentHandoff({ result }) && !isAwaitingGithubCi({ result })) {
+        // A run PortOS accepted as waiting for GitHub CI did its job; the run that resumes the task is counted.
         // `resumed` records are retired by `resumeAgent`, not failed: the user paused
         // the run and its task is already requeued, so the continuation will land in
         // one of these two counters itself. Counting it here reports an error the user

@@ -1,9 +1,9 @@
 /**
  * TikTok adapter (#9282), driving TikTok Studio's web upload.
  *
- * TikTok adapter (#9282), driving TikTok Studio's web upload. prepare()
+ * prepare()
  * uploads the vertical cut, writes the caption, sets a chosen cover (the
- * default is frame 0, often a title card) and turns on the AI-generated label
+ * default is frame 0, often a title card) and optionally turns on the AI-generated label
  * (a switch with its own confirm dialog). submit() presses Post.
  */
 import { PUBLISH_STEP_TIMEOUT_MS as T, clickVisibleText, loginRequired, opening, pollUntil, replaceEditorText, step, waitForPageReady } from './browser.js';
@@ -405,33 +405,36 @@ export const tiktokAdapter = {
       });
       cover = true;
     }
-    await step(label, 'open the post settings', async () => {
-      await clearTour(page);
-      await page.locator('text=Show more').first().click({ timeout: T });
-    });
-    const aiLabel = await step(label, 'turn on the AI-generated label', async () => {
-      const was = await page.evaluate(() => {
-        const text = [...document.querySelectorAll('*')].find((e) => e.children.length === 0 && e.textContent.trim() === 'AI-generated content');
-        let node = text;
-        for (let i = 0; i < 8 && node; i += 1) {
-          node = node.parentElement;
-          const sw = node?.querySelector('[role=switch]');
-          if (sw) {
-            const on = sw.getAttribute('aria-checked') === 'true' || /checked|on/i.test(sw.className);
-            if (!on) sw.click();
-            return on;
-          }
-        }
-        return null;
+    let aiLabel = 'Left unchanged; review disclosure before posting';
+    if (payload.aiLabel === true) {
+      await step(label, 'open the post settings', async () => {
+        await clearTour(page);
+        await page.locator('text=Show more').first().click({ timeout: T });
       });
-      if (was === null) throw new Error('no AI-generated content switch');
-      if (was === false) {
-        const confirm = await page.waitForFunction(() => [...document.querySelectorAll('button,[role=button]')]
-          .some((e) => e.offsetParent && (e.innerText || '').trim() === 'Turn on'), null, { timeout: 1500, polling: 100 }).then(() => true, () => false);
-        if (confirm) await clickVisibleText(page, 'Turn on').catch(() => {}); // the confirm dialog, when TikTok shows one
-      }
-      return true;
-    });
+      aiLabel = await step(label, 'turn on the AI-generated label', async () => {
+        const was = await page.evaluate(() => {
+          const text = [...document.querySelectorAll('*')].find((e) => e.children.length === 0 && e.textContent.trim() === 'AI-generated content');
+          let node = text;
+          for (let i = 0; i < 8 && node; i += 1) {
+            node = node.parentElement;
+            const sw = node?.querySelector('[role=switch]');
+            if (sw) {
+              const state = sw.getAttribute('aria-checked');
+              if (state === 'false') sw.click();
+              return state;
+            }
+          }
+          return null;
+        });
+        if (was !== 'true' && was !== 'false') return 'Not confirmed: review AI-generated content yourself';
+        if (was === 'false') {
+          const confirm = await page.waitForFunction(() => [...document.querySelectorAll('button,[role=button]')]
+            .some((e) => e.offsetParent && (e.innerText || '').trim() === 'Turn on'), null, { timeout: 1500, polling: 100 }).then(() => true, () => false);
+          if (confirm) await clickVisibleText(page, 'Turn on').catch(() => {}); // the confirm dialog, when TikTok shows one
+        }
+        return 'Requested; confirm AI-generated content before posting';
+      });
+    }
     const checks = await page.evaluate(() => (document.body.innerText.match(/Content check lite[^\n]*\n?[^\n]{0,120}/) || [])[0] || null);
     return { caption: payload.caption, cover, aiLabel, checks };
   },

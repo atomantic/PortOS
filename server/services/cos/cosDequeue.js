@@ -15,6 +15,7 @@ import { recordDecision, DECISION_TYPES } from '../decisionLog.js';
 import { admitAutoApprovedSystemTasks, admitPendingUserTasks, resolveAutonomyBudget, countRunningAgentsByProject, isWithinProjectLimit } from './cosTaskGenerator.js';
 import { admitFeatureAgentTasks, admitIdleReviewTask, createDequeueCapacity, countRunningAgentsByLocalEndpoint, countAvailableGlobalSlots } from './cosDequeueAdmission.js';
 import { buildLocalEndpointSlotContext } from './cosLocalEndpointSlots.js';
+import { openNativeClaimLane } from './cosAdmissionReservations.js';
 import { checkoutOwnerHoldReason } from '../checkoutOwnership.js';
 
 export { admitFeatureAgentTasks, admitIdleReviewTask, closeStolenIdleReviewCard, countRunningAgentsByLocalEndpoint, countUnregisteredInFlight, createDequeueCapacity, isIdleTierEligible, isUserTaskRunnableUnattended } from './cosDequeueAdmission.js';
@@ -182,22 +183,33 @@ async function spawnDequeuePriority0OnDemand(ctx) {
  * A held checkout task is dropped before admission: counted there it would take
  * a slot and suppress the autonomous tiers without ever starting. Asking for the
  * hold also arms its recheck, so the task is picked up once the hold clears.
+ * A claim that resumes after a GitHub wait is dropped the same way while a live
+ * run has the native build lane; the run that frees the lane triggers this pass.
+ * A claim of this pass takes the lane only when it starts.
  */
 async function spawnDequeuePriority1UserTasks(ctx) {
-  const { instanceId, capacity, decisions } = ctx;
+  const { state, instanceId, capacity, decisions } = ctx;
 
   const userTaskData = await getUserTasks();
+  const pending = userTaskData.grouped?.pending || [];
+  const nativeLane = await openNativeClaimLane(state, pending);
   const pendingUserTasks = [];
-  for (const task of userTaskData.grouped?.pending || []) {
-    if (!await checkoutOwnerHoldReason(task)) pendingUserTasks.push(task);
+  for (const task of pending) {
+    const laneHold = nativeLane.hold(task);
+    if (laneHold) emitLog('debug', `⏳ Queued user task ${task.id} - ${laneHold}`, { taskId: task.id });
+    else if (!await checkoutOwnerHoldReason(task)) pendingUserTasks.push(task);
   }
 
   await admitPendingUserTasks({ pendingUserTasks, instanceId }, {
     capacityExhausted: () => capacity.spawned >= capacity.availableSlots,
     isOwned: (task) => capacity.isTaskOwned(task),
+    holdReason: nativeLane.hold,
     canSpawn: (task) => capacity.canSpawn(task),
     emitSpawn: (task) => cosEvents.emit('task:ready', task),
-    trackSpawn: (task) => capacity.trackSpawn(task),
+    trackSpawn: (task) => {
+      capacity.trackSpawn(task);
+      nativeLane.admit(task);
+    },
     onDefer: decisions?.userDeferred,
   });
 

@@ -6,8 +6,8 @@ import { listProcessesStrict } from './pm2.js';
 import { safeJSONParse, tryReadFile, atomicWrite, pathExists } from '../lib/fileUtils.js';
 import { parseEnvContents } from '../lib/portosEnv.js';
 import { detectAppIcon } from './appIconDetect.js';
-import { NON_PM2_TYPES, usesPm2, DESKTOP_TYPES, isDesktopType } from './appProcessTypes.js';
-export { NON_PM2_TYPES, usesPm2, DESKTOP_TYPES, isDesktopType };
+import { NON_PM2_TYPES, NON_RUNNABLE_TYPES, usesPm2, DESKTOP_TYPES, isDesktopType } from './appProcessTypes.js';
+export { NON_PM2_TYPES, NON_RUNNABLE_TYPES, usesPm2, DESKTOP_TYPES, isDesktopType };
 
 /**
  * Language markers, checked FIRST: a repo's LANGUAGE beats its packaging, so a
@@ -16,7 +16,8 @@ export { NON_PM2_TYPES, usesPm2, DESKTOP_TYPES, isDesktopType };
  */
 const LANGUAGE_MARKERS = [
   ['python', ['pyproject.toml', 'requirements.txt', 'setup.py', 'Pipfile']],
-  ['go', ['go.mod']]
+  ['go', ['go.mod']],
+  ['flutter', ['pubspec.yaml']]
 ];
 
 /** Compose/Dockerfile markers — only reached when no language marker matched. */
@@ -86,7 +87,7 @@ export function classifyNonNodeType(files) {
  * unrecognized degrades to the previous behavior (offer it, and let the user
  * decide) instead of a button that quietly disappears on upgrade.
  */
-export const NON_STANDARDIZABLE_TYPES = new Set([...NON_PM2_TYPES, ...NON_NODE_TYPES]);
+export const NON_STANDARDIZABLE_TYPES = new Set([...NON_PM2_TYPES, ...NON_NODE_TYPES, ...NON_RUNNABLE_TYPES]);
 
 /** Whether the PM2 standardizer (which writes a NODE ecosystem config) applies. */
 export const isStandardizable = (type) => !NON_STANDARDIZABLE_TYPES.has(type);
@@ -204,10 +205,10 @@ export async function parseEcosystemFromPath(dirPath, { ecosystemFile } = {}) {
         delete proc.usesVite;
       }
 
-      return { processes, pm2Home, portsEditable };
+      return { processes, pm2Home, portsEditable, hasEcosystem: true };
     }
   }
-  return { processes: [], pm2Home: null };
+  return { processes: [], pm2Home: null, hasEcosystem: false };
 }
 
 /** Plan every requested process/label against one original snapshot, then write once. */
@@ -300,7 +301,8 @@ function applyPackageJson(pkg, result) {
   result.description = pkg.description || '';
 
   const deps = { ...pkg.dependencies, ...pkg.devDependencies };
-  if (deps.vite && deps.express) result.type = 'vite+express';
+  if (deps.nuxt) result.type = 'nuxt';
+  else if (deps.vite && deps.express) result.type = 'vite+express';
   else if (deps.vite || deps.react || deps.vue) result.type = 'vite';
   else if (deps.express || deps.fastify || deps.koa) result.type = 'single-node-server';
   else if (deps.next) result.type = 'nextjs';
@@ -311,22 +313,246 @@ function applyPackageJson(pkg, result) {
   if (scripts.build) result.buildCommand = 'npm run build';
 }
 
+const toSlug = (value) => String(value || '')
+  .toLowerCase()
+  .replace(/[^a-z0-9]+/g, '-')
+  .replace(/^-|-$/g, '') || 'app';
+
+const VITE_ROOT_CONFIG_FILENAMES = ['vite.config.ts', 'vite.config.js', 'vite.config.mjs'];
+const NUXT_CONFIG_FILENAMES = ['nuxt.config.ts', 'nuxt.config.js', 'nuxt.config.mjs'];
+const SUBAPP_FALLBACK_DIRS = ['client', 'server', 'web', 'api', 'frontend', 'backend'];
+
+function parseTcpPort(raw) {
+  if (raw === undefined || raw === null) return null;
+  const text = String(raw).trim();
+  if (!/^\d+$/.test(text)) return null;
+  const port = Number(text);
+  return Number.isInteger(port) && port >= 1 && port <= 65535 ? port : null;
+}
+
+function extractScriptPort(scriptText) {
+  if (typeof scriptText !== 'string') return null;
+  const match = scriptText.match(/(?:--port(?:=|\s+)|-p\s+|(?:^|\s)PORT=)(\d{1,5})\b/);
+  return match ? parseTcpPort(match[1]) : null;
+}
+
+function extractNuxtDevServerPort(content) {
+  const devServerMatch = content.match(/devServer\s*:\s*\{[^}]*\bport\s*:\s*(\d+)/s);
+  return devServerMatch ? parseTcpPort(devServerMatch[1]) : null;
+}
+
+async function readSubDirPorts(subDirPath) {
+  let envPort = null;
+  let vitePort = null;
+  let nuxtPort = null;
+  let hasViteConfig = false;
+  let hasNuxtConfig = false;
+
+  const envPath = join(subDirPath, '.env');
+  if (existsSync(envPath)) {
+    const env = parseEnvContents(await readFile(envPath, 'utf-8').catch(() => ''));
+    envPort = parseTcpPort(env.get('PORT'))
+      ?? parseTcpPort(env.get('VITE_PORT'))
+      ?? parseTcpPort(env.get('NITRO_PORT'))
+      ?? parseTcpPort(env.get('NUXT_PORT'));
+  }
+
+  for (const filename of VITE_ROOT_CONFIG_FILENAMES) {
+    const configPath = join(subDirPath, filename);
+    if (!existsSync(configPath)) continue;
+    hasViteConfig = true;
+    const content = await readFile(configPath, 'utf-8').catch(() => '');
+    const port = extractVitePort(content);
+    if (port) {
+      vitePort = port;
+      break;
+    }
+  }
+
+  for (const filename of NUXT_CONFIG_FILENAMES) {
+    const configPath = join(subDirPath, filename);
+    if (!existsSync(configPath)) continue;
+    hasNuxtConfig = true;
+    const content = await readFile(configPath, 'utf-8').catch(() => '');
+    const port = extractNuxtDevServerPort(content);
+    if (port) {
+      nuxtPort = port;
+      break;
+    }
+  }
+
+  return { envPort, vitePort, nuxtPort, hasViteConfig, hasNuxtConfig };
+}
+
+async function inspectSubAppDir(dirPath, relDir) {
+  const subDirPath = join(dirPath, relDir);
+  const pkgPath = join(subDirPath, 'package.json');
+  if (!existsSync(pkgPath)) return null;
+  const content = await tryReadFile(pkgPath);
+  const pkg = content ? safeJSONParse(content, null) : null;
+  if (!pkg || typeof pkg !== 'object') return null;
+
+  const scripts = pkg.scripts || {};
+  const scriptName = scripts.dev ? 'dev' : scripts.start ? 'start' : null;
+  if (!scriptName) return null;
+
+  const deps = { ...pkg.dependencies, ...pkg.devDependencies };
+  const ports = await readSubDirPorts(subDirPath);
+
+  let framework = 'node';
+  if (deps.nuxt || ports.hasNuxtConfig) framework = 'nuxt';
+  else if (deps.next) framework = 'nextjs';
+  else if (deps.vite || ports.hasViteConfig) framework = 'vite';
+  else if (deps.express) framework = 'express';
+
+  const subName = basename(relDir);
+  const isUi = ['nuxt', 'nextjs', 'vite'].includes(framework)
+    || Boolean(deps.react || deps.vue)
+    || /^(client|web|ui|frontend)$/i.test(subName);
+
+  const scriptPort = extractScriptPort(scripts[scriptName]);
+  const explicitPort = ports.vitePort ?? ports.nuxtPort ?? ports.envPort ?? scriptPort;
+  const defaultPort = framework === 'vite' ? 5173
+    : (framework === 'nuxt' || framework === 'nextjs') ? 3000
+      : null;
+
+  return {
+    subName,
+    relDir,
+    scriptName,
+    framework,
+    isUi,
+    port: explicitPort ?? defaultPort,
+    hasBuild: Boolean(scripts.build),
+  };
+}
+
+/**
+ * Scan 1-level sub-app directories (`apps/*`, or `client`/`server` fallback)
+ * when the repo root has no runnable `dev`/`start` script. Populates
+ * PortOS-local per-process launch metadata (`cwd`, `command`, `port`/`ports`)
+ * so collaborator/monorepo apps can run without writing an in-repo ecosystem.
+ */
+async function scanSubApps(dirPath, files, result, hasRootPkg) {
+  if (result.startCommands.length > 0 || !usesPm2(result.type)) return null;
+
+  const appsCandidates = [];
+  let hasFlutterSubApps = false;
+  if (files.includes('apps')) {
+    const appsDir = join(dirPath, 'apps');
+    const entries = await readdir(appsDir, { withFileTypes: true }).catch(() => []);
+    const subDirs = entries
+      .filter(entry => entry.isDirectory() && !entry.name.startsWith('.') && entry.name !== 'node_modules')
+      .map(entry => entry.name)
+      .sort();
+    for (const name of subDirs) {
+      const relDir = `apps/${name}`;
+      if (existsSync(join(dirPath, relDir, 'pubspec.yaml'))) hasFlutterSubApps = true;
+      appsCandidates.push(relDir);
+    }
+  }
+
+  let subApps = [];
+  for (const relDir of appsCandidates) {
+    const info = await inspectSubAppDir(dirPath, relDir);
+    if (info) subApps.push(info);
+  }
+
+  if (subApps.length === 0) {
+    for (const dirName of SUBAPP_FALLBACK_DIRS) {
+      if (!files.includes(dirName)) continue;
+      const info = await inspectSubAppDir(dirPath, dirName);
+      if (info) subApps.push(info);
+    }
+  }
+
+  if (subApps.length > 0) {
+    const baseSlug = toSlug(result.name);
+    const hasUi = subApps.some(sub => sub.isUi);
+    const hasServer = subApps.some(sub => !sub.isUi);
+    const usedNames = new Set();
+    const processes = [];
+
+    for (const sub of subApps) {
+      const subSlug = toSlug(sub.subName);
+      let procName = `${baseSlug}-${subSlug}`;
+      let suffix = 2;
+      while (usedNames.has(procName)) procName = `${baseSlug}-${subSlug}-${suffix++}`;
+      usedNames.add(procName);
+
+      const command = sub.scriptName === 'dev' ? 'npm run dev' : 'npm start';
+      const prefixCmd = `npm --prefix ${sub.relDir} ${sub.scriptName === 'dev' ? 'run dev' : 'start'}`;
+      result.startCommands.push(prefixCmd);
+      if (!result.buildCommand && sub.hasBuild) {
+        result.buildCommand = `npm --prefix ${sub.relDir} run build`;
+      }
+
+      const proc = { name: procName, cwd: sub.relDir, command };
+      if (sub.port) {
+        const label = sub.isUi ? (hasServer ? 'devUi' : 'ui') : 'api';
+        proc.port = sub.port;
+        proc.ports = { [label]: sub.port };
+        if (label === 'api' && !result.apiPort) result.apiPort = sub.port;
+        else if (label === 'devUi' && !result.devUiPort) result.devUiPort = sub.port;
+        else if (label === 'ui' && !result.uiPort) result.uiPort = sub.port;
+      }
+      processes.push(proc);
+    }
+
+    result.processes = processes;
+    result.pm2ProcessNames = processes.map(p => p.name);
+
+    if (result.type === 'unknown') {
+      if (hasUi && hasServer) {
+        result.type = subApps.some(sub => sub.framework === 'express') ? 'vite+express' : 'vite+node';
+      } else if (hasUi) {
+        const uiFramework = subApps.find(sub => sub.isUi)?.framework;
+        result.type = uiFramework && uiFramework !== 'node' ? uiFramework : 'vite';
+      } else {
+        result.type = 'single-node-server';
+      }
+    }
+
+    return { found: 'node', count: subApps.length };
+  }
+
+  // Coordination/tooling repos with no root package.json and no runnable server:
+  // e.g. multi-app Flutter workspaces or script/pytest-only automation repos.
+  if (!hasRootPkg && result.type === 'unknown' && (hasFlutterSubApps || files.includes('pytest.ini'))) {
+    result.type = 'tooling';
+    result.startCommands = [];
+    result.pm2ProcessNames = [];
+    return { found: 'tooling', count: 0 };
+  }
+
+  return null;
+}
+
 async function packageStep(dirPath, files, result, emit) {
   emit('package', 'running', { message: 'Reading package.json...' });
   const pkgPath = join(dirPath, 'package.json');
 
   if (!existsSync(pkgPath)) {
     // No package.json ⇒ nothing Node owns this repo, so fall back to marker-file
-    // classification for the common non-Node runtimes. Without this, a Python
-    // service / Go binary / Docker stack / static site all landed on `unknown`
-    // and were offered Node PM2 standardization. Guarded on `unknown` so an
-    // Apple type already resolved in the files step (a Swift repo that also ships a
-    // Dockerfile) isn't overwritten.
+    // classification for the common non-Node runtimes. Guarded on `unknown` so an
+    // Apple type already resolved in the files step isn't overwritten.
     const nonNodeType = result.type === 'unknown' ? classifyNonNodeType(files) : null;
     if (nonNodeType) result.type = nonNodeType;
+    const subAppResult = nonNodeType ? null : await scanSubApps(dirPath, files, result, false);
+    const message = nonNodeType
+      ? `No package.json — detected ${nonNodeType} project`
+      : subAppResult?.found === 'node'
+        ? `No root package.json — detected ${subAppResult.count} sub-app(s)`
+        : subAppResult?.found === 'tooling'
+          ? 'No package.json — detected tooling repository'
+          : 'No package.json found';
     emit('package', 'done', {
-      message: nonNodeType ? `No package.json — detected ${nonNodeType} project` : 'No package.json found',
-      type: result.type
+      message,
+      type: result.type,
+      ...(result.startCommands.length > 0 ? { startCommands: result.startCommands } : {}),
+      ...(result.buildCommand ? { buildCommand: result.buildCommand } : {}),
+      ...(result.pm2ProcessNames.length > 0 ? { pm2ProcessNames: result.pm2ProcessNames } : {}),
+      ...(result.processes.length > 0 ? { processes: result.processes } : {}),
     });
     return;
   }
@@ -339,12 +565,18 @@ async function packageStep(dirPath, files, result, emit) {
     return;
   }
   applyPackageJson(pkg, result);
+  const subAppResult = await scanSubApps(dirPath, files, result, true);
   emit('package', 'done', {
-    message: `Found: ${result.name}`,
+    message: subAppResult?.found === 'node'
+      ? `Found: ${result.name} (${subAppResult.count} sub-app(s))`
+      : `Found: ${result.name}`,
     name: result.name,
     description: result.description,
     type: result.type,
-    startCommands: result.startCommands
+    startCommands: result.startCommands,
+    ...(result.buildCommand ? { buildCommand: result.buildCommand } : {}),
+    ...(result.pm2ProcessNames.length > 0 ? { pm2ProcessNames: result.pm2ProcessNames } : {}),
+    ...(result.processes.length > 0 ? { processes: result.processes } : {}),
   });
 }
 
@@ -353,27 +585,37 @@ async function applyEnvPorts(dirPath, result, configFiles) {
   if (!existsSync(envPath)) return;
   const content = await readFile(envPath, 'utf-8').catch(() => '');
   const env = parseEnvContents(content);
-  const readTcpPort = (key) => {
-    const value = env.get(key);
-    if (value === undefined || !/^\d+$/.test(value)) return null;
-    const port = Number(value);
-    return Number.isInteger(port) && port >= 1 && port <= 65535 ? port : null;
-  };
+  const readTcpPort = (key) => parseTcpPort(env.get(key));
   const apiPort = readTcpPort('PORT');
   if (apiPort !== null) result.apiPort = apiPort;
   const devUiPort = readTcpPort('VITE_PORT');
   if (devUiPort !== null) result.devUiPort = devUiPort;
+  const nuxtPort = readTcpPort('NITRO_PORT') ?? readTcpPort('NUXT_PORT');
+  if (nuxtPort !== null && result.uiPort === null && result.devUiPort === null) {
+    result.devUiPort = nuxtPort;
+  }
   configFiles.push('.env');
 }
 
 async function applyViteConfigPorts(dirPath, result, configFiles) {
-  for (const viteConfig of ['vite.config.js', 'vite.config.ts']) {
+  for (const viteConfig of VITE_ROOT_CONFIG_FILENAMES) {
     const configPath = join(dirPath, viteConfig);
     if (!existsSync(configPath)) continue;
     const content = await readFile(configPath, 'utf-8').catch(() => '');
-    const portMatch = content.match(/port\s*:\s*(\d+)/);
-    if (portMatch) result.devUiPort = parseInt(portMatch[1], 10);
+    const port = extractVitePort(content);
+    if (port) result.devUiPort = port;
     configFiles.push(viteConfig);
+  }
+}
+
+async function applyNuxtConfigPorts(dirPath, result, configFiles) {
+  for (const nuxtConfig of NUXT_CONFIG_FILENAMES) {
+    const configPath = join(dirPath, nuxtConfig);
+    if (!existsSync(configPath)) continue;
+    const content = await readFile(configPath, 'utf-8').catch(() => '');
+    const port = extractNuxtDevServerPort(content);
+    if (port) result.devUiPort = port;
+    configFiles.push(nuxtConfig);
   }
 }
 
@@ -428,9 +670,20 @@ async function configStep(dirPath, result, emit) {
 
   await applyEnvPorts(dirPath, result, configFiles);
   await applyViteConfigPorts(dirPath, result, configFiles);
+  await applyNuxtConfigPorts(dirPath, result, configFiles);
   await applyEcosystemConfig(dirPath, result, configFiles);
 
-  // When config-file heuristics found a Vite dev port but no dedicated uiPort,
+  // Framework default ports when no explicit port was configured in .env,
+  // framework config, sub-apps, or ecosystem config.
+  if (!result.uiPort && !result.devUiPort && !result.apiPort) {
+    if (result.type === 'nuxt' || result.type === 'nextjs') {
+      result.uiPort = 3000;
+    } else if (result.type === 'vite' && configFiles.some(f => f.startsWith('vite.config.'))) {
+      result.devUiPort = 5173;
+    }
+  }
+
+  // When config-file heuristics found a Vite/Nuxt dev port but no dedicated uiPort,
   // derive uiPort: API serves prod UI if present, otherwise devUiPort is the only UI
   if (!result.uiPort && result.devUiPort) {
     result.uiPort = result.apiPort ?? result.devUiPort;

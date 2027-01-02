@@ -9,7 +9,7 @@ import { loadState, isDaemonRunning } from './cosState.js';
 import { readArchivedAgentMetadata, selectArchivedCompletions } from './cosAgentIndex.js';
 import { projectArchivedAgent } from '../../lib/cos/cosAgentCompletionOrder.js';
 import { formatDuration } from '../../lib/fileUtils.js';
-import { isAgentHandoff } from '../../lib/agent/agentOutcome.js';
+import { isAgentHandoff, isAwaitingGithubCi } from '../../lib/agent/agentOutcome.js';
 import { taskResultLine, taskTopicLabel } from '../../lib/agent/agentTaskLabel.js';
 import { localDayWindowUtc } from '../../lib/timezone.js';
 import { getUserTimezone } from '../userTimezone.js';
@@ -43,7 +43,8 @@ function utcBucketsInWindow(startMs, endMs) {
 // record `resumeAgent` retired to requeue its own task has no outcome yet: the
 // continuation it handed the task to records that. Counting it booked one failed
 // task per provider swap in today's activity and the "While You Were Away"
-// card, which is the failure a user sees for pressing Relaunch.
+// card, which is the failure a user sees for pressing Relaunch. A run waiting for GitHub CI is dropped by the same
+// projection flag.
 async function collectCompletedAgents(dates, state, accept) {
   // One predicate over the projection, both sources: the live and archived arms are the same
   // question asked of two stores, and writing it twice is how they drift.
@@ -255,7 +256,7 @@ export async function getRecentTasks(limit = 10) {
     // so the rule has to be stated here too — which is why it is the one place
     // that still showed a provider swap as a failed task after the rest of the
     // file stopped.
-    .filter(a => a.status === 'completed' && a.completedAt && !isAgentHandoff(a))
+    .filter(a => a.status === 'completed' && a.completedAt && !isAgentHandoff(a) && !isAwaitingGithubCi(a))
     .sort((a, b) => new Date(b.completedAt) - new Date(a.completedAt))
     .slice(0, limit);
 

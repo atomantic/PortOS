@@ -38,5 +38,6 @@ export function lastRenderOf(entry, project) {
     historyId: entry.id, at: entry.createdAt, filename: entry.filename,
     ...(validTimelineCanvas(entry) ? { canvas: { width: entry.width, height: entry.height } } : {}),
     ...(project && renderShowsOlderCut(entry, project) ? { olderCut: true } : {}),
+    ...(entry.notes?.length ? { notes: entry.notes } : {}),
   } };
 }

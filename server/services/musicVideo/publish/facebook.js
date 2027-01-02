@@ -82,10 +82,12 @@ async function labelAsAi(composer) {
   const row = composer.locator('[role=button]').filter({ hasText: AI_LABEL }).first();
   if (!(await row.count())) return null;
   const toggle = row.locator('[role=switch]').first();
-  const on = async () => (await toggle.getAttribute('aria-checked', { timeout: 5000 }).catch(() => null)) === 'true';
-  if (await on()) return 'On';
-  await ((await toggle.count()) ? toggle : row).click({ timeout: 10_000 });
-  return (await on()) ? 'On' : null;
+  const state = () => toggle.getAttribute('aria-checked', { timeout: 5000 }).catch(() => null);
+  const before = await state();
+  if (before === 'true') return 'On';
+  if (before !== 'false') return null; // Never toggle an unknown state.
+  await toggle.click({ timeout: 10_000 });
+  return (await state()) === 'true' ? 'On' : null;
 }
 
 /** Type `text` into the open post's comment box (never sent: the director presses Enter). */
@@ -107,7 +109,7 @@ export const facebookAdapter = {
     const caption = composer.locator(`${TEXTBOX}:visible`).first();
     // Facebook replaces the post editor during upload and can drop later paragraphs.
     await step(label, 'write the post', () => pasteInto(page, caption, payload.text));
-    const aiLabel = !payload.video ? null : payload.aiLabel === false ? 'Off (you chose)'
+    const aiLabel = !payload.video ? null : payload.aiLabel !== true ? 'Left unchanged; review disclosure before posting'
       // A miss never fails the draft: the summary asks the director to turn it on.
       : (await labelAsAi(composer).catch(() => null)) || 'Not turned on: switch on Add AI label yourself';
     const normalize = (text) => text.replace(/\r\n?/g, '\n').trim();

@@ -86,6 +86,7 @@ const taskHandlers = new Map();
 
 import { scheduledClaimCpuHoldReason } from '../lib/cos/scheduledClaimCpuAdmission.js';
 import { loadNativeClaimLane, nativeClaimLimit } from './cos/cosNativeClaimAdmission.js';
+import { __resetCosAdmissionReservations, nativeClaimOccupancy } from './cos/cosAdmissionReservations.js';
 import { loadState } from './cos/cosState.js';
 import { scheduledClaimBatchTaskId } from '../lib/cos/scheduledClaimBatches.js';
 import { initSpawner } from './subAgentSpawner.js';
@@ -635,4 +636,55 @@ describe('native claim coordinator admission at shared dispatch', () => {
     expect(spawnAgentForTask).toHaveBeenCalledTimes(3);
   });
 
+  describe('a claim that ends its run to wait for GitHub', () => {
+    const waited = claim => ({ ...claim, metadata: { ...claim.metadata, githubCiWait: { sourceAgentId: 'agent-1' } } });
+    const userClaim = { id: 'user-claim', metadata: { app: 'ios-app', claimFlow: true } };
+    const run = (claim, status) => ({ taskId: claim.id, status, metadata: { taskApp: claim.metadata.app, configClaimFlow: true } });
+    const started = () => spawnAgentForTask.mock.calls.map(([task]) => task.id);
+    let agents;
+    beforeEach(() => {
+      agents = {};
+      loadState.mockImplementation(async () => ({ agents, config: { maxConcurrentAgents: 8 } }));
+    });
+
+    it.each([['scheduled', ios], ['started by a person', userClaim]])(
+      'gives the slot to the next claim and takes its turn to build again: %s', async (_kind, claim) => {
+        agents.first = run(claim, 'running');
+        expect(nativeClaimOccupancy(agents, nativeAppIds)).toBe(1);
+        agents.first = run(claim, 'completed');
+        expect(nativeClaimOccupancy(agents, nativeAppIds)).toBe(0);
+        await dispatch(mac);
+        expect(started()).toEqual([mac.id]);
+
+        agents.second = run(mac, 'running');
+        await dispatch(waited(claim));
+        expect(started()).toEqual([mac.id]);
+        expect(cosEvents.emit).toHaveBeenCalledWith('task:held', { taskId: claim.id, reason: expect.stringContaining('Native claim coordinators at capacity (1/1)') });
+
+        agents.second = run(mac, 'failed');
+        await dispatch(waited(claim));
+        expect(started()).toEqual([mac.id, claim.id]);
+
+        agents.third = run(claim, 'running');
+        await dispatch(mac);
+        expect(started()).toEqual([mac.id, claim.id]);
+      });
+
+    it('has one owner after a restart: the run that is still recorded, or nobody when that run is gone', async () => {
+      agents.survivor = run(mac, 'running');
+      __resetCosAdmissionReservations();
+      await dispatch(waited(ios));
+      expect(started()).toEqual([]);
+
+      agents.survivor = run(mac, 'failed');
+      await dispatch(waited(ios));
+      expect(started()).toEqual([ios.id]);
+    });
+
+    it('lets a person start it without waiting for the slot', async () => {
+      agents.second = run(mac, 'running');
+      await dispatch(waited(userClaim), { manualRun: true });
+      expect(started()).toEqual([userClaim.id]);
+    });
+  });
 });
