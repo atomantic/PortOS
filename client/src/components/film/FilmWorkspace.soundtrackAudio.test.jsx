@@ -186,7 +186,8 @@ it('loops only the overlapping film layers with the shot and leaves the Stage pa
       expect(container.querySelector('audio[data-soundtrack="score"]')).toBeTruthy();
       expect(soundtrack.tracks).toEqual([track]);
       // The four-second cue stops at 6s, a second before the film ends, and fades like a saved one.
-      act(() => playback.current.preview(5.75, true));
+      // Parked rather than playing: this test runs on the real clock.
+      act(() => playback.current.preview(5.75));
       expect(audio.volume).toBeCloseTo(0.3);
       fireEvent.click(section.getByRole('button', { name: 'Stop audition' }));
       expect(container.querySelector('audio[data-soundtrack="audition-generated"]')).toBeNull();
