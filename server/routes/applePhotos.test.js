@@ -46,19 +46,35 @@ const portrait = () => sharp({ create: { width: 40, height: 20, channels: 3, bac
   .withExif({ IFD0: { Make: 'Camera' } }).withMetadata({ orientation: 6 }).jpeg().toBuffer();
 
 // Stands in for Photos: an album name, and what exporting each item id writes.
-function photosWith(name, items) {
+// Each item may be a function(mode) (filename defaults to `${id}.jpg`) or `{ filename, export }`.
+function photosWith(name, items, { sandboxExhausted = false } = {}) {
   const exported = [];
-  photos.run = async (_cmd, args) => {
-    const [first, dir, mode] = args.slice(args.indexOf('--') + 1);
-    if (!dir) return ok([name, ...Object.keys(items)].join('\u001e'));
-    exported.push(`${first}:${mode}`);
-    const files = await items[first](mode);
-    if (files.code) return files;
-    for (const [file, bytes] of Object.entries(files)) await writeFile(join(dir, file), bytes);
-    return ok(Object.keys(files)[0] ?? first);
+  const entries = Object.fromEntries(Object.entries(items).map(([id, spec]) => [
+    id,
+    typeof spec === 'function' ? { filename: `${id}.jpg`, export: spec } : spec,
+  ]));
+  photos.run = async (cmd, args) => {
+    if (cmd === '/usr/bin/log') {
+      return ok(sandboxExhausted ? 'sandbox_extension_consume failed: 12 (Cannot allocate memory)' : '');
+    }
+    const rest = args.slice(args.indexOf('--') + 1);
+    if (rest.length === 1) {
+      const rows = Object.entries(entries).map(([id, { filename }]) => `${id}\u001f${filename}`);
+      return ok([name, ...rows].join('\u001e'));
+    }
+    const [dir, mode, ...ids] = rest;
+    exported.push({ dir, mode, ids });
+    for (const id of ids) {
+      const files = await entries[id].export(mode);
+      if (files.code) return files;
+      for (const [file, bytes] of Object.entries(files)) await writeFile(join(dir, file), bytes);
+    }
+    return ok('');
   };
   return exported;
 }
+
+const expectedStagingDir = () => join(lazyTempDataRoot(PREFIX), 'cache', 'apple-photos-export');
 
 const finished = () => vi.waitFor(async () => {
   const { body } = await request(app).get(base);
@@ -102,16 +118,21 @@ describe('Apple Photos import', () => {
     } finally { restore(); }
   });
 
-  it('files an album into a user collection, and a second import adds only what is new', async () => {
+  it('files an album into a user collection, reuses one staging dir, and a second import adds only what is new', async () => {
     const items = {
-      still: async () => ({ 'IMG_1.jpeg': await portrait() }),
-      clip: async () => ({ 'IMG_2.mov': MP4 }),
-      raw: async (mode) => (mode === 'rendered' ? {} : { 'IMG_3.heic': HEIC }),
+      still: { filename: 'IMG_1.HEIC', export: async () => ({ 'IMG_1.jpeg': await portrait() }) },
+      clip: { filename: 'IMG_2.mov', export: async () => ({ 'IMG_2.mov': MP4 }) },
+      raw: { filename: 'IMG_3.heic', export: async (mode) => (mode === 'rendered' ? {} : { 'IMG_3.heic': HEIC }) },
     };
-    photosWith('Lake Trip', items);
+    const firstExported = photosWith('Lake Trip', items);
     const run = await importAlbum();
     expect(run).toMatchObject({ albumName: 'Lake Trip', total: 3, imported: 2, existing: 0, failed: 1, error: null });
     expect(photos.emitted).toContain('media:apple-photos:changed');
+    expect(firstExported).toEqual([
+      { dir: expectedStagingDir(), mode: 'rendered', ids: ['still', 'clip', 'raw'] },
+      { dir: expectedStagingDir(), mode: 'originals', ids: ['raw'] },
+    ]);
+    expect(await readdir(expectedStagingDir())).toEqual([]);
 
     const collection = await getCollection(run.collectionId);
     expect(collection).toMatchObject({ name: 'Lake Trip', source: 'user' });
@@ -124,11 +145,76 @@ describe('Apple Photos import', () => {
     expect((await readdir(join(lazyTempDataRoot(PREFIX), 'images'))).some((file) => file.endsWith('.tmp'))).toBe(false);
 
     delete items.raw;
-    items.added = async () => ({ 'IMG_4.jpeg': await portrait() });
+    items.added = { filename: 'IMG_4.jpeg', export: async () => ({ 'IMG_4.jpeg': await portrait() }) };
     const exported = photosWith('Lake Trip', items);
     expect(await importAlbum()).toMatchObject({ collectionId: run.collectionId, imported: 1, existing: 2, failed: 0 });
-    expect(exported).toEqual(['added:rendered']);
+    expect(exported).toEqual([{ dir: expectedStagingDir(), mode: 'rendered', ids: ['added'] }]);
+    expect(await readdir(expectedStagingDir())).toEqual([]);
     expect((await getCollection(run.collectionId)).items).toHaveLength(3);
+  });
+
+  it('separates items with the same filename stem into distinct batches', async () => {
+    const exported = photosWith('Duplicates', {
+      first: { filename: 'IMG_1.HEIC', export: async () => ({ 'IMG_1.jpeg': await portrait() }) },
+      second: { filename: 'IMG_1.JPG', export: async () => ({ 'IMG_1.jpeg': await portrait() }) },
+    });
+    const run = await importAlbum('duplicates');
+    expect(run).toMatchObject({ total: 2, imported: 2, existing: 0, failed: 0, error: null });
+    expect(exported).toEqual([
+      { dir: expectedStagingDir(), mode: 'rendered', ids: ['first'] },
+      { dir: expectedStagingDir(), mode: 'rendered', ids: ['second'] },
+    ]);
+    expect((await getCollection(run.collectionId)).items).toHaveLength(2);
+  });
+
+  it('falls back to individual exports when a batch AppleScript call errors', async () => {
+    const notFound = { code: 1, stdout: '', stderr: 'execution error: Photos got an error: Can’t get media item id "gone". (-1728)' };
+    const exported = photosWith('Partial Error', {
+      a: async () => ({ 'a.jpg': await portrait() }),
+      gone: async () => notFound,
+      b: async () => ({ 'b.jpg': await portrait() }),
+    });
+    const run = await importAlbum('partial-error');
+    expect(run).toMatchObject({ total: 3, imported: 2, failed: 1, error: null });
+    expect(exported.map(({ mode, ids }) => ({ mode, ids }))).toEqual([
+      { mode: 'rendered', ids: ['a', 'gone', 'b'] },
+      { mode: 'rendered', ids: ['a'] },
+      { mode: 'rendered', ids: ['gone'] },
+      { mode: 'rendered', ids: ['b'] },
+    ]);
+    expect((await getCollection(run.collectionId)).items).toHaveLength(2);
+  });
+
+  it('falls back to single-item rendered export when a batch writes an unexpected filename', async () => {
+    const exported = photosWith('Renamed', {
+      'ren-1': { filename: 'IMG_1.HEIC', export: async () => ({ 'IMG_1.jpeg': await portrait() }) },
+      'ren-2': { filename: 'IMG_2.HEIC', export: async () => ({ 'DIFFERENT_NAME.jpeg': await portrait() }) },
+    });
+    const run = await importAlbum('renamed');
+    expect(run).toMatchObject({ total: 2, imported: 2, failed: 0, error: null });
+    expect(exported.map(({ mode, ids }) => ({ mode, ids }))).toEqual([
+      { mode: 'rendered', ids: ['ren-1', 'ren-2'] },
+      { mode: 'rendered', ids: ['ren-2'] },
+    ]);
+    expect(await readdir(expectedStagingDir())).toEqual([]);
+    expect((await getCollection(run.collectionId)).items).toHaveLength(2);
+  });
+
+  it('stops early and advises restarting Photos when macOS reports sandbox exhaustion', async () => {
+    const exported = photosWith('Huge', {
+      'huge-1': { filename: 'a.jpg', export: async () => ({ 'a.jpg': await portrait() }) },
+      'huge-2': { filename: 'a.heic', export: async () => ({}) },
+      'huge-3': { filename: 'b.jpg', export: async () => ({}) },
+    }, { sandboxExhausted: true });
+    const run = await importAlbum('huge');
+    expect(run).toMatchObject({ total: 3, imported: 1, failed: 0 });
+    expect(run.error).toContain('Quit and reopen Photos');
+    expect(exported.map(({ mode, ids }) => ({ mode, ids }))).toEqual([
+      { mode: 'rendered', ids: ['huge-1'] },
+      { mode: 'rendered', ids: ['huge-2', 'huge-3'] },
+      { mode: 'originals', ids: ['huge-2'] },
+    ]);
+    expect((await getCollection(run.collectionId)).items).toHaveLength(1);
   });
 
   it('gives each album its own collection, and finds it again after either is renamed', async () => {
@@ -151,7 +237,11 @@ describe('Apple Photos import', () => {
   });
 
   it('keeps what was imported when macOS access is withdrawn part way', async () => {
-    photosWith('Garden', { one: async () => ({ 'a.jpg': await portrait() }), two: async () => denied, three: async () => denied });
+    photosWith('Garden', {
+      'garden-1': { filename: 'a.jpg', export: async () => ({ 'a.jpg': await portrait() }) },
+      'garden-2': { filename: 'a.heic', export: async () => denied },
+      'garden-3': { filename: 'c.jpg', export: async () => denied },
+    });
     const run = await importAlbum('garden');
     expect(run).toMatchObject({ imported: 1, failed: 0 });
     expect(run.error).toContain('Automation');
@@ -161,9 +251,11 @@ describe('Apple Photos import', () => {
   it('cancels during an export, refuses a second import meanwhile, and creates no collection for an empty album', async () => {
     photosWith('Slow', { late: async () => ({}) });
     const read = photos.run;
-    photos.run = (cmd, args, { signal }) => (args.length < 6 ? read(cmd, args) : new Promise((resolve) => {
-      signal.addEventListener('abort', () => resolve({ code: -1, stdout: '', stderr: 'timed out' }));
-    }));
+    photos.run = (cmd, args, { signal }) => (cmd !== '/usr/bin/osascript' || args.slice(args.indexOf('--') + 1).length < 3
+      ? read(cmd, args)
+      : new Promise((resolve) => {
+        signal.addEventListener('abort', () => resolve({ code: -1, stdout: '', stderr: 'timed out' }));
+      }));
     const { body } = await request(app).post(`${base}/import`).send({ albumId: 'slow' });
     await vi.waitFor(async () => expect((await request(app).get(base)).body.run.total).toBe(1));
     expect((await request(app).post(`${base}/import`).send({ albumId: 'album-1' })).status).toBe(409);
