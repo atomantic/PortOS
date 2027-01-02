@@ -50,7 +50,9 @@ It uses placeholder app/reviewer values and no database, so the numbers are the 
 
 Run `node scripts/lib-catalog.js <term>` to search module paths, exports, and
 header comments. Use `--dir <directory>` to narrow the module search and
-`--all` to show every match.
+`--all` to show every match. To find the file a screen part lives in, search for
+its name (`take bin`, `film shot effects panel`): the `feature files (by name):`
+group lists it.
 
 | Command | Output |
 | --- | --- |
