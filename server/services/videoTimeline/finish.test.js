@@ -217,6 +217,8 @@ describe.skipIf(!ffmpeg)('Video Timeline render with cut effects through real ff
     ['a first clip that holds its last frame', [seg('ramp', 0, 2, { ...D, holdSec: 0.25, duration: 2.25 }), seg('pulse', 0, 0.75)], (n) => ramp(Math.min(47, 54 + n)), black],
     ['retimed clips', [seg('ramp', 0, 3, { ...D, speedFps: 24, duration: 1.5 }), seg('pulse', 0, 0.75, { speedFps: -12, duration: 1.5 })], (n) => ramp(Math.min(71, 2 * (36 + n) + 1)), black],
     ['reversed clips', [seg('ramp', 1, 3, { ...D, reverse: true }), seg('ramp', 0, 1, { reverse: true })], (n) => ramp(Math.max(24, 23 - n)), (n) => ramp(Math.min(23, 23 - n))],
+    ['a transparent still', [still('clear', D), still('gray')], white, gray],
+    ['a still into a transparent one', [still('gray', D), still('clear')], gray, white],
     ['a next clip whose first picture comes a frame late', [seg('a', 0, 2, D), seg('late', 0.5, 2)], white, black],
     ['a still that fades out', [still('white', { ...D, fadeOutSec: 0.5 }), still('gray')], (n) => 255 * Math.min(1, Math.max(1, -n) / 12), gray],
     ['a clip that fades out into one that fades in', [seg('a', 0, 2, { ...D, fadeOutSec: 0.5 }), seg('a', 1, 3, { fadeInSec: 0.5 })],
