@@ -535,10 +535,10 @@ describe('Film', () => {
 
     await pushSocket('writers-room:film-cuts', { workId: 'other' });
     expect(listFilmCuts).toHaveBeenCalledTimes(1);
-    listFilmCuts.mockResolvedValueOnce([{ ...cut, name: 'Updated harbor', contentHash: 'current' }]);
+    listFilmCuts.mockResolvedValueOnce([{ ...cut, name: 'Updated harbor', contentHash: 'current', lastRender: { historyId: 'mp4', filename: 'harbor.mp4', at: cut.createdAt } }]);
     await pushSocket('writers-room:film-cuts', { workId: work.id });
     await screen.findByRole('link', { name: 'Open separate timeline for Updated harbor' });
-    const cutItem = within(checklist).getByText('A cut exists and is current').closest('li');
+    const cutItem = within(checklist).getByText('The finished MP4 is current').closest('li');
     expect(within(cutItem).getByLabelText('done')).toBeInTheDocument();
     expect(listFilmCuts).toHaveBeenCalledTimes(2);
 

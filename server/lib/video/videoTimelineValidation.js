@@ -182,6 +182,8 @@ export const timelineSourceSchema = z.object({
   // The slot revisions the cut was prepared from; absent on cuts made before they were recorded.
   soundtrackRevision: z.string().max(128).nullable().optional(),
   finishingRevision: z.string().max(128).nullable().optional(),
+  // The settings of that finishing (`filmFinishingFingerprint`), which survive a change that is taken back; absent on older cuts.
+  finishingFingerprint: z.string().regex(/^[a-f0-9]{16}$/).optional(),
   // Whether Film gave the cut its name: false once the user typed one, absent on cuts made before this was recorded.
   managed: z.boolean().optional(),
   independent: z.boolean().optional(),

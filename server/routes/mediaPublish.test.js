@@ -716,6 +716,35 @@ describe('publishing a Film or Timeline render', () => {
     expect((await save('Later title')).body.code).toBe('FILM_RELEASE_NOT_CURRENT');
   });
 
+  it('asks for no new render once a finishing change is taken back, and for one while it stands (#28730)', async () => {
+    const { nativeFilmContentHash } = await import('../lib/film/filmNativeRenderProof.js');
+    const { filmFinishingFingerprint } = await import('../lib/film/filmCutStatus.js');
+    const finishing = { revision: 'f1', frame: { aspect: '16:9', height: 720 }, shots: { a: { mirror: true } } };
+    const wide = { ...cut, source: { ...cut.source, finishingRevision: 'f1', finishingFingerprint: filmFinishingFingerprint(finishing) },
+      canvas: { width: 1280, height: 720 }, segments: [{ type: 'clip', clipId: 'shot', inSec: 0, outSec: 10 }] };
+    const tall = { ...wide, id: 'portrait-cut', source: { ...wide.source, independent: true, nativeReleaseId: 'mp-original', nativeContentHash: nativeFilmContentHash(wide) }, canvas: { width: 1080, height: 1920 } };
+    state.timelines = [wide, tall];
+    state.history = [{ ...master, numFrames: 240, timelineCutHash: timelineCutHash(wide) },
+      { ...master, id: 'portrait', timelineProjectId: tall.id, filename: 'portrait.mp4', numFrames: 240, width: 1080, height: 1920, timelineCutHash: timelineCutHash(tall) }];
+    await writeFile(join(PATHS.videos, 'portrait.mp4'), 'synthetic portrait export');
+    await request(app).patch(copy).set('x-portos-release-render', 'original').send({ youtube: { title: 'Film' } });
+    const save = change => { state.revision = { ...state.revision, finishing: { ...finishing, ...change } }; };
+    const version = async () => (await request(app).get(`${releases}/mp-original`)).body.filmVersion;
+    save({ revision: 'f1' });
+    const before = await version();
+    expect(before).toMatchObject({ state: 'current', canPublish: true });
+
+    save({ revision: 'f2', shots: {} });
+    expect(await version()).toMatchObject({ state: 'unrendered', canPublish: false });
+    save({ revision: 'f3' });
+    // The same key too: a designed portrait is stored with it.
+    expect(await version()).toMatchObject({ state: 'current', canPublish: true, revisionKey: before.revisionKey });
+    const natives = await request(app).get(`${releases}/mp-original/native-renders`);
+    expect(natives.body.map(render => render.renderHistoryId)).toEqual(['portrait']);
+    expect((await request(app).post(`${releases}/mp-original/native-renders`).set('x-portos-release-render', 'original')
+      .send({ renderHistoryId: 'portrait', expected: evidenceFor('portrait') })).status).toBe(200);
+  });
+
   it('resolves the latest Film export to its canonical release and keeps copy/settings on deliberate same-format adoption', async () => {
     await request(app).patch(copy).set('x-portos-release-render', 'original').send({
       youtube: { title: 'Saved title', description: 'Saved description' }, skippedTargets: ['tiktok'], notes: 'Review the ending',

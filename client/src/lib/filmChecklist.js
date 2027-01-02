@@ -24,6 +24,14 @@ const shortClipText = (shot, shortfalls, entry) => {
   return plays < length - SHORT_CLIP_SLACK_SEC ? `Clip runs ${seconds(plays)} in a ${seconds(length)} shot` : null;
 };
 
+// What the film's MP4 still needs. Film's own render saves the cut before it encodes, so that cut without an MP4 is a render that stopped.
+const cutDetail = (fullCuts, current) => {
+  if (!fullCuts.length) return 'Choose Render & export to make a full-film cut.';
+  if (!current) return 'The saved cut is older than the script, soundtrack or finishing. Use Render & export to make a current cut.';
+  if (current.activeRenderJobId) return 'The MP4 is rendering now.';
+  return current.managed ? 'The last render did not finish. Use Render & export.' : 'The saved cut has no current MP4 yet. Use Render & export.';
+};
+
 /**
  * @param {{ scenes: object[] }} plan the parsed script
  * @param {{ voiceStatus?: string, tracks?: object[], cuts?: object[]|null, shortfalls?: Map, failed?: { stills?: Map, clips?: Map }, revision?: object|null }} inputs
@@ -68,11 +76,9 @@ export function filmChecklist(plan, { voiceStatus, tracks, cuts = null, shortfal
   });
   if (Array.isArray(cuts) && revision) {
     const fullCuts = cuts.filter(coversWholeFilm);
-    const current = !!currentFilmCut(fullCuts, revision);
-    items.push({
-      id: 'cut', label: 'A cut exists and is current', done: current, shots: [],
-      detail: fullCuts.length ? 'The saved cut is older than the script, soundtrack or finishing. Use Render & export to make a current cut.' : 'Choose Render & export to make a full-film cut.',
-    });
+    const current = currentFilmCut(fullCuts, revision);
+    const rendered = !!current?.lastRender && !current.lastRender.olderCut;
+    items.push({ id: 'cut', label: 'The finished MP4 is current', done: rendered, shots: [], detail: cutDetail(fullCuts, current) });
   }
   return items;
 }

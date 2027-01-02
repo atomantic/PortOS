@@ -2,7 +2,7 @@
 import { ServerError } from '../../lib/errorHandler.js';
 import { nativeOrientation, releaseNativeRenders } from '../../lib/musicVideo/releaseVariants.js';
 import { coversWholeFilm } from '../../lib/film/filmCutStatus.js';
-import { filmTimelineRevisionKey } from '../../lib/film/filmNativeRenderProof.js';
+import { timelineShowsFilmVersion } from '../../lib/film/filmNativeRenderProof.js';
 import { resolveRenderVideoFile } from '../musicVideo/render/finalRenderFile.js';
 import { getProject, listProjects } from '../videoTimeline/local.js';
 import { rendersTimelineCut } from '../../lib/video/timelineRenders.js';
@@ -35,7 +35,7 @@ export async function resolveNativeBinding(project, id, expected = null) {
   const timeline = await getProject(resolved.entry.timelineProjectId);
   if (!timeline || timeline.source?.workId !== project.source.workId || !coversWholeFilm(timeline.source)
     || !rendersTimelineCut(resolved.entry, timeline)
-    || filmTimelineRevisionKey(timeline.source) !== project.filmVersion.revisionKey) throw invalid('The current Film edit changed. Render again.');
+    || !timelineShowsFilmVersion(timeline.source, project.filmVersion)) throw invalid('The current Film edit changed. Render again.');
   const binding = nativeBinding(timeline, resolved.entry);
   const exact = { timelineId: binding.source.timelineId, filename: binding.source.filename, renderedAt: binding.source.renderedAt, timelineCutHash: binding.source.timelineCutHash, width: binding.width, height: binding.height };
   if (Object.keys(exact).some(key => exact[key] !== candidate[key] || (expected && exact[key] !== expected[key]))) throw invalid('The selected render changed since preview. Reload and review it again.');
@@ -55,10 +55,9 @@ export async function nativeCandidates(project) {
 }
 
 export async function nativeDrafts(project) {
-  const revision = project.filmVersion?.revisionKey;
-  if (!revision) return [];
+  if (!project.filmVersion?.revisionKey) return [];
   return (await listProjects()).filter(timeline => timeline.source?.nativeReleaseId === project.id
-    && filmTimelineRevisionKey(timeline.source) === revision)
+    && timelineShowsFilmVersion(timeline.source, project.filmVersion))
     .flatMap(timeline => { const orientation = nativeOrientation(timeline.canvas); return orientation ? [{ timelineId: timeline.id, orientation }] : []; });
 }
 

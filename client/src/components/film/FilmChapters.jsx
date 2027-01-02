@@ -29,6 +29,7 @@ const cutRow = project => ({
   draftId: project.source?.draftId, contentHash: project.source?.contentHash,
   ...(project.source?.soundtrackRevision !== undefined ? { soundtrackRevision: project.source.soundtrackRevision } : {}),
   ...(project.source?.finishingRevision !== undefined ? { finishingRevision: project.source.finishingRevision } : {}),
+  finishingFingerprint: project.source?.finishingFingerprint,
   createdAt: project.createdAt, updatedAt: project.updatedAt, canvas: project.canvas,
 });
 
@@ -257,10 +258,11 @@ export default function FilmChapters({ visible = true, workId, workTitle, body, 
     // The saved revision still matches while a framing change is pending or waiting for Retry.
     const previous = stale || differentFrame || cutDisabled || auditioning;
     const older = item.lastRender?.olderCut || previous;
+    const currentLabel = item === current && !previous && (item.lastRender ? 'Current cut · ' : 'Prepared, not rendered yet · ');
     return (
       <li key={item.projectId} className="min-w-0 space-y-1 text-xs">
         <span className="block min-w-0 break-words">
-          <strong>{item === current ? revision.label || item.name : item.name}</strong> <span className="block text-port-text-muted">{item === current && !previous && 'Current cut · '}{formatDateTime(item.lastRender?.at ?? item.updatedAt ?? item.createdAt, undefined, { timeZone })}</span>
+          <strong>{item === current ? revision.label || item.name : item.name}</strong> <span className="block text-port-text-muted">{currentLabel}{formatDateTime(item.lastRender?.at ?? item.updatedAt ?? item.createdAt, undefined, { timeZone })}</span>
           {stale && <span className="block text-port-text-muted">Earlier edit · {changes.join(', ')}</span>}
           {item !== current && <span className="block text-port-text-muted">Cut · {formatFilmSize(item.canvas)}</span>}
           {item.lastRender && (

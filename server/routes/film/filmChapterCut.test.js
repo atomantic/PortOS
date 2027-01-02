@@ -22,6 +22,7 @@ vi.mock('../../lib/ffmpeg.js', async importOriginal => {
 const { default: router } = await import('../writersRoom.js');
 const { default: timelineRouter } = await import('../videoTimeline.js');
 const { filmLookPreset } = await import('../../lib/film/filmLook.js');
+const { filmCutChanges } = await import('../../lib/film/filmCutStatus.js');
 const { selectTrackTake } = await import('../../lib/film/soundtrack/takes.js');
 const { getProject, loadProjects, resolveTimeline } = await import('../../services/videoTimeline/local.js');
 const { saveHistory } = await import('../../services/videoGen/history.js');
@@ -199,7 +200,18 @@ it('refuses a cut or OTIO export from a finishing revision that has since been s
   const listed = (await request(app).get(`${base}/film-cuts`)).body;
   expect(listed.find(item => item.projectId === cut.body.id)).toMatchObject({ soundtrackRevision: null, finishingRevision: fresh });
   expect(listed.find(item => item.projectId === legacy.body.id)).not.toHaveProperty('finishingRevision');
+  expect(listed.find(item => item.projectId === legacy.body.id)).not.toHaveProperty('finishingFingerprint');
   expect(listed.find(item => item.projectId === legacy.body.id)).toHaveProperty('soundtrackRevision', null);
+
+  // A change dates the cut, and the same settings saved again do not (#28730).
+  const changesAfter = async filmLook => {
+    await request(app).put(`${base}/versions/${revision.id}/finishing`).send({ baseRevision: await finishingRevision(), filmLook });
+    const draft = (await request(app).get(base)).body.drafts.find(item => item.id === revision.id);
+    expect(draft.finishing.revision).not.toBe(fresh);
+    return filmCutChanges(listed.find(item => item.projectId === cut.body.id), draft);
+  };
+  expect(await changesAfter(filmLookPreset('polaroid'))).toEqual(['finishing settings']);
+  expect(await changesAfter(filmLookPreset('kodak-double-x'))).toEqual([]);
 });
 
 it('keeps a prepared cut and its MP4 sizes distinct across changes of project frame', async () => {

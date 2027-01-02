@@ -1,7 +1,7 @@
 // The active saved Film draft and its matching rendered timeline are the
 // source of truth for new delivery decisions. An old release never retargets.
-import { filmReleaseRevisionKey, nativeFilmRenderMatches } from '../../lib/film/filmNativeRenderProof.js';
-import { currentFilmCut, filmCutIsStale, isWholeFilmSource } from '../../lib/film/filmCutStatus.js';
+import { filmReleaseRevisionKey, filmTimelineRevisionKey, nativeFilmRenderMatches } from '../../lib/film/filmNativeRenderProof.js';
+import { currentFilmCut, filmCutIsStale, filmFinishingFingerprint, isWholeFilmSource } from '../../lib/film/filmCutStatus.js';
 import { lastRenderOf, latestTimelineRenders, rendersTimelineCut } from '../../lib/video/timelineRenders.js';
 import { resolveRenderVideoFile } from '../musicVideo/render/finalRenderFile.js';
 import { listProjects } from '../videoTimeline/local.js';
@@ -32,11 +32,17 @@ export async function filmReleaseVersion(source, renderHistoryId, ownerId, conte
   if (!cuts.length) return { state: 'unknown', activeDraftId: active.id };
   const group = cuts.map(timeline => ({ ...timeline.source, id: timeline.id, canvas: timeline.canvas, ...lastRenderOf(latest.get(timeline.id), timeline) }));
   const current = currentFilmCut(group, active);
-  const base = { activeDraftId: active.id, revisionKey: filmReleaseRevisionKey(active) };
+  // `filmCutIsStale` compares only what a cut recorded; a release also needs the cut to have recorded its sound and finishing.
+  const showsActive = current?.draftId === active.id && !filmCutIsStale(current, active)
+    && current.soundtrackRevision === (active.soundtrack?.revision ?? null) && current.finishingRevision !== undefined;
+  const base = {
+    activeDraftId: active.id,
+    // The cut's own key: finishing that was changed and put back has a new id, and a portrait designed from the MP4 stays valid.
+    revisionKey: (showsActive && filmTimelineRevisionKey(current)) || filmReleaseRevisionKey(active),
+    finishingFingerprint: filmFinishingFingerprint(active.finishing),
+  };
   const candidates = [];
-  if (current && current.draftId === active.id && !filmCutIsStale(current, active)
-    && current.soundtrackRevision === (active.soundtrack?.revision ?? null) && current.finishingRevision === (active.finishing?.revision ?? null)
-    && current.lastRender && !current.lastRender.olderCut) {
+  if (showsActive && current.lastRender && !current.lastRender.olderCut) {
     const entry = (await resolveFile(current.lastRender.historyId))?.entry;
     if (entry && !entry.pendingDelete && entry.timelineProjectId === current.id && entry.filename === current.lastRender.filename
       && rendersTimelineCut(entry, timelines.find(timeline => timeline.id === current.id))) candidates.push(entry);
