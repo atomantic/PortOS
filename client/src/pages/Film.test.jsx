@@ -466,6 +466,66 @@ describe('Film', () => {
     expect(activeVersion()).toHaveTextContent('First');
   });
 
+  it('closes the Project menu with Close, a press outside and a version change, but not over a dialog or a typed name', async () => {
+    const work = { ...draft, activeDraftVersionId: 'v2', drafts: [{ id: 'v1', label: 'First' }, { id: 'v2', label: 'Second' }] };
+    setWritersRoomActiveDraft.mockResolvedValueOnce({ ...work, activeDraftVersionId: 'v1' });
+    open('/film/example/script', work);
+    await openProjectMenu();
+    const menu = projectSummary().parentElement;
+    // The page hears of an opened <details> from its toggle event, which comes a task later.
+    const reopen = async () => {
+      if (!menu.open) await openProjectMenu();
+      await act(() => new Promise((resolve) => { setTimeout(resolve); }));
+    };
+    const pressOutside = () => fireEvent.pointerDown(document.body);
+
+    await reopen();
+    fireEvent.click(screen.getByRole('button', { name: 'Close Project menu' }));
+    expect(menu.open).toBe(false);
+    expect(projectSummary()).toHaveFocus();
+
+    await reopen();
+    fireEvent.pointerDown(screen.getByLabelText('Project status'));
+    expect(menu.open).toBe(true);
+    const dialog = document.body.appendChild(document.createElement('div'));
+    dialog.setAttribute('aria-modal', 'true');
+    pressOutside();
+    expect(menu.open).toBe(true);
+    dialog.remove();
+    pressOutside();
+    expect(menu.open).toBe(false);
+
+    await reopen();
+    fireEvent.click(screen.getByRole('button', { name: 'Rename A Journey' }));
+    fireEvent.change(screen.getByLabelText('Film title'), { target: { value: 'Half typed' } });
+    pressOutside();
+    expect(menu.open).toBe(true);
+    // Escape still closes it, and the name is there when it opens again.
+    fireEvent.keyDown(screen.getByLabelText('Film title'), { key: 'Escape' });
+    expect(menu.open).toBe(false);
+    await reopen();
+    expect(screen.getByLabelText('Film title')).toHaveValue('Half typed');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    switchVersion('First');
+    expect(menu.open).toBe(false);
+    await waitFor(() => expect(activeVersion()).toHaveTextContent('First'));
+  });
+
+  it('takes back a Timeline edit from the Timeline toolbar and marks the page as one with a picture to judge', async () => {
+    await openFilm(draft, '/film/example/shot/pier');
+    expect(document.querySelector('[data-port-media-review]')).toContainElement(screen.getByRole('region', { name: 'Timeline' }));
+    const undo = () => timeline().getByRole('button', { name: /^Undo/ });
+    const redo = () => timeline().getByRole('button', { name: /^Redo/ });
+    expect(undo()).toBeDisabled();
+    expect(redo()).toBeDisabled();
+    fireEvent.click(timeline().getByRole('button', { name: 'Move later' }));
+    await waitFor(() => expect(undo()).toBeEnabled());
+    fireEvent.click(undo());
+    await waitFor(() => expect(redo()).toBeEnabled());
+    expect(undo()).toBeDisabled();
+  });
+
   it('saves the picture style from Film Look apart from the grade', async () => {
     const style = { presetId: 'noir', prompt: 'high contrast noir', negativePrompt: '' };
     listImageStylePresets.mockResolvedValue([{ id: 'noir', label: 'Noir', category: 'Mood', ...style }]);
