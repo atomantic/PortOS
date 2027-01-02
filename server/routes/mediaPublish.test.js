@@ -770,6 +770,27 @@ describe('publishing a Film or Timeline render', () => {
     expect((await request(app).patch('/api/music-video/mp-retired-alias/publish-kit/copy').set('x-portos-release-render', 'retired-alias').send({ x: { hook: 'Wrong' } })).status).toBe(404);
   });
 
+  it.each([
+    ['prepared include-all', { publishKit: { copy: { substackNotes: { caption: 'Intentional separate Note' } } } }, []],
+    ['prepared explicit skips', { publishKit: { skippedTargets: ['substack'] } }, ['substack']],
+    ['unprepared marker', { unprepared: true }, ['suno', 'sunoHook', 'distrokid', 'substackNotes']],
+  ])('honors the retained %s destination choice when adopting', async (_case, newer, expectedSkips) => {
+    state.platforms = { substack: { enabled: true }, substackNotes: { enabled: true } };
+    const initial = await request(app).patch(copy).set('x-portos-release-render', 'original').send({ substack: { title: 'Old newsletter' } });
+    expect(initial.body.project.publishKit.skippedTargets).toContain('substackNotes');
+    const old = structuredClone(state.records.get('mp-original'));
+    state.history.push({ ...master, id: 'later', filename: 'latest.mp4', createdAt: '2026-01-02T00:00:00Z' });
+    await writeFile(join(PATHS.videos, 'latest.mp4'), 'current cut');
+    const next = (await request(app).get(`${releases}/mp-later`)).body;
+    const retained = { name: 'Latest', source: next.source, renderHistoryId: 'later', ...newer };
+    state.records.set('mp-later', retained);
+    const adoption = await request(app).post(`${releases}/mp-original/update-film-render`).send({ expectedRenderHistoryId: 'original', latestReleaseId: 'mp-later', expected: evidenceFor('later') });
+    expect(adoption.status).toBe(200);
+    expect(state.records.get('mp-original').publishKit.skippedTargets).toEqual(expectedSkips);
+    expect(state.records.get('mp-original').versionHistory).toEqual([old]);
+    expect(state.records.get('mp-later')).toEqual(retained);
+  });
+
   it('adopts a legacy current release into the chosen stable owner without losing either saved record', async () => {
     await request(app).patch(copy).set('x-portos-release-render', 'original').send({ x: { hook: 'Original draft' } });
     const old = structuredClone(state.records.get('mp-original'));

@@ -236,10 +236,12 @@ export async function adoptCurrentFilmRender(id, expectedRenderHistoryId, latest
     const unchangedCopy = Object.fromEntries(Object.entries(old.publishKit?.copy || {}).filter(([target]) => unchangedPosts[target]));
     // Append the whole prior record, including exact rendered file, prepared text/artwork and posted links.
     // Keep reviewer-editable copy and destination preferences. Only exact unchanged receipts survive as delivered; never carry prior render files.
-    // An omitted skip list on a prepared record is an explicit include-all
-    // selection, not a fresh release that needs the current defaults.
-    const skippedTargets = retained?.publishKit?.skippedTargets ?? oldKit.skippedTargets
-      ?? (isPrepared(old) || isPrepared(retained) ? [] : defaultMediaReleaseSkippedTargets(await getPublishPlatformsSnapshot()));
+    // Each prepared record owns its destination choice, including an omitted
+    // skip list (include all). The newer prepared release takes precedence;
+    // an unprepared marker has no choice to override the earlier prepared one.
+    const skippedTargets = isPrepared(retained) ? retained.publishKit?.skippedTargets ?? []
+      : isPrepared(old) ? oldKit.skippedTargets ?? []
+      : defaultMediaReleaseSkippedTargets(await getPublishPlatformsSnapshot());
     const data = { name: old.name, source, renderHistoryId: render.entry.id,
       trackId: old.trackId, songTitle: old.songTitle, archivedAt: old.archivedAt, filmCanonical: true,
       versionHistory: [...versionHistory, previous],
