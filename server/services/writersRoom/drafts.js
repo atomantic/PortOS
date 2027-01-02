@@ -8,7 +8,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { readFile } from 'node:fs/promises';
 import { filmScript, stableFilmShotIds } from '../../lib/film/filmScript.js';
 import { applyShotPatch, cleanShotFinishing } from '../../lib/film/shotFinishing.js';
-import { shotTextWindowProblem } from '../../lib/film/shotEffectsValidation.js';
+import { shotTextPatchProblem } from '../../lib/film/shotTextPatch.js';
 import { cleanCameraSetups } from '../../lib/film/camera/filmCameraSetups.js';
 import { isDefaultFrame, normalizeFrame } from '../../lib/film/filmFrame.js';
 import { filmLookFromInput, isFilmLookNeutral } from '../../lib/film/filmLook.js';
@@ -431,16 +431,18 @@ export function saveDraftFinishing(workId, draftId, { filmLook = null, frame = n
   });
 }
 
+/** What to tell a caller that named shot `id`, which is not one of the script's `ids`. */
+export function unknownShotMessage(ids, id) {
+  // A number is most likely the shot number the owner said, so name the id it stands for.
+  const named = /^\d+$/.test(id) ? ids[Number(id) - 1] : undefined;
+  return `There is no shot \`${id}\`.${named ? ` Shot number ${Number(id)} is \`${named}\`.` : ''}`;
+}
+
 function checkShotIds(script, shotIds) {
   const ids = filmScript(script).scenes.map((scene) => scene.sceneId);
   const unknown = shotIds.filter((id) => !ids.includes(id));
   if (unknown.length === 0) return;
-  // A number is most likely the shot number the owner said, so name the id it stands for.
-  const message = unknown.map((id) => {
-    const named = /^\d+$/.test(id) ? ids[Number(id) - 1] : undefined;
-    return `There is no shot \`${id}\`.${named ? ` Shot number ${Number(id)} is \`${named}\`.` : ''}`;
-  }).join(' ');
-  throw new ServerError(message, { status: 422, code: 'FINISHING_SHOT_UNKNOWN', context: { unknownShotIds: unknown, shotIds: ids } });
+  throw new ServerError(unknown.map((id) => unknownShotMessage(ids, id)).join(' '), { status: 422, code: 'FINISHING_SHOT_UNKNOWN', context: { unknownShotIds: unknown, shotIds: ids } });
 }
 
 /**
@@ -466,14 +468,8 @@ export function patchDraftFinishing(workId, draftId, { baseRevision, shots = {},
         continue;
       }
       const { textEffect, ...fields } = patch;
-      if (textEffect && !textEffect.text && !nextShots[shotId]?.textEffect) {
-        throw badRequest(`Shot \`${shotId}\` has no text yet. Send textEffect.text with it.`);
-      }
-      // The cleaner repairs a window that can never show, so refuse one here, on the merged ends.
-      if (textEffect && ('startSec' in textEffect || 'endSec' in textEffect)) {
-        const problem = shotTextWindowProblem({ ...nextShots[shotId]?.textEffect, ...textEffect });
-        if (problem) throw badRequest(`shots.${shotId}.textEffect.endSec: ${problem}`);
-      }
+      const problem = shotTextPatchProblem(nextShots[shotId]?.textEffect, textEffect);
+      if (problem) throw badRequest(`shots.${shotId}.textEffect.${problem.field}: ${problem.message}`);
       // A `textEffect` object merges into the saved one; null clears it.
       nextShots = applyShotPatch(nextShots, shotId, textEffect ? { ...fields, textFields: textEffect } : patch);
     }
@@ -484,9 +480,10 @@ export function patchDraftFinishing(workId, draftId, { baseRevision, shots = {},
 }
 
 /**
- * Change one shot's finishing in place for work the server finishes itself (a designed title), after whatever the editor
- * saved meanwhile. `change(entry, script)` gets the shot's current finishing (null when it has none) and the version's saved
- * text (null while a peer's text is still arriving). Returning undefined saves nothing. Resolves to whether it saved.
+ * Change one shot's finishing in place for work the server finishes itself (a designed title, an accepted suggestion), after
+ * whatever the editor saved meanwhile. `change(entry, script, { active })` gets the shot's current finishing (null when it has
+ * none), the version's saved text (null while a peer's text is still arriving) and whether the version is the active one.
+ * Returning undefined saves nothing and throwing refuses. Resolves to whether it saved.
  */
 export function updateDraftShotFinishing(workId, draftId, shotId, change) {
   return queueWorkWrite(workId, async () => {
@@ -494,7 +491,7 @@ export function updateDraftShotFinishing(workId, draftId, shotId, change) {
     const draft = manifest.drafts.find((d) => d.id === draftId);
     if (!draft) throw notFound('Draft version');
     const script = await readDraftFile(workId, draftId);
-    const changed = change(draft.finishing?.shots?.[shotId] ?? null, isDraftTextPending(draft, script) ? null : script);
+    const changed = change(draft.finishing?.shots?.[shotId] ?? null, isDraftTextPending(draft, script) ? null : script, { active: draftId === manifest.activeDraftVersionId });
     if (changed === undefined) return false;
     draft.finishing = withShotFinishing(draft.finishing, shotId, changed);
     await storeFinishing(workId, manifest, draft);

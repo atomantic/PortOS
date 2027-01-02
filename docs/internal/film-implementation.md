@@ -42,6 +42,12 @@ Maintainer map for the Film editor. The user-facing behavior is in [features/fil
 - **Voice lines.** `server/services/writersRoom/filmVoiceLines.js` speaks the saved lines with each speaker's local voice and binds one WAV stem as the Dialogue track. Route: `POST /api/writers-room/works/:id/versions/:draftId/soundtrack/voice-lines`. Client: `VoiceLines` in `FilmSoundtrackPanel.jsx`, reading the soundtrack slot's `voices`.
 - **Finishing fields.** The finishing slot also holds `frame` (the film's aspect and height; `server/lib/film/filmFrame.js`) and, per shot, `prompt` (the shot panel's visual prompt) plus the clip sound and clip start. They save through `PUT .../versions/:draftId/finishing` and `useFilmFinishing.js`, with the shot fields edited in `FilmShotPrompt.jsx`. `PATCH` on the same path changes only the sent fields (for agents and scripts), merged by the page's `applyShotPatch` (`server/lib/film/shotFinishing.js`).
 
+## Suggestions to accept
+
+- Director reviews hold them (`server/services/projectReview/`), on the work as `directorReviews`. An agent run reports to `.../:reviewId/report`; `POST /api/project-reviews/:kind/:targetId/suggestions` keeps the findings of a session outside any run as a finished review with `origin: 'session'`.
+- A `shot-settings` edit is checked when it is filed, with the schemas of the finishing PATCH, and stored as `{ shotId, set, before }` (`server/lib/projectReview/shotSettingsEdit.js`). Accepting goes through `updateDraftShotFinishing` on the version that is active then, and is refused with `DIRECTOR_REVIEW_EDIT_STALE` when a named field no longer equals `before` or the shot left the script. `SHOT_SETTING_FIELDS` (`shotSettingFields.js`) lists what may be suggested; a new finishing field that changes the cut goes there too, and its words in `client/src/components/projectReview/shotSettingLines.js`.
+- An open Film page gets the accepted settings from `work-changed`, so they are not on its Undo list.
+
 ## Cut handoff to the Video Timeline
 
 - Route: `POST /api/writers-room/works/:id/film-chapter-cut`, handled by `createFilmChapterCut` in `server/services/writersRoom/filmChapterCut.js`.
@@ -58,7 +64,7 @@ Maintainer map for the Film editor. The user-facing behavior is in [features/fil
 
 An effect has a saved field, a control, up to three previews (the Stage, the shot editor's player and the Video Timeline player) and the MP4 export. Change them together.
 
-Per-shot fields live in `finishing.shots[<shot ID>]`, are cleaned by `server/lib/film/shotFinishing.js` and checked by `server/lib/film/shotEffectsValidation.js` (inside `server/lib/writersRoomValidation.js`). On the way to the MP4, `shotFinish` and `filmChapterCutPlan` in `server/services/writersRoom/filmChapterCut.js` copy them to segments, `server/lib/video/videoTimelineValidation.js` and `server/services/videoTimeline/segments.js` keep them, and `buildFfmpegArgs` in `server/services/videoTimeline/local.js` draws them. The table names what is particular to each. "None" means no test compares the preview with the export.
+Per-shot fields live in `finishing.shots[<shot ID>]`, are cleaned by `server/lib/film/shotFinishing.js` and checked by `server/lib/film/shotEffectsValidation.js` (inside `server/lib/writersRoomValidation.js`). On the way to the MP4, `shotFinish` and `filmChapterCutPlan` in `server/services/writersRoom/filmChapterCut.js` copy them to segments, `server/lib/video/videoTimelineValidation.js` and `server/services/videoTimeline/segments.js` keep them, and `buildFfmpegArgs` in `server/services/videoTimeline/local.js` draws them. The table names what is particular to each. "None" means no test compares the preview's picture with the export's. For the Video Timeline player, one fixture compares the frames (see below).
 
 | Effect, saved field | Control | Preview | MP4 export | Preview = export test |
 | --- | --- | --- | --- | --- |
@@ -68,7 +74,7 @@ Per-shot fields live in `finishing.shots[<shot ID>]`, are cleaned by `server/lib
 | Clip sound and start, `clipVolume`, `clipStartSec` | Same as Speed | Same as Speed; level through `client/src/lib/mediaLevel.js` | `server/services/videoTimeline/local.js` | None |
 | Mirror, `mirror` | Same as Speed | `client/src/lib/videoFrame.js`; Stage and editor as Speed; Timeline: `client/src/components/media/TimelineStagePicture.jsx` | `timelineFitFilter` in `server/lib/video/videoTimelineConstraints.js` | None |
 | Crop, `framing` (film default in `frame`, `server/lib/film/filmFrame.js`) | `client/src/components/film/stage/FilmShotFraming.jsx` | Same as Mirror | `timelineFitFilter` in `server/lib/video/videoTimelineConstraints.js` | None |
-| Film look, `filmLook` (film and shot; `server/lib/film/filmLook.js`, `server/lib/film/filmLookValidation.js`) | `client/src/components/film/FilmLookStudioPanel.jsx`, `client/src/components/musicVideo/shot/ShotFilmLook.jsx` | Stage: `client/src/components/media/FilmLookFrame.jsx` | `timelineFinishing` in `server/services/videoTimeline/segments.js`, `server/services/musicVideo/filmLookFinish.js`, `server/lib/film/filmLookGpu.js` | `server/lib/film/filmLookGpu.browser.test.js` (paused filter against the GPU export, not the playing approximation) |
+| Film look, `filmLook` (film and shot; `server/lib/film/filmLook.js`, `server/lib/film/filmLookValidation.js`) | `client/src/components/film/FilmLookStudioPanel.jsx`, `client/src/components/musicVideo/shot/ShotFilmLook.jsx` | Stage: `client/src/components/media/FilmLookFrame.jsx` | `timelineFinishing` in `server/lib/video/videoTimelineScenes.js`, `server/services/musicVideo/filmLookFinish.js`, `server/lib/film/filmLookGpu.js` | `server/lib/film/filmLookGpu.browser.test.js` (paused filter against the GPU export, not the playing approximation) |
 | Fade through black, `cutEffect` (`server/lib/musicVideo/musicVideoCutEffects.js`) | `client/src/components/musicVideo/scene/SceneCutEffect.jsx` | Stage: `client/src/components/film/CutEffectOverlay.jsx` | `server/services/videoTimeline/finish.js`, `server/lib/musicVideo/musicVideoSceneFinish.js` | None (each side pins its own) |
 | Dissolve, `cutEffect` | Same as Fade | Stage: `client/src/components/film/CutEffectOverlay.jsx`, edge pictures from `client/src/components/film/filmTakes.js`, `client/src/hooks/useHeldPicture.js` | `server/services/videoTimeline/finish.js` (`dissolveHalfFilters`) | None (each side pins its own) |
 | Beat toggle, `cutEffect` | Same as Fade | Stage: `client/src/components/film/CutEffectOverlay.jsx` | Preview only: the export plays a cut | Not exported |
@@ -79,7 +85,7 @@ Per-shot fields live in `finishing.shots[<shot ID>]`, are cleaned by `server/lib
 | Soundtrack level and stop fade, draft `soundtrack` slot (`server/lib/writersRoomValidation.js`, `server/lib/film/soundtrack/cues.js`) | `client/src/components/film/FilmSoundtrackPanel.jsx` | Stage: timing and stop fade in `client/src/components/film/useFilmPlayback.js`, level in `client/src/components/film/FilmWorkspace.jsx` | `server/services/writersRoom/filmChapterCut.js`, `server/services/videoTimeline/audioBedMix.js` | None |
 
 - **The shared form.** `ShotEffectFields` in `client/src/components/musicVideo/shot/ShotTimelineEffects.jsx` holds cut effects, wipes and glitches for the shot editor (`client/src/components/film/FilmShotEditor.jsx`) and the Timeline under the Stage. Film's options are in `client/src/components/film/filmEffectOptions.js`, labels and hints in `client/src/lib/musicVideoShotEffects.js`, and the Timeline's effect rows in `client/src/lib/musicVideoTimelineEffects.js`.
-- **Video Timeline player.** It previews crop, mirror, speed, reverse, hold and volume only.
+- **Video Timeline player.** `client/src/components/media/TimelineEffectsFrame.jsx` draws looks, cut effects, wipes, glitches and text with the Stage's components. It reads `client/src/lib/timelineEffectsPlan.js`, which plans from `server/lib/video/videoTimelineScenes.js` as the export does. `server/lib/video/fixtures/timelineEffects.json` holds both to the same frames: `server/services/videoTimeline/local.effects.test.js` checks the export and `client/src/pages/VideoTimelineWorkspace.effects.test.jsx` the player.
 - **OTIO export.** `server/services/writersRoom/filmOtioExport.js` bakes speed, reverse, mirror, crop and hold. It carries no other effect.
 - **Older paired machines.** `finishingShotVersion` in `server/lib/film/soundtrack/wireVersion.js` is a hand-written list of what an older peer would erase, paired with `writersRoomWorks` in `server/lib/schemaVersions/storyCanon.js`.
 
@@ -94,7 +100,7 @@ To add an effect with a new per-shot field, touch these in order:
 
 1. `server/lib/film/shotEffectsValidation.js` and `server/lib/film/shotFinishing.js` (also `splitShotEffects` and `mergeShotEffects` in `server/lib/film/shotText.js` if it follows a split or join).
 2. `server/services/writersRoom/filmChapterCut.js` (`shotFinish`, or the clip fields beside it).
-3. `server/lib/video/videoTimelineValidation.js` and `server/services/videoTimeline/segments.js`.
+3. `server/lib/video/videoTimelineValidation.js` and `server/services/videoTimeline/segments.js`, and `EFFECT_KEYS` in `server/lib/video/videoTimelineScenes.js` if it is drawn at a cut or as a glitch.
 4. The export in `server/services/videoTimeline/local.js` or `server/services/videoTimeline/finish.js`, and the OTIO bake if it changes the picture of a clip.
 5. The wire version.
 6. The previews, then the control.

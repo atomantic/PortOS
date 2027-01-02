@@ -2,7 +2,7 @@ import { useCallback, useMemo, useRef } from 'react';
 import { sceneWipeCuts } from '../../../../server/lib/musicVideo/musicVideoTransitions.js';
 import { compileWipeNode, createMusicVideoWipePainter, wipeDefinition } from '../../../../server/lib/musicVideo/musicVideoWipes.js';
 import useHeldPicture, { overlaySize, sizeCanvas, useLateStillPaint } from '../../hooks/useHeldPicture.js';
-import { drawFigurePicture } from './animaticPicture.js';
+import { drawFigurePicture, figureClipSettling } from './animaticPicture.js';
 import { useSettledPaint, useSongFrames } from './animaticTiming.js';
 
 const paintWipe = createMusicVideoWipePainter({ definitions: wipeDefinition, compile: compileWipeNode });
@@ -21,9 +21,9 @@ export default function WipeOverlay({
   scenes, figureRef, audioRef = null, clock = null, posters = null, time, endSec = null, planned = null, cameras = null, fps, afterPaint = null,
 }) {
   const canvasRef = useRef(null);
-  const incomingRef = useRef(null);
+  const incomingRef = useRef({ canvas: null, cut: null });
   const cuts = useMemo(() => sceneWipeCuts(scenes, fps, { endSec, planned, cameras }), [scenes, fps, endSec, planned, cameras]);
-  const { stills, hold, heldPicture } = useHeldPicture({ scenes, cuts, posters, figureRef });
+  const { stills, hold, heldPicture } = useHeldPicture({ scenes, cuts, posters, figureRef, time, fps });
 
   const paintWipeFrame = useCallback((t) => {
     const canvas = canvasRef.current;
@@ -35,12 +35,16 @@ export default function WipeOverlay({
     const outgoing = size && cut ? heldPicture(cut, size) : null;
     if (!outgoing) { canvas.style.visibility = 'hidden'; return; }
     const { width, height } = size;
-    incomingRef.current ||= document.createElement('canvas');
-    const incoming = incomingRef.current;
-    const inCtx = sizeCanvas(incoming, size);
-    inCtx.fillStyle = '#000';
-    inCtx.fillRect(0, 0, width, height);
-    drawFigurePicture(inCtx, figureRef.current, width, height);
+    incomingRef.current.canvas ||= document.createElement('canvas');
+    const { canvas: incoming, cut: keptCut } = incomingRef.current;
+    // A clip that seeks on every frame, as a reversed one does, has no picture between two frames: its last one stays.
+    const keep = keptCut === cut && incoming.width === width && incoming.height === height && figureClipSettling(figureRef.current);
+    if (!keep) {
+      const inCtx = sizeCanvas(incoming, size);
+      inCtx.fillStyle = '#000';
+      inCtx.fillRect(0, 0, width, height);
+      incomingRef.current.cut = drawFigurePicture(inCtx, figureRef.current, width, height) ? cut : null;
+    }
     const out = sizeCanvas(canvas, size);
     const shown = !!out && paintWipe(out, {
       outgoing, incoming, style: cut.style, slit: cut.slit, index: frame - cut.cutFrame, frames: cut.frames, color: cut.color || null, width, height,

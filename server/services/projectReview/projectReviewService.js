@@ -7,6 +7,8 @@
  * (PortOS applies its edit), dismisses it, or approves an agent for a set of
  * findings, which queues an `action` run scoped to them. An `action` run
  * started directly works on the whole project. Both may file PortOS issues.
+ * A session the director is already in can file findings without a run
+ * (`/suggestions`).
  *
  * Every run is started by the director's click (AI Provider Usage Policy):
  * nothing here runs at boot. The boot listener only settles runs whose agent
@@ -18,7 +20,7 @@ import { PORTOS_APP_ID } from '../../lib/appIdentity.js';
 import { PROVIDER_TYPES } from '../../lib/aiToolkit/constants.js';
 import { isQueuedContinuation } from '../../lib/agent/agentOutcome.js';
 import {
-  attachReviewTask, decidableFinding, markReviewRunning, recordReviewReport, requestReviewStop,
+  addSessionReview, attachReviewTask, decidableFinding, markReviewRunning, recordReviewReport, requestReviewStop,
   reviewForTask, setFindingStatus, settleReview, startReviewOnList,
 } from '../../lib/projectReview/projectReviewRecords.js';
 import { isDirectEdit, reviewTarget } from './projectReviewTargets.js';
@@ -109,11 +111,30 @@ export function applyFindingsWithAgent(kind, targetId, reviewId, input) {
   return queueRun(kind, targetId, { ...input, mode: 'action' }, { sourceReviewId: reviewId, findingIds: input.findingIds });
 }
 
+const prepared = async (target, targetId, report) => (report.findings && target.prepareFindings
+  ? { ...report, findings: await target.prepareFindings(targetId, report.findings) } : report);
+
 /** The agent's report. Refused once the run settled. */
 export async function submitDirectorReviewReport(kind, targetId, reviewId, report) {
-  const { review } = await reviewTarget(kind).mutate(targetId, (list) => recordReviewReport(list, reviewId, report));
+  const target = reviewTarget(kind);
+  const checked = await prepared(target, targetId, report);
+  const { review } = await target.mutate(targetId, (list) => recordReviewReport(list, reviewId, checked));
   console.log(`📝 Director ${review.mode} ${reviewId.slice(0, 12)} reported ${review.findings.length} finding(s), ${review.changes.length} change(s)`);
   announce(kind, targetId, reviewId);
+  return review;
+}
+
+/**
+ * Keep suggestions from a session the director is already in, as a finished review. Queues no agent, calls no model and
+ * changes nothing else in the project.
+ */
+export async function fileSuggestions(kind, targetId, report) {
+  const target = reviewTarget(kind);
+  await target.load(targetId); // Refuses a deleted film, which `mutate` would still write to.
+  const checked = await prepared(target, targetId, report);
+  const { review } = await target.mutate(targetId, (list) => addSessionReview(list, checked));
+  console.log(`📝 Session filed ${review.findings.length} suggestion(s) as ${review.id.slice(0, 12)} (${kind})`);
+  announce(kind, targetId, review.id);
   return review;
 }
 

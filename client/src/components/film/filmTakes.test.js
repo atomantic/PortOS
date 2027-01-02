@@ -98,6 +98,31 @@ describe('a shot whose only takes are clips', () => {
     const edges = shotEdgePosters([shot], null, null, '');
     expect([edges.first.get('pier'), edges.last.get('pier')]).toEqual([first, last]);
   });
+
+  // A shot often starts right at a camera cut of its take. Just before it, and past the shot's last frame, is another picture.
+  it.each([
+    ['a shot', { clipStartSec: 1.26 }, 13, 52],
+    ['a shot that starts on a tenth', { clipStartSec: 1.2 }, 12, 51],
+    ['a reversed shot', { clipStartSec: 1.26, reverse: true }, 52, 13],
+    ['a shot that starts on the last frame of its file', { clipStartSec: 9.98 }, 99, 99],
+    ['a reversed shot that ends there', { clipStartSec: 9.98, reverse: true }, 99, 99],
+  ])('keeps the pictures at both cuts inside what %s plays', (_, finish, first, last) => {
+    const shot = { ...shotOf('[[SHOT pier 4s]]\n[[TAKE pier.mp4]]\nRain.'), ...finish };
+    const edges = shotEdgePosters([shot], null, null, '', new Map([['pier.mp4', 10]]));
+    expect([edges.first.get('pier'), edges.last.get('pier')]).toEqual([first, last].map((tenths) => `/data/video-poster-thumbnails/pier.at-${tenths}.webp`));
+  });
+
+  // The stored poster is a picture from the middle of the clip.
+  it.each([
+    ['pier.mp4', '/data/video-poster-thumbnails/pier.at-0.webp'],
+    ['pier.webm', '/data/video-thumbnails/pier.jpg'],
+  ])('shows the start of %s at a cut, and its stored poster on the rail and in the library', (file, atCut) => {
+    const shot = shotOf(`[[SHOT pier 4s]]\n[[TAKE ${file}]]\nRain.`);
+    expect(shotEdgePosters([shot], null, null, '').first.get('pier')).toBe(atCut);
+    expect(shotEdgePosters([{ ...shot, reverse: true }], null, null, '').last.get('pier')).toBe(atCut);
+    expect(shotPosters([shot], null, null, '', { pier: 0 }).get('pier')).toBe('/data/video-thumbnails/pier.jpg');
+    expect(shotPicture(shot, { clipStartSec: 0 })).toBe('/data/video-thumbnails/pier.jpg');
+  });
 });
 
 describe('rail posters follow the cut rather than the source still', () => {

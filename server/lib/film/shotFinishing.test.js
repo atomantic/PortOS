@@ -10,6 +10,8 @@ import {
   MUSIC_VIDEO_GLITCH_REPEAT_LIMIT, MUSIC_VIDEO_GLITCH_REPEAT_SEC, MUSIC_VIDEO_SHOT_GLITCH_LIMIT,
 } from '../musicVideo/musicVideoTransitions.js';
 import { MUSIC_VIDEO_WIPE_SEC } from '../musicVideo/musicVideoWipes.js';
+import { sessionReviewSchemas } from '../projectReview/projectReviewValidation.js';
+import { SHOT_SETTING_FIELDS } from '../projectReview/shotSettingFields.js';
 import { MAX_VOLUME } from '../video/videoTimelineConstraints.js';
 import { writersRoomFinishingPatchSchema, writersRoomFinishingSchema, writersRoomSnapshotSchema } from '../writersRoomValidation.js';
 
@@ -209,9 +211,10 @@ describe('Film editing guide for agents', () => {
   const RENDER_INPUTS = new Set(['screenTravel', 'prompt', 'motionMode', 'motionPrompt', 'frameReferences',
     'clipReferences', 'endFrame', 'endFramePrompt', 'startFrameLayout', 'camera', 'keptStart']);
 
-  it('has a row for every finishing field that changes picture or sound', () => {
-    const fields = Object.keys({ ...shotFinishingFields, ...shotFinishingSchema.shape });
-    expect(fields.filter((field) => !RENDER_INPUTS.has(field) && !rowFor(field))).toEqual([]);
+  it('has a row for every finishing field that changes picture or sound, and a review can suggest each', () => {
+    const fields = Object.keys({ ...shotFinishingFields, ...shotFinishingSchema.shape }).filter((field) => !RENDER_INPUTS.has(field));
+    expect(fields.filter((field) => !rowFor(field))).toEqual([]);
+    expect([...SHOT_SETTING_FIELDS].sort()).toEqual(fields.sort());
   });
 
   it('states the ranges the schema enforces', () => {
@@ -235,8 +238,9 @@ describe('Film editing guide for agents', () => {
     for (const [, , field, example] of examples) {
       expect(shotFinishingSchema.safeParse({ [field]: JSON.parse(example) }).error?.issues, field).toBeUndefined();
     }
-    const [version, finishing] = [...doc.matchAll(/```json\n([\s\S]*?)```/g)].map(([, body]) => JSON.parse(body));
+    const [version, finishing, suggestions] = [...doc.matchAll(/```json\n([\s\S]*?)```/g)].map(([, body]) => JSON.parse(body));
     expect(writersRoomSnapshotSchema.safeParse(version).success).toBe(true);
     expect(writersRoomFinishingPatchSchema.safeParse(finishing).success).toBe(true);
+    expect(sessionReviewSchemas.film.safeParse(suggestions).success).toBe(true);
   });
 });

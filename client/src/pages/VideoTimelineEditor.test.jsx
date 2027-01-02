@@ -836,19 +836,29 @@ describe('a clip too short for controls on it', () => {
 });
 
 describe('what the preview leaves out', () => {
-  it('names the transitions, glitches, and film look only the render shows', async () => {
+  it('names a beat toggle that stays a cut, and every effect only the render shows once the player draws none', async () => {
     api.project = project({
-      segments: [{ ...clipSegment, cutEffect: { enabled: true, style: 'dissolve' } }, { ...stillSegment, transitionIn: 'vhs-glitch' }],
+      segments: [{ ...clipSegment, cutEffect: { enabled: true, style: 'beat-toggle' } },
+        { ...stillSegment, transitionIn: 'vhs-glitch', cutEffect: { enabled: true, style: 'dissolve' } }, { ...stillSegment, placementId: 'end plate' }],
       finishing: { filmLook: { version: 2, preset: 'custom', vignette: 0.5 } },
     });
     await renderEditor();
+    expect(screen.getByText('Clip 1: the beat toggle into the next clip needs a beat grid, so it plays as a cut.')).toBeInTheDocument();
+    expect(screen.queryByText(/Only the render shows/)).toBeNull();
+
+    const effects = screen.getByRole('checkbox', { name: 'Effects' });
+    fireEvent.click(effects);
     expect(screen.getByText('Only the render shows the transitions, glitches, and film look.')).toBeInTheDocument();
+    expect(screen.queryByText(/plays as a cut/)).toBeNull();
+    fireEvent.click(effects);
   });
 
   it('says nothing for a cut without them', async () => {
     api.project = project({ segments: [clipSegment, stillSegment] });
     await renderEditor();
-    expect(screen.queryByText(/Only the render shows/)).toBeNull();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Effects' }));
+    expect(screen.queryByText(/Only the render shows|plays? as a cut/)).toBeNull();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Effects' }));
   });
 
   it('explains the clip preview cap and the Web Audio requirement for boosted beds', async () => {
@@ -1248,7 +1258,7 @@ describe('workspace layout', () => {
     const { container } = renderEditorRoute();
     await awaitPageLoaded('Loading timeline project');
 
-    const preview = container.querySelector('video').parentElement;
+    const preview = container.querySelector('video').closest('.always-dark');
     expect(preview.style.aspectRatio).toBe('1 / 1');
     expect(preview.style.getPropertyValue('--timeline-preview-width')).toBe('min(100%, calc(max(180px, 40dvh) * 1))');
     expect(preview).toHaveClass('mx-auto', 'w-(--timeline-preview-width)');
