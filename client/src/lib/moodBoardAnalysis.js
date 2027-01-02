@@ -1,16 +1,14 @@
 // Mood-board analysis helpers shared by the per-item prompt-from-media flow
 // and the board-level "analyze, then compose a poster" flow.
 //
-// `moodBoardAnalysisFromResult(item, result)` picks the type-matched prompt-from-media payload stored
-// on a pin; `boardAnalyzePlan(items)` splits pins into already-analyzed, still-readable, and skipped;
+// `boardAnalyzePlan(items)` splits pins into already-analyzed, still-readable, and skipped;
 // `boardPosterRenderCfg(imageCfg, mode)` builds the explicit landscape poster render (any chosen image
 // service) and `posterStyleKey(style)` detects a style change while that render is in flight;
 // `moodBoardItemSendLinks(item)` builds the text-to-image / image-to-image / video handoff URLs for a
 // pin card.
 //
-// Pure: no React, no fetches. The page persists whatever `moodBoardAnalysisFromResult`
-// returns; the style panel uses `boardAnalyzePlan` to decide whether the next
-// click runs vision or only composes from prompts already stored on the items.
+// Pure: no React, no fetches. The style panel uses `boardAnalyzePlan` to decide whether
+// the next click runs vision or only composes from prompts already stored on the items.
 
 import { moodBoardItemAnalysisSource } from './moodBoardItemSrc';
 import { IMAGE_GEN_MODE } from './imageGenModes';
@@ -18,32 +16,6 @@ import { IMAGE_GEN_MODE } from './imageGenModes';
 // Landscape 3:2 — a board poster, not a portrait character sheet. The image
 // service is whichever backend the caller resolved; only the frame is fixed.
 export const BOARD_POSTER_SIZE = Object.freeze({ width: 1536, height: 1024 });
-
-/**
- * The analysis object stored on a media item after one prompt-from-media run.
- * Prefers the prompt that matches the item's own type (video items keep the
- * video prompt) and falls back to the other target when the model only filled
- * one. Returns null when neither prompt is usable.
- */
-export function moodBoardAnalysisFromResult(item, result) {
-  if (!result) return null;
-  const preferVideo = item?.type === 'video';
-  const primary = preferVideo ? result.videoPrompt : result.imagePrompt;
-  const fallback = preferVideo ? result.imagePrompt : result.videoPrompt;
-  const usedPrimary = primary != null && primary !== '';
-  const prompt = usedPrimary ? primary : fallback;
-  if (!prompt) return null;
-  const negative = usedPrimary
-    ? (preferVideo ? result.videoNegativePrompt : result.imageNegativePrompt)
-    : (preferVideo ? result.imageNegativePrompt : result.videoNegativePrompt);
-  return {
-    prompt,
-    negativePrompt: negative || null,
-    rationale: result.rationale || null,
-    providerId: result.providerId || null,
-    model: result.model || null,
-  };
-}
 
 /**
  * Resolves the primary prompt text for a mood board item.

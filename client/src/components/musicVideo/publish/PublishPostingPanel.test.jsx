@@ -24,6 +24,34 @@ const project = (kit = {}) => ({ id: 'mv-1', publishKit: { builtAt: '2026-01-01T
 const row = (label) => screen.getAllByRole('listitem').find((li) => li.querySelector('h4 button > span')?.firstChild?.textContent === label);
 
 describe('PublishPostingPanel (#9282)', () => {
+  it('defaults Instagram reel sharing on, saves an explicit opt-out, and never prepares Facebook separately', async () => {
+    const savePostOptions = vi.fn(async () => true);
+    const publishing = hook({ enabledTargets: ['instagram', 'facebook'], savePostOptions });
+    const { unmount } = render(<PublishPostingPanel project={project()} publishing={publishing} />);
+    expandAll();
+    const instagram = within(row('Instagram Reels'));
+    const choice = instagram.getByLabelText('Also share this reel to Facebook');
+    expect(choice).toBeChecked();
+    fireEvent.click(instagram.getByRole('button', { name: 'Fill draft' }));
+    expect(publishing.prepare).toHaveBeenLastCalledWith('instagram', {});
+    fireEvent.click(choice);
+    expect(choice).not.toBeChecked();
+    fireEvent.click(instagram.getByRole('button', { name: 'Fill draft' }));
+    expect(publishing.prepare).toHaveBeenLastCalledWith('instagram', { instagramShareToFacebook: false });
+    unmount();
+    expect(savePostOptions).toHaveBeenCalledWith('mv-1', 'instagram', { instagramShareToFacebook: false });
+    expect(publishing.prepare.mock.calls.every(([target]) => target === 'instagram')).toBe(true);
+    expect(publishing.recordPost).not.toHaveBeenCalled();
+    render(<PublishPostingPanel project={project({ postOptions: { instagram: { instagramShareToFacebook: false } } })} publishing={{ ...publishing,
+      drafts: { instagram: { summary: { 'Facebook destination': 'Example Page · Public', 'Facebook reel sharing': 'Off for this reel' } } } }} />);
+    expandAll();
+    const restored = within(row('Instagram Reels'));
+    expect(restored.getByLabelText('Also share this reel to Facebook')).not.toBeChecked();
+    expect(restored.getByText('Example Page · Public')).toBeVisible();
+    expect(restored.getByText('Off for this reel')).toBeVisible();
+    expect(within(row('Facebook')).getByText('To do')).toBeVisible();
+  });
+
   it('chooses and previews exact native render per release destination independently', () => {
     const publishing = hook({ enabledTargets: ['youtube', 'shorts'], savePostOptions: vi.fn(async () => true) });
     const current = { ...project(), filmVersion: { canPublish: true, currentRenders: [{ renderHistoryId: 'master', filename: 'master.mp4', timelineId: 'h', width: 1920, height: 1080 }, { renderHistoryId: 'portrait', filename: 'portrait.mp4', timelineId: 'v', width: 1080, height: 1920 }] }, id: 'mp-master', renderHistoryId: 'master',
@@ -319,7 +347,7 @@ describe('PublishPostingPanel (#9282)', () => {
   it('switches to a single schedulable X video and keeps thread options for later', () => {
     const publishing = hook({ enabledTargets: ['x'] });
     render(<PublishPostingPanel project={project({ postOptions: { x: { prompt: 'A reply' } } })} publishing={publishing} />);
-    const single = screen.getByLabelText('Single video post for X scheduling');
+    const single = screen.getByLabelText('Single video post (no replies)');
     fireEvent.click(single);
     expect(screen.queryByDisplayValue('A reply')).toBeNull();
     const when = screen.getByLabelText(/Schedule in X/);
@@ -330,6 +358,29 @@ describe('PublishPostingPanel (#9282)', () => {
     expect(publishing.prepare).toHaveBeenCalledWith('x', { singlePost: true, prompt: 'A reply', xScheduleAt: new Date(2099, 0, 1, 9, 30).toISOString() });
     fireEvent.click(single);
     expect(screen.getByDisplayValue('A reply')).toBeVisible();
+  });
+
+  it('allows a long single post manually and requires explicitly clearing an unsupported schedule', () => {
+    const publishing = hook({ enabledTargets: ['x'] });
+    const longHook = 'Long main post. '.repeat(50).trim();
+    render(<PublishPostingPanel project={project({ copy: { x: { hook: longHook, story: 'Keep this reply' } },
+      postOptions: { x: { singlePost: true, xScheduleAt: '2099-01-01T09:30:00Z' } } })} publishing={publishing} />);
+    const fill = screen.getByRole('button', { name: 'Fill draft' });
+    expect(fill).toBeDisabled();
+    expect(screen.getByText(/X does not currently schedule longer posts/)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear schedule for manual posting' }));
+    expect(fill).toBeEnabled();
+    fireEvent.click(fill);
+    expect(publishing.prepare).toHaveBeenCalledWith('x', { singlePost: true });
+    expect(publishing.recordPost).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByLabelText('Single video post (no replies)'));
+    fireEvent.click(screen.getByLabelText('Prepare a separate X follow-up'));
+    const followup = 'An independent long follow-up. '.repeat(30).trim();
+    fireEvent.change(screen.getByLabelText('Follow-up caption'), { target: { value: followup } });
+    expect(screen.getByLabelText('Follow-up caption')).toHaveValue(followup);
+    expect(screen.getByText(/Longer-post support may be required/)).toBeVisible();
+    fireEvent.click(fill);
+    expect(publishing.prepare).toHaveBeenLastCalledWith('x', { singlePost: true, xFollowup: true, xFollowupText: followup });
   });
 
   it('picks the X story image from thumbnails, with No image as the default', () => {

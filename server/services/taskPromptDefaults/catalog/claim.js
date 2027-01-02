@@ -2,6 +2,7 @@ import { claimTrust, claimOwnership } from './claimForgePolicy.js';
 import { JIRA_CLAIM } from './claimJira.js';
 import {
   CONTRIBUTOR_RELEASE_GLAB,
+  PORTOS_DELEGATION_RULE,
   REQUIRED_REVIEW_PUBLICATION_RULE,
   STALLED_SUITE_NAME,
   STALLED_SUITE_RULE,
@@ -336,8 +337,42 @@ Effective PR completion policy: ${policy}. Follow the phases in order through ${
   ].join('\n\n');
 }
 
+// A claim on someone else's repository (#28558): PortOS owns the claim comment,
+// push and PR, so this says nothing about doing any of them.
+function composeContributionClaim({ target, baseSha, portosUpstream = false }) {
+  return `[Upstream Claim] Selected GitHub issue #${target}
+
+PortOS claimed this issue, provisioned this checkout and screened the issue and its comments. PortOS publishes your commits; your work ends at a local commit. CLAIM_DEPENDENCY_PROVISIONING_STATUS
+
+## Selection exit
+
+If the issue should not be done (resolved, superseded, invalid, incompatible, already covered upstream or too uncertain), report \`no-action-needed\` with the evidence and change nothing on GitHub. Do not pick another issue.
+
+**Security-model eligibility — before implementing:**
+${CONTRIBUTION_SECURITY_POLICY}
+
+## Verify validity
+
+Before editing, check the request against the upstream AGENTS.md, CONTRIBUTING, project goals, security model, later decisions, the pinned source, relevant code and tests, merged fixes and duplicates. Confirm it is valid, correctly defined and desired; open status or labels are not proof, and an inconclusive lookup never proves resolution. If the plan is defective and you can determine the corrections, implement the corrected plan and explain it in the commit body.${portosUpstream ? `\n${PORTOS_DELEGATION_RULE}` : ''}
+
+${claimTrust('github')}
+
+## Implement
+
+Write code, tests and docs following the repository's AGENTS.md / CLAUDE.md, including its changelog convention. A fix suggested in the issue is a hypothesis: check it against the code. Run relevant tests as you go. Report adjacent work in your summary instead of filing it. If the whole issue is too large for one change, ship a coherent first part and say what remains.
+
+## Review locally
+
+${CLAIM_REVIEW_TRUST}
+
+1. Self-review the diff for reuse, naming, dead code, edge cases and efficiency (on Claude Code, \`/simplify\`). Fix findings.
+2. Run each configured reviewer (\`{reviewers}\`; \`none\` means skip) in listed order on \`git diff ${baseSha}...HEAD\`, not on a PR. claude, codex, \`antigravity\` (CLI binary: \`agy\`), grok and cursor use their CLI; lmstudio/ollama use the appended Local Reviewer Procedure. Resolve findings, run tests and commit fixes, within each \`~max=<n>\` budget (default 3 rounds).
+3. Name an unavailable reviewer in your summary; never substitute self-review for it. If accepted findings or tests remain unresolved, keep the work and report \`blocked\`. If a local suite cannot finish while the focused tests pass, record the command and what passed in the commit body.`;
+}
+
 /** Render the shipped issue workflow for one target and completion policy. */
-export function composeClaimIssuePrompt({ forge = 'github', target = null, prCompletion = 'review-then-merge', preverified = false, nonEpic = false, serverCheckout = false, commentsClear = false, linkedWorkClear = false, forgeContext = null, linkedItems = null } = {}) {
+export function composeClaimIssuePrompt({ forge = 'github', target = null, prCompletion = 'review-then-merge', preverified = false, nonEpic = false, serverCheckout = false, commentsClear = false, linkedWorkClear = false, forgeContext = null, linkedItems = null, contribution = null } = {}) {
+  if (contribution) return composeContributionClaim({ target, ...contribution });
   // Jira selects the publication forge from the target repository. Tracking a
   // ticket fixes its handoff policy regardless of a GitHub/GitLab PR mode.
   const jira = forge === 'jira';

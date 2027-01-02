@@ -33,6 +33,7 @@ function fakePage({ url = 'https://www.instagram.com/', passwordField = false, a
     locator: (sel) => element(sel),
     evaluate: async (fn, arg) => {
       const src = fn.toString();
+      if (fn.name === 'facebookReelControl') return null; // No connected destination in this adapter double.
       if (Array.isArray(arg) && arg[0] === 'Add AI label') {
         log.push(['toggle', arg[0]]);
         return aiToggle ? true : null;
@@ -92,7 +93,7 @@ describe('Instagram adapter', () => {
     const page = fakePage();
     const summary = await instagramAdapter.prepare(page, { ...payload, aiLabel: true });
     expect(page.log).toContainEqual(['toggle', 'Add AI label']);
-    expect(summary).toEqual({ caption: 'A new song', aiLabel: 'On' });
+    expect(summary).toMatchObject({ caption: 'A new song', aiLabel: 'On', 'Facebook reel sharing': expect.stringContaining('Could not verify') });
     const kinds = page.log.map(([kind]) => kind);
     expect(kinds.indexOf('toggle')).toBeGreaterThan(kinds.indexOf('advanced'));
   });

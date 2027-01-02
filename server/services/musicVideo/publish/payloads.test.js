@@ -165,6 +165,14 @@ describe('buildPublishPayload (#9282)', () => {
       }
       expect(buildPublishPayload(target, release, { aiLabel: true })).toMatchObject({ aiLabel: true });
     }
+    const instagram = buildPublishPayload('instagram', project({}, excerpts));
+    expect(instagram.instagramShareToFacebook).toBe(true);
+    expect(publishPreviewParts('instagram', project({}, excerpts), instagram)).toContainEqual({ label: 'Share to Facebook', text: expect.stringContaining('On, if connected') });
+    const saved = project({ postOptions: { instagram: { instagramShareToFacebook: false } } }, excerpts);
+    expect(buildPublishPayload('instagram', saved).instagramShareToFacebook).toBe(false);
+    expect(buildPublishPayload('instagram', saved, { instagramShareToFacebook: true }).instagramShareToFacebook).toBe(true);
+    expect(buildPublishPayload('instagram', project({}, excerpts), { instagramShareToFacebook: false }).instagramShareToFacebook).toBe(false);
+    expect(publishPreviewParts('instagram', saved, buildPublishPayload('instagram', saved))).toContainEqual({ label: 'Share to Facebook', text: expect.stringContaining('Off for this reel') });
     expect(() => buildPublishPayload('tiktok', project({}, []))).toThrow(/9:16 social cut in the Final render step/);
   });
 
@@ -254,6 +262,21 @@ describe('buildPublishPayload (#9282)', () => {
     expect(buildPublishPayload('x', project(), { singlePost: true, xScheduleAt }).xScheduleAt).toBe(xScheduleAt);
     expect(() => buildPublishPayload('x', project(), { xScheduleAt })).toThrow(/single X post/);
     expect(() => buildPublishPayload('x', project(), { singlePost: true, xScheduleAt: '2000-01-01T17:30:00Z' })).toThrow(/future time/);
+  });
+
+  it('preserves every character in long X main posts, replies and follow-ups without splitting or appending links', () => {
+    const hook = 'Main text. '.repeat(400).trim();
+    const story = 'Reply text. '.repeat(100).trim();
+    const prompt = 'Prompt reply. '.repeat(100).trim();
+    const video = project({ copy: { x: { hook, story } } });
+    expect(buildPublishPayload('x', video, { prompt }).posts.map(post => post.text)).toEqual([hook, story, prompt]);
+    expect(buildPublishPayload('x', video, { singlePost: true }).posts.map(post => post.text)).toEqual([hook]);
+    expect(buildPublishPayload('x', video, { xFollowup: true, xFollowupText: prompt }).posts.map(post => post.text)).toEqual([prompt]);
+    const xScheduleAt = '2099-01-01T17:30:00Z';
+    expect(() => buildPublishPayload('x', video, { singlePost: true, xScheduleAt })).toThrow(/Clear Schedule/);
+    expect(() => buildPublishPayload('x', video, { xFollowup: true, xFollowupText: prompt, xScheduleAt })).toThrow(/Clear Schedule/);
+    expect(() => buildPublishPayload('x', project({ copy: { x: { hook: 'x'.repeat(25001) } } }))).toThrow(/25,000-character limit/);
+    expect(video.publishKit.copy.x).toEqual({ hook, story });
   });
 
   it('threads X using only the configured hook, story and prompt with the selected media', () => {

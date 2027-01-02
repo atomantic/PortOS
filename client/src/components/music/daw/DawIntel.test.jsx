@@ -324,6 +324,16 @@ describe('DawLyricsLane', () => {
     await waitFor(() => expect(screen.getByRole('group', { name: 'Line 1' })).toHaveFocus());
   });
 
+  it('shows a line that lost its start and gives it one from the playhead', async () => {
+    getTrackLyricCues.mockResolvedValue({ lyricCues: { cues: [cues[0], { ...cues[1], startSec: null, endSec: null }], alignmentSource: 'mms-fa' } });
+    saveTrackLyricLine.mockResolvedValue({ lyricCues: { cues, alignmentSource: 'manual' } });
+    render(<Harness engine={{ position: () => 4.5 }} />);
+    fireEvent.click(await screen.findByRole('button', { name: /Needs a start:\s*under neon/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start at playhead' }));
+    await waitFor(() => expect(saveTrackLyricLine).toHaveBeenCalledWith('track-1', 'take-1', { id: 'l2', startSec: 2.5 }, { silent: true }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: /Needs a start/ })).toBeNull());
+  });
+
   it('moves a line start to the playhead in the take\'s own seconds', async () => {
     saveTrackLyricLine.mockResolvedValue({ lyricCues: { cues, alignmentSource: 'manual' } });
     render(<Harness engine={{ position: () => 4.5 }} />);
