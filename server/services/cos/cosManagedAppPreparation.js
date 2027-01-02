@@ -780,6 +780,7 @@ async function buildScopedTaskDescription({
       app, promptTaskType, metadata,
       reviewerTaskType: taskType, reviewerOverrideMetadata: appOverride?.taskMetadata,
       commentsClear: scheduledPreflight?.commentsClear === true,
+      forgeRepo: scheduledPreflight?.forgeContext?.repo,
       blocks: { ...blocks, trackerInstructions: trackerFiling.trackerInstructions, modeInstructions },
     });
   } catch (err) {
