@@ -273,7 +273,7 @@ function TimelineProjectEditor({ projectId, workId }) {
                 </span>
                 {(project.source?.kind === 'film' || project.finishing) && (
                   <div className="flex flex-wrap items-center gap-2 basis-full sm:basis-auto">
-                    {project.source?.kind === 'film' && (
+                    {project.source?.kind === 'film' && !project.source.adoptedTimeline && (
                       <Link className="sm:shrink-0 text-xs text-port-accent hover:underline" to={`/film/${encodeURIComponent(project.source.workId)}`}>
                         From film: {filmTitle || 'Film'}
                       </Link>
