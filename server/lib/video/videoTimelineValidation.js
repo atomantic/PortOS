@@ -209,6 +209,7 @@ const PATCHABLE_KEYS = ['name', 'clips', 'segments', 'overlays', 'audio', 'finis
 
 // `again` renders a cut that has not changed since its last render.
 export const timelineDeleteQuerySchema = z.object({ preview: z.string().regex(/^[0-9a-f]{64}$/).optional() }).strict();
+export const retireEarlierRendersSchema = timelineDeleteQuerySchema.required();
 export const keepRenderSchema = z.object({ keep: z.boolean() }).strict();
 export const renderBodySchema = z.object({ again: z.boolean().optional() });
 

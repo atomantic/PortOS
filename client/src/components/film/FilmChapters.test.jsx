@@ -36,6 +36,14 @@ describe('Cuts of this film', () => {
   };
   const listed = () => screen.getAllByRole('link', { name: /^Open Cut/ }).map((link) => link.getAttribute('aria-label'));
 
+  it('offers retention review directly below a current managed Film render', () => {
+    const canvas = { width: 1920, height: 1080 };
+    show(chapter('arrival', 12), { contentHash: 'now' }, [{ projectId: 'cut', name: 'Cut', managed: true, contentHash: 'now', canvas,
+      lastRender: { historyId: 'current', canvas, filename: 'current.mp4' } }]);
+    expect(screen.getByText('Review earlier Film renders')).toBeVisible();
+    expect(screen.queryByText('Checking earlier Film renders…')).not.toBeInTheDocument();
+  });
+
   it('finds the matching full film beyond the newest three and keeps history available', () => {
     withCuts(5);
     expect(listed()).toEqual(['Open Cut 2']);

@@ -18,6 +18,8 @@ vi.mock('../mediaAssetIndex/index.js', () => ({ unindexVideo: async () => {} }))
 vi.mock('../mediaJobQueue/state.js', () => ({ listJobs: () => [] }));
 vi.mock('../musicVideo/mediaPoolDelete.js', () => ({ forgetDeletedMusicVideoAssets: vi.fn() }));
 vi.mock('../../lib/trashFiles.js', () => ({ trashFiles: paths => Promise.all(paths.filter(Boolean).map(path => rm(path, { force: true }))) }));
+const releaseProof = vi.hoisted(() => ({ current: null }));
+vi.mock('../mediaPublish/releases.js', async original => ({ ...await original(), readRelease: async () => releaseProof.current }));
 const work = { title: 'Example', activeDraftVersionId: 'wr-draft-1', drafts: [] };
 let body;
 vi.mock('./local.js', () => ({ getWorkWithBody: async () => ({ manifest: work, body }) }));
@@ -26,14 +28,14 @@ vi.mock('./workManifest.js', () => ({ getWork: async () => work }));
 const { findFfmpeg, findFfprobe } = await import('../../lib/ffmpeg.js');
 const { PATHS } = await import('../../lib/paths.js');
 const { renderFilm } = await import('./filmOutput.js');
-const { getRenderJobStatus, listProjects, deleteProject, keepProjectRender, updateProject } = await import('../videoTimeline/local.js');
+const { getRenderJobStatus, listProjects, deleteProject, keepProjectRender, updateProject, retireEarlierFilmRenders, retireFilmReleaseRenderStorage, renderProject } = await import('../videoTimeline/local.js');
 const { renderInventory, earlierExports } = await import('../videoTimeline/renderStorage.js');
 const { loadHistory } = await import('../videoGen/history.js');
 
-const setDraft = duration => {
+const setDraft = (duration, aspect = '16:9') => {
   body = `INT. ROOM\n[[SHOT a ${duration}s]]\n[[TAKE card.png]]\nWait.`;
   const contentHash = sha256Text(body);
-  work.drafts = [{ id: work.activeDraftVersionId, contentHash, label: 'Example edit', finishing: { frame: { aspect: '16:9', height: 720 }, revision: 'v1' } }];
+  work.drafts = [{ id: work.activeDraftVersionId, contentHash, label: 'Example edit', finishing: { frame: { aspect, height: aspect === '9:16' ? 1280 : 720 }, revision: 'v1' } }];
   return { target: 'film', draftId: work.activeDraftVersionId, contentHash, soundtrackRevision: null, finishingRevision: 'v1' };
 };
 async function finish(jobId) {
@@ -86,6 +88,77 @@ const newSource = async () => {
   await writeFile(source, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64'));
   return source;
 };
+
+it('keeps a verified latest master per measured orientation and retires only old files with the reviewed preview', async ({ skip }) => {
+  if (!await findFfmpeg() || !await findFfprobe()) skip();
+  const source = await newSource();
+  const first = await renderFilm('orientation', setDraft(1));
+  const firstPath = await finish(first.jobId);
+  await keepProjectRender(first.project.id, first.jobId, true);
+  const vertical = await renderFilm('orientation', setDraft(1, '9:16'));
+  const verticalPath = await finish(vertical.jobId);
+  expect(existsSync(firstPath)).toBe(true);
+  const latest = await renderFilm('orientation', setDraft(2));
+  const latestPath = await finish(latest.jobId);
+  expect(existsSync(firstPath)).toBe(true);
+  expect(existsSync(verticalPath)).toBe(true);
+  expect(existsSync(latestPath)).toBe(true);
+
+  // A completed review is durable evidence rather than a permanent pin.
+  const { mutateExportReviews, listExportReviews } = await import('../exportReview/exportReviewStore.js');
+  const review = { id: 'review-earlier', historyId: first.jobId, createdAt: '2026-01-01T00:00:00Z', items: [] };
+  await mutateExportReviews(reviews => ({ reviews: [...reviews, review] }));
+  await keepProjectRender(first.project.id, first.jobId, false);
+  const { getProject } = await import('../videoTimeline/local.js');
+  const current = await getProject(first.project.id);
+  const inventory = await renderInventory(current, null, { earlierOnly: true });
+  expect(inventory.rows).toEqual(expect.arrayContaining([
+    expect.objectContaining({ id: first.jobId, reason: null, replacement: expect.objectContaining({ id: latest.jobId }) }),
+    expect.objectContaining({ id: vertical.jobId, reason: 'Latest render for this orientation' }),
+    expect.objectContaining({ id: latest.jobId, reason: 'Latest render for this orientation' }),
+  ]));
+  await expect(retireEarlierFilmRenders(first.project.id, 'stale')).rejects.toMatchObject({ code: 'CONFLICT' });
+  expect(existsSync(firstPath)).toBe(true);
+  await retireEarlierFilmRenders(first.project.id, inventory.preview);
+  expect(existsSync(firstPath)).toBe(false);
+  expect(existsSync(verticalPath)).toBe(true);
+  expect(existsSync(latestPath)).toBe(true);
+  expect(existsSync(source)).toBe(true);
+  expect(await getProject(first.project.id)).toEqual(current);
+  expect(await listExportReviews()).toContainEqual(review);
+}, 100000);
+
+it('retires an earlier managed timeline only after the exact active release adopts a verified replacement', async ({ skip }) => {
+  if (!await findFfmpeg() || !await findFfprobe()) skip();
+  await newSource();
+  const first = await renderFilm('canonical', setDraft(1));
+  const previous = await finish(first.jobId);
+  const { createFilmChapterCut } = await import('./filmChapterCut.js');
+  const input = setDraft(2);
+  const replacement = await createFilmChapterCut('canonical', input, { managed: true });
+  const { jobId } = await renderProject(replacement.id);
+  const latest = await finish(jobId);
+  const entry = (await loadHistory()).find(row => row.id === jobId);
+  const releaseId = `mp-${first.jobId}`;
+  const source = { kind: 'film', workId: 'canonical', chapterId: null, timelineId: replacement.id, filename: entry.filename };
+  const binding = {
+    id: releaseId, source, renderHistoryId: jobId, renderMedia: { width: entry.width, height: entry.height },
+    filmVersion: { canPublish: true, canonicalId: releaseId },
+  };
+  try {
+    releaseProof.current = { ...binding, filmVersion: { ...binding.filmVersion, canPublish: false } };
+    await retireFilmReleaseRenderStorage(releaseId, jobId, first.jobId);
+    expect(existsSync(previous)).toBe(true);
+    releaseProof.current = { ...binding, source: { ...source, filename: 'wrong.mp4' } };
+    await retireFilmReleaseRenderStorage(releaseId, jobId, first.jobId);
+    expect(existsSync(previous)).toBe(true);
+    releaseProof.current = binding;
+    await retireFilmReleaseRenderStorage(releaseId, jobId, first.jobId);
+    expect(existsSync(previous)).toBe(false);
+    expect(existsSync(latest)).toBe(true);
+    expect((await listProjects()).map(project => project.id)).toEqual(expect.arrayContaining([first.project.id, replacement.id]));
+  } finally { releaseProof.current = null; }
+}, 100000);
 
 it.for([
   ['a take note lands in the script', () => {

@@ -360,6 +360,87 @@ export const keepProjectRender = (id, historyId, keep) => queueProjectWrite(asyn
   return { kept: keep };
 });
 
+// A retention cleanup keeps the project, source takes, and latest verified
+// master. Unlike timeline deletion it never removes the authored cut.
+export async function retireEarlierFilmRenders(id, preview) {
+  if (activeTimelineJob(id) || deleting.has(id)) throw new ServerError('Wait for the timeline to finish.', { status: 409, code: 'RENDER_IN_PROGRESS' });
+  deleting.add(id);
+  try {
+    return await queueProjectWrite(async () => {
+      const project = await getProject(id);
+      if (!project) throw new ServerError('Project not found', { status: 404, code: 'NOT_FOUND' });
+      const last = latestTimelineRenders(await loadHistory()).get(id);
+      if (!project.source?.managed || !last?.inputStamp || last.timelineCutHash !== timelineCutHash(project)
+        || !await usableFilmExport(last)) throw new ServerError('Render the current Film before retiring earlier exports.', { status: 409, code: 'CONFLICT' });
+      const timeline = await resolveTimeline(project);
+      if (!await isStillCurrent(project, last.inputStamp, timeline)) throw new ServerError('Render the current Film before retiring earlier exports.', { status: 409, code: 'CONFLICT' });
+      const { retireRenders } = await import('./renderStorage.js');
+      await retireRenders(project, { preview, earlierOnly: true });
+      announceFilmCuts(project);
+      return { ok: true };
+    });
+  } finally { deleting.delete(id); }
+}
+
+// Once a canonical release adopts a current rendered MP4, a superseded
+// anchor no longer has to survive merely because its immutable receipt does.
+async function boundFilmReplacement(releaseId, replacementId) {
+  const { readRelease } = await import('../mediaPublish/releases.js');
+  const release = await readRelease(releaseId);
+  if (!release.filmVersion?.canPublish || release.filmVersion.canonicalId !== releaseId || release.source.chapterId !== null) return null;
+  const binding = release.renderHistoryId === replacementId
+    ? { renderHistoryId: replacementId, source: release.source, ...release.renderMedia }
+    : release.nativeRenders?.find(item => item.renderHistoryId === replacementId);
+  if (!binding) return null;
+  // Native slots are valid only with the current-release candidate proof. The
+  // legacy canonical primary is already fenced by filmVersion.canPublish.
+  if (release.renderHistoryId !== replacementId && !release.filmVersion.currentRenders?.some(item =>
+    item.renderHistoryId === replacementId && item.timelineId === binding.source?.timelineId && item.filename === binding.source?.filename
+    && item.width === binding.width && item.height === binding.height)) return null;
+  const entry = (await loadHistory()).find(item => item.id === replacementId);
+  const project = entry && await getProject(entry.timelineProjectId);
+  if (!project || project.source?.kind !== 'film' || project.source.workId !== release.source.workId || project.source.chapterId !== null
+    || !(project.source.managed === true && !project.source.independent || project.source.nativeReleaseId === releaseId)
+    || entry.timelineProjectId !== binding.source.timelineId || entry.filename !== binding.source.filename
+    || entry.width !== binding.width || entry.height !== binding.height || entry.timelineCutHash !== timelineCutHash(project)
+    || !await usableFilmExport(entry)) return null;
+  const { probeVideoStreamInfo } = await import('../../lib/ffmpeg.js');
+  const path = safeUnder(PATHS.videos, entry.filename);
+  const info = await probeVideoStreamInfo(path);
+  if (info.width !== entry.width || info.height !== entry.height || !entry.numFrames || !info.frameCount
+    || Math.abs(info.frameCount - entry.numFrames) > 1 || !info.fps || Math.abs(info.fps - entry.fps) > 0.01) return null;
+  return { release, project, entry };
+}
+
+/** Internal post-adoption cleanup. The previous native id is captured from
+ * the locked slot by its caller, never accepted from a request body. */
+export function retireFilmReleaseRenderStorage(releaseId, replacementId, previousRenderId) {
+  return queueProjectWrite(async () => {
+    const replacement = await boundFilmReplacement(releaseId, replacementId);
+    if (!replacement) return;
+    const { release, project, entry } = replacement;
+    const priorNativeIds = new Set([previousRenderId, ...(release.versionHistory || []).flatMap(record => [
+      record.renderHistoryId, ...(record.nativeRenders || []).map(item => item.renderHistoryId),
+    ])].filter(Boolean));
+    const proof = { releaseId, project, entry, priorNativeIds, revalidate: async () => {
+      const fresh = await boundFilmReplacement(releaseId, replacementId);
+      return !!fresh && isDeepStrictEqual(fresh.entry, entry) && isDeepStrictEqual(fresh.project, project);
+    } };
+    const { retireRenders } = await import('./renderStorage.js');
+    const owners = (await listProjects()).filter(owner => owner.source?.kind === 'film'
+      && owner.source.workId === project.source.workId && owner.source.chapterId === null
+      && (owner.source.managed === true && !owner.source.independent || owner.source.nativeReleaseId === releaseId));
+    for (const owner of owners) {
+      if (activeTimelineJob(owner.id) || deleting.has(owner.id)) continue;
+      deleting.add(owner.id);
+      try {
+        await retireRenders(owner, { replacementId, proof });
+        announceFilmCuts(owner);
+      } finally { deleting.delete(owner.id); }
+    }
+  });
+}
+
 export async function deleteProject(id, preview) {
   if (activeTimelineJob(id) || deleting.has(id)) throw new ServerError('Wait for the timeline to finish.', { status: 409, code: 'RENDER_IN_PROGRESS' });
   deleting.add(id);

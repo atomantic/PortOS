@@ -153,6 +153,29 @@ describe('media usage index', () => {
     await expect(assertMediaDeletable('video:video-render')).rejects.toMatchObject({ code: 'MEDIA_IN_USE' });
   });
 
+  it('distinguishes historical Film master/receipt metadata from actual current native media and source refs', async () => {
+    const saved = tables.media_releases;
+    const source = { kind: 'film', workId: 'work', chapterId: null, timelineId: 'cut' };
+    tables.media_releases = [{ id: 'mp-video-render', title: 'Story', data: {
+      source: { ...source, filename: 'timeline-final.mp4' }, renderHistoryId: 'video-render',
+      nativeRenders: [{ renderHistoryId: 'vid-2', source: { ...source, filename: 'clip-2.mp4' } }],
+      versionHistory: [{ renderHistoryId: 'vid-1', source: { ...source, filename: 'clip-1.mp4' }, publishKit: { coverArt: { filename: 'old-cover.png' } } }],
+      publishKit: { posts: { youtube: { preparedRender: { renderHistoryId: 'vid-1', source: { ...source, filename: 'clip-1.mp4' } } } },
+        postHistory: [{ receipt: { preparedRender: { renderHistoryId: 'vid-1', source: { ...source, filename: 'clip-1.mp4' } } } }] },
+    } }];
+    const savedMusic = tables.music_video_projects;
+    tables.music_video_projects = [];
+    try {
+      const index = await getMediaUsageIndex();
+      expect(index['video:vid-1']).toEqual([expect.objectContaining({ source: 'media-release', role: 'Historical Film render metadata' })]);
+      await expect(assertMediaDeletable('video:vid-1')).rejects.toMatchObject({ code: 'MEDIA_IN_USE' });
+      await expect(assertMediaDeletable('video:vid-1', { ignoreHistoricalFilmRenders: true })).resolves.toBeUndefined();
+      await expect(assertMediaDeletable('video:video-render', { ignoreHistoricalFilmRenders: true })).rejects.toMatchObject({ code: 'MEDIA_IN_USE' });
+      await expect(assertMediaDeletable('video:vid-2', { ignoreHistoricalFilmRenders: true })).rejects.toMatchObject({ code: 'MEDIA_IN_USE' });
+      await expect(assertMediaDeletable('image:old-cover.png', { ignoreHistoricalFilmRenders: true })).rejects.toMatchObject({ code: 'MEDIA_IN_USE' });
+    } finally { tables.media_releases = saved; tables.music_video_projects = savedMusic; }
+  });
+
   it('rebuilds only when a source changes', async () => {
     await getMediaUsageIndex();
     const scans = db.query.mock.calls.length;

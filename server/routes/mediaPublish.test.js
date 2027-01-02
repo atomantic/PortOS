@@ -6,7 +6,7 @@ import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/m
 import { timelineCutHash } from '../lib/video/timelineRenders.js';
 
 vi.mock('../lib/paths.js', async original => makePathsProxy(await original(), { dataRoot: () => lazyTempDataRoot('media-publish-') }));
-const state = vi.hoisted(() => ({ records: new Map(), history: [], currentHistory: null, timelines: [], platforms: {}, corruptSettings: false, revision: null, emit: vi.fn() }));
+const state = vi.hoisted(() => ({ records: new Map(), history: [], currentHistory: null, timelines: [], platforms: {}, corruptSettings: false, revision: null, emit: vi.fn(), retire: vi.fn(async () => {}) }));
 vi.mock('../lib/db.js', async original => {
   const query = async (sql, [id, json] = []) => {
     if (sql.includes('pg_advisory_xact_lock')) return { rows: [] };
@@ -37,7 +37,7 @@ vi.mock('../services/videoGen/history.js', async original => ({
   getHistoryItem: async id => (state.currentHistory ?? state.history).find(item => item.id === id),
 }));
 vi.mock('../services/videoTimeline/local.js', async original => ({
-  ...await original(), listProjects: async () => state.timelines, getProject: async id => state.timelines.find(t => t.id === id),
+  ...await original(), listProjects: async () => state.timelines, getProject: async id => state.timelines.find(t => t.id === id), retireFilmReleaseRenderStorage: state.retire,
 }));
 vi.mock('../services/writersRoom/workManifest.js', async original => ({
   ...await original(), getWork: async () => ({ activeDraftVersionId: state.revision.id, drafts: [state.revision] }),
@@ -548,6 +548,7 @@ describe('publishing a Film or Timeline render', () => {
     expect(state.records.get('mp-original')).toEqual(snapshot);
     const update = await request(app).post(`${releases}/mp-original/update-film-render`).send({ expectedRenderHistoryId: 'original', latestReleaseId: 'mp-later' });
     expect(update.status).toBe(200);
+    expect(state.retire).toHaveBeenCalledWith('mp-original', 'later', 'original');
     const current = (await request(app).get(`${releases}/mp-original`)).body;
     expect(current).toMatchObject({ id: 'mp-original', renderHistoryId: 'later', source: { filename: 'latest.mp4' },
       filmVersion: { state: 'current', canPublish: true }, trackId: 'score', versionHistory: [snapshot] });

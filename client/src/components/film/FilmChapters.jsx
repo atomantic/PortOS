@@ -20,6 +20,7 @@ import { frameSize } from '../../../../server/lib/film/filmFrame.js';
 import { formatDateTime, formatDurationSec, formatPercent, plural } from '../../lib/formatters.js';
 import ExportReviewButton from '../exportReview/ExportReviewButton.jsx';
 import FfmpegSettingsLink from '../ui/FfmpegSettingsLink.jsx';
+import FilmRenderCleanup from './FilmRenderCleanup.jsx';
 
 // The server lists a cut's saved identity; the create response is the whole project, so reduce it to the same row.
 const cutRow = project => ({
@@ -333,6 +334,9 @@ export default function FilmChapters({ visible = true, workId, workTitle, body, 
           </p>
         )}
       </div>
+      {visible && current?.managed && current.lastRender?.historyId && !current.lastRender.olderCut && !cutDisabled && !busy && (
+        <FilmRenderCleanup key={current.projectId} projectId={current.projectId} />
+      )}
       {history.length > 0 && (
         <div className="space-y-2 border-t border-port-border pt-2">
           <button type="button" className="port-studio-btn" aria-expanded={showHistory} aria-controls={`${formId}-cuts`} onClick={() => setShowHistory(shown => !shown)}>
