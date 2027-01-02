@@ -4,6 +4,7 @@
  */
 
 import { PICTURE_ZOOM } from '../../lib/videoFrame.js';
+import { copyVideoFrame } from '../../lib/videoFrameCopy.js';
 import { SCENE_MIRROR_TRANSFORM } from './scene/SceneFrameFit.jsx';
 
 /**
@@ -20,8 +21,18 @@ export function isMirroredPicture(el) {
   return flipped;
 }
 
-/** Reproduce a picture's CSS fit, crop position, zoom and mirror when an effect repaints the frame. */
-export function drawFitted(ctx, el, width, height, style = getComputedStyle(el), mirrored = isMirroredPicture(el)) {
+// A clip is copied with the colors it has on screen. PreviewVideo covers a paused one with the copy that Save frame
+// keeps, which is `drawImage`'s (#11630).
+function pictureOf(el, asSaved) {
+  const saved = el.dataset?.previewVideo && (asSaved || el.style.visibility === 'hidden');
+  return (el.videoWidth && !saved && copyVideoFrame(el)) || el;
+}
+
+/**
+ * Reproduce a picture's CSS fit, crop position, zoom and mirror when an effect repaints the frame.
+ * `asSaved` draws a clip of PreviewVideo as it looks paused, also while it plays.
+ */
+export function drawFitted(ctx, el, width, height, { style = getComputedStyle(el), mirrored = isMirroredPicture(el), asSaved = false } = {}) {
   const w = el.videoWidth || el.naturalWidth;
   const h = el.videoHeight || el.naturalHeight;
   if (!w || !h) return;
@@ -32,7 +43,7 @@ export function drawFitted(ctx, el, width, height, style = getComputedStyle(el),
   const dh = scale ? h * scale : height;
   const [x, y] = (style.objectPosition || '').split(' ').map(value => value.endsWith('%') ? parseFloat(value) / 100 : 0.5);
   if (mirrored) { ctx.save(); ctx.translate(width, 0); ctx.scale(-1, 1); }
-  ctx.drawImage(el, (width - dw) * (x ?? 0.5), (height - dh) * (y ?? 0.5), dw, dh);
+  ctx.drawImage(pictureOf(el, asSaved), (width - dw) * (x ?? 0.5), (height - dh) * (y ?? 0.5), dw, dh);
   if (mirrored) ctx.restore();
 }
 
@@ -73,9 +84,9 @@ export function figureClipSettling(figure) {
 
 /**
  * Draw the figure's current picture (its photo stack or still, then a ready clip
- * over it) onto `ctx`. False when nothing has decoded yet.
+ * over it) onto `ctx`. False when nothing has decoded yet. `asSaved` is drawFitted's.
  */
-export function drawFigurePicture(ctx, figure, width, height) {
+export function drawFigurePicture(ctx, figure, width, height, asSaved = false) {
   // The picture as the frame shows it: the still, then the clip over it once it has a frame.
   // The current shot's photo stack renders first; an incoming shot preloaded later is not it.
   // Its own end frame (an end-frame image effect, a sibling of the stack) replaces it once shown.
@@ -90,7 +101,7 @@ export function drawFigurePicture(ctx, figure, width, height) {
   const clipReady = !!clip && clip.readyState >= 2;
   if (!stillReady && !clipReady) return false;
   if (stillReady && still) drawFitted(ctx, still, width, height);
-  if (clipReady) drawFitted(ctx, clip, width, height);
+  if (clipReady) drawFitted(ctx, clip, width, height, { asSaved });
   // A Video Timeline entry's own fade is black over the picture, under every effect.
   const black = Number(figure.querySelector('[data-picture-fade]')?.style.opacity) || 0;
   if (black > 0) {

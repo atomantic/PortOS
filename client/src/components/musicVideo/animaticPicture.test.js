@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { applyPictureStyle, pictureCropStyle } from '../../lib/videoFrame.js';
+import { copyVideoFrame } from '../../lib/videoFrameCopy.js';
 import { drawFigurePicture, drawFitted, isMirroredPicture } from './animaticPicture.js';
+
+vi.mock('../../lib/videoFrameCopy.js', () => ({ copyVideoFrame: vi.fn(() => null) }));
 
 const recorder = () => {
   const calls = [];
@@ -71,6 +74,29 @@ describe('drawFigurePicture', () => {
     drawFigurePicture({ drawImage: (...args) => draws.push(args) }, figure, 180, 320);
     figure.remove();
     expect(draws).toEqual([[clip, 0, 109.375, 180, 101.25]]);
+  });
+
+  // PreviewVideo covers a paused clip with Save frame's `drawImage` copy (#11630), which is darker than the clip in Chrome.
+  it('copies a clip with its colors on screen, and a paused one of Music Video as Save frame does', () => {
+    const copy = document.createElement('canvas');
+    copyVideoFrame.mockReturnValue(copy);
+    const figure = document.createElement('div');
+    const clip = document.createElement('video');
+    clip.dataset.ready = 'true';
+    Object.defineProperties(clip, { readyState: { value: 4 }, videoWidth: { value: 16 }, videoHeight: { value: 9 } });
+    figure.append(clip);
+    const source = (asSaved) => {
+      const drawImage = vi.fn();
+      drawFigurePicture({ drawImage }, figure, 320, 180, asSaved);
+      return drawImage.mock.lastCall[0];
+    };
+    expect(source()).toBe(copy);
+    clip.dataset.previewVideo = 'true';
+    expect(source()).toBe(copy);
+    expect(source(true)).toBe(clip);
+    clip.style.visibility = 'hidden';
+    expect(source()).toBe(clip);
+    copyVideoFrame.mockReturnValue(null);
   });
 
   it('keeps the exact visible region when a glitch samples an off-center crop', () => {
