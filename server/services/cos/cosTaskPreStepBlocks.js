@@ -10,11 +10,33 @@ import { applyAppPlaceholders } from '../../lib/appPromptPlaceholders.js';
 import { appendReviewerEffortBlock, appendReviewerMaxRoundsBlock, buildLocalReviewerInstructions } from './cosTaskPrompts.js';
 import { listProviders } from '../provider/providers.js';
 import { resolveIssueAuthorFilterBlock, resolveIssueCandidateListBlock, resolveIssueExcludeLabelsBlock, resolveIssueMinAgeRuleBlock, resolveSwarmBlock } from './cosForgeClaimTemplates.js';
+import { PORTOS_DELEGATION_RULE } from '../taskPromptDefaults/catalog/guidance.js';
+import { resolveAppForgeTarget } from '../managedAppWorkTracker.js';
+import { UPSTREAM_FULL_NAME } from '../../lib/gitRemote.js';
 
 export {
   resolveIssueAuthorFilterBlock, resolveIssueCandidateListBlock, resolveIssueExcludeLabelsBlock,
   resolveIssueMinAgeRuleBlock, resolveSwarmBlock,
 };
+
+/**
+ * Render a claim template's PortOS-only rules for this app's forge target: drop
+ * the delegation rule when the target is known to be another repository, and
+ * report `portosTarget` for the author-filter block. An unreadable target (null)
+ * keeps both. `forgeRepo` is the `owner/name` a preflight already resolved.
+ */
+export async function applyPortosOnlyRules(template, app, forgeRepo = null) {
+  if (!template.includes(PORTOS_DELEGATION_RULE) && !template.includes('{issueAuthorFilter}')) {
+    return { template, portosTarget: null };
+  }
+  const fullName = forgeRepo
+    || await resolveAppForgeTarget(app, { purpose: 'issue' }).then(({ target }) => target?.fullName).catch(() => null);
+  const portosTarget = fullName ? fullName.toLowerCase() === UPSTREAM_FULL_NAME.toLowerCase() : null;
+  return {
+    template: portosTarget === false ? template.replaceAll(`\n${PORTOS_DELEGATION_RULE}`, '') : template,
+    portosTarget,
+  };
+}
 
 export { applyReleaseOptions, buildPlanConstraintBlock } from './cosForgeClaimTemplates.js';
 export { applyPerpetualDrainCap, resolveReconcileDrainGate } from './cosPerpetualDrainGates.js';
@@ -30,7 +52,7 @@ export { resolveRepoSyncBlock, resolveIssueReconcileBlock, resolveReferenceWatch
  * reviewers stamps the resolved bundle back onto `metadata` (see below), the
  * same way `applyPlanIdMetadata` writes `planId`.
  */
-export async function buildImprovementTaskDescription({ promptTemplate, app, promptTaskType, metadata, blocks, reviewerTaskType = promptTaskType, reviewerOverrideMetadata = {}, commentsClear = false }) {
+export async function buildImprovementTaskDescription({ promptTemplate, app, promptTaskType, metadata, blocks, reviewerTaskType = promptTaskType, reviewerOverrideMetadata = {}, commentsClear = false, forgeRepo = null }) {
   // Resolve the `{reviewers}` the agent is told to run. When the task itself
   // didn't pin reviewers, fall back to the user's PortOS Code Review Defaults
   // (Settings → Code Reviewers) rather than a hardcoded reviewer —
@@ -63,7 +85,8 @@ export async function buildImprovementTaskDescription({ promptTemplate, app, pro
   // per-app override) and value-constrained by sanitizeTaskMetadata, so read it
   // from `metadata` (default 'self', the slashdo `/do:next --self` security
   // boundary — only claim issues you filed).
-  const issueAuthorFilterBlock = resolveIssueAuthorFilterBlock(promptTaskType, metadata.issueAuthorFilter || 'self');
+  const { template, portosTarget } = await applyPortosOnlyRules(promptTemplate, app, forgeRepo);
+  const issueAuthorFilterBlock = resolveIssueAuthorFilterBlock(promptTaskType, metadata.issueAuthorFilter || 'self', { portosTarget });
   // {issueExcludeLabels} directive — merged + normalized by sanitizeTaskMetadata
   // the same way, so read it straight from `metadata`.
   const issueExcludeLabelsBlock = resolveIssueExcludeLabelsBlock(metadata.issueExcludeLabels);
@@ -90,7 +113,7 @@ export async function buildImprovementTaskDescription({ promptTemplate, app, pro
   // placeholders — the injected block carries those too. This ordering is
   // load-bearing (mirrors triggerReferenceAnalysis).
   let trackerInstructionsInserted = false;
-  const withBlocks = `${swarmBlock}${promptTemplate}`
+  const withBlocks = `${swarmBlock}${template}`
     .replace(/\{modeInstructions\}/g, () => blocks.modeInstructions || '')
     .replace(/\{trackerInstructions\}/g, () => {
       if (trackerInstructionsInserted) return '';

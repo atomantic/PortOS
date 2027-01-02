@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const state = vi.hoisted(() => ({ tracker: 'github', prompts: {} }));
+const state = vi.hoisted(() => ({ tracker: 'github', prompts: {}, forgeRepo: null }));
+vi.mock('../managedAppWorkTracker.js', async (importActual) => ({
+  ...(await importActual()),
+  resolveAppForgeTarget: vi.fn(async () => ({ tracker: state.tracker, target: state.forgeRepo && { fullName: state.forgeRepo } })),
+}));
 vi.mock('../taskSchedule.js', async (importActual) => ({
   ...(await importActual()),
   getTaskInterval: vi.fn(async (key) => ({ prompt: null, taskMetadata: {}, ...state.prompts[key] })),
@@ -52,7 +56,29 @@ const renderAgent = (claim, resume = false) => buildLightContextPrompt({
 }, '/fixture', resume ? { worktreePath: '/fixture/worktree', branchName: 'claim/issue-42' } : null,
 { isTui: true, providerId: 'codex-tui', providerCommand: 'codex', agentId: 'agent-fixture' });
 
-beforeEach(() => { state.tracker = 'github'; state.prompts = {}; });
+beforeEach(() => { state.tracker = 'github'; state.prompts = {}; state.forgeRepo = null; });
+
+describe('PortOS-only claim rules', () => {
+  const scheduled = async () => buildImprovementTaskDescription({
+    promptTemplate: (await getTaskPrompt('claim-issue', { app, claimFlow: true, withSource: true, claimIssueOptions: {} })).prompt,
+    app, promptTaskType: 'claim-issue', metadata: { issueAuthorFilter: 'collaborators' }, blocks: {},
+  });
+  const manual = async () => (await buildClaimWorkTask(app, { issueAuthorFilter: 'collaborators' })).prompt;
+
+  it.each([
+    ['a managed app', 'acme/widget', false],
+    ['PortOS', 'atomantic/PortOS', true],
+    ['an unreadable target', null, true],
+  ])('for %s renders them only where they can apply', async (_label, forgeRepo, kept) => {
+    state.forgeRepo = forgeRepo;
+    for (const prompt of [await scheduled(), await manual()]) {
+      expect(prompt.includes('For PortOS, blocking authenticated delegated agents')).toBe(kept);
+      expect(prompt.includes('**PortOS CI issue exception:**')).toBe(kept);
+      expect(prompt).toContain('**Security-model eligibility');
+      expect(prompt).toContain('repository collaborators only (security boundary)');
+    }
+  });
+});
 
 describe('assembled forge claim prompts', () => {
   it.each(['github', 'gitlab'])('pins the %s target before safety checks and preserves complete supplied content', async (tracker) => {

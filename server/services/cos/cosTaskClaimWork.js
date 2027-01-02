@@ -43,6 +43,7 @@ import {
   resolveIssueExcludeLabelsBlock,
   resolveIssueMinAgeRuleBlock,
   resolveSwarmBlock,
+  applyPortosOnlyRules,
 } from './cosTaskPreStepBlocks.js';
 import { trackerToClaimTaskType, forgeCliForTracker, repoIssueUrlBase, workTrackerLabel as trackerLabel } from '../../lib/workTracker.js';
 import { resolveAppWorkTracker, resolveAppForgeTarget } from '../managedAppWorkTracker.js';
@@ -264,7 +265,8 @@ export async function buildClaimWorkTask(app, {
     reviewerMaxRounds: promptReviewerMaxRounds,
     csv: reviewersCsv
   } = claimReviewers;
-  const issueAuthorFilterBlock = resolveIssueAuthorFilterBlock(promptTaskType, resolvedAuthorFilter);
+  const portosRules = await applyPortosOnlyRules(template, app, forgeContext?.repo);
+  const issueAuthorFilterBlock = resolveIssueAuthorFilterBlock(promptTaskType, resolvedAuthorFilter, { portosTarget: portosRules.portosTarget });
   const issueExcludeLabelsBlock = resolveIssueExcludeLabelsBlock(metadata.issueExcludeLabels);
   // Swarm mode (`/do:next --swarm`) is prepended (not an in-template
   // placeholder) so it stays an opt-in orchestration wrapper that needs no
@@ -277,7 +279,7 @@ export async function buildClaimWorkTask(app, {
   const swarmBlock = targetRef ? '' : resolveSwarmBlock(promptTaskType, metadata.swarmCount, { leaveOpen, singlePr: metadata.swarmSinglePr === true, reviewAfterMerge });
 
   const policyHeader = composed ? '' : `## Claim target and completion policy\n\nTarget: ${targetRef || 'selected from the configured tracker'}. Effective PR completion policy: ${effectivePrCompletion}. Follow the runtime safety and completion contracts for this run.\n\n`;
-  const renderedTemplate = applyAppPlaceholders(`${swarmBlock}${template}`, app)
+  const renderedTemplate = applyAppPlaceholders(`${swarmBlock}${portosRules.template}`, app)
     // Function-form replacers so literal `$`/`$1` in the substituted text isn't
     // interpreted as a backreference (see the scheduler's same-pattern note).
     .replace(/\{reviewers\}/g, () => reviewersCsv || 'none')
