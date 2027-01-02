@@ -110,3 +110,17 @@ describe('AudioDialogueLines re-extract', () => {
     ));
   });
 });
+
+it('says why a recording is out of date and counts it', () => {
+  const line = (extra) => ({ audioFilename: 'a.wav', outdated: true, renderedFrom: { text: 'Old.' }, ...extra });
+  render(
+    <AudioDialogueLines
+      issue={{ id: 'issue-1', stages: { storyboards: { scenes: [] } } }}
+      stage={{ status: 'ready', lines: [line({ id: 'line-001', text: 'New.' }), line({ id: 'line-002', text: 'Old.' })] }}
+      onStageUpdate={vi.fn()}
+    />,
+  );
+  expect(screen.getByText(/Recording is from the old words/)).toBeInTheDocument();
+  expect(screen.getByText(/Recording is from another voice/)).toBeInTheDocument();
+  expect(screen.getByText('2 of 2 lines need a listen')).toBeInTheDocument();
+});

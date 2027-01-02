@@ -198,6 +198,7 @@ export function extractDialogueLines(issue, canon, { preserveFrom = [] } = {}) {
         verification: carryover?.verification || null,
         expectedSpeech: carryover?.expectedSpeech || null,
         offsetSec: carryover?.offsetSec ?? null,
+        ...(carryover?.renderedFrom ? { renderedFrom: carryover.renderedFrom } : {}),
       });
       lineNumber += 1;
     }

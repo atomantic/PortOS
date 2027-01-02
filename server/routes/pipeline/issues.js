@@ -30,6 +30,7 @@ import { asyncHandler, ServerError } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import * as seriesSvc from '../../services/pipeline/series.js';
 import * as issuesSvc from '../../services/pipeline/issues.js';
+import { markOutdatedVoiceLines } from '../../services/pipeline/voiceLineFreshness.js';
 import { MANUSCRIPT_STAGE_IDS } from '../../lib/pipeline/pipelineStages.js';
 import { generateStage } from '../../services/pipeline/textStages.js';
 import * as textStageProgress from '../../services/pipeline/textStageProgress.js';
@@ -94,13 +95,13 @@ router.get('/issues', asyncHandler(async (req, res) => {
 
 router.get('/issues/:id', asyncHandler(async (req, res) => {
   const issue = await issuesSvc.getIssue(req.params.id).catch((err) => { throw mapServiceError(err); });
-  res.json(issue);
+  res.json(await markOutdatedVoiceLines(issue));
 }));
 
 router.patch('/issues/:id', asyncHandler(async (req, res) => {
   const body = validateRequest(issuePatchSchema, req.body ?? {});
   const issue = await issuesSvc.updateIssue(req.params.id, body).catch((err) => { throw mapServiceError(err); });
-  res.json(issue);
+  res.json(await markOutdatedVoiceLines(issue));
 }));
 
 router.delete('/issues/:id', asyncHandler(async (req, res) => {

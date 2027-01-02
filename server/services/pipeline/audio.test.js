@@ -383,7 +383,7 @@ describe('extractDialogueLines', () => {
   const say = (line, character = 'JEAN') => ({ character, line });
   const work = (text, offsetSec, extra = {}) => ({
     characterName: 'JEAN', text, offsetSec, voiceIdOverride: 'kokoro:af_heart',
-    expectedSpeech: `${text} heard`, audioFilename: `vo-${offsetSec}.wav`, ...extra,
+    expectedSpeech: `${text} heard`, audioFilename: `vo-${offsetSec}.wav`, renderedFrom: { text, voiceId: null }, ...extra,
   });
 
   it('keeps start time, voice, expected speech and recording on unchanged lines after one scene is edited', () => {
@@ -392,7 +392,7 @@ describe('extractDialogueLines', () => {
     expect(result.lines[0]).toMatchObject({
       offsetSec: 0, voiceIdOverride: 'kokoro:af_heart', expectedSpeech: 'First. heard', audioFilename: 'vo-0.wav',
     });
-    expect(result.lines[2]).toMatchObject({ offsetSec: 8, audioFilename: 'vo-8.wav' });
+    expect(result.lines[2]).toMatchObject({ offsetSec: 8, audioFilename: 'vo-8.wav', renderedFrom: { text: 'Third.', voiceId: null } });
     expect(result.lines[1]).toMatchObject({ offsetSec: null, audioFilename: null });
     expect(result).toMatchObject({ preservedCount: 2, droppedCount: 1, droppedWithWorkCount: 1 });
     expect(selectPlacedVoLines(result.lines).map((l) => l.offsetSec)).toEqual([0, 8]);
