@@ -90,6 +90,7 @@ describe('catalog surface maps boundary', () => {
     expect(res.body).toEqual({
       started: true,
       local: true,
+      serverEpoch: expect.any(String),
       runId: expect.any(String),
       revision: expect.any(Number),
       startedAt: expect.any(Number),
@@ -112,6 +113,7 @@ describe('catalog surface maps boundary', () => {
     expect(start.body).toEqual({
       started: true,
       local: true,
+      serverEpoch: expect.any(String),
       runId: expect.any(String),
       revision: expect.any(Number),
       startedAt: expect.any(Number),
@@ -119,9 +121,11 @@ describe('catalog surface maps boundary', () => {
 
     const active = await request(app).get('/ingredients/prop/media/maps/local-depth');
     expect(active.status).toBe(200);
+    expect(active.body.serverEpoch).toBe(start.body.serverEpoch);
     expect(active.body.revision).toBe(start.body.revision);
     expect(active.body.runs).toEqual([
       expect.objectContaining({
+        serverEpoch: start.body.serverEpoch,
         runId: start.body.runId,
         revision: start.body.revision,
         ingredientId: 'prop',
@@ -136,9 +140,11 @@ describe('catalog surface maps boundary', () => {
 
     const settled = await request(app).get('/ingredients/prop/media/maps/local-depth');
     expect(settled.status).toBe(200);
+    expect(settled.body.serverEpoch).toBe(start.body.serverEpoch);
     expect(settled.body.revision).toBeGreaterThan(start.body.revision);
     expect(settled.body.runs).toEqual([
       expect.objectContaining({
+        serverEpoch: start.body.serverEpoch,
         runId: start.body.runId,
         revision: settled.body.revision,
         ingredientId: 'prop',

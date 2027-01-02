@@ -130,6 +130,7 @@ describe('generateCatalogSurfaceMap local depth', () => {
     expect(started).toEqual(KEYS.map(() => expect.objectContaining({
       started: true,
       local: true,
+      serverEpoch: __testing.getServerEpoch(),
       runId: expect.any(String),
       revision: expect.any(Number),
       startedAt: expect.any(Number),
@@ -192,6 +193,7 @@ describe('generateCatalogSurfaceMap local depth', () => {
       await finished();
       expect(events).toEqual([
         expect.objectContaining({
+          serverEpoch: firstAck.serverEpoch,
           runId: firstAck.runId,
           revision: firstAck.revision,
           ingredientId: ID,
@@ -200,6 +202,7 @@ describe('generateCatalogSurfaceMap local depth', () => {
           startedAt: expect.any(Number),
         }),
         expect.objectContaining({
+          serverEpoch: secondAck.serverEpoch,
           runId: secondAck.runId,
           revision: secondAck.revision,
           ingredientId: ID,
@@ -208,6 +211,7 @@ describe('generateCatalogSurfaceMap local depth', () => {
           startedAt: expect.any(Number),
         }),
         expect.objectContaining({
+          serverEpoch: firstAck.serverEpoch,
           runId: firstAck.runId,
           revision: expect.any(Number),
           ingredientId: ID,
@@ -217,6 +221,7 @@ describe('generateCatalogSurfaceMap local depth', () => {
           check: { ok: true, reasons: [] },
         }),
         expect.objectContaining({
+          serverEpoch: secondAck.serverEpoch,
           runId: secondAck.runId,
           revision: expect.any(Number),
           ingredientId: ID,
@@ -287,5 +292,24 @@ describe('generateCatalogSurfaceMap local depth', () => {
     await finished();
     const total = ids.reduce((sum, ingredientId) => sum + listLocalDepthRuns(ingredientId).runs.length, 0);
     expect(total).toBe(20);
+  });
+
+  it('rotates serverEpoch and resets revision across a new server lifetime', async () => {
+    const first = await requestDepth(KEYS[0]);
+    await finished();
+    const beforeRestart = listLocalDepthRuns(ID);
+    expect(beforeRestart.serverEpoch).toBe(first.serverEpoch);
+    expect(beforeRestart.revision).toBeGreaterThan(0);
+
+    __testing.resetLocalDepthRuns();
+    const afterRestart = listLocalDepthRuns(ID);
+    expect(afterRestart.serverEpoch).not.toBe(first.serverEpoch);
+    expect(afterRestart.revision).toBe(0);
+    expect(afterRestart.runs).toEqual([]);
+
+    const retry = await requestDepth(KEYS[0]);
+    expect(retry.serverEpoch).toBe(afterRestart.serverEpoch);
+    expect(retry.revision).toBe(1);
+    await finished();
   });
 });

@@ -274,4 +274,194 @@ describe('useLocalDepthStatus', () => {
       status: 'running',
     });
   });
+
+  it('resets stale running state on server restart epoch transition, fences delayed old-epoch messages, and accepts retries in the new epoch', async () => {
+    getCatalogLocalDepthStatus
+      .mockResolvedValueOnce({
+        serverEpoch: 'epoch-1',
+        revision: 40,
+        runs: [{
+          serverEpoch: 'epoch-1',
+          runId: 'run-old',
+          revision: 40,
+          ingredientId: 'ing-1',
+          mediaKey: 'front.png',
+          status: 'running',
+          startedAt: 100,
+        }],
+      })
+      .mockResolvedValueOnce({
+        serverEpoch: 'epoch-2',
+        revision: 0,
+        runs: [],
+      });
+
+    const onCompleted = vi.fn();
+    const { result } = renderHook(() => useLocalDepthStatus('ing-1', { onCompleted }));
+    await waitFor(() => expect(result.current.isRunning('front.png')).toBe(true));
+
+    const oldAttempt = result.current.beginRequest('front.png');
+
+    // Server restarts into epoch-2 with revision reset to 0 and empty runs; reconnect triggers reconcile.
+    await act(async () => {
+      await socketState.reconciles.at(-1)?.();
+    });
+    expect(result.current.isRunning('front.png')).toBe(false);
+    expect(result.current.getRun('front.png')).toBeNull();
+
+    // Delayed socket events and POST acks from retired epoch-1 are fenced out.
+    act(() => {
+      socketState.handlers.get('catalog:local-depth')?.({
+        serverEpoch: 'epoch-1',
+        runId: 'run-old',
+        revision: 41,
+        ingredientId: 'ing-1',
+        mediaKey: 'front.png',
+        status: 'running',
+        startedAt: 100,
+      });
+      result.current.markRunning('front.png', {
+        serverEpoch: 'epoch-1',
+        runId: 'run-old',
+        revision: 40,
+        startedAt: 100,
+        attempt: oldAttempt,
+      });
+    });
+    expect(result.current.isRunning('front.png')).toBe(false);
+    expect(result.current.getRun('front.png')).toBeNull();
+
+    // A valid new retry on the restarted server (revision 1 < old revision 40) is accepted and completes.
+    const retryAttempt = result.current.beginRequest('front.png');
+    act(() => {
+      result.current.markRunning('front.png', {
+        serverEpoch: 'epoch-2',
+        runId: 'run-new',
+        revision: 1,
+        startedAt: 500,
+        attempt: retryAttempt,
+      });
+    });
+    expect(result.current.isRunning('front.png')).toBe(true);
+    expect(result.current.getRun('front.png')).toMatchObject({
+      serverEpoch: 'epoch-2',
+      runId: 'run-new',
+      revision: 1,
+      status: 'running',
+    });
+
+    const completed = {
+      serverEpoch: 'epoch-2',
+      runId: 'run-new',
+      revision: 2,
+      ingredientId: 'ing-1',
+      mediaKey: 'front.png',
+      status: 'completed',
+      startedAt: 500,
+      filename: 'depth-new.png',
+      check: { ok: true, reasons: [] },
+    };
+    act(() => {
+      socketState.handlers.get('catalog:local-depth')?.(completed);
+    });
+    expect(result.current.isRunning('front.png')).toBe(false);
+    expect(result.current.getRun('front.png')).toEqual(completed);
+    expect(onCompleted).toHaveBeenCalledWith(completed);
+  });
+
+  it('fences stale captured markRunning and attempt tokens across A->B, A->B->A, disabled, and unmount', async () => {
+    const { result, rerender, unmount } = renderHook(
+      ({ id, enabled }) => useLocalDepthStatus(id, { enabled }),
+      { initialProps: { id: 'ing-1', enabled: true } },
+    );
+    await waitFor(() => expect(getCatalogLocalDepthStatus).toHaveBeenCalledTimes(1));
+
+    // Capture attempt and callback for ing-1 (generation 1).
+    const attempt1 = result.current.beginRequest('front.png');
+    const capturedMarkRunning1 = result.current.markRunning;
+
+    // Switch A -> B (ing-1 -> ing-2).
+    rerender({ id: 'ing-2', enabled: true });
+    await waitFor(() => expect(getCatalogLocalDepthStatus).toHaveBeenCalledTimes(2));
+
+    act(() => {
+      capturedMarkRunning1('front.png', {
+        serverEpoch: 'epoch-1',
+        runId: 'run-ing-1',
+        revision: 1,
+        startedAt: 100,
+        attempt: attempt1,
+      });
+      capturedMarkRunning1('front.png', {
+        serverEpoch: 'epoch-1',
+        runId: 'run-ing-1',
+        revision: 1,
+        startedAt: 100,
+      });
+      result.current.markRunning('front.png', {
+        serverEpoch: 'epoch-1',
+        runId: 'run-ing-1',
+        revision: 1,
+        startedAt: 100,
+        attempt: attempt1,
+      });
+    });
+    expect(result.current.getRun('front.png')).toBeNull();
+    expect(result.current.isRunning('front.png')).toBe(false);
+
+    // Switch back B -> A (ing-2 -> ing-1): A->B->A generation still fences generation-1 ack.
+    rerender({ id: 'ing-1', enabled: true });
+    await waitFor(() => expect(getCatalogLocalDepthStatus).toHaveBeenCalledTimes(3));
+
+    act(() => {
+      capturedMarkRunning1('front.png', {
+        serverEpoch: 'epoch-1',
+        runId: 'run-ing-1',
+        revision: 1,
+        startedAt: 100,
+        attempt: attempt1,
+      });
+      result.current.markRunning('front.png', {
+        serverEpoch: 'epoch-1',
+        runId: 'run-ing-1',
+        revision: 1,
+        startedAt: 100,
+        attempt: attempt1,
+      });
+    });
+    expect(result.current.getRun('front.png')).toBeNull();
+
+    // Disable hook while an attempt is in flight: stale ack must not mutate disabled state.
+    const attempt3 = result.current.beginRequest('front.png');
+    const capturedMarkRunning3 = result.current.markRunning;
+    rerender({ id: 'ing-1', enabled: false });
+    act(() => {
+      capturedMarkRunning3('front.png', {
+        serverEpoch: 'epoch-1',
+        runId: 'run-disabled',
+        revision: 2,
+        startedAt: 200,
+        attempt: attempt3,
+      });
+    });
+    expect(result.current.getRun('front.png')).toBeNull();
+
+    // Re-enable, capture callback, unmount, and verify delayed ack is a safe no-op.
+    rerender({ id: 'ing-1', enabled: true });
+    await waitFor(() => expect(getCatalogLocalDepthStatus).toHaveBeenCalledTimes(4));
+    const attempt5 = result.current.beginRequest('front.png');
+    const capturedMarkRunning5 = result.current.markRunning;
+    unmount();
+    expect(() => {
+      act(() => {
+        capturedMarkRunning5('front.png', {
+          serverEpoch: 'epoch-1',
+          runId: 'run-unmounted',
+          revision: 3,
+          startedAt: 300,
+          attempt: attempt5,
+        });
+      });
+    }).not.toThrow();
+  });
 });

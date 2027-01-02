@@ -149,7 +149,7 @@ export async function generateCatalogSurfaceMap(id, { mediaKey, kind, type, mode
       });
     }
     if (waitLocal) return done;
-    return { started: true, local: true, runId: meta.runId, revision: meta.revision, startedAt: meta.startedAt };
+    return { started: true, local: true, serverEpoch: meta.serverEpoch, runId: meta.runId, revision: meta.revision, startedAt: meta.startedAt };
   }
   const dimensions = await readEditSourceDimensions(source.mediaKey, { oriented: true });
   const target = await resolveImageTargetLimits(await getSettings(), RENDER_TARGET.UNIVERSE_CHARACTER_SHEET, { mode },
@@ -325,6 +325,7 @@ const LOCAL_DEPTH_RECENT_TTL_MS = 10 * 60 * 1000;
 const localRuns = new Map();
 const localRunMeta = new Map();
 let recentLocalRuns = [];
+let localDepthEpoch = randomUUID();
 let localDepthRevision = 0;
 const queueLocalDepth = createFileWriteQueue();
 
@@ -351,7 +352,7 @@ export function listLocalDepthRuns(ingredientId, now = Date.now()) {
   const recent = recentLocalRuns
     .filter((entry) => entry.ingredientId === ingredientId)
     .map((entry) => ({ ...entry }));
-  return { runs: [...active, ...recent], revision: localDepthRevision };
+  return { serverEpoch: localDepthEpoch, revision: localDepthRevision, runs: [...active, ...recent] };
 }
 
 function startLocalDepth(item, source) {
@@ -359,12 +360,14 @@ function startLocalDepth(item, source) {
   if (localRuns.has(key)) {
     return { promise: localRuns.get(key), meta: { ...localRunMeta.get(key) } };
   }
+  const serverEpoch = localDepthEpoch;
   const runId = randomUUID();
   const startedAt = Date.now();
   const startRevision = ++localDepthRevision;
   // Drop any stale terminal outcome for this image once a new attempt begins.
   recentLocalRuns = recentLocalRuns.filter((entry) => !(entry.ingredientId === item.id && entry.mediaKey === source.mediaKey));
   const meta = {
+    serverEpoch,
     runId,
     revision: startRevision,
     ingredientId: item.id,
@@ -382,6 +385,7 @@ function startLocalDepth(item, source) {
       const revision = ++localDepthRevision;
       const checkSummary = check ? { ok: check.ok, reasons: check.reasons } : null;
       recordRecentLocalRun({
+        serverEpoch,
         runId,
         revision,
         ingredientId: item.id,
@@ -393,6 +397,7 @@ function startLocalDepth(item, source) {
       });
       catalogEvents.emit('primitive-changed', { ingredientId: item.id });
       catalogEvents.emit('local-depth', {
+        serverEpoch,
         runId,
         revision,
         ingredientId: item.id,
@@ -411,6 +416,7 @@ function startLocalDepth(item, source) {
       }
       const revision = ++localDepthRevision;
       recordRecentLocalRun({
+        serverEpoch,
         runId,
         revision,
         ingredientId: item.id,
@@ -423,6 +429,7 @@ function startLocalDepth(item, source) {
       console.log(`⚠️ local depth map for ${item.id.slice(0, 12)} failed: ${error.message}`);
       emitErrorEvent(null, new ServerError(`Local depth map for ${item.name} failed: ${error.message}`, { status: 500, code: 'DEPTH_MAP_FAILED' }));
       catalogEvents.emit('local-depth', {
+        serverEpoch,
         runId,
         revision,
         ingredientId: item.id,
@@ -472,10 +479,12 @@ async function runLocalDepth(item, source) {
 export const __testing = {
   localRuns,
   localRunMeta,
+  getServerEpoch: () => localDepthEpoch,
   resetLocalDepthRuns: () => {
     localRuns.clear();
     localRunMeta.clear();
     recentLocalRuns = [];
+    localDepthEpoch = randomUUID();
     localDepthRevision = 0;
   },
 };

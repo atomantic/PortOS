@@ -218,4 +218,37 @@ describe('image menu catalog and 3D maps', () => {
     await waitFor(() => expect(generateCatalogSurfaceMap).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(submit).toBeDisabled());
   });
+
+  it('does not let a delayed local depth POST ack from one record mark another selected record as running', async () => {
+    const secondHolder = {
+      ingredientId: 'cat-2',
+      name: 'Example lamp',
+      type: 'object',
+      kind: 'portrait',
+      maps: [],
+    };
+    getCatalogImageHolders.mockResolvedValue({ records: [holder, secondHolder], mapOf: [] });
+    let resolveCat1Post;
+    generateCatalogSurfaceMap.mockImplementationOnce(() => new Promise((resolve) => { resolveCat1Post = resolve; }));
+
+    const dialog = await openFromMenu('Create depth map…');
+    await within(dialog).findByRole('link', { name: 'Example figure' });
+
+    const submit = within(dialog).getByRole('button', { name: 'Make depth map' });
+    fireEvent.click(submit);
+    await waitFor(() => expect(generateCatalogSurfaceMap).toHaveBeenCalledWith('cat-1', { mediaKey: 'front.png', kind: 'portrait', type: 'depth', mode: 'local-depth' }));
+
+    // Switch the mounted dialog to cat-2 while cat-1's POST is still in flight.
+    const recordSelect = within(dialog).getByRole('combobox');
+    fireEvent.change(recordSelect, { target: { value: 'cat-2' } });
+    await waitFor(() => expect(getCatalogLocalDepthStatus).toHaveBeenCalledWith('cat-2', expect.any(Object)));
+
+    // Resolve the delayed cat-1 POST ack: cat-2 must NOT become running.
+    await act(async () => {
+      resolveCat1Post({ started: true, local: true, serverEpoch: 'epoch-1', runId: 'run-cat-1', revision: 1, startedAt: 100 });
+    });
+
+    expect(within(dialog).queryByText('Estimating depth on this machine…')).toBeNull();
+    expect(within(dialog).getByRole('button', { name: 'Make depth map' })).toBeEnabled();
+  });
 });

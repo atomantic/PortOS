@@ -5,10 +5,12 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getCatalogLocalDepthStatus } from '../services/apiCatalog';
+import useMounted from './useMounted';
 import { useSocketEvent } from './useSocketEvent';
 
 const EMPTY_RUNS = new Map();
 
+const hasEpoch = (value) => typeof value?.serverEpoch === 'string' && value.serverEpoch.length > 0;
 const hasRevision = (run) => typeof run?.revision === 'number' && Number.isFinite(run.revision);
 
 function shouldRejectIncoming(current, incoming) {
@@ -39,6 +41,7 @@ function indexRunsByMediaKey(runs) {
 
 export function useLocalDepthStatus(ingredientId, { enabled = true, onCompleted } = {}) {
   const active = Boolean(enabled && ingredientId);
+  const currentIngredientId = active ? ingredientId : null;
   const [runsByMediaKey, setRunsByMediaKey] = useState(EMPTY_RUNS);
   const runsRef = useRef(runsByMediaKey);
   runsRef.current = runsByMediaKey;
@@ -46,23 +49,73 @@ export function useLocalDepthStatus(ingredientId, { enabled = true, onCompleted 
   const onCompletedRef = useRef(onCompleted);
   onCompletedRef.current = onCompleted;
 
+  const viewRef = useRef({
+    active,
+    ingredientId: currentIngredientId,
+    generation: 1,
+  });
+  if (viewRef.current.active !== active || viewRef.current.ingredientId !== currentIngredientId) {
+    viewRef.current = {
+      active,
+      ingredientId: currentIngredientId,
+      generation: viewRef.current.generation + 1,
+    };
+  }
+  const viewGeneration = viewRef.current.generation;
+  const mountedRef = useMounted();
+
   const requestSeqRef = useRef(0);
   const mutationVersionRef = useRef(0);
   const keyMutationVersionRef = useRef(new Map());
+  const activeEpochRef = useRef(null);
+  const retiredEpochsRef = useRef(new Set());
   const abortRef = useRef(null);
 
+  const resolveEpoch = useCallback((incomingEpoch) => {
+    if (!incomingEpoch) return 'same';
+    if (retiredEpochsRef.current.has(incomingEpoch)) return 'reject';
+    if (activeEpochRef.current === null) {
+      activeEpochRef.current = incomingEpoch;
+      return 'same';
+    }
+    if (incomingEpoch === activeEpochRef.current) return 'same';
+    retiredEpochsRef.current.add(activeEpochRef.current);
+    activeEpochRef.current = incomingEpoch;
+    return 'transition';
+  }, []);
+
   const reconcile = useCallback(async () => {
-    if (!active) return;
+    if (!mountedRef.current || !viewRef.current.active || viewRef.current.generation !== viewGeneration) return;
+    const generation = viewRef.current.generation;
+    const targetIngredientId = viewRef.current.ingredientId;
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
     const seq = ++requestSeqRef.current;
     const reqVersion = mutationVersionRef.current;
-    const data = await getCatalogLocalDepthStatus(ingredientId, { silent: true, signal: controller.signal }).catch(() => null);
-    if (controller.signal.aborted || seq !== requestSeqRef.current) return;
+    const data = await getCatalogLocalDepthStatus(targetIngredientId, { silent: true, signal: controller.signal }).catch(() => null);
+    if (
+      controller.signal.aborted
+      || !mountedRef.current
+      || !viewRef.current.active
+      || viewRef.current.generation !== generation
+      || seq !== requestSeqRef.current
+    ) return;
     if (!Array.isArray(data?.runs)) return;
 
+    const snapshotEpoch = hasEpoch(data) ? data.serverEpoch : (data.runs.find(hasEpoch)?.serverEpoch ?? null);
+    const epochState = resolveEpoch(snapshotEpoch);
+    if (epochState === 'reject') return;
+
     const snapshot = indexRunsByMediaKey(data.runs);
+    if (epochState === 'transition') {
+      mutationVersionRef.current += 1;
+      keyMutationVersionRef.current = new Map();
+      runsRef.current = snapshot;
+      setRunsByMediaKey(snapshot);
+      return;
+    }
+
     const snapshotRevision = hasRevision(data) ? data.revision : null;
     const prev = runsRef.current;
     const merged = new Map();
@@ -102,7 +155,7 @@ export function useLocalDepthStatus(ingredientId, { enabled = true, onCompleted 
     for (const run of newlyCompleted) {
       onCompletedRef.current?.(run);
     }
-  }, [active, ingredientId]);
+  }, [resolveEpoch, viewGeneration]);
 
   useEffect(() => {
     if (!active) {
@@ -125,10 +178,27 @@ export function useLocalDepthStatus(ingredientId, { enabled = true, onCompleted 
       abortRef.current = null;
       requestSeqRef.current += 1;
     };
-  }, [active, ingredientId, reconcile]);
+  }, [active, currentIngredientId, reconcile]);
 
   const handleEvent = useCallback((payload) => {
-    if (!payload || payload.ingredientId !== ingredientId || !payload.mediaKey) return;
+    if (!mountedRef.current || !viewRef.current.active || viewRef.current.generation !== viewGeneration) return;
+    if (!payload || payload.ingredientId !== viewRef.current.ingredientId || !payload.mediaKey) return;
+    const incomingEpoch = hasEpoch(payload) ? payload.serverEpoch : null;
+    const epochState = resolveEpoch(incomingEpoch);
+    if (epochState === 'reject') return;
+
+    if (epochState === 'transition') {
+      mutationVersionRef.current += 1;
+      keyMutationVersionRef.current = new Map([[payload.mediaKey, mutationVersionRef.current]]);
+      const next = new Map([[payload.mediaKey, payload]]);
+      runsRef.current = next;
+      setRunsByMediaKey(next);
+      if (payload.status === 'completed') {
+        onCompletedRef.current?.(payload);
+      }
+      return;
+    }
+
     const current = runsRef.current.get(payload.mediaKey);
     if (shouldRejectIncoming(current, payload)) return;
     if (current && hasRevision(current) && hasRevision(payload) && payload.revision === current.revision && current.status === payload.status) {
@@ -143,30 +213,62 @@ export function useLocalDepthStatus(ingredientId, { enabled = true, onCompleted 
     if (payload.status === 'completed') {
       onCompletedRef.current?.(payload);
     }
-  }, [ingredientId]);
+  }, [resolveEpoch, viewGeneration]);
 
   useSocketEvent('catalog:local-depth', handleEvent, { enabled: active, reconcile });
 
   const beginRequest = useCallback((mediaKey) => {
-    if (!active || !mediaKey) return null;
-    return { ingredientId, mediaKey, version: mutationVersionRef.current };
-  }, [active, ingredientId]);
+    if (!mountedRef.current || !viewRef.current.active || viewRef.current.generation !== viewGeneration || !mediaKey) return null;
+    return {
+      ingredientId: viewRef.current.ingredientId,
+      mediaKey,
+      generation: viewRef.current.generation,
+      version: mutationVersionRef.current,
+      epoch: activeEpochRef.current,
+    };
+  }, [viewGeneration]);
 
   const markRunning = useCallback((mediaKey, ack = null) => {
-    if (!active || !mediaKey) return;
-    if (ack?.attempt?.ingredientId && ack.attempt.ingredientId !== ingredientId) return;
-    const current = runsRef.current.get(mediaKey);
+    if (!mountedRef.current || !viewRef.current.active || viewRef.current.generation !== viewGeneration || !mediaKey) return;
+    const currentView = viewRef.current;
+    const attempt = ack?.attempt;
+    if (attempt) {
+      if (attempt.generation !== currentView.generation) return;
+      if (attempt.ingredientId && attempt.ingredientId !== currentView.ingredientId) return;
+      if (attempt.mediaKey && attempt.mediaKey !== mediaKey) return;
+    }
+
+    const ackEpoch = hasEpoch(ack) ? ack.serverEpoch : null;
+    if (!ackEpoch && attempt?.epoch) {
+      if (retiredEpochsRef.current.has(attempt.epoch)) return;
+      if (activeEpochRef.current && attempt.epoch !== activeEpochRef.current) return;
+    }
+    const epochState = resolveEpoch(ackEpoch);
+    if (epochState === 'reject') return;
+
     const candidate = {
-      ingredientId,
+      ingredientId: currentView.ingredientId,
       mediaKey,
       status: 'running',
       startedAt: typeof ack?.startedAt === 'number' ? ack.startedAt : Date.now(),
+      ...(ackEpoch ? { serverEpoch: ackEpoch } : {}),
       ...(typeof ack?.runId === 'string' && ack.runId ? { runId: ack.runId } : {}),
       ...(hasRevision(ack) ? { revision: ack.revision } : {}),
     };
+
+    if (epochState === 'transition') {
+      mutationVersionRef.current += 1;
+      keyMutationVersionRef.current = new Map([[mediaKey, mutationVersionRef.current]]);
+      const next = new Map([[mediaKey, candidate]]);
+      runsRef.current = next;
+      setRunsByMediaKey(next);
+      return;
+    }
+
+    const current = runsRef.current.get(mediaKey);
     if (shouldRejectIncoming(current, candidate)) return;
-    if (!hasRevision(candidate) && typeof ack?.attempt?.version === 'number') {
-      if ((keyMutationVersionRef.current.get(mediaKey) ?? 0) > ack.attempt.version) return;
+    if (!hasRevision(candidate) && typeof attempt?.version === 'number') {
+      if ((keyMutationVersionRef.current.get(mediaKey) ?? 0) > attempt.version) return;
     }
     if (current && current.status === 'running' && hasRevision(current) && hasRevision(candidate) && current.revision === candidate.revision) {
       return;
@@ -177,7 +279,7 @@ export function useLocalDepthStatus(ingredientId, { enabled = true, onCompleted 
     next.set(mediaKey, candidate);
     runsRef.current = next;
     setRunsByMediaKey(next);
-  }, [active, ingredientId]);
+  }, [resolveEpoch, viewGeneration]);
 
   const getRun = useCallback((mediaKey) => (mediaKey ? runsByMediaKey.get(mediaKey) || null : null), [runsByMediaKey]);
   const isRunning = useCallback((mediaKey) => Boolean(mediaKey && runsByMediaKey.get(mediaKey)?.status === 'running'), [runsByMediaKey]);
