@@ -464,4 +464,168 @@ describe('useLocalDepthStatus', () => {
       });
     }).not.toThrow();
   });
+
+  it('does not let a previously unseen older ack or socket event retire the current HTTP epoch', async () => {
+    getCatalogLocalDepthStatus
+      .mockResolvedValueOnce({
+        serverEpoch: 'epoch-current',
+        revision: 10,
+        runs: [{
+          serverEpoch: 'epoch-current',
+          runId: 'run-current-1',
+          revision: 10,
+          ingredientId: 'ing-1',
+          mediaKey: 'front.png',
+          status: 'running',
+          startedAt: 500,
+        }],
+      })
+      .mockResolvedValueOnce({
+        serverEpoch: 'epoch-current',
+        revision: 12,
+        runs: [{
+          serverEpoch: 'epoch-current',
+          runId: 'run-current-2',
+          revision: 12,
+          ingredientId: 'ing-1',
+          mediaKey: 'front.png',
+          status: 'failed',
+          startedAt: 600,
+          error: 'Format check failed',
+        }],
+      });
+
+    const onCompleted = vi.fn();
+    const { result } = renderHook(() => useLocalDepthStatus('ing-1', { onCompleted }));
+    await waitFor(() => expect(result.current.getRun('front.png')?.runId).toBe('run-current-1'));
+
+    // A previously unseen older ack and older socket event arrive with a conflicting epoch.
+    act(() => {
+      result.current.markRunning('front.png', {
+        serverEpoch: 'epoch-old-unseen',
+        runId: 'run-old',
+        revision: 1,
+        startedAt: 100,
+      });
+      socketState.handlers.get('catalog:local-depth')?.({
+        serverEpoch: 'epoch-old-unseen',
+        runId: 'run-old',
+        revision: 2,
+        ingredientId: 'ing-1',
+        mediaKey: 'front.png',
+        status: 'failed',
+        startedAt: 100,
+        error: 'stale failure',
+      });
+    });
+
+    // Current-server state must remain intact.
+    expect(result.current.isRunning('front.png')).toBe(true);
+    expect(result.current.getRun('front.png')).toMatchObject({
+      serverEpoch: 'epoch-current',
+      runId: 'run-current-1',
+      revision: 10,
+      status: 'running',
+    });
+
+    // Subsequent current-server socket event still applies cleanly.
+    const completed = {
+      serverEpoch: 'epoch-current',
+      runId: 'run-current-1',
+      revision: 11,
+      ingredientId: 'ing-1',
+      mediaKey: 'front.png',
+      status: 'completed',
+      startedAt: 500,
+      filename: 'depth-current.png',
+      check: { ok: true, reasons: [] },
+    };
+    act(() => {
+      socketState.handlers.get('catalog:local-depth')?.(completed);
+    });
+    expect(result.current.isRunning('front.png')).toBe(false);
+    expect(result.current.getRun('front.png')).toEqual(completed);
+    expect(onCompleted).toHaveBeenCalledWith(completed);
+
+    // Fresh HTTP snapshot from the current server also applies cleanly.
+    await act(async () => {
+      await result.current.reconcile();
+    });
+    expect(result.current.getRun('front.png')).toMatchObject({
+      serverEpoch: 'epoch-current',
+      runId: 'run-current-2',
+      revision: 12,
+      status: 'failed',
+      error: 'Format check failed',
+    });
+  });
+
+  it('recovers via authoritative fresh HTTP reconciliation when an older ack arrived before the first snapshot', async () => {
+    let resolveInitialSnapshot;
+    getCatalogLocalDepthStatus
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveInitialSnapshot = resolve; }))
+      .mockResolvedValueOnce({
+        serverEpoch: 'epoch-current',
+        revision: 3,
+        runs: [{
+          serverEpoch: 'epoch-current',
+          runId: 'run-current-1',
+          revision: 3,
+          ingredientId: 'ing-1',
+          mediaKey: 'front.png',
+          status: 'completed',
+          startedAt: 500,
+          filename: 'depth-recovered.png',
+          check: { ok: true, reasons: [] },
+        }],
+      });
+
+    const { result } = renderHook(() => useLocalDepthStatus('ing-1'));
+
+    // Before the initial HTTP snapshot resolves, an older ack provisionally sets an old epoch.
+    act(() => {
+      result.current.markRunning('front.png', {
+        serverEpoch: 'epoch-old-unseen',
+        runId: 'run-old',
+        revision: 40,
+        startedAt: 100,
+      });
+    });
+    expect(result.current.getRun('front.png')?.serverEpoch).toBe('epoch-old-unseen');
+
+    // Authoritative initial HTTP snapshot arrives with the current server epoch and recovers.
+    await act(async () => {
+      resolveInitialSnapshot({
+        serverEpoch: 'epoch-current',
+        revision: 2,
+        runs: [{
+          serverEpoch: 'epoch-current',
+          runId: 'run-current-1',
+          revision: 2,
+          ingredientId: 'ing-1',
+          mediaKey: 'front.png',
+          status: 'running',
+          startedAt: 500,
+        }],
+      });
+    });
+    expect(result.current.getRun('front.png')).toMatchObject({
+      serverEpoch: 'epoch-current',
+      runId: 'run-current-1',
+      revision: 2,
+      status: 'running',
+    });
+
+    // Fresh HTTP reconciliation continues to update on the current server epoch.
+    await act(async () => {
+      await result.current.reconcile();
+    });
+    expect(result.current.getRun('front.png')).toMatchObject({
+      serverEpoch: 'epoch-current',
+      runId: 'run-current-1',
+      revision: 3,
+      status: 'completed',
+      filename: 'depth-recovered.png',
+    });
+  });
 });
