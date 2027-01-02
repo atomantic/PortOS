@@ -7,6 +7,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import { createFilmSchema } from '../../lib/codeAnimation/films.js';
 import { filmBundleCatalogSchema } from '../../lib/projectBundles/filmBundleCatalogValidation.js';
+import { walkPlainTree } from '../../lib/projectBundles/plainTree.js';
 import { isFilmBundleAssetName } from '../writersRoom/filmBundleArchive.js';
 import { filmBundleMediaAreas } from '../writersRoom/filmBundleReferences.js';
 import { isPortableFilmWorkspacePath } from '../film/bundleWorkspaceSnapshot.js';
@@ -28,18 +29,7 @@ export function validateProductionFilmBundle(raw) {
   const parsed = envelope.safeParse(raw);
   if (!parsed.success) throw fail('Invalid Production Film bundle manifest');
   const manifest = parsed.data;
-  const pending = [{ value: manifest, depth: 0 }];
-  let visited = 0;
-  while (pending.length) {
-    const { value, depth } = pending.pop();
-    if (++visited > 100000 || depth > 64) throw fail('Production Film manifest exceeds nesting limits');
-    if (!value || typeof value !== 'object') continue;
-    for (const key of Object.keys(value)) {
-      if (['__proto__', 'constructor', 'prototype'].includes(key)) throw fail('Unsafe manifest key');
-      pending.push({ value: value[key], depth: depth + 1 });
-      if (pending.length + visited > 100000) throw fail('Production Film manifest exceeds nesting limits');
-    }
-  }
+  walkPlainTree(manifest, { maxNodes: 100000, tooLarge: () => fail('Production Film manifest exceeds nesting limits'), unsafeKey: () => fail('Unsafe manifest key') });
   const project = manifest.project;
   if (!record(project) || project.kind !== 'film' || !idPattern.test(project.id || '') || !record(project.film)) throw fail('Invalid Production Film project');
   validateRequest(createFilmSchema, { title: project.title, timeline: project.film.timeline });

@@ -19,7 +19,8 @@ import { filmBundleMediaAreas } from '../writersRoom/filmBundleReferences.js';
 import { publishFilmBundleAssets } from '../writersRoom/filmBundleAssets.js';
 import { catalogMediaPlan } from '../writersRoom/filmBundleImport.js';
 import { linkFilmBundleCatalog } from '../writersRoom/filmBundleCatalogCommit.js';
-import { HISTORY_UNCHANGED, mutateVideoHistory, readHistorySnapshot } from '../videoGen/history.js';
+import { readHistorySnapshot } from '../videoGen/history.js';
+import { addImportedVideoRows, importedVideoFields } from '../videoGen/historyImport.js';
 import { getInstanceId, UNKNOWN_INSTANCE_ID } from '../instanceIdentity.js';
 import { emitCodeAnimationChanged } from './events.js';
 import { requireFilmProject, codeAnimationFilmOwner } from './films.js';
@@ -108,20 +109,10 @@ async function publishHistory(rows, published, stableId, projectId, timestamp) {
     const createdMs = Date.parse(source.createdAt);
     const createdAt = Number.isFinite(createdMs) && createdMs >= 0 && createdMs < 8e15 ? new Date(createdMs).toISOString() : timestamp;
     return { id, filename: video.filename, thumbnail: thumb?.filename ?? null, createdAt,
-      modelId: 'production-film-bundle', prompt: typeof source.prompt === 'string' ? source.prompt.slice(0, 20000) : '',
-      ...(Number.isFinite(source.durationSec) && source.durationSec >= 0 && source.durationSec <= 86400 ? { durationSec: source.durationSec } : {}),
+      modelId: 'production-film-bundle', ...importedVideoFields(source),
       codeAnimation: { projectId, kind: 'film' } };
   });
-  if (!candidates.length) return ids;
-  await mutateVideoHistory(history => {
-    let changed = false;
-    for (const row of candidates) {
-      const existing = history.filter(value => value?.id === row.id);
-      if (existing.length > 1 || (existing.length && !isDeepStrictEqual(existing[0], row))) throw conflict('Film video history conflicts with an existing row');
-      if (!existing.length) { history.push(row); changed = true; }
-    }
-    return changed ? history : HISTORY_UNCHANGED;
-  }, { stampOrigin: false });
+  await addImportedVideoRows(candidates, { conflict: () => conflict('Film video history conflicts with an existing row') });
   return ids;
 }
 
