@@ -129,6 +129,32 @@ opens the contribution against upstream. The contribution is handed off to the
 maintainer with its PR open. It never auto-merges or pushes upstream, including
 when the app's saved ordinary PR-completion settings call for merging.
 
+### Safety check before agents run
+
+The upstream repository, its issues and its comments are written by other people,
+and agents run there without asking for permission. PortOS checks them first:
+
+- **Repository:** PortOS reads the exact commit the agent starts from, without
+  installing or running anything. It looks for install scripts that download or
+  run hidden code, redirected package registries, agent settings that start
+  commands, hidden text, credential access and links that leave the repository.
+  The local abuse guard also reads the agent instruction files.
+- **Issue:** the title, body and every comment go through the abuse guard and the
+  security model assessment.
+
+The repository is checked at each claim and at each agent launch, and the issue at
+each claim, replan and launch. A finding stops the run until you allow it. Claiming
+an issue yourself shows what was found with an **Allow and claim** button. The
+app's **Issues** tab shows the repository's findings under **Repository safety
+check**. Notes, such as an ordinary install script, never stop a run. Your decision
+covers that exact content, so PortOS asks again only if it changes. Scheduled
+claims move past a flagged issue to the next one.
+
+The check is a screen, not proof that code is safe. It does not inspect published
+dependencies, and a passing repository still runs its own install and test scripts
+with the agent's access. See the
+[security risk assessment](SECURITY_RISK_ASSESSMENT.md#existing-external-content-guard).
+
 The app's **Pull requests → Upstream Contributions** section tracks requests
 from this verified fork separately from requests targeting the fork itself.
 Review and CI status are displayed without reading unrelated contributor

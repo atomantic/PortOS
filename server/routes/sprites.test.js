@@ -176,6 +176,74 @@ describe('sprites routes', () => {
     expect(r.body.offset).toBe(1);
   });
 
+  it('GET /?view=summary projects only summary fields and supports pagination', async () => {
+    const fullRecords = [
+      {
+        id: 'pioneer',
+        name: 'Pioneer',
+        kind: 'character',
+        status: 'ready',
+        chromaKey: '#00FF00',
+        spec: { large: 'spec payload' },
+        notes: 'private notes',
+        publishBinding: { appId: 'app-1', atlasDestPath: 'assets/pioneer.png' },
+        importedFrom: { sourceRoot: '/host/secret', importedAt: '2026-01-01T00:00:00.000Z' },
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-02T00:00:00.000Z',
+      },
+      {
+        id: 'lantern',
+        name: 'Lantern',
+        kind: 'object',
+        status: 'draft',
+        chromaKey: null,
+        spec: null,
+        notes: 'more notes',
+        createdAt: '2026-01-03T00:00:00.000Z',
+        updatedAt: '2026-01-04T00:00:00.000Z',
+      },
+    ];
+    records.listRecords.mockResolvedValueOnce(fullRecords);
+    const plain = await request(app).get('/api/sprites?view=summary');
+    expect(plain.status).toBe(200);
+    expect(plain.body).toEqual([
+      {
+        id: 'pioneer',
+        name: 'Pioneer',
+        kind: 'character',
+        status: 'ready',
+        chromaKey: '#00FF00',
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-02T00:00:00.000Z',
+      },
+      {
+        id: 'lantern',
+        name: 'Lantern',
+        kind: 'object',
+        status: 'draft',
+        chromaKey: null,
+        createdAt: '2026-01-03T00:00:00.000Z',
+        updatedAt: '2026-01-04T00:00:00.000Z',
+      },
+    ]);
+
+    records.listRecords.mockResolvedValueOnce(fullRecords);
+    const paged = await request(app).get('/api/sprites?view=summary&limit=1&offset=1');
+    expect(paged.status).toBe(200);
+    expect(paged.body).toEqual({
+      items: [plain.body[1]],
+      total: 2,
+      limit: 1,
+      offset: 1,
+    });
+  });
+
+  it('GET / 400s on an invalid view query value without listing records', async () => {
+    const r = await request(app).get('/api/sprites?view=compact');
+    expect(r.status).toBe(400);
+    expect(records.listRecords).not.toHaveBeenCalled();
+  });
+
   it.each(['', '?limit=5', '/example'])('gives the folder that a record was imported from to an operator only (GET /api/sprites%s)', async (path) => {
     const record = { id: 'example', kind: 'prop', name: 'Example', importedFrom: { sourceRoot: '/example/HOST-sprites', importedAt: '2026-01-01T00:00:00.000Z' } };
     records.listRecords.mockResolvedValue([record]);

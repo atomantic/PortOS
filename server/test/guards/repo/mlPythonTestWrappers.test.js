@@ -11,10 +11,8 @@ const JS_TOKEN_RE = /'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`|\/\/[
 const UNITTEST_DISCOVER_CALL_RE = /\[([^\]]*['"`]unittest['"`]\s*,\s*['"`]discover['"`][^\]]*)\]/g;
 const DISCOVER_PATTERN_RE = /(?:'(?:-p|--pattern)'|"(?:-p|--pattern)"|`(?:-p|--pattern)`)\s*,\s*(?:'([^']+)'|"([^"]+)"|`([^`$]+)`)|(?:'(?:--pattern=|-p)([^']+)'|"(?:--pattern=|-p)([^"]+)"|`(?:--pattern=|-p)([^`$]+)`)/;
 
-const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
 const globToRegExp = (pattern) => {
-  const escaped = escapeRegExp(pattern).replace(/\\\*/g, '.*').replace(/\\\?/g, '.');
+  const escaped = RegExp.escape(pattern).replace(/\\\*/g, '.*').replace(/\\\?/g, '.');
   return new RegExp(`^${escaped}$`);
 };
 

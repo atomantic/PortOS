@@ -6,6 +6,11 @@
 
 import { z } from './schema/index.js';
 import { EFFORT_LEVELS } from './provider/providerModels.js';
+import { listViewSchema, paginationQuerySchema } from './queryValidation.js';
+
+export const gameListQuerySchema = paginationQuerySchema.extend({
+  view: listViewSchema.default('full'),
+});
 
 // Game studio (#3177): managed-app binding, reusable asset bindings, bundle
 // compile, and user-triggered AI feedback.

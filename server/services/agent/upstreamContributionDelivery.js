@@ -101,13 +101,8 @@ export async function prepareContributionTask({ app, task, sourceWorkspace, issu
       if (!startupRetry) throw new Error('Old contribution work is preserved. If the prior attempt never started, retry only after its pristine, unpublished checkout can be verified; otherwise resume through the exact upstream PR or create a fresh task.');
       baseSha = prior.baseSha;
     } else {
-      const url = 'https://' + target.upstream.webHost + '/' + target.upstream.fullName + '.git';
-      const refs = (await git(['ls-remote', '--exit-code', url, target.upstream.ref], sourceWorkspace, gitOptions())).stdout.trim().split('\n');
-      const [head, ref] = refs[0]?.split('\t') || [];
-      if (refs.length !== 1 || !SHA.test(head || '') || ref !== target.upstream.ref) throw new Error('Could not verify fresh upstream default head.');
-      await git(['fetch', '--no-tags', '--no-write-fetch-head', url, head], sourceWorkspace, gitOptions());
-      if ((await git(['rev-parse', '--verify', head + '^{commit}'], sourceWorkspace)).stdout.trim() !== head) throw new Error('Upstream base not available locally.');
-      baseSha = head;
+      const { fetchUpstreamHead } = await import('../upstreamScreening.js');
+      baseSha = await fetchUpstreamHead(target.upstream, sourceWorkspace, git);
     }
   }
   const pin = startupRetry ? prior : { upstreamRepo: target.upstream.repoSpec, originRepo: target.origin.repoSpec, baseBranch: target.upstream.branch,

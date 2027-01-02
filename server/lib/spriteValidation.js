@@ -29,6 +29,11 @@ import { RECORD_RENDER_MODEL_MAX } from './renderTargets.js';
 import {
   cloudModelIdString, grokVideoDurationSchema, isSafeSubdirFilter, recordRenderPinFields,
 } from './sharedSchemas.js';
+import { listViewSchema, paginationQuerySchema } from './queryValidation.js';
+
+export const spriteListQuerySchema = paginationQuerySchema.extend({
+  view: listViewSchema.default('full'),
+});
 
 /**
  * Cycle note: like every other per-domain `*Validation.js` file, this module

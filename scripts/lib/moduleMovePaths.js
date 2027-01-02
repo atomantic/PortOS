@@ -15,7 +15,6 @@ export const HISTORICAL_RE = /^(?:\.changelog|docs\/decisions|scripts\/migration
 
 const TEST_SIBLING_RE = /(?:^|\.)(?:test|spec)\.[cm]?jsx?$/;
 const FIXTURE_DIRS = ['__snapshots__', '__fixtures__', 'fixtures'];
-const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const stemOf = (name) => name.slice(0, name.length - posix.extname(name).length);
 const dirPrefix = (dir) => (dir === '.' ? '' : `${dir}/`);
 
@@ -46,9 +45,9 @@ export function companionMoves(from, to, tracked) {
 }
 
 /** Lookup for an old repo path in prose, code and rule tables: whole-token matches, not part of a longer path or a relative link. */
-const rewritePattern = (paths) => new RegExp(`(?<![\\w./@~-])(?:${[...paths].sort((a, b) => b.length - a.length).map(escapeRegExp).join('|')})(?![\\w-])`, 'g');
+const rewritePattern = (paths) => new RegExp(`(?<![\\w./@~-])(?:${[...paths].sort((a, b) => b.length - a.length).map(RegExp.escape).join('|')})(?![\\w-])`, 'g');
 /** The same lookup without the relative-link guard, to report every spelling that survives. */
-const leftoverPattern = (paths) => new RegExp(`(?<![\\w-])(?:${[...paths].sort((a, b) => b.length - a.length).map(escapeRegExp).join('|')})(?![\\w/*-]|\\.\\w)`, 'g');
+const leftoverPattern = (paths) => new RegExp(`(?<![\\w-])(?:${[...paths].sort((a, b) => b.length - a.length).map(RegExp.escape).join('|')})(?![\\w/*-]|\\.\\w)`, 'g');
 const MARKDOWN_LINK_RE = /(?<![\w./-])(?:\.\.?\/)+[^\s)\]'"`<>#?]+/g;
 
 /**
@@ -108,7 +107,7 @@ export function workspaceRelativeMoves(moves, tracked) {
 /** Edits that replace a quoted string literal equal to an old workspace-relative path (see `workspaceRelativeMoves`) in a JS or JSON file. */
 export function workspaceStringEdits(source, fileRel, rewrite) {
   if (rewrite.size === 0 || !WORKSPACE_STRING_FILE_RE.test(fileRel)) return [];
-  const alternatives = [...rewrite.keys()].sort((a, b) => b.length - a.length).map(escapeRegExp).join('|');
+  const alternatives = [...rewrite.keys()].sort((a, b) => b.length - a.length).map(RegExp.escape).join('|');
   const edits = [];
   for (const match of source.matchAll(new RegExp(`(['"\`])(${alternatives})\\1`, 'g'))) {
     const start = match.index + 1;
@@ -119,7 +118,7 @@ export function workspaceStringEdits(source, fileRel, rewrite) {
 
 /** A workspace-relative path that stands alone: not the tail of a longer path such as `server/lib/a.js` or `./lib/a.js`, but `${dir}/lib/a.js` counts. */
 const workspaceLeftoverPattern = (paths) => new RegExp(
-  `(?<![\\w.@~-])(?<![\\w.@~-]/)(?:${[...paths].sort((a, b) => b.length - a.length).map(escapeRegExp).join('|')})(?![\\w/*-]|\\.\\w)`,
+  `(?<![\\w.@~-])(?<![\\w.@~-]/)(?:${[...paths].sort((a, b) => b.length - a.length).map(RegExp.escape).join('|')})(?![\\w/*-]|\\.\\w)`,
   'g',
 );
 

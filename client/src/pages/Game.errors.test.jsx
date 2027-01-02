@@ -48,7 +48,7 @@ describe('Game page write failures', () => {
         return Response.json({ error: REFUSAL, code: 'VALIDATION_ERROR' }, { status: 400 });
       }
       if (path.endsWith('/integrity')) return Response.json(null);
-      return Response.json([GAME]);
+      return Response.json(GAME);
     }));
     render(
       <MemoryRouter initialEntries={['/game/example-game?gameTab=assets']}>
@@ -86,7 +86,7 @@ describe('Game page write failures', () => {
           : Response.json({ ...GAME, name: body.name });
       }
       if (path.endsWith('/integrity')) return Response.json(null);
-      return Response.json([GAME]);
+      return Response.json(GAME);
     }));
     renderGame();
 
@@ -112,7 +112,7 @@ describe('Game page write failures', () => {
       const path = String(url);
       if (init?.method === 'DELETE') { deletes.push(path); return Response.json({ id: GAME.id }); }
       if (path.endsWith('/integrity')) return Response.json(null);
-      return Response.json([GAME]);
+      return Response.json(GAME);
     }));
     renderGame();
 
@@ -136,7 +136,7 @@ describe('Game page write failures', () => {
         return Response.json({ error: 'Game is busy', code: 'CONFLICT' }, { status: 409 });
       }
       if (path.endsWith('/integrity')) return Response.json(null);
-      return Response.json([GAME]);
+      return Response.json(GAME);
     }));
     renderGame();
 

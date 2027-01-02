@@ -21,9 +21,12 @@ vi.mock('../characterLoraResolver.js', () => h.characterLoraResolverFactory());
 
 const {
   assertStageUnlockedMock,
+  cancelJobMock,
   enqueueJobMock,
   getIssueMock,
+  listFakeJobs,
   mockIssue,
+  SEASON,
   updateSeasonOnSeriesMock,
   updateStageWithLatestMock,
 } = h;
@@ -31,6 +34,7 @@ const {
   composeComicCoverPrompt,
   composeVolumeCoverPrompt,
   enqueueComicCover,
+  enqueueComicBackCover,
   renderComicCover,
   renderComicBackCover,
   renderVolumeCover,
@@ -356,9 +360,180 @@ describe('renderVolumeCover / renderVolumeBackCover (enqueue + persist)', () => 
     const result = await renderVolumeBackCover('ser-test', 'sea-test', {});
     expect(result.season.backCover.proofImage.jobId).toBe('job-fake-1234');
   });
+
+  it('writes coverScript onto season.cover only when supplied (absent preserves)', async () => {
+    const withScript = await renderVolumeCover('ser-test', 'sea-test', { coverScript: 'collected arc shot' });
+    expect(withScript.season.cover.script).toBe('collected arc shot');
+
+    updateSeasonOnSeriesMock.mockClear();
+    const absent = await renderVolumeCover('ser-test', 'sea-test', {});
+    expect(absent.season.cover).not.toHaveProperty('script');
+  });
 });
 
-// #2241 — the page render+persist entry point behind BOTH the route handler and
-// the CDO orchestrator tool: enqueue the job AND write the in-flight slot onto
-// pages[pageIndex] the filename hook depends on (the bare enqueueVisualComicPage
-// alone silently dropped orchestrated pages).
+describe('back-cover prompt parity (comic and volume)', () => {
+  it('composes a comic back-cover prompt with explicit script, title fallback, and generic fallback', async () => {
+    getIssueMock.mockResolvedValueOnce({ ...structuredClone(mockIssue), number: 3, title: 'Dusk' });
+    const withScript = await enqueueComicBackCover('iss-test', {
+      backCoverScript: 'An empty pier under fog.',
+      extraStyle: 'woodcut',
+    });
+    expect(withScript.backCoverScript).toBe('An empty pier under fog.');
+    expect(withScript.prompt).toMatch(/comic-book BACK cover for a serialized issue/);
+    expect(withScript.prompt).toMatch(/NO text of any kind — no masthead, no logo, no title, no issue-number tag/);
+    expect(withScript.prompt).toMatch(/Art style: noir, woodcut\./);
+    expect(withScript.prompt).toMatch(/Back-cover concept: An empty pier under fog\./);
+
+    getIssueMock.mockResolvedValueOnce({ ...structuredClone(mockIssue), number: 3, title: 'Dusk' });
+    const titleFallback = await enqueueComicBackCover('iss-test', {});
+    expect(titleFallback.prompt).toMatch(
+      /Back-cover concept: A quiet companion image evoking "Dusk" — atmospheric, single subject\./,
+    );
+
+    getIssueMock.mockResolvedValueOnce({ ...structuredClone(mockIssue), number: 3, title: '' });
+    const genericFallback = await enqueueComicBackCover('iss-test', {});
+    expect(genericFallback.prompt).toMatch(
+      /Back-cover concept: A quiet companion image — atmospheric, single subject\./,
+    );
+  });
+
+  it('composes a volume back-cover prompt with explicit script, title fallback, and generic fallback', async () => {
+    const withScript = await renderVolumeBackCover('ser-test', 'sea-test', {
+      backCoverScript: 'Rain-slicked rooftops at midnight.',
+      extraStyle: 'ink wash',
+    });
+    expect(withScript.backCoverScript).toBe('Rain-slicked rooftops at midnight.');
+    expect(withScript.prompt).toMatch(/trade-paperback BACK cover\./);
+    expect(withScript.prompt).toMatch(/NO text of any kind — no masthead, no logo, no title, no volume tag/);
+    expect(withScript.prompt).toMatch(/Art style: noir, ink wash\./);
+    expect(withScript.prompt).toMatch(/Volume back-cover concept: Rain-slicked rooftops at midnight\./);
+
+    const titleFallback = await renderVolumeBackCover('ser-test', 'sea-test', {});
+    expect(titleFallback.prompt).toMatch(
+      /Volume back-cover concept: A quiet companion image evoking the volume "Volume One" — atmospheric, single subject\./,
+    );
+
+    const seriesMod = await import('./series.js');
+    seriesMod.getSeries.mockResolvedValueOnce({
+      id: 'ser-test',
+      name: 'Test',
+      styleNotes: 'noir',
+      characters: [],
+      settings: [],
+      seasons: [{ ...SEASON, title: '' }],
+    });
+    const genericFallback = await renderVolumeBackCover('ser-test', 'sea-test', {});
+    expect(genericFallback.prompt).toMatch(
+      /Volume back-cover concept: A quiet companion image — atmospheric, single subject\./,
+    );
+  });
+});
+
+describe('proof-as-base resolution (#3243) on comic and volume scopes', () => {
+  it('rejects missing proof before enqueueing with scope-specific proof labels', async () => {
+    getIssueMock.mockResolvedValueOnce({ ...structuredClone(mockIssue), number: 4, title: 'No Proof' });
+    await expect(
+      renderComicCover('iss-test', { target: 'final', useProofAsBase: true }),
+    ).rejects.toMatchObject({
+      status: 400,
+      code: 'PIPELINE_COMIC_PROOF_MISSING',
+      message: expect.stringContaining('for cover'),
+    });
+    expect(enqueueJobMock).not.toHaveBeenCalled();
+
+    await expect(
+      renderVolumeCover('ser-test', 'sea-test', { target: 'final', useProofAsBase: true }),
+    ).rejects.toMatchObject({
+      status: 400,
+      code: 'PIPELINE_COMIC_PROOF_MISSING',
+      message: expect.stringContaining('for volume cover'),
+    });
+    expect(enqueueJobMock).not.toHaveBeenCalled();
+  });
+
+  it('resolves initImagePath before mode selection and forwards default/custom strength on comic and volume scopes', async () => {
+    getIssueMock.mockResolvedValueOnce({
+      ...structuredClone(mockIssue),
+      number: 5,
+      title: 'Hero',
+      stages: {
+        ...mockIssue.stages,
+        comicPages: {
+          ...mockIssue.stages.comicPages,
+          cover: { proofImage: { filename: 'comic-proof.png' } },
+        },
+      },
+    });
+    const comicRes = await renderComicCover('iss-test', {
+      target: 'final',
+      useProofAsBase: true,
+    });
+    expect(comicRes.fromProof).toBe(true);
+    expect(comicRes.mode).toBe('local');
+    expect(enqueueJobMock).toHaveBeenLastCalledWith(expect.objectContaining({
+      owner: 'pipeline:iss-test:comicPages:cover:final',
+      params: expect.objectContaining({
+        initImagePath: expect.stringContaining('comic-proof.png'),
+        initImageStrength: 0.25,
+      }),
+    }));
+
+    const seriesMod = await import('./series.js');
+    seriesMod.getSeries.mockResolvedValueOnce({
+      id: 'ser-test',
+      name: 'Test',
+      styleNotes: 'noir',
+      characters: [],
+      settings: [],
+      seasons: [{ ...SEASON, cover: { proofImage: { filename: 'volume-proof.png' } } }],
+    });
+    const volumeRes = await renderVolumeCover('ser-test', 'sea-test', {
+      target: 'final',
+      useProofAsBase: true,
+      initImageStrength: 0.4,
+    });
+    expect(volumeRes.fromProof).toBe(true);
+    expect(volumeRes.mode).toBe('local');
+    expect(volumeRes.season.cover.finalImage).toMatchObject({
+      jobId: 'job-fake-1234',
+      fromProof: true,
+    });
+    expect(enqueueJobMock).toHaveBeenLastCalledWith(expect.objectContaining({
+      owner: 'pipeline:season:ser-test:sea-test:cover:final',
+      params: expect.objectContaining({
+        initImagePath: expect.stringContaining('volume-proof.png'),
+        initImageStrength: 0.4,
+      }),
+    }));
+  });
+});
+
+describe('orphan job cancellation (#3413) on comic and volume scopes', () => {
+  it('cancels the queued job and rethrows when comic front or back cover persistence rejects', async () => {
+    updateStageWithLatestMock.mockRejectedValueOnce(new Error('issue vanished'));
+    enqueueJobMock.mockReturnValueOnce({ jobId: 'job-comic-front-doomed' });
+    await expect(renderComicCover('iss-test', {})).rejects.toThrow(/issue vanished/);
+    expect(cancelJobMock).toHaveBeenCalledWith('job-comic-front-doomed');
+    expect(listFakeJobs({ status: 'queued' })).toEqual([]);
+
+    updateStageWithLatestMock.mockRejectedValueOnce(new Error('issue locked'));
+    enqueueJobMock.mockReturnValueOnce({ jobId: 'job-comic-back-doomed' });
+    await expect(renderComicBackCover('iss-test', {})).rejects.toThrow(/issue locked/);
+    expect(cancelJobMock).toHaveBeenCalledWith('job-comic-back-doomed');
+    expect(listFakeJobs({ status: 'queued' })).toEqual([]);
+  });
+
+  it('cancels the queued job and rethrows when volume front or back cover persistence rejects', async () => {
+    updateSeasonOnSeriesMock.mockRejectedValueOnce(new Error('season vanished'));
+    enqueueJobMock.mockReturnValueOnce({ jobId: 'job-volume-front-doomed' });
+    await expect(renderVolumeCover('ser-test', 'sea-test', {})).rejects.toThrow(/season vanished/);
+    expect(cancelJobMock).toHaveBeenCalledWith('job-volume-front-doomed');
+    expect(listFakeJobs({ status: 'queued' })).toEqual([]);
+
+    updateSeasonOnSeriesMock.mockRejectedValueOnce(new Error('series write failed'));
+    enqueueJobMock.mockReturnValueOnce({ jobId: 'job-volume-back-doomed' });
+    await expect(renderVolumeBackCover('ser-test', 'sea-test', {})).rejects.toThrow(/series write failed/);
+    expect(cancelJobMock).toHaveBeenCalledWith('job-volume-back-doomed');
+    expect(listFakeJobs({ status: 'queued' })).toEqual([]);
+  });
+});

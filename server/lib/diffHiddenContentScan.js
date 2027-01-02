@@ -99,7 +99,7 @@ export function parseGitDiffHeader(line) {
  * be read: absolute, off-scheme, above the repository root, or a secret file.
  * Relative in-repo links (the slashdo command wrappers) stay clear.
  */
-function symlinkTargetEscapesRepo(filePath, target) {
+export function symlinkTargetEscapesRepo(filePath, target) {
   if (typeof filePath !== 'string' || !filePath || typeof target !== 'string') return true;
   const trimmed = target.trim();
   if (!trimmed || trimmed.startsWith('/') || /^[A-Za-z]:[\\/]/.test(trimmed) || trimmed.includes('://')) return true;

@@ -97,6 +97,14 @@ export const getAppIssues = (id, options) =>
   request(`/apps/${enc(id)}/issues`, { silent: true, ...options });
 export const getAppUpstreamIssues = (id, options) =>
   request(`/apps/${enc(id)}/upstream-issues`, options);
+// Safety check of the upstream repository agents run in: the last result, a fresh run, and the
+// operator's decision to allow specific findings. Callers render their own errors.
+export const getUpstreamScreen = (id, options) =>
+  request(`/apps/${enc(id)}/upstream-screen`, { silent: true, ...options });
+export const checkUpstreamScreen = (id, options) =>
+  request(`/apps/${enc(id)}/upstream-screen/check`, { method: 'POST', silent: true, ...options });
+export const allowUpstreamFindings = (id, keys, options) =>
+  request(`/apps/${enc(id)}/upstream-screen/allow`, { method: 'POST', body: JSON.stringify({ keys }), silent: true, ...options });
 export const getAppForkIssues = (id, options) =>
   request(`/apps/${enc(id)}/fork-issues`, { silent: true, ...options });
 // Every OPEN PR/MR on the app's GitHub/GitLab origin, including review/check

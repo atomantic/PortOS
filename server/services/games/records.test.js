@@ -31,7 +31,7 @@ vi.mock('../pipeline/musicLibrary.js', () => ({ isSafeMusicFilename: () => true 
 vi.mock('../sprites/records.js', () => ({ getRecord: vi.fn(async () => null) }));
 vi.mock('../tracks/index.js', () => ({ getTrack: vi.fn(async () => null) }));
 
-const { createGame, deleteGame, updateGame, bindSprite, unbindSprite } = await import('./records.js');
+const { createGame, deleteGame, listGameSummaries, summarizeGame, updateGame, bindSprite, unbindSprite } = await import('./records.js');
 const { notifyGameChanged } = await import('./store.js');
 
 const record = (id, name) => ({ id, appId: 'app-1', name });
@@ -128,5 +128,70 @@ describe('Game rename and delete', () => {
     await expect(updateGame('game-zzz', { name: 'X' })).rejects.toMatchObject({ status: 404 });
     await expect(createGame({ appId: 'missing-app', name: 'X' })).rejects.toBeTruthy();
     expect(notifyGameChanged).not.toHaveBeenCalled();
+  });
+});
+
+describe('Game summary projection', () => {
+  beforeEach(() => {
+    state.records = new Map([
+      ['game-old', {
+        id: 'game-old',
+        appId: 'app-1',
+        name: 'Older Game',
+        spriteBindings: [{ spriteId: 'hero', boundAt: '2026-07-20T00:00:00.000Z' }],
+        musicBindings: [
+          { id: 'music-1', trackId: 'track-1', destinationPath: 'game/assets/music/theme.ogg', boundAt: '2026-07-20T00:00:00.000Z' },
+          { id: 'music-2', trackId: 'track-2', destinationPath: null, boundAt: '2026-07-20T00:00:00.000Z' },
+        ],
+        artworkBindings: [
+          { id: 'art-1', imageFilename: 'cover.png', label: 'Cover', role: 'title-key-art', destinationPath: 'game/assets/art/cover.png' },
+        ],
+        compiledManifest: { version: 3, files: [{ path: 'a.png', sha256: 'abc' }] },
+        compileHistory: [{ version: 3, builtAt: '2026-07-20T00:00:00.000Z' }],
+        feedbackHistory: [{ id: 'fb-1', prompt: 'Check art', response: 'Looks good' }],
+        createdAt: '2026-07-19T00:00:00.000Z',
+        updatedAt: '2026-07-20T00:00:00.000Z',
+      }],
+      ['game-new', {
+        id: 'game-new',
+        appId: 'app-1',
+        name: 'Newer Game',
+        spriteBindings: [],
+        musicBindings: [],
+        artworkBindings: [],
+        compiledManifest: null,
+        compileHistory: [],
+        feedbackHistory: [],
+        createdAt: '2026-07-21T00:00:00.000Z',
+        updatedAt: '2026-07-22T00:00:00.000Z',
+      }],
+    ]);
+  });
+
+  it('projects only summary fields and counts without bindings, manifest, or histories', () => {
+    const summary = summarizeGame(state.records.get('game-old'));
+    expect(summary).toEqual({
+      id: 'game-old',
+      appId: 'app-1',
+      name: 'Older Game',
+      spriteCount: 1,
+      musicCount: 2,
+      artworkCount: 1,
+      createdAt: '2026-07-19T00:00:00.000Z',
+      updatedAt: '2026-07-20T00:00:00.000Z',
+    });
+    expect(Object.keys(summary).sort()).toEqual([
+      'appId', 'artworkCount', 'createdAt', 'id', 'musicCount', 'name', 'spriteCount', 'updatedAt',
+    ]);
+  });
+
+  it('listGameSummaries returns sorted summaries matching listGames ordering', async () => {
+    const summaries = await listGameSummaries();
+    expect(summaries.map((entry) => entry.id)).toEqual(['game-new', 'game-old']);
+    expect(summaries[1]).toMatchObject({ spriteCount: 1, musicCount: 2, artworkCount: 1 });
+    expect(summaries[1]).not.toHaveProperty('spriteBindings');
+    expect(summaries[1]).not.toHaveProperty('compiledManifest');
+    expect(summaries[1]).not.toHaveProperty('compileHistory');
+    expect(summaries[1]).not.toHaveProperty('feedbackHistory');
   });
 });

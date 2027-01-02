@@ -83,7 +83,9 @@ roles populate/remove compatibility projections through serialized mutations;
 new cross-universe placement requires a fork. Removing membership preserves the
 primitive, owning-universe association, other usages, revisions and files.
 Primitive deletion returns `CATALOG_PRIMITIVE_IN_USE` while linked containers
-remain. Canon removal returns `UNIVERSE_CANON_IN_USE` while FableLoom or local
+remain, or while a live storyboard panel, commission brief or World Builder concept
+keeps its bare ID (`services/catalogDB/storedIdUsages.js`); `context.holders` names
+up to three as `{ refKind, refId, refName }`. Canon removal returns `UNIVERSE_CANON_IN_USE` while FableLoom or local
 voice profiles still hold its exact entry ID. Reassign/remove those bindings
 first. `catalog:primitive-changed` refreshes ownership and membership views.
 

@@ -23,7 +23,6 @@ export const VITEST_COLLECTED = /\.test\.js$/;
 export const HISTORICAL = /^(?:\.changelog|docs\/decisions|scripts\/migrations)\//;
 const PLATFORM_LOCK = /^(requirements-.+)-(?:linux|windows)\.lock\.txt$/;
 const LIKELY_POINTER = /^(?:\.github\/|docs\/|scripts\/|server\/(?:AGENTS\.md$|lib\/|routes\/|services\/)|package\.json$)/;
-const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 export function isSiblingTest(candidate, file) {
   if (dirname(candidate) !== dirname(file)) return false;
@@ -47,7 +46,7 @@ const keyPattern = (keys) => {
   // A token ending in a word character, dot or hyphen cannot double as the next token's delimiter.
   // Consuming that delimiter is cheaper than checking a lookbehind throughout the corpus.
   const boundary = byLength.every((key) => /[\w.-]/.test(key.slice(-1))) ? '(?:^|[^\\w.-])' : '(?<![\\w.-])';
-  return new RegExp(`${boundary}(${byLength.map(escapeRegExp).join('|')})(?=\\.*(?:[^\\w.-]|$))`, 'g');
+  return new RegExp(`${boundary}(${byLength.map(RegExp.escape).join('|')})(?=\\.*(?:[^\\w.-]|$))`, 'g');
 };
 
 /** Map each referencing key (a file name, or the stem of a Python module or platform lock) to its owner paths. */

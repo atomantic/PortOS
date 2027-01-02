@@ -187,8 +187,9 @@ export default function CommissionConfigForm({ form, patchForm, saving, onSave, 
                 />
               </div>
             </div>
-            {!form.sketchSet && <SeedEntriesField seedRefs={form.brief.seedRefs} universeId={form.styleSource.universeId}
-              onChange={next => patchForm(['brief', 'seedRefs'], next)} />}
+            {/* A sketch set reads no entries, but ones it still keeps block their delete, so they stay removable. */}
+            {(!form.sketchSet || form.brief.seedRefs.length > 0) && <SeedEntriesField seedRefs={form.brief.seedRefs} universeId={form.styleSource.universeId}
+              unused={Boolean(form.sketchSet)} onChange={next => patchForm(['brief', 'seedRefs'], next)} />}
             <label className="flex items-center gap-2 text-xs text-port-text" htmlFor="commission-feedback-window">
               Recent reactions to steer by
               <input id="commission-feedback-window" type="number" min={0} max={50} className={`${inputCls} max-w-18`}
@@ -225,7 +226,7 @@ function revealDetails({ currentTarget }) {
 const summaryCls = 'flex min-h-9 cursor-pointer list-none items-center gap-2 text-xs font-medium text-port-text pointer-coarse:min-h-11';
 const arrowCls = 'shrink-0 text-port-text-muted in-open:rotate-180';
 
-function SeedEntriesField({ seedRefs, universeId, onChange }) {
+function SeedEntriesField({ seedRefs, universeId, unused, onChange }) {
   const [picking, setPicking] = useState(false);
   // id → card, or null once the catalog answered without it (deleted). An absent id is not read yet.
   const [cards, setCards] = useState({});
@@ -276,11 +277,11 @@ function SeedEntriesField({ seedRefs, universeId, onChange }) {
       )}
       {loadError && <ListLoadError what="the catalog entries" error={loadError} onRetry={() => setLoadError(null)} />}
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" className="port-btn port-btn-secondary" disabled={room === 0} onClick={() => setPicking(true)}>
+        {!unused && <button type="button" className="port-btn port-btn-secondary" disabled={room === 0} onClick={() => setPicking(true)}>
           <Plus size={14} aria-hidden="true" /> Add entries
-        </button>
+        </button>}
         <p className="text-xs text-port-text-muted">
-          {room === 0
+          {unused ? 'Sketch sets do not use these entries.' : room === 0
             ? `A run uses the first ${COMMISSION_SEED_REFS_USED} entries, so no more can be added.`
             : `Each run builds from these characters, places and objects, up to ${COMMISSION_SEED_REFS_USED}.`}
         </p>

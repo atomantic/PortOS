@@ -4,7 +4,7 @@
  */
 
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from '../lib/router/index.js';
+import { MemoryRouter, Route, Routes, useNavigate } from '../lib/router/index.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const live = vi.hoisted(() => ({ handlers: {}, reconcile: null, rows: [] }));
@@ -16,8 +16,17 @@ vi.mock('../hooks/useSocketEvent', () => ({
   }),
 }));
 vi.mock('../services/apiGames.js', () => ({
-  listGames: vi.fn(async () => live.rows),
-  getGame: vi.fn(),
+  listGames: vi.fn(async () => live.rows.map((entry) => ({
+    id: entry.id,
+    appId: entry.appId,
+    name: entry.name,
+    spriteCount: entry.spriteBindings.length,
+    musicCount: entry.musicBindings.length,
+    artworkCount: entry.artworkBindings.length,
+    createdAt: entry.updatedAt,
+    updatedAt: entry.updatedAt,
+  }))),
+  getGame: vi.fn(async (id) => live.rows.find((entry) => entry.id === id) ?? null),
   getGameIntegrity: vi.fn(async () => null),
   updateGame: vi.fn(),
   deleteGame: vi.fn(),
@@ -53,14 +62,23 @@ const makeGame = (id, name, updatedAt = '2026-07-28T12:00:00.000Z') => ({
   feedbackHistory: [], compiledManifest: null, updatedAt,
 });
 
-const renderAt = (path) => render(
-  <MemoryRouter initialEntries={[path]}>
-    <Routes>
-      <Route path="/game" element={<Game />} />
-      <Route path="/game/:id" element={<Game />} />
-    </Routes>
-  </MemoryRouter>,
-);
+const renderAt = (path) => {
+  let nav;
+  function NavCapture() {
+    nav = useNavigate();
+    return null;
+  }
+  const utils = render(
+    <MemoryRouter initialEntries={[path]}>
+      <NavCapture />
+      <Routes>
+        <Route path="/game" element={<Game />} />
+        <Route path="/game/:id" element={<Game />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+  return { ...utils, navigate: (to) => act(() => { nav(to); }) };
+};
 
 const push = (payload) => act(async () => { live.handlers['games:changed'](payload); });
 
@@ -98,28 +116,30 @@ describe('Game page realtime reconcile', () => {
     fireEvent.change(input, { target: { value: 'Typed draft' } });
     live.rows = [makeGame('game-alpha', 'Alpha Renamed', '2026-07-28T13:00:00.000Z'), makeGame('game-beta', 'Beta')];
     await push({ id: 'game-alpha', change: 'updated' });
-    await waitFor(() => expect(games.listGames).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(games.getGame).toHaveBeenCalledTimes(2));
+    expect(games.listGames).not.toHaveBeenCalled();
     expect(screen.getByDisplayValue('Typed draft')).toBeInTheDocument();
   });
 
-  it('re-reads only the list for another game and leaves the open game alone', async () => {
+  it('ignores events for another game on /game/:id without refetching /api/games or /api/games/:id', async () => {
     renderAt('/game/game-alpha');
     await screen.findByDisplayValue('Alpha');
     const integrityCalls = games.getGameIntegrity.mock.calls.length;
     live.rows = [makeGame('game-alpha', 'Alpha'), makeGame('game-beta', 'Beta', '2026-07-28T13:00:00.000Z')];
     await push({ id: 'game-beta', change: 'updated' });
-    await waitFor(() => expect(games.listGames).toHaveBeenCalledTimes(2));
-    expect(games.getGame).not.toHaveBeenCalled();
+    expect(games.listGames).not.toHaveBeenCalled();
+    expect(games.getGame).toHaveBeenCalledTimes(1);
     expect(games.getGameIntegrity.mock.calls).toHaveLength(integrityCalls);
     expect(screen.getByDisplayValue('Alpha')).toBeInTheDocument();
   });
 
-  it('adds a game created elsewhere to the index list', async () => {
+  it('adds a game created elsewhere to the index list via summary refresh', async () => {
     renderAt('/game');
     await screen.findByText('Alpha');
     live.rows = [...live.rows, makeGame('game-gamma', 'Gamma')];
     await push({ id: 'game-gamma', change: 'created' });
     expect(await screen.findByText('Gamma')).toBeInTheDocument();
+    expect(games.listGames).toHaveBeenLastCalledWith({ silent: true, view: 'summary' });
   });
 
   it('reconciles on reconnect and leaves a game that vanished while offline', async () => {
@@ -154,7 +174,8 @@ describe('Game page realtime reconcile', () => {
     await screen.findByDisplayValue('Alpha');
     const integrityCalls = games.getGameIntegrity.mock.calls.length;
     await push({ id: 'game-alpha', change: 'updated' });
-    await waitFor(() => expect(games.listGames).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(games.getGame).toHaveBeenCalledTimes(2));
+    expect(games.listGames).not.toHaveBeenCalled();
     expect(games.getGameIntegrity.mock.calls).toHaveLength(integrityCalls);
   });
 
@@ -170,7 +191,7 @@ describe('Game page realtime reconcile', () => {
     fireEvent.change(input, { target: { value: 'game/typed.ogg' } });
     live.rows = [withMusic('game-alpha', 'Alpha', 'game/elsewhere.ogg', '2026-07-28T13:00:00.000Z')];
     await push({ id: 'game-alpha', change: 'updated' });
-    await waitFor(() => expect(games.listGames).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(games.getGame).toHaveBeenCalledTimes(2));
     expect(document.getElementById('music-dest-music-1')).toHaveValue('game/typed.ogg');
 
     // A clean row adopts the value another tab saved.
@@ -190,17 +211,17 @@ describe('Game page realtime reconcile', () => {
     const built = makeGame('game-alpha', 'Alpha', '2026-07-28T13:00:00.000Z');
     let finish;
     games.compileGameAssets.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
-    games.getGame.mockResolvedValue(built);
     renderAt('/game/game-alpha');
     const build = await screen.findByRole('button', { name: /build & verify/i });
     const before = games.getGameIntegrity.mock.calls.length;
     fireEvent.click(build);
     live.rows = [built];
     await push({ id: 'game-alpha', change: 'updated' });
-    await waitFor(() => expect(games.listGames).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(games.getGame).toHaveBeenCalledTimes(2));
     await act(async () => { finish({ created: true, version: 1 }); });
-    await waitFor(() => expect(games.getGame).toHaveBeenCalled());
+    await waitFor(() => expect(games.getGame).toHaveBeenCalledTimes(3));
     await act(async () => {});
+    expect(games.listGames).not.toHaveBeenCalled();
     expect(games.getGameIntegrity.mock.calls.length - before).toBe(1);
   });
 
@@ -229,5 +250,95 @@ describe('Game page realtime reconcile', () => {
     renderAt('/game/game-alpha?gameTab=assets');
     fireEvent.click(await screen.findByRole('button', { name: /^Unbind/ }));
     await waitFor(() => expect(error).toHaveBeenCalledWith('Binding is locked'));
+  });
+
+  it('does not leave Game B stuck loading when a deferred delete of Game A fails cross-route', async () => {
+    const error = vi.spyOn(toast, 'error').mockImplementation(() => {});
+    let rejectDeleteA;
+    let resolveGetB;
+    games.deleteGame.mockImplementationOnce(() => new Promise((_, reject) => { rejectDeleteA = reject; }));
+    const { navigate } = renderAt('/game/game-alpha');
+    expect(await screen.findByDisplayValue('Alpha')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /delete/i }));
+    const confirmRow = await screen.findByRole('group', { name: 'Delete Alpha' });
+    fireEvent.click(within(confirmRow).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(games.deleteGame).toHaveBeenCalledWith('game-alpha', { silent: true }));
+
+    // Defer B's initial read, then navigate in the same mounted route component to B.
+    games.getGame.mockImplementationOnce(() => new Promise((resolve) => { resolveGetB = resolve; }));
+    navigate('/game/game-beta');
+    expect(await screen.findByLabelText('Loading Game workspace')).toBeInTheDocument();
+
+    // Reject A's delete while B's initial GET is still in flight.
+    await act(async () => { rejectDeleteA(new Error('Game is busy')); });
+    expect(error).not.toHaveBeenCalled();
+
+    // Resolve B's GET; B must settle and render rather than stay stuck on the skeleton.
+    await act(async () => { resolveGetB(makeGame('game-beta', 'Beta')); });
+    expect(await screen.findByDisplayValue('Beta')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Loading Game workspace')).not.toBeInTheDocument();
+  });
+
+  it('does not leave Game B stuck loading or redirect away when a deferred delete of Game A succeeds cross-route', async () => {
+    const success = vi.spyOn(toast, 'success').mockImplementation(() => {});
+    let resolveDeleteA;
+    let resolveGetB;
+    games.deleteGame.mockImplementationOnce(() => new Promise((resolve) => { resolveDeleteA = resolve; }));
+    const { navigate } = renderAt('/game/game-alpha');
+    expect(await screen.findByDisplayValue('Alpha')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /delete/i }));
+    const confirmRow = await screen.findByRole('group', { name: 'Delete Alpha' });
+    fireEvent.click(within(confirmRow).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(games.deleteGame).toHaveBeenCalledWith('game-alpha', { silent: true }));
+
+    // Defer B's initial read, then navigate in the same mounted route component to B.
+    games.getGame.mockImplementationOnce(() => new Promise((resolve) => { resolveGetB = resolve; }));
+    navigate('/game/game-beta');
+    expect(await screen.findByLabelText('Loading Game workspace')).toBeInTheDocument();
+
+    // Resolve A's delete while B's initial GET is still in flight.
+    await act(async () => { resolveDeleteA({ id: 'game-alpha' }); });
+    expect(success).not.toHaveBeenCalled();
+    expect(screen.queryByText('Create a Game workspace')).not.toBeInTheDocument();
+
+    // Resolve B's GET; B must settle and remain on Game B.
+    await act(async () => { resolveGetB(makeGame('game-beta', 'Beta')); });
+    expect(await screen.findByDisplayValue('Beta')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Loading Game workspace')).not.toBeInTheDocument();
+  });
+
+  it('reloads and settles safely when a mutation response supersedes an in-flight initial load on the same route', async () => {
+    let resolveRenameA;
+    let resolveStaleGetA;
+    let resolveFreshGetA;
+    const renamedA = makeGame('game-alpha', 'Alpha Renamed', '2026-07-28T13:00:00.000Z');
+    games.updateGame.mockImplementationOnce(() => new Promise((resolve) => { resolveRenameA = resolve; }));
+
+    const { navigate } = renderAt('/game/game-alpha');
+    const input = await screen.findByDisplayValue('Alpha');
+    fireEvent.change(input, { target: { value: 'Alpha Renamed' } });
+    fireEvent.blur(input);
+    await waitFor(() => expect(games.updateGame).toHaveBeenCalledWith('game-alpha', { name: 'Alpha Renamed' }, { silent: true }));
+
+    // Navigate away to B and back to A while A's rename is still in flight.
+    navigate('/game/game-beta');
+    expect(await screen.findByDisplayValue('Beta')).toBeInTheDocument();
+
+    games.getGame
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveStaleGetA = resolve; }))
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveFreshGetA = resolve; }));
+    navigate('/game/game-alpha');
+    expect(await screen.findByLabelText('Loading Game workspace')).toBeInTheDocument();
+
+    // A's rename resolves while A's initial load is in flight, superseding it and triggering a fresh load.
+    await act(async () => { resolveRenameA(renamedA); });
+    // Even if the superseded initial read lands with stale data, it must be ignored.
+    await act(async () => { resolveStaleGetA(makeGame('game-alpha', 'Alpha')); });
+    // The fresh load settles loading and displays the renamed game.
+    await act(async () => { resolveFreshGetA(renamedA); });
+    expect(await screen.findByDisplayValue('Alpha Renamed')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Loading Game workspace')).not.toBeInTheDocument();
   });
 });

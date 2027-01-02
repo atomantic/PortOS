@@ -393,11 +393,12 @@ export async function create(type, recordData) {
   });
 }
 
-/**
- * Update a record
- */
-export async function update(type, id, updates) {
-  const store = storeFor(type);
+function emitUpdateAndBuildSyncEntry(type, id, record) {
+  brainEvents.emit(`${type}:upserted`, { id, record: { id, ...record } });
+  return { op: 'update', type, id, record, originInstanceId: record.originInstanceId };
+}
+
+async function updateRecordLocked(store, type, id, patch, { syncInline = true, fromCallback = false } = {}) {
   // A malformed id can't name a valid per-record dir — treat as not-found
   // rather than letting the store's write-queue assertion throw on it.
   if (!store.isValidId(id)) return null;
@@ -407,6 +408,9 @@ export async function update(type, id, updates) {
     if (!existing || isTombstone(existing)) {
       return null;
     }
+
+    const updates = fromCallback ? await patch({ id, ...existing }) : patch;
+    if (fromCallback && !updates) return null;
 
     const record = {
       ...existing,
@@ -420,12 +424,21 @@ export async function update(type, id, updates) {
     };
 
     await store.saveOneNow(id, record);
-    brainEvents.emit(`${type}:upserted`, { id, record: { id, ...record } });
-    await brainSyncLog.appendLocalChanges([{ op: 'update', type, id, record, originInstanceId: record.originInstanceId }]);
-
-    console.log(`🧠 Updated ${type} record: ${id}`);
-    return { id, ...record };
+    if (syncInline) {
+      await brainSyncLog.appendLocalChanges([emitUpdateAndBuildSyncEntry(type, id, record)]);
+    }
+    return record;
   });
+}
+
+/**
+ * Update a record
+ */
+export async function update(type, id, updates) {
+  const record = await updateRecordLocked(storeFor(type), type, id, updates);
+  if (!record) return null;
+  console.log(`🧠 Updated ${type} record: ${id}`);
+  return { id, ...record };
 }
 
 /**
@@ -446,34 +459,10 @@ export async function update(type, id, updates) {
  * fn aborted.
  */
 export async function updateWith(type, id, fn) {
-  const store = storeFor(type);
-  if (!store.isValidId(id)) return null;
-  return store.queueRecordWrite(id, async () => {
-    const existing = await store.loadOne(id);
-    // A tombstoned record is gone — treat it as not-found rather than reviving it.
-    if (!existing || isTombstone(existing)) {
-      return null;
-    }
-
-    const updates = await fn({ id, ...existing });
-    if (!updates) return null;
-
-    const record = {
-      ...existing,
-      ...updates,
-      // Preserve immutable fields — originInstanceId tracks the creating instance
-      originInstanceId: existing.originInstanceId,
-      createdAt: existing.createdAt,
-      updatedAt: supersedingTimestamp(existing.updatedAt, now())
-    };
-
-    await store.saveOneNow(id, record);
-    brainEvents.emit(`${type}:upserted`, { id, record: { id, ...record } });
-    await brainSyncLog.appendLocalChanges([{ op: 'update', type, id, record, originInstanceId: record.originInstanceId }]);
-
-    console.log(`🧠 Updated ${type} record: ${id}`);
-    return { id, ...record };
-  });
+  const record = await updateRecordLocked(storeFor(type), type, id, fn, { fromCallback: true });
+  if (!record) return null;
+  console.log(`🧠 Updated ${type} record: ${id}`);
+  return { id, ...record };
 }
 
 /**
@@ -559,23 +548,7 @@ export async function updateMany(type, updates) {
   const store = storeFor(type);
   const applied = [];
   for (const { id, ...fields } of updates) {
-    if (!store.isValidId(id)) continue;
-    const record = await store.queueRecordWrite(id, async () => {
-      const existing = await store.loadOne(id);
-      if (!existing || isTombstone(existing)) return null;
-      const next = {
-        ...existing,
-        ...fields,
-        // Preserve immutable fields, exactly as update() does.
-        originInstanceId: existing.originInstanceId,
-        createdAt: existing.createdAt,
-        updatedAt: supersedingTimestamp(existing.updatedAt, now())
-      };
-      await store.saveOneNow(id, next);
-      brainEvents.emit(`${type}:upserted`, { id, record: { id, ...next } });
-      await brainSyncLog.appendLocalChanges([{ op: 'update', type, id, record: next, originInstanceId: next.originInstanceId }]);
-      return next;
-    });
+    const record = await updateRecordLocked(store, type, id, fields);
     if (record) applied.push({ id, record });
   }
   if (applied.length === 0) return [];
@@ -591,24 +564,9 @@ export async function updateMany(type, updates) {
  */
 export async function updateManyWithBatchLog(type, updates) {
   const store = storeFor(type);
-  const results = await Promise.allSettled(updates.map(({ id, ...fields }) => {
-    if (!store.isValidId(id)) return null;
-    return store.queueRecordWrite(id, async () => {
-      const existing = await store.loadOne(id);
-      if (!existing || isTombstone(existing)) return null;
-
-      const record = {
-        ...existing,
-        ...fields,
-        // Preserve immutable fields, exactly as update() does.
-        originInstanceId: existing.originInstanceId,
-        createdAt: existing.createdAt,
-        updatedAt: supersedingTimestamp(existing.updatedAt, now())
-      };
-
-      await store.saveOneNow(id, record);
-      return { id, record };
-    });
+  const results = await Promise.allSettled(updates.map(async ({ id, ...fields }) => {
+    const record = await updateRecordLocked(store, type, id, fields, { syncInline: false });
+    return record ? { id, record } : null;
   }));
   const failures = results.filter(({ status }) => status === 'rejected');
   const applied = results
@@ -616,18 +574,10 @@ export async function updateManyWithBatchLog(type, updates) {
     .map(({ value }) => value)
     .filter(Boolean);
 
-  for (const { id, record } of applied) {
-    brainEvents.emit(`${type}:upserted`, { id, record: { id, ...record } });
-  }
-
   if (applied.length > 0) {
-    await brainSyncLog.appendLocalChanges(applied.map(({ id, record }) => ({
-      op: 'update',
-      type,
-      id,
-      record,
-      originInstanceId: record.originInstanceId,
-    })));
+    await brainSyncLog.appendLocalChanges(
+      applied.map(({ id, record }) => emitUpdateAndBuildSyncEntry(type, id, record)),
+    );
   }
 
   if (failures.length > 0) throw failures[0].reason;

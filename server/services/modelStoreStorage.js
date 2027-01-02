@@ -306,7 +306,7 @@ async function staleXetLogs(logsDir, now) {
 async function scanXetCache({ now = Date.now() } = {}) {
   const root = await rootPath('hf-xet-cache');
   const chunkCaches = await findChunkCaches(root);
-  const chunkSizes = await Promise.all(chunkCaches.map((path) => dirSize(path, { strict: true })));
+  const chunkSizes = await mapWithConcurrency(chunkCaches, SIZE_CONCURRENCY, (path) => dirSize(path, { strict: true }));
   const logsDir = join(root, 'logs');
   const logs = await isRealDirectory(logsDir) ? await staleXetLogs(logsDir, now) : [];
   const size = chunkSizes.reduce((sum, bytes) => sum + bytes, 0) + logs.reduce((sum, log) => sum + log.size, 0);

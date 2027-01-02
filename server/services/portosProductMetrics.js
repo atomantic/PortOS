@@ -171,29 +171,40 @@ function runCanBeReviewed(run, project) {
 }
 
 /**
- * Pure creative-feedback rollup. A render is reviewable only after its
+ * Pure creative-feedback rollup. A render of a project run is reviewable only after its
  * Creative Director project reaches a terminal success state; an in-flight or
  * failed commission must never become a false overdue prompt.
+ *
+ * An idea-set run has no project: each of its `sketches` (ideas with media) is one render,
+ * reviewed when the idea itself has a rating or a note. The run's `feedback[]` is not read for
+ * them, because it holds a copy of the same rating. A project run is one render even when its
+ * finished work is also an idea.
  */
-export function summarizeCreativeFeedback({ commissions = [], projects = [], now = new Date() }) {
+export function summarizeCreativeFeedback({ commissions = [], projects = [], sketches = [], now = new Date() }) {
+  const sketchesByRun = Map.groupBy(asArray(sketches), (sketch) => sketch.run_id);
   const projectById = new Map(asArray(projects).filter((project) => project?.id).map((project) => [project.id, project]));
   const nowMs = now instanceof Date ? now.getTime() : Date.parse(now);
   const effectiveNow = Number.isFinite(nowMs) ? nowMs : Date.now();
   const reviewable = [];
+  const add = (ranAtMs, reviewed) => reviewable.push({
+    ranAt: new Date(ranAtMs).toISOString(),
+    ageDays: Math.max(0, Math.floor((effectiveNow - ranAtMs) / DAY_MS)),
+    reviewed,
+  });
 
   for (const commission of asArray(commissions)) {
     if (!commission?.id || commission.deleted) continue;
     const feedbackByRun = latestFeedbackByRun(commission.feedback);
     for (const run of asArray(commission.runs)) {
       const ranAtMs = runTimestamp(run);
-      const project = projectById.get(run?.projectId);
-      if (!runCanBeReviewed(run, project) || ranAtMs === null || ranAtMs > effectiveNow) continue;
-      const feedback = feedbackByRun.get(run.id) || null;
-      reviewable.push({
-        ranAt: new Date(ranAtMs).toISOString(),
-        ageDays: Math.max(0, Math.floor((effectiveNow - ranAtMs) / DAY_MS)),
-        reviewed: Boolean(feedback),
-      });
+      if (ranAtMs === null || ranAtMs > effectiveNow) continue;
+      if (run.sketchIds?.length) {
+        // The run's status is not read: an idea that failed and was retried is a render all the same.
+        for (const sketch of sketchesByRun.get(run.id) ?? []) add(ranAtMs, Boolean(sketch.rating || sketch.note));
+        continue;
+      }
+      if (!runCanBeReviewed(run, projectById.get(run.projectId))) continue;
+      add(ranAtMs, feedbackByRun.has(run.id));
     }
   }
 
@@ -339,11 +350,15 @@ export async function getProductEngagement({
 
   const creativePromise = listCommissions({ strict: true })
     .then(async (commissions) => {
-      const projectIds = [...new Set(asArray(commissions).flatMap((commission) => asArray(commission?.runs)
-        .map((run) => run?.projectId)
-        .filter(Boolean)))];
-      const projects = projectIds.length ? await getProjectsByIds(projectIds) : [];
-      return summarizeCreativeFeedback({ commissions, projects, now: nowDate });
+      const runs = asArray(commissions).flatMap((commission) => asArray(commission?.runs));
+      const projectIds = [...new Set(runs.map((run) => run?.projectId).filter(Boolean))];
+      const [projects, sketches] = await Promise.all([
+        projectIds.length ? getProjectsByIds(projectIds) : [],
+        runs.some((run) => run?.sketchIds?.length)
+          ? import('./creativeSketches/store.js').then(({ listCommissionSketchOutputs }) => listCommissionSketchOutputs())
+          : [],
+      ]);
+      return summarizeCreativeFeedback({ commissions, projects, sketches, now: nowDate });
     })
     .catch(() => null);
 

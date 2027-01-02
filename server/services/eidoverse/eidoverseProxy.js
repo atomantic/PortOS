@@ -437,7 +437,9 @@ export const proxyHttpToEidoverse = ({
     upstreamResponse.pipe(res);
   });
   upstream.once('error', () => writeBadGateway(res));
-  req.once('aborted', () => upstream.destroy());
+  res.once('close', () => {
+    if (!res.writableFinished) upstream.destroy();
+  });
   req.pipe(upstream);
 };
 

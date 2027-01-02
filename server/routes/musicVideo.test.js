@@ -1430,6 +1430,7 @@ describe('sharing downloads retain verified descriptor ownership', () => {
     const modifiedAt = new Date('2026-01-01T00:00:00Z');
     const copy = { filename: 'sharing.mp4', bytes: size, hash: 'a'.repeat(64) };
     const app = express();
+    app.use(express.json());
     app.use('/api/music-video', musicVideoRoutes);
     sharingCopyDownload.mockResolvedValue({ file, copy, modifiedAt });
     try { await run({ app, file, path, root, etag: `"${copy.hash}"` }); }
@@ -1484,6 +1485,30 @@ describe('sharing downloads retain verified descriptor ownership', () => {
       expect(response.status).toBe(206);
       expect(response.text).toBe('0123');
       await vi.waitFor(() => expect(file.fd).toBe(-1));
+    });
+  });
+
+  it('streams normally when express.json() has already consumed the request body', async () => {
+    await fixture(async ({ app, file }) => {
+      const server = await startLoopbackServer(app);
+      try {
+        const result = await new Promise((resolve, reject) => {
+          const req = httpRequest(`http://127.0.0.1:${server.address().port}${url}`, {
+            method: 'GET',
+            headers: { 'Content-Type': 'application/json', 'Content-Length': '0' },
+          }, response => {
+            const chunks = [];
+            response.on('data', chunk => chunks.push(chunk));
+            response.on('end', () => resolve({ status: response.statusCode, text: Buffer.concat(chunks).toString() }));
+            response.once('error', reject);
+          });
+          req.once('error', reject);
+          req.end();
+        });
+        expect(result.status).toBe(200);
+        expect(result.text).toBe('0123456789abcdef0123456789abcdef');
+        await vi.waitFor(() => expect(file.fd).toBe(-1));
+      } finally { server.closeAllConnections(); await closeLoopbackServer(server); }
     });
   });
 

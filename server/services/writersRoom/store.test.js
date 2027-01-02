@@ -118,4 +118,22 @@ describe('Writers Room store dispatcher — file backend', () => {
     expect(coh.map((c) => c.id)).toEqual(['wr-draft-a']);
     expect(coh[0]).toMatchObject({ workId: 'wr-work-1', contentFile: 'drafts/wr-draft-a.md' });
   });
+
+  it('readActiveDraftsByWorkIds returns active drafts for live works and skips missing or deleted ones', async () => {
+    const s = writersRoomStore();
+    await s.writeWork(manifest('wr-work-1', {
+      activeDraftVersionId: 'wr-draft-b',
+      drafts: [
+        { id: 'wr-draft-a', label: 'Draft 1', contentFile: 'drafts/wr-draft-a.md', contentHash: 'h1', wordCount: 1, segmentIndex: [], createdAt: '2026-01-01T00:00:00.000Z' },
+        { id: 'wr-draft-b', label: 'Draft 2', contentFile: 'drafts/wr-draft-b.md', contentHash: 'h2', wordCount: 2, segmentIndex: [], createdAt: '2026-01-02T00:00:00.000Z' },
+      ],
+    }));
+    await s.writeWork(manifest('wr-work-2', { activeDraftVersionId: 'missing-draft' }));
+    await s.writeWork(manifest('wr-work-3', { deleted: true }));
+
+    const result = await s.readActiveDraftsByWorkIds(['wr-work-1', 'wr-work-1', 'wr-work-2', 'wr-work-3', 'wr-work-4']);
+    expect([...result.keys()]).toEqual(['wr-work-1']);
+    expect(result.get('wr-work-1')).toMatchObject({ id: 'wr-draft-b', contentHash: 'h2' });
+    expect((await s.readActiveDraftsByWorkIds([])).size).toBe(0);
+  });
 });

@@ -134,10 +134,10 @@ describe('startup dependency reconciliation', () => {
       export const rebuildTrusted = () => true;
     `);
     writeFileSync(join(root, 'server', 'lib', 'bufferedSpawn.js'), `
-      import { fileURLToPath } from 'url';
+      import { join } from 'node:path';
       export const prepareCliSpawn = (command, args) => ({
         command: process.execPath,
-        args: [fileURLToPath(new URL('../../fake-npm.js', import.meta.url)), ...args]
+        args: [join(import.meta.dirname, '../../fake-npm.js'), ...args]
       });
     `);
     writeFileSync(join(root, 'fake-npm.js'), `

@@ -25,7 +25,9 @@ vi.mock('../../hooks/useFilmPlayheadFrame.js', () => ({ default: () => null }));
 const { default: FilmWorkspace } = await import('./FilmWorkspace.jsx');
 
 const withClip = 'INT. LAB\n\n[[SHOT a 4s]]\nOne.\n[[TAKE a.mp4 | Clip]]\n\n[[SHOT b 6s]]\nTwo.';
-const withoutClip = 'INT. LAB\n\n[[SHOT a 4s]]\nOne.\n[[TAKE a.png | Still]]\n\n[[SHOT b 6s]]\nTwo.';
+const stillOnly = 'INT. LAB\n\n[[SHOT a 4s]]\nOne.\n[[TAKE a.png | Still]]\n\n[[SHOT b 6s]]\nTwo.';
+
+const creditsNote = `[[CREDITS ${encodeURIComponent(JSON.stringify({ credits: { enabled: true, artist: 'Ada' } }))}]]`;
 
 async function mount(text, { shotId = 'b', ...extra } = {}) {
   const onChange = vi.fn();
@@ -53,16 +55,29 @@ describe('Film Start from previous shot (#24998)', () => {
       'Start from previous shot', { announce: true });
   });
 
-  it('is disabled with the reason on the first shot, when the previous shot has no clip and while the script is unsaved', async () => {
+  it('is disabled with the reason on the first shot', async () => {
     await mount(withClip, { shotId: 'a' });
     expect(screen.getByRole('button', { name: 'Start from previous shot' })).toBeDisabled();
     expect(screen.getByText(/first shot/)).toBeInTheDocument();
   });
 
-  it('names the previous shot that has no clip', async () => {
-    await mount(withoutClip);
+  it('takes the picture of a previous shot that only has a still', async () => {
+    mocks.handoff.mockResolvedValue({ filename: 'a.png', fromShotId: 'a' });
+    const { onChange } = await mount(stillOnly);
+    fireEvent.click(screen.getByRole('button', { name: 'Start from previous shot' }));
+    await waitFor(() => expect(onChange).toHaveBeenCalled());
+    expect(onChange.mock.calls[0][0]).toContain('[[SHOT b 6s]]\n[[TAKE a.png | From previous shot]]');
+  });
+
+  it.each([
+    ['has only a rejected take', 'INT. LAB\n\n[[SHOT a 4s]]\nOne.\n[[TAKE a.png | Still | rejected]]\n\n[[SHOT b 6s]]\nTwo.',
+      'Shot a has no usable take yet. Render or attach one first.'],
+    ['is a credits card', `INT. LAB\n\n[[SHOT a 4s]]\n${creditsNote}\n[[TAKE a.png | Still]]\n\n[[SHOT b 6s]]\nTwo.`,
+      'Shot a is a credits card, so it has no frame to start from.'],
+  ])('is disabled with the reason when the previous shot %s', async (_name, text, reason) => {
+    await mount(text);
     expect(screen.getByRole('button', { name: 'Start from previous shot' })).toBeDisabled();
-    expect(screen.getByText('Shot a has no clip yet. Render or keep its clip first.')).toBeInTheDocument();
+    expect(screen.getByText(reason)).toBeInTheDocument();
   });
 
   it('asks to save the script first when it has unsaved edits', async () => {
