@@ -1000,7 +1000,8 @@ describe('recovery output-hook dispatch (#3182)', () => {
     persistedAgent.result = { validationPassed: true };
     persistedAgent.metadata.taskOutcome = taskOutcome;
     persistedAgent.metadata.taskOutcomeSource = 'terminal-result';
-    claimVerifier.verifyClaimDisposition.mockRejectedValue(new Error('Invented forge outage'));
+    claimVerifier.verifyClaimDisposition.mockRejectedValue(new Error('Invented forge outage\nsecond line'));
+    emitLog.mockClear();
     try {
       if (mode === 'normal') await finalizeAgent({ agentId: persistedAgent.id, task, success: true, exitCode: 0,
         finalSummary: JSON.stringify({ summary: 'Claim stood down.', taskOutcome }) });
@@ -1008,6 +1009,9 @@ describe('recovery output-hook dispatch (#3182)', () => {
       expect(completeAgent).toHaveBeenLastCalledWith(persistedAgent.id, expect.objectContaining({ success: false,
         validationPassed: null, taskOutcome: { status: 'incomplete', reason: 'The reported no-action-needed result was not verified.' },
         claimDisposition: { status: 'unverified', reason: 'tracker-unavailable' } }));
+      expect(emitLog.mock.calls.filter(([, message]) => message.includes('Invented forge outage'))).toEqual([
+        ['warn', `⚠️ Claim disposition check failed for ${persistedAgent.id}: Invented forge outage second line`, { agentId: persistedAgent.id }],
+      ]);
     } finally { isProgrammaticIoTaskType.mockReturnValue(true); }
   });
 

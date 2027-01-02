@@ -1,6 +1,7 @@
 
 import { agentPrHeldForOperator, PR_COMPLETIONS, PR_MISSING_CATEGORY, } from '../../lib/prDisposition.js';
 import { execGit } from '../../lib/execGit.js';
+import { doneSentinelAgentId } from '../../lib/agent/agentSentinel.js';
 import { resolveTaskHookType, } from '../taskTypeHooks.js';
 import { issueNumberFromRef } from '../issueReconcile.js';
 import { getMergeRequestState, findMergeRequestForBranch } from '../gitlab.js';
@@ -277,9 +278,10 @@ async function hasUncommittedLockfileDeliverable(task, workspacePath) {
   if (status === null) return false;
   // A managed app does not ignore PortOS's per-run `.agent-done-<agentId>` sentinel
   // (only PortOS's own .gitignore does), so it reads as untracked dirt here and
-  // turned every clean no-op dependency-updates run into `pr-missing`.
-  const withoutSentinel = status.split("\n").filter(line => !/^\?\? "?\.agent-done(?:-[^/]*)?"?$/.test(line)).join("\n");
-  return classifyWorktreeDirt(withoutSentinel, { preserveLockfiles: true }).hasRealChanges;
+  // turned every clean no-op dependency-updates run into `pr-missing`. Any run's sentinel
+  // is ignored: the question here is only whether a deliverable is left uncommitted.
+  return classifyWorktreeDirt(status, { preserveLockfiles: true }).realChangePaths
+    .some(path => doneSentinelAgentId(path) === null);
 }
 
 export function prVerdictFromObservation(observation) {
