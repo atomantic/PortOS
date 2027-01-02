@@ -21,6 +21,207 @@ import {
   persistRenderOrCancel,
 } from './visualStageHelpers.js';
 
+// Scope descriptors capturing the wording differences between single-issue
+// comic covers and collected-volume (season) trade-paperback covers. Both the
+// front-cover and back-cover prompt composers read from these descriptors so
+// typography, style stacking, and layout structure stay in one place.
+const COVER_SCOPES = {
+  comic: {
+    formatNumberBlock: (n) =>
+      `Include a clearly legible issue-number tag reading "#${n}" in the top-left corner — small but readable.`,
+    titleLabel: 'issue title',
+    frontFallbackWithTitle: (title) => `A single dramatic hero image evoking "${title}".`,
+    frontFallbackGeneric: 'A single dramatic hero image of the protagonist mid-action.',
+    frontOpening: 'A single full printable comic-book front cover for a serialized issue.',
+    frontHeroClause: 'The rest of the cover is one bold hero image (no panel borders, no multi-panel layout — this is the cover, not an interior page).',
+    frontConceptPrefix: 'Cover concept',
+    backFallbackWithTitle: (title) => `A quiet companion image evoking "${title}" — atmospheric, single subject.`,
+    backOpening: 'A single full printable comic-book BACK cover for a serialized issue.',
+    backTagNoun: 'issue-number tag',
+    backConceptPrefix: 'Back-cover concept',
+  },
+  volume: {
+    formatNumberBlock: (n) =>
+      `Include a clearly legible volume tag reading "VOL. ${n}" in the top-left corner — small but readable.`,
+    titleLabel: 'volume title',
+    frontFallbackWithTitle: (title) =>
+      `A single dramatic hero image evoking the volume "${title}" — the collected arc, not any single issue.`,
+    frontFallbackGeneric: 'A single dramatic hero image of the protagonist that embodies the collected arc.',
+    frontOpening: 'A single full printable comic-book trade-paperback FRONT cover collecting an entire volume of issues.',
+    frontHeroClause: 'The rest of the cover is one bold hero image — bigger and more iconic than any single-issue cover (no panel borders, no multi-panel layout — this is a collected-edition cover).',
+    frontConceptPrefix: 'Volume cover concept',
+    backFallbackWithTitle: (title) =>
+      `A quiet companion image evoking the volume "${title}" — atmospheric, single subject.`,
+    backOpening: 'A single full printable comic-book trade-paperback BACK cover.',
+    backTagNoun: 'volume tag',
+    backConceptPrefix: 'Volume back-cover concept',
+  },
+};
+
+/**
+ * Shared front-cover prompt composer parameterized by a scope descriptor
+ * (`COVER_SCOPES.comic` or `COVER_SCOPES.volume`). Always renders the series
+ * masthead and canonical number tag, plus the user's cover concept (falling
+ * back to the issue/volume title when no cover concept is written yet).
+ *
+ * Returns the full prompt string (with world style baked in when present).
+ */
+function composeFrontCoverPrompt(scope, {
+  series, world, entity, coverScript = '', extraStyle = '',
+}) {
+  const number = Number.isFinite(entity?.number) ? Math.max(1, Math.floor(entity.number)) : 1;
+  const title = (entity?.title || '').trim();
+  const concept = (coverScript || '').trim();
+
+  const styleStack = stackStyle(series, extraStyle);
+  const styleClause = styleStack ? ` Art style: ${styleStack}.` : '';
+
+  // Title-block requirements get spelled out explicitly because cover-art
+  // typography is the part image-gen models get most wrong on the first
+  // pass — without a hard cue the model often emits panels instead of
+  // a cover, or skips the issue/volume number tag.
+  const titleBlock = buildMastheadClause(series);
+  const numberBlock = scope.formatNumberBlock(number);
+  const titleLine = title
+    ? ` Include the ${scope.titleLabel} "${title}" as a secondary banner below the masthead.`
+    : '';
+  const authorLine = buildAuthorClause(series);
+
+  // Fall back to the entity title so a one-click render against a fresh cover
+  // still produces something thematically on-target instead of a blank canvas.
+  const sceneDescription = concept
+    || (title ? scope.frontFallbackWithTitle(title) : scope.frontFallbackGeneric);
+
+  const layout = `${scope.frontOpening} ${titleBlock} ${numberBlock}${titleLine}${authorLine} ${scope.frontHeroClause}${styleClause}`;
+  const body = `${scope.frontConceptPrefix}: ${sceneDescription}`;
+  return applyWorldStyle(`${layout}\n\n${body}`, world, series);
+}
+
+/**
+ * Shared back-cover prompt composer parameterized by a scope descriptor
+ * (`COVER_SCOPES.comic` or `COVER_SCOPES.volume`). Distinguishing constraints
+ * vs. front cover: no masthead, no number tag, no title banner — back covers
+ * are pure illustration in this app. The negative clause forbids typography
+ * explicitly because diffusion models default to "helpfully" re-adding
+ * logos/UPC blocks/credits typography when the canvas reads as a back cover.
+ *
+ * Returns the full prompt string (with world style baked in when present).
+ */
+function composeBackCoverPrompt(scope, {
+  series, world, entity, backCoverScript = '', extraStyle = '',
+}) {
+  const title = (entity?.title || '').trim();
+  const concept = (backCoverScript || '').trim();
+
+  const styleStack = stackStyle(series, extraStyle);
+  const styleClause = styleStack ? ` Art style: ${styleStack}.` : '';
+
+  // Fallback when the user hasn't written a back-cover script yet — keep
+  // it thematically on-target so a one-click render still produces
+  // something meaningful instead of a blank canvas.
+  const sceneDescription = concept
+    || (title ? scope.backFallbackWithTitle(title) : 'A quiet companion image — atmospheric, single subject.');
+
+  const layout = `${scope.backOpening} NO text of any kind — no masthead, no logo, no title, no ${scope.backTagNoun}, no UPC, no credits, no typography, no captions, no panel borders, no multi-panel layout. The entire cover is one bold illustrated hero image, edge-to-edge.${styleClause}`;
+  const body = `${scope.backConceptPrefix}: ${sceneDescription}`;
+  return applyWorldStyle(`${layout}\n\n${body}`, world, series);
+}
+
+/**
+ * Shared enqueue path for both comic-issue and volume (season) front/back
+ * covers. Handles target validation, context loading, script resolution,
+ * variant + proof-as-base init image handling, mode resolution, prompt
+ * dispatch, and `enqueueImageJob`.
+ *
+ * Returns `{ jobId, mode, prompt, script, variant, fromProof }` — `script` is
+ * the resolved text (option override or persisted); callers rename it to
+ * `coverScript` / `backCoverScript` for public API symmetry.
+ */
+async function enqueueCoverLike({
+  scope, target, options = {}, loadContext, getRecord, proofLabel, buildOwner, buildLogLine,
+}) {
+  if (target !== 'cover' && target !== 'backCover') {
+    throw new Error(`enqueueCoverLike: unknown target "${target}"`);
+  }
+  const { series, world, entity, settings } = await loadContext();
+  const record = getRecord(entity, target);
+  const scriptOptionKey = target === 'cover' ? 'coverScript' : 'backCoverScript';
+  const script = typeof options[scriptOptionKey] === 'string'
+    ? options[scriptOptionKey]
+    : (record?.script || '');
+  const variant = resolveVariant(options.target);
+  const fromProof = variant === 'final' && options.useProofAsBase === true;
+  const initImagePath = fromProof
+    ? resolveProofInitImage(record?.proofImage, proofLabel)
+    : null;
+  // Resolved AFTER the init image so a proof-as-base render skips edit-incapable
+  // backends instead of failing asynchronously in the queue (#3243).
+  const mode = resolveMode(options, settings, series, { needsInputImages: Boolean(initImagePath) });
+  const initImageStrength = fromProof
+    ? (Number.isFinite(options.initImageStrength) ? options.initImageStrength : PROOF_AS_BASE_DEFAULT_STRENGTH)
+    : undefined;
+  const extraStyle = options.extraStyle || '';
+  const prompt = target === 'cover'
+    ? composeFrontCoverPrompt(scope, { series, world, entity, coverScript: script, extraStyle })
+    : composeBackCoverPrompt(scope, { series, world, entity, backCoverScript: script, extraStyle });
+  const logTarget = target === 'cover' ? 'cover' : 'back cover';
+  const jobId = await enqueueImageJob({
+    prompt, world, settings, mode, series,
+    options: { ...options, initImagePath, initImageStrength },
+    owner: buildOwner(variant),
+    logLine: buildLogLine({ entity, logTarget, variant, fromProof }),
+  });
+  return { jobId, mode, prompt, script, variant, fromProof };
+}
+
+/**
+ * Shared enqueue + persist orchestrator for comic-issue and volume covers
+ * (#2220). Enqueues the job, builds the in-flight render slot, applies the
+ * script-gate (only overwrite `script` when the option is a string — absent
+ * preserves, empty clears), and wraps persistence in `persistRenderOrCancel`
+ * so a rejected write cancels the queued job instead of orphaning it (#3413).
+ */
+async function renderCoverLike({
+  enqueueArgs, target, options = {}, persistSlot, persistLabel, shapeResult,
+}) {
+  const scriptField = target === 'cover' ? 'coverScript' : 'backCoverScript';
+  const { script, ...rest } = await enqueueCoverLike({ ...enqueueArgs, target, options });
+  const slotKey = slotKeyForVariant(rest.variant);
+  const slotRecord = buildRenderSlot({
+    slotKey, jobId: rest.jobId, prompt: rest.prompt,
+    width: options.width, height: options.height, fromProof: rest.fromProof,
+  });
+  const applySlotPatch = (current) => {
+    const currentSlot = current?.[target] || {};
+    const nextSlot = { ...currentSlot, [slotKey]: slotRecord };
+    if (typeof options[scriptField] === 'string') nextSlot.script = options[scriptField];
+    return { [target]: nextSlot };
+  };
+  // The job is already queued; a rejected slot write would orphan it (#3413).
+  const persisted = await persistRenderOrCancel(
+    rest.jobId,
+    () => persistSlot(applySlotPatch),
+    persistLabel,
+  );
+  return { ...rest, [scriptField]: script, ...shapeResult(persisted) };
+}
+
+// ---- Comic issue covers --------------------------------------------------
+
+const buildComicEnqueueArgs = (issueId, target) => ({
+  scope: COVER_SCOPES.comic,
+  loadContext: async () => {
+    const { issue, settings, series, world } = await loadBibleContext(issueId);
+    assertStageUnlocked(issue, 'comicPages');
+    return { series, world, entity: issue, settings };
+  },
+  getRecord: (issue, coverTarget) => issue.stages?.comicPages?.[coverTarget] || null,
+  proofLabel: target,
+  buildOwner: (variant) => buildComicPagesOwner({ issueId, target, variant }),
+  buildLogLine: ({ entity, logTarget, variant, fromProof }) =>
+    `🎨 Pipeline comic ${logTarget} — issue=${issueId.slice(0, 8)} number=${entity.number || 1} variant=${variant}${fromProof ? ' (from proof)' : ''}`,
+});
+
 /**
  * Compose a comic-book front-cover prompt. The cover always renders the
  * series masthead (logo-style title) and the issue number tag in the
@@ -33,109 +234,9 @@ import {
 export function composeComicCoverPrompt({
   series, world, issue, coverScript = '', extraStyle = '',
 }) {
-  const issueNumber = Number.isFinite(issue?.number) ? Math.max(1, Math.floor(issue.number)) : 1;
-  const issueTitle = (issue?.title || '').trim();
-  const concept = (coverScript || '').trim();
-
-  const styleStack = stackStyle(series, extraStyle);
-  const styleClause = styleStack ? ` Art style: ${styleStack}.` : '';
-
-  // Title-block requirements get spelled out explicitly because cover-art
-  // typography is the part image-gen models get most wrong on the first
-  // pass — without a hard cue the model often emits panels instead of
-  // a cover, or skips the issue-number tag.
-  const titleBlock = buildMastheadClause(series);
-  const numberBlock = `Include a clearly legible issue-number tag reading "#${issueNumber}" in the top-left corner — small but readable.`;
-  const titleLine = issueTitle
-    ? ` Include the issue title "${issueTitle}" as a secondary banner below the masthead.`
-    : '';
-  const authorLine = buildAuthorClause(series);
-
-  // Fall back to the issue title so a one-click render against a fresh cover
-  // still produces something thematically on-target instead of a blank canvas.
-  const sceneDescription = concept
-    || (issueTitle ? `A single dramatic hero image evoking "${issueTitle}".` : 'A single dramatic hero image of the protagonist mid-action.');
-
-  const layout = `A single full printable comic-book front cover for a serialized issue. ${titleBlock} ${numberBlock}${titleLine}${authorLine} The rest of the cover is one bold hero image (no panel borders, no multi-panel layout — this is the cover, not an interior page).${styleClause}`;
-  const body = `Cover concept: ${sceneDescription}`;
-  return applyWorldStyle(`${layout}\n\n${body}`, world, series);
-}
-
-/**
- * Compose a comic-book BACK-cover prompt. Distinguishing constraints vs.
- * front cover: no masthead, no issue-number tag, no title banner — back
- * covers are pure illustration in this app. The negative clause forbids
- * typography explicitly because diffusion models default to "helpfully"
- * re-adding logos/UPC blocks/credits typography when the canvas reads as
- * a comic back cover.
- *
- * Returns the full prompt string (with world style baked in when present).
- */
-function composeComicBackCoverPrompt({
-  series, world, issue, backCoverScript = '', extraStyle = '',
-}) {
-  const issueTitle = (issue?.title || '').trim();
-  const concept = (backCoverScript || '').trim();
-
-  const styleStack = stackStyle(series, extraStyle);
-  const styleClause = styleStack ? ` Art style: ${styleStack}.` : '';
-
-  // Fallback when the user hasn't written a back-cover script yet — keep
-  // it thematically on-target so a one-click render still produces
-  // something meaningful instead of a blank canvas.
-  const sceneDescription = concept
-    || (issueTitle ? `A quiet companion image evoking "${issueTitle}" — atmospheric, single subject.` : 'A quiet companion image — atmospheric, single subject.');
-
-  const layout = `A single full printable comic-book BACK cover for a serialized issue. NO text of any kind — no masthead, no logo, no title, no issue-number tag, no UPC, no credits, no typography, no captions, no panel borders, no multi-panel layout. The entire cover is one bold illustrated hero image, edge-to-edge.${styleClause}`;
-  const body = `Back-cover concept: ${sceneDescription}`;
-  return applyWorldStyle(`${layout}\n\n${body}`, world, series);
-}
-
-/**
- * Shared enqueue path for issue covers and back covers — front/back share
- * 95% of the plumbing (variant resolution, proof-as-base init image,
- * owner + job + log). Only the script-field name, slot location on the
- * stage, and prompt composer differ; those are passed in by the caller.
- *
- * Returns { jobId, mode, prompt, script, variant, fromProof } — the
- * `script` field is the resolved text (option override or persisted),
- * named neutrally because the caller knows whether it's a coverScript or
- * a backCoverScript.
- */
-async function enqueueComicCoverLike(issueId, target, options = {}) {
-  if (target !== 'cover' && target !== 'backCover') {
-    throw new Error(`enqueueComicCoverLike: unknown target "${target}"`);
-  }
-  const { issue, settings, series, world } = await loadBibleContext(issueId);
-  assertStageUnlocked(issue, 'comicPages');
-  const record = issue.stages?.comicPages?.[target] || null;
-  const scriptOptionKey = target === 'cover' ? 'coverScript' : 'backCoverScript';
-  const script = typeof options[scriptOptionKey] === 'string'
-    ? options[scriptOptionKey]
-    : (record?.script || '');
-  const variant = resolveVariant(options.target);
-  const fromProof = variant === 'final' && options.useProofAsBase === true;
-  const initImagePath = fromProof
-    ? resolveProofInitImage(record?.proofImage, target)
-    : null;
-  // Resolved AFTER the init image so a proof-as-base render skips edit-incapable
-  // backends instead of failing asynchronously in the queue (#3243).
-  const mode = resolveMode(options, settings, series, { needsInputImages: Boolean(initImagePath) });
-  const initImageStrength = fromProof
-    ? (Number.isFinite(options.initImageStrength) ? options.initImageStrength : PROOF_AS_BASE_DEFAULT_STRENGTH)
-    : undefined;
-  const extraStyle = options.extraStyle || '';
-  const prompt = target === 'cover'
-    ? composeComicCoverPrompt({ series, world, issue, coverScript: script, extraStyle })
-    : composeComicBackCoverPrompt({ series, world, issue, backCoverScript: script, extraStyle });
-  const logTarget = target === 'cover' ? 'cover' : 'back cover';
-  const jobId = await enqueueImageJob({
-    prompt, world, settings, mode, series,
-    options: { ...options, initImagePath, initImageStrength },
-    owner: buildComicPagesOwner({ issueId, target, variant }),
-    logLine: `🎨 Pipeline comic ${logTarget} — issue=${issueId.slice(0, 8)} number=${issue.number || 1} variant=${variant}${fromProof ? ' (from proof)' : ''}`,
+  return composeFrontCoverPrompt(COVER_SCOPES.comic, {
+    series, world, entity: issue, coverScript, extraStyle,
   });
-  return { jobId, mode, prompt, script, variant, fromProof };
 }
 
 /**
@@ -154,7 +255,11 @@ async function enqueueComicCoverLike(issueId, target, options = {}) {
  * route can construct the slot record without re-reading the issue file.
  */
 export async function enqueueComicCover(issueId, options = {}) {
-  const { script, ...rest } = await enqueueComicCoverLike(issueId, 'cover', options);
+  const { script, ...rest } = await enqueueCoverLike({
+    ...buildComicEnqueueArgs(issueId, 'cover'),
+    target: 'cover',
+    options,
+  });
   return { ...rest, coverScript: script };
 }
 
@@ -167,65 +272,36 @@ export async function enqueueComicCover(issueId, options = {}) {
  * Returns { jobId, mode, prompt, backCoverScript, variant, fromProof }.
  */
 export async function enqueueComicBackCover(issueId, options = {}) {
-  const { script, ...rest } = await enqueueComicCoverLike(issueId, 'backCover', options);
+  const { script, ...rest } = await enqueueCoverLike({
+    ...buildComicEnqueueArgs(issueId, 'backCover'),
+    target: 'backCover',
+    options,
+  });
   return { ...rest, backCoverScript: script };
 }
 
-/**
- * Enqueue + persist a comic-issue cover render (front or back) in ONE service
- * call — the shared entry point behind both the route handler and the CDO
- * orchestrator tool (#2220). The bare `enqueueComicCover*` only queues the job;
- * the filename hook attaches the completed render ONLY if the active cover slot
- * already carries the returned jobId, and that slot write used to live in the
- * route factory. Extracting it here means the orchestrator gets orchestrated
- * covers instead of silently dropping them.
- *
- * Persists the in-flight render slot onto
- * `stages.comicPages.{cover|backCover}.{proofImage|finalImage}` through
- * `updateStageWithLatest` (the series write tail) so it serializes against a
- * concurrent blur-save of the script field — the script-gate mirrors the route:
- * only overwrite `script` when the option is a string (absent preserves, empty
- * clears). `options` mirrors the route body (coverScript/backCoverScript,
- * width/height, target, useProofAsBase, mode, …).
- *
- * Returns { jobId, mode, prompt, variant, fromProof, coverScript|backCoverScript,
- * issue, stage } — the enqueue result plus the persisted issue + comicPages stage.
- */
-async function renderComicCoverLike(issueId, target, options = {}) {
-  const scriptField = target === 'cover' ? 'coverScript' : 'backCoverScript';
-  const { script, ...rest } = await enqueueComicCoverLike(issueId, target, options);
-  const slotKey = slotKeyForVariant(rest.variant);
-  const slotRecord = buildRenderSlot({
-    slotKey, jobId: rest.jobId, prompt: rest.prompt,
-    width: options.width, height: options.height, fromProof: rest.fromProof,
-  });
-  // The job is already queued; a rejected slot write would orphan it (#3413).
-  const { issue, stage } = await persistRenderOrCancel(
-    rest.jobId,
-    () => updateStageWithLatest(issueId, 'comicPages', (current) => {
-      const currentSlot = current?.[target] || {};
-      const nextSlot = { ...currentSlot, [slotKey]: slotRecord };
-      if (typeof options[scriptField] === 'string') nextSlot.script = options[scriptField];
-      return { [target]: nextSlot };
-    }),
-    `comic ${target}`,
-  );
-  return { ...rest, [scriptField]: script, issue, stage };
-}
+const renderComicCoverTarget = (issueId, target, options = {}) => renderCoverLike({
+  enqueueArgs: buildComicEnqueueArgs(issueId, target),
+  target,
+  options,
+  persistSlot: (applySlotPatch) => updateStageWithLatest(issueId, 'comicPages', applySlotPatch),
+  persistLabel: `comic ${target}`,
+  shapeResult: ({ issue, stage }) => ({ issue, stage }),
+});
 
 /**
  * Enqueue + persist a comic-issue FRONT cover render. Wraps `enqueueComicCover`
- * plus the slot persist the filename hook depends on. See `renderComicCoverLike`.
+ * plus the slot persist the filename hook depends on.
  */
 export const renderComicCover = (issueId, options = {}) =>
-  renderComicCoverLike(issueId, 'cover', options);
+  renderComicCoverTarget(issueId, 'cover', options);
 
 /**
  * Enqueue + persist a comic-issue BACK cover render. Lands on
- * `stages.comicPages.backCover`. See `renderComicCoverLike`.
+ * `stages.comicPages.backCover`.
  */
 export const renderComicBackCover = (issueId, options = {}) =>
-  renderComicCoverLike(issueId, 'backCover', options);
+  renderComicCoverTarget(issueId, 'backCover', options);
 
 // ---- Volume (season) covers ---------------------------------------------
 
@@ -245,140 +321,47 @@ const loadSeasonContext = async (seriesId, seasonId) => {
   return { ...chain, season, settings };
 };
 
+const buildVolumeEnqueueArgs = (seriesId, seasonId, target) => ({
+  scope: COVER_SCOPES.volume,
+  loadContext: async () => {
+    const { series, world, season, settings } = await loadSeasonContext(seriesId, seasonId);
+    return { series, world, entity: season, settings };
+  },
+  getRecord: (season, coverTarget) => season[coverTarget] || null,
+  proofLabel: `volume ${target}`,
+  buildOwner: (variant) => buildSeasonCoverOwner({ seriesId, seasonId, target, variant }),
+  buildLogLine: ({ entity, logTarget, variant, fromProof }) =>
+    `🎨 Pipeline volume ${logTarget} — series=${seriesId.slice(0, 8)} season=${seasonId.slice(0, 8)} vol=${entity.number || 1} variant=${variant}${fromProof ? ' (from proof)' : ''}`,
+});
+
 export function composeVolumeCoverPrompt({
   series, world, season, coverScript = '', extraStyle = '',
 }) {
-  const volumeNumber = Number.isFinite(season?.number) ? Math.max(1, Math.floor(season.number)) : 1;
-  const volumeTitle = (season?.title || '').trim();
-  const concept = (coverScript || '').trim();
-
-  const styleStack = stackStyle(series, extraStyle);
-  const styleClause = styleStack ? ` Art style: ${styleStack}.` : '';
-
-  const titleBlock = buildMastheadClause(series);
-  const numberBlock = `Include a clearly legible volume tag reading "VOL. ${volumeNumber}" in the top-left corner — small but readable.`;
-  const titleLine = volumeTitle
-    ? ` Include the volume title "${volumeTitle}" as a secondary banner below the masthead.`
-    : '';
-  const authorLine = buildAuthorClause(series);
-
-  const sceneDescription = concept
-    || (volumeTitle
-      ? `A single dramatic hero image evoking the volume "${volumeTitle}" — the collected arc, not any single issue.`
-      : 'A single dramatic hero image of the protagonist that embodies the collected arc.');
-
-  const layout = `A single full printable comic-book trade-paperback FRONT cover collecting an entire volume of issues. ${titleBlock} ${numberBlock}${titleLine}${authorLine} The rest of the cover is one bold hero image — bigger and more iconic than any single-issue cover (no panel borders, no multi-panel layout — this is a collected-edition cover).${styleClause}`;
-  const body = `Volume cover concept: ${sceneDescription}`;
-  return applyWorldStyle(`${layout}\n\n${body}`, world, series);
-}
-
-function composeVolumeBackCoverPrompt({
-  series, world, season, backCoverScript = '', extraStyle = '',
-}) {
-  const volumeTitle = (season?.title || '').trim();
-  const concept = (backCoverScript || '').trim();
-
-  const styleStack = stackStyle(series, extraStyle);
-  const styleClause = styleStack ? ` Art style: ${styleStack}.` : '';
-
-  const sceneDescription = concept
-    || (volumeTitle
-      ? `A quiet companion image evoking the volume "${volumeTitle}" — atmospheric, single subject.`
-      : 'A quiet companion image — atmospheric, single subject.');
-
-  const layout = `A single full printable comic-book trade-paperback BACK cover. NO text of any kind — no masthead, no logo, no title, no volume tag, no UPC, no credits, no typography, no captions, no panel borders, no multi-panel layout. The entire cover is one bold illustrated hero image, edge-to-edge.${styleClause}`;
-  const body = `Volume back-cover concept: ${sceneDescription}`;
-  return applyWorldStyle(`${layout}\n\n${body}`, world, series);
-}
-
-/**
- * Shared volume-cover enqueue helper — front + back covers share variant
- * resolution, proof-as-base i2i path, owner build, and job enqueue. Only the
- * prompt composer + script field name differ.
- *
- * Returns { jobId, mode, prompt, script, variant, fromProof } — `script`
- * is the resolved text (option override or persisted); caller renames to
- * `coverScript` / `backCoverScript` for its public API symmetry.
- */
-async function enqueueVolumeCoverLike(seriesId, seasonId, target, options = {}) {
-  if (target !== 'cover' && target !== 'backCover') {
-    throw new Error(`enqueueVolumeCoverLike: unknown target "${target}"`);
-  }
-  const { series, world, season, settings } = await loadSeasonContext(seriesId, seasonId);
-  const record = season[target] || null;
-  const scriptOptionKey = target === 'cover' ? 'coverScript' : 'backCoverScript';
-  const script = typeof options[scriptOptionKey] === 'string'
-    ? options[scriptOptionKey]
-    : (record?.script || '');
-  const variant = resolveVariant(options.target);
-  const fromProof = variant === 'final' && options.useProofAsBase === true;
-  const initImagePath = fromProof
-    ? resolveProofInitImage(record?.proofImage, `volume ${target}`)
-    : null;
-  // Resolved AFTER the init image — see the issue-cover path above (#3243).
-  const mode = resolveMode(options, settings, series, { needsInputImages: Boolean(initImagePath) });
-  const initImageStrength = fromProof
-    ? (Number.isFinite(options.initImageStrength) ? options.initImageStrength : PROOF_AS_BASE_DEFAULT_STRENGTH)
-    : undefined;
-  const extraStyle = options.extraStyle || '';
-  const prompt = target === 'cover'
-    ? composeVolumeCoverPrompt({ series, world, season, coverScript: script, extraStyle })
-    : composeVolumeBackCoverPrompt({ series, world, season, backCoverScript: script, extraStyle });
-  const logTarget = target === 'cover' ? 'cover' : 'back cover';
-  const jobId = await enqueueImageJob({
-    prompt, world, settings, mode, series,
-    options: { ...options, initImagePath, initImageStrength },
-    owner: buildSeasonCoverOwner({ seriesId, seasonId, target, variant }),
-    logLine: `🎨 Pipeline volume ${logTarget} — series=${seriesId.slice(0, 8)} season=${seasonId.slice(0, 8)} vol=${season.number || 1} variant=${variant}${fromProof ? ' (from proof)' : ''}`,
+  return composeFrontCoverPrompt(COVER_SCOPES.volume, {
+    series, world, entity: season, coverScript, extraStyle,
   });
-  return { jobId, mode, prompt, script, variant, fromProof };
 }
 
-/**
- * Enqueue + persist a volume (season) cover render (front or back) in ONE
- * service call — the shared entry point behind both the route handler and the
- * CDO orchestrator (#2220). Mirrors `renderComicCoverLike` but persists the
- * in-flight slot onto `series.seasons[].{cover|backCover}` through
- * `updateSeasonOnSeries` (the per-series write tail) so the season-cover
- * filename hook can attach the completed render.
- *
- * Returns { jobId, mode, prompt, variant, fromProof, coverScript|backCoverScript,
- * season, series } — the enqueue result plus the updated season + series.
- */
-async function renderVolumeCoverLike(seriesId, seasonId, target, options = {}) {
-  const scriptField = target === 'cover' ? 'coverScript' : 'backCoverScript';
-  const { script, ...rest } = await enqueueVolumeCoverLike(seriesId, seasonId, target, options);
-  const slotKey = slotKeyForVariant(rest.variant);
-  const slotRecord = buildRenderSlot({
-    slotKey, jobId: rest.jobId, prompt: rest.prompt,
-    width: options.width, height: options.height, fromProof: rest.fromProof,
-  });
-  // Same orphan-cancel treatment as the issue-cover path (#3413) — a season
-  // deleted mid-render must not leave a queued job nothing points at.
-  const series = await persistRenderOrCancel(
-    rest.jobId,
-    () => updateSeasonOnSeries(seriesId, seasonId, (current) => {
-      const currentSlot = current?.[target] || {};
-      const nextSlot = { ...currentSlot, [slotKey]: slotRecord };
-      if (typeof options[scriptField] === 'string') nextSlot.script = options[scriptField];
-      return { [target]: nextSlot };
-    }),
-    `volume ${target}`,
-  );
-  const season = (series.seasons || []).find((s) => s.id === seasonId);
-  return { ...rest, [scriptField]: script, season, series };
-}
+const renderVolumeCoverTarget = (seriesId, seasonId, target, options = {}) => renderCoverLike({
+  enqueueArgs: buildVolumeEnqueueArgs(seriesId, seasonId, target),
+  target,
+  options,
+  persistSlot: (applySlotPatch) => updateSeasonOnSeries(seriesId, seasonId, applySlotPatch),
+  persistLabel: `volume ${target}`,
+  shapeResult: (series) => ({
+    season: (series.seasons || []).find((s) => s.id === seasonId),
+    series,
+  }),
+});
 
 /**
- * Enqueue + persist a volume (season) FRONT cover render. See
- * `renderVolumeCoverLike`.
+ * Enqueue + persist a volume (season) FRONT cover render.
  */
 export const renderVolumeCover = (seriesId, seasonId, options = {}) =>
-  renderVolumeCoverLike(seriesId, seasonId, 'cover', options);
+  renderVolumeCoverTarget(seriesId, seasonId, 'cover', options);
 
 /**
- * Enqueue + persist a volume (season) BACK cover render. See
- * `renderVolumeCoverLike`.
+ * Enqueue + persist a volume (season) BACK cover render.
  */
 export const renderVolumeBackCover = (seriesId, seasonId, options = {}) =>
-  renderVolumeCoverLike(seriesId, seasonId, 'backCover', options);
+  renderVolumeCoverTarget(seriesId, seasonId, 'backCover', options);
