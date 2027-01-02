@@ -68,8 +68,8 @@ beforeAll(() => import('../components/film/FilmWorkspace'));
 
 // The 3D viewport needs WebGL; this stand-in reports the frame the Film clock asked it to draw.
 vi.mock('../components/musicVideo/PrevizCanvas.jsx', () => ({
-  default: ({ frame, orbit, castModels }) => (
-    <output data-testid="previz-frame" data-orbit={String(Boolean(orbit))} data-cast-models={JSON.stringify(castModels)}>
+  default: ({ frame, orbit, castModels, drawnAspect }) => (
+    <output data-testid="previz-frame" data-orbit={String(Boolean(orbit))} data-cast-models={JSON.stringify(castModels)} data-aspect={frame.camera.aspect} data-drawn-aspect={drawnAspect}>
       {`${frame.cut.sceneId}: ${frame.actors.filter((actor) => actor.visible).map((actor) => actor.name).join(', ') || 'nobody'} at ${frame.camera.position.map((n) => n.toFixed(2)).join(' ')}`}
     </output>
   ),

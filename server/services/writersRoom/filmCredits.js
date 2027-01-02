@@ -7,7 +7,9 @@ import { isDeepStrictEqual } from 'node:util';
 import { ServerError } from '../../lib/errorHandler.js';
 import { resolveGalleryImage } from '../../lib/pathSafety.js';
 import { frameSize } from '../../lib/film/filmFrame.js';
+import { retimeFilmPreviz } from '../../lib/film/filmPreviz.js';
 import { filmScript, writeFilmCreditsShot } from '../../lib/film/filmScript.js';
+import { blockingRetimes } from '../../lib/film/retime/rolledCutPatch.js';
 import { creditsOutroSeconds, normalizeCreditsOutro } from '../../lib/musicVideo/musicVideoCreditsOutro.js';
 import { badRequest, notFound, queueWorkWrite } from './_shared.js';
 import { ERR_DRAFT_CONFLICT, saveDraftBodyNow } from './drafts.js';
@@ -60,7 +62,11 @@ export async function saveFilmCreditsShot(workId, { baseDraft, shotId, credits: 
       const filename = artworkImageId || (await publish()).filename;
       const result = writeFilmCreditsShot(current.body, shotId, { credits, artworkImageId, filename, reserved });
       if (!result) throw badRequest('The credits shot could not be filed in this draft.');
-      const { manifest, body } = await saveDraftBodyNow(workId, result.body, { baseDraft });
+      // Marks and camera keys keep their film time when the card has another length, in the same save as the text.
+      const stored = current.draft.previz;
+      const retimed = stored && retimeFilmPreviz(stored, blockingRetimes(filmScript(current.body).scenes, filmScript(result.body).scenes));
+      const previz = retimed !== stored ? { ...retimed, revision: randomUUID() } : undefined;
+      const { manifest, body } = await saveDraftBodyNow(workId, result.body, { baseDraft, previz });
       return { work: { ...manifest, activeDraftBody: body }, shotId: result.shotId };
     });
   } catch (error) {

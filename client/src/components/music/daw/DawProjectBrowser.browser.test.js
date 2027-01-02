@@ -1,6 +1,6 @@
 // @vitest-environment node
 // Rendered check of the embedded project list: each project name gets its own full-width line so a
-// narrow window does not cut it, and the rating, Export and Delete controls stay on the second line.
+// narrow window does not cut it, and the rating, Export and Delete controls stay below it.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { join } from 'node:path';
 import { createServer } from 'vite';
@@ -74,9 +74,10 @@ describe.skipIf(!chrome)('DAW project browser layout in Chromium', () => {
 
   afterAll(() => fixture?.close());
 
-  async function openAt(width) {
+  // The fixture subtracts a 260px sidebar from `w`; a phone has none, so it passes its own `w`.
+  async function openAt(width, w = width) {
     const page = await fixture.browser.newPage({ viewport: { width, height: 900 }, deviceScaleFactor: 1 });
-    await page.goto(new URL(`${fixturePath}?w=${width}`, fixture.origin).href, { waitUntil: 'domcontentloaded' });
+    await page.goto(new URL(`${fixturePath}?w=${w}`, fixture.origin).href, { waitUntil: 'domcontentloaded' });
     await page.locator('section[aria-label="DAW projects"] li').first().waitFor();
     return page;
   }
@@ -106,6 +107,28 @@ describe.skipIf(!chrome)('DAW project browser layout in Chromium', () => {
       expect(longRow.visibleWidth).toBeGreaterThanOrEqual(200);
       // The meta line sits below the name line on every card.
       for (const row of rows) expect(row.metaTop).toBeGreaterThan(row.nameTop);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it('gives the project details a full line above the controls on a 390px phone', async () => {
+    const page = await openAt(390, 650);
+    try {
+      const rows = await page.evaluate(() => [...document.querySelectorAll('section[aria-label="DAW projects"] li')].map((li) => {
+        const meta = li.querySelector('button').parentElement.nextElementSibling;
+        const text = meta.querySelector('span');
+        return {
+          textLines: Math.round(text.getBoundingClientRect().height / parseFloat(getComputedStyle(text).lineHeight)),
+          metaBottom: meta.getBoundingClientRect().bottom,
+          exportTop: li.querySelector('a[download]').getBoundingClientRect().top,
+        };
+      }));
+      expect(rows.length).toBeGreaterThan(0);
+      for (const row of rows) {
+        expect(row.textLines).toBeLessThanOrEqual(2);
+        expect(row.exportTop).toBeGreaterThanOrEqual(row.metaBottom);
+      }
     } finally {
       await page.close();
     }

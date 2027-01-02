@@ -151,19 +151,30 @@ function Actor({ actor, labelPortal, avatarKey, timeSec }) {
 }
 
 // The taking camera as seen from the orbit view: a small body and a line to what it aims at.
-function TakingCamera({ camera }) {
-  const marker = useSceneObject(() => new THREE.Group().add(
-    createMesh(new THREE.BoxGeometry(0.3, 0.22, 0.4), new THREE.MeshBasicMaterial({ color: '#ff5577' })),
-    createMesh(new THREE.ConeGeometry(0.16, 0.3, 4), new THREE.MeshBasicMaterial({ color: '#ff5577', wireframe: true }), { position: [0, 0, 0.32], rotation: [-Math.PI / 2, Math.PI / 4, 0] }),
-  ), []);
+// `aspect`, when given, draws the camera's cone in that picture shape; without it the cone is square.
+function TakingCamera({ camera, aspect }) {
+  const marker = useSceneObject(() => {
+    // Turned in the geometry, not on the mesh, so that the mesh's x and y are the picture's width and height.
+    const cone = new THREE.ConeGeometry(0.16, 0.3, 4);
+    cone.rotateY(Math.PI / 4);
+    cone.rotateX(-Math.PI / 2);
+    return new THREE.Group().add(
+      createMesh(new THREE.BoxGeometry(0.3, 0.22, 0.4), new THREE.MeshBasicMaterial({ color: '#ff5577' })),
+      createMesh(cone, new THREE.MeshBasicMaterial({ color: '#ff5577', wireframe: true }), { position: [0, 0, 0.32] }),
+    );
+  }, []);
   const line = useSceneObject(() => new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: '#ff5577' })), []);
+  const invalidate = useThree((state) => state.invalidate);
   const [px, py, pz] = camera.position;
   const [tx, ty, tz] = camera.target;
+  const wide = aspect ? Math.sqrt(aspectRatio(aspect)) : 1;
   useEffect(() => {
     marker.position.set(px, py, pz);
     marker.lookAt(tx, ty, tz);
+    marker.children[1].scale.set(wide, 1 / wide, 1);
     line.geometry.setFromPoints([new THREE.Vector3(px, py, pz), new THREE.Vector3(tx, ty, tz)]);
-  }, [marker, line, px, py, pz, tx, ty, tz]);
+    invalidate();
+  }, [marker, line, invalidate, px, py, pz, tx, ty, tz, wide]);
   return null;
 }
 
@@ -286,7 +297,7 @@ function orbitStart(frame) {
   return { pivot: pivot.toArray(), position: pivot.clone().add(back).add(new THREE.Vector3(0, reach * 0.35, 0)).toArray() };
 }
 
-function OrbitView({ frame }) {
+function OrbitView({ frame, drawnAspect }) {
   const camera = useThree((state) => state.camera);
   const invalidate = useThree((state) => state.invalidate);
   const start = useRef(null);
@@ -296,7 +307,7 @@ function OrbitView({ frame }) {
     camera.lookAt(...start.current.pivot);
     invalidate();
   }, [camera, invalidate]);
-  return <><OrbitControls makeDefault target={start.current.pivot} /><TakingCamera camera={frame.camera} /></>;
+  return <><OrbitControls makeDefault target={start.current.pivot} /><TakingCamera camera={frame.camera} aspect={drawnAspect} /></>;
 }
 
 const StaticSetGeometry = memo(function StaticSetGeometry({ greybox, dark }) {
@@ -329,8 +340,10 @@ const StaticSetGeometry = memo(function StaticSetGeometry({ greybox, dark }) {
  * camera looks around the set instead and the taking camera is drawn where it stands; the cut's own
  * camera is never changed.
  */
-export default function PrevizCanvas({ frame, modelSrc = null, castModels = NO_CAST_MODELS, labelPortal, orbit = false }) {
+export default function PrevizCanvas({ frame, modelSrc = null, castModels = NO_CAST_MODELS, labelPortal, orbit = false, drawnAspect }) {
   const { greybox, camera } = frame;
+  // With `drawnAspect`, the shape belongs to the drawn camera alone: the orbit view itself is wide.
+  const viewAspect = orbit && drawnAspect ? '16:9' : camera.aspect;
   if (frame.world) {
     // A shot on the timeline: the whole world, lit by the story clock, from the cut's camera.
     return (
@@ -354,7 +367,7 @@ export default function PrevizCanvas({ frame, modelSrc = null, castModels = NO_C
         gl={{ antialias: true, preserveDrawingBuffer: true }}
         dpr={[1, 2]}
         frameloop="demand"
-        style={{ aspectRatio: aspectRatio(camera.aspect) }}
+        style={{ aspectRatio: aspectRatio(viewAspect) }}
         ariaLabel={orbit ? 'Interactive 3D set previsualization orbit view' : '3D set previsualization'}
       >
         <SetLights clockMinutes={frame.clockMinutes} />
@@ -362,7 +375,7 @@ export default function PrevizCanvas({ frame, modelSrc = null, castModels = NO_C
         {greybox.source !== 'glb' && <StaticSetGeometry greybox={greybox} dark={dark} />}
         {(frame.props || []).map((prop) => <PropProxy key={prop.subjectId} prop={prop} dark={dark} labelPortal={labelPortal} />)}
         {frame.actors.filter((actor) => actor.visible || (orbit && actor.holder)).map((actor) => <Actor key={actor.subjectId} actor={actor} avatarKey={Object.hasOwn(castModels, actor.subjectId) ? castModels[actor.subjectId] : null} timeSec={frame.timeSec ?? 0} labelPortal={labelPortal} />)}
-        {orbit ? <OrbitView frame={frame} /> : <CameraRig camera={camera} />}
+        {orbit ? <OrbitView frame={frame} drawnAspect={drawnAspect} /> : <CameraRig camera={camera} />}
       </ThreeCanvas>
     </WebGLCanvasGuard>
   );

@@ -579,7 +579,7 @@ export default function FilmWorkspace({
   const blockedShots = useMemo(() => new Set([...stableIds].filter((id) => Object.hasOwn(previz.previz.shots, id))), [previz.previz, stableIds]);
   const setNotes = useMemo(() => Object.fromEntries([...blockedShots].map((id) => [id, filmPrevizSet(previz.previz.shots[id], catalog)])), [previz.previz, blockedShots, catalog]);
   const shotFraction = shot ? Math.min(1, Math.max(0, (playback.position.t - shot.startSec) / (shot.endSec - shot.startSec))) : 0;
-  const frameCamera = blockingVisible ? filmPrevizFrameAt(previzModel, playback.position.t, plan.duration)?.camera ?? null : null;
+  const frameCamera = blockingVisible ? filmPrevizFrameAt(previzModel, playback.position.t, plan.duration, finishing.frame?.aspect)?.camera ?? null : null;
   const buildShot = shot && stableIds.has(shot.sceneId) && previz.available && !dirty && !blockedShots.has(shot.sceneId)
     ? () => previz.commit((current) => ({ ...current, shots: { ...current.shots, [shot.sceneId]: defaultFilmPrevizShot(shot, current.cast) } }), { label: `Block ${shotName(shot)}` })
     : null;
@@ -761,6 +761,7 @@ export default function FilmWorkspace({
         ready && !staleShot ? (
           <FilmPrevizPanel
             scenes={plan.scenes}
+            listScenes={filmProject.scenes}
             stableIds={stableIds}
             scene={shot}
             previz={previz.previz}

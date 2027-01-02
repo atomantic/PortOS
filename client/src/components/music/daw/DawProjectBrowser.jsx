@@ -135,10 +135,12 @@ function TrackTakesDrawer({ trackId, hasSession, busy, onOpenTake, onAddTake }) 
 
 /**
  * One project or track row. The name takes the first line at full width so a narrow window never
- * cuts it to a few letters; the meta text, the rating and the actions follow on the second line.
- * Embedded cards always stack. The modal list keeps one line from a 40rem container. `children`
- * stay direct flex children so CreativeRating's note box wraps to its own full line. The meta line
- * opens the row for the mouse too; the name stays the one tab stop.
+ * cuts it to a few letters; the meta text follows. When narrow (a phone viewport for embedded
+ * cards, a container under 40rem for the modal list) the meta also takes a full line, so the
+ * rating and the actions do not squeeze it into a column. Embedded cards always stack the name;
+ * the modal list keeps one line from a 40rem container. `children` stay direct flex children so
+ * CreativeRating's note box wraps to its own full line. The meta line opens the row for the mouse
+ * too; the name stays the one tab stop.
  */
 function BrowserRow({ embedded, name, meta, onOpen, disabled, children }) {
   const oneLine = !embedded;
@@ -146,7 +148,7 @@ function BrowserRow({ embedded, name, meta, onOpen, disabled, children }) {
     <div className={`${oneLine ? '@container ' : ''}flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2`}>
       <div className={`flex min-w-0 basis-full items-center ${oneLine ? '@[40rem]:flex-1 @[40rem]:basis-0' : ''}`}>{name}</div>
       <button type="button" tabIndex={-1} disabled={disabled} onClick={onOpen}
-        className={`flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5 text-left ${oneLine ? '@[40rem]:flex-none' : ''}`}>{meta}</button>
+        className={`flex min-w-0 grow basis-full flex-wrap items-center gap-x-2 gap-y-0.5 text-left ${oneLine ? '@[40rem]:flex-none' : 'sm:basis-0'}`}>{meta}</button>
       {children}
     </div>
   );

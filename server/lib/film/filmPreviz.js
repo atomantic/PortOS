@@ -19,6 +19,7 @@
 import { GREYBOX_STARTERS } from '../greybox/greyboxStarters.js';
 import { previzFrameAt, sampleCameraKeys, samplePrevizTrack } from '../musicVideo/musicVideoPreviz.js';
 import { escapeRegExp } from '../textUtils.js';
+import { normalizeFrame } from './filmFrame.js';
 import { isProvisionalFilmShotId, stableFilmShotIds } from './filmScript.js';
 import { FILM_PREVIZ_DEFAULT_SET, FILM_PREVIZ_LIMITS, FILM_PREVIZ_SETS } from './filmPrevizVocabulary.js';
 
@@ -150,11 +151,14 @@ export function filmPrevizProject(previz, scenes, catalog = {}) {
 /**
  * The previz frame at Film time `t` (lib/musicVideo/musicVideoPreviz.js `previzFrameAt`), with the
  * shot's set status. The playhead parked at the end of the film shows the last cut's final frame.
+ * `aspect` is the film's output shape (16:9 when it has none). A film has one shape, so it wins over the shape stored with a
+ * saved set camera. The lens angle is vertical, so a narrower shape shows less at the sides, as a crop does.
  */
-export function filmPrevizFrameAt(model, t, duration) {
+export function filmPrevizFrameAt(model, t, duration, aspect) {
   const end = Number.isFinite(duration) && duration > 0 ? duration : Infinity;
   const at = Math.max(0, Math.min(t, end - 1e-4));
-  return previzFrameAt(model.project, model.places, at);
+  const frame = previzFrameAt(model.project, model.places, at);
+  return frame && { ...frame, camera: { ...frame.camera, aspect: normalizeFrame({ aspect }).aspect } };
 }
 
 const nameMatcher = (name) => new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(name)}(?![\\p{L}\\p{N}])`, 'iu');
@@ -263,6 +267,80 @@ export function relinkFilmPrevizShot(previz, scenes, from, to) {
   if (stableIds.has(from) || !stableIds.has(to) || !Object.hasOwn(previz.shots, from) || Object.hasOwn(previz.shots, to)) return previz;
   const { [from]: entry, ...remaining } = previz.shots;
   return { ...previz, shots: { ...remaining, [to]: entry } };
+}
+
+// The fields that say who is in a shot and on which set.
+const PEOPLE_FIELDS = ['set', 'blocking', 'visibleIds'];
+
+// A person's marks as one mark where they end up, for the next shot of the same moment.
+const heldAtEnd = (track) => ({ ...track, keys: [{ at: 0, ...sampleFilmBlocking(track, 1) }] });
+
+// `to` (undefined for a shot without blocking) with the people, the camera or both of `from`. Camera and people count on each
+// other: a saved camera belongs to its set, and a point of view or a person kept in frame must be among the shot's people.
+function copiedShot(from, to, { people, camera, hold }) {
+  const next = { ...(to ?? { viewShotId: null, holderId: null, aimId: null }) };
+  if (people) {
+    for (const field of PEOPLE_FIELDS) {
+      if (from[field] === undefined) delete next[field];
+      else next[field] = from[field];
+    }
+    if (hold && next.blocking) next.blocking = next.blocking.map(heldAtEnd);
+    if (next.viewShotId && blockedSet(next) !== blockedSet(to ?? {})) next.viewShotId = null;
+  }
+  if (camera) {
+    // Copied keys keep their fraction of the shot, as marks do: the same movement over a shot of another length.
+    if (from.camera === undefined) delete next.camera;
+    else next.camera = from.camera;
+    next.holderId = from.holderId ?? null;
+    next.aimId = from.aimId ?? null;
+    next.viewShotId = blockedSet(next) === blockedSet(from) ? from.viewShotId ?? null : null;
+  }
+  const present = new Set((next.blocking ?? []).map((track) => track.instanceId));
+  for (const field of ['holderId', 'aimId']) if (next[field] && !present.has(next[field])) next[field] = null;
+  // Whoever held the camera was left off a hand-picked "in frame" list. Where they no longer hold it, they are in the picture.
+  const wasHolder = (people ? from : to)?.holderId;
+  if (Array.isArray(next.visibleIds) && wasHolder && wasHolder !== next.holderId && present.has(wasHolder) && !next.visibleIds.includes(wasHolder)) {
+    next.visibleIds = [...next.visibleIds, wasHolder];
+  }
+  return next;
+}
+
+function copiedPreviz(previz, fromId, toIds, { people = false, camera = false, hold = false } = {}) {
+  const from = previz?.shots?.[fromId];
+  if (!from || !(people || camera)) return previz;
+  // A camera alone goes only to a blocked shot: without people and a set there is nothing for it to look at.
+  const targets = toIds.filter((id) => id !== fromId && (people || Object.hasOwn(previz.shots, id)));
+  if (!targets.length) return previz;
+  const shots = { ...previz.shots };
+  for (const id of targets) shots[id] = copiedShot(from, previz.shots[id], { people, camera, hold });
+  return { ...previz, shots };
+}
+
+function refusalOf({ shots }) {
+  const entries = Object.values(shots);
+  if (entries.length > FILM_PREVIZ_LIMITS.shots) return `A version can have at most ${FILM_PREVIZ_LIMITS.shots} blocked shots. Choose fewer shots.`;
+  const keys = entries.reduce((sum, shot) => sum + (shot.camera?.length ?? 0) + (shot.blocking ?? []).reduce((count, track) => count + track.keys.length, 0), 0);
+  const most = FILM_PREVIZ_LIMITS.totalKeys.toLocaleString('en-US');
+  return keys > FILM_PREVIZ_LIMITS.totalKeys
+    ? `A version can hold at most ${most} marks and camera keys, and this copy would make ${keys.toLocaleString('en-US')}. Choose fewer shots.` : null;
+}
+
+/** Why `copyFilmPrevizShot` with the same arguments would change nothing for being over a limit, in words, else null. */
+export function filmPrevizCopyRefusal(previz, fromId, toIds, options) {
+  const next = copiedPreviz(previz, fromId, toIds, options);
+  return next === previz ? null : refusalOf(next);
+}
+
+/**
+ * Shot `fromId`'s blocking copied to the shots `toIds`. `people` takes the set, who is in the shot, their marks, poses,
+ * eyelines and who is in frame; `camera` takes the saved view, camera keys, point of view and who is kept in frame; `hold`
+ * takes each person only where they are at the end of `fromId`. What is not taken stays, except a saved view of another set
+ * and a point of view or kept-in-frame person who is not among the shot's people. Returns `previz` unchanged when there is
+ * nothing to copy or the result would be over a limit (`filmPrevizCopyRefusal`).
+ */
+export function copyFilmPrevizShot(previz, fromId, toIds, options) {
+  const next = copiedPreviz(previz, fromId, toIds, options);
+  return next !== previz && refusalOf(next) ? previz : next;
 }
 
 /** An instance's sampled blocking at shot fraction `at` (`{ position, facingDegrees, head, pose, hands? }`), or null. */

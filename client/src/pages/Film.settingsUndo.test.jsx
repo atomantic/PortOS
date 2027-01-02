@@ -2,9 +2,13 @@
 // with the script edits. A stand-in for the server keeps what each save sends.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { activeVersion, closeShotEditor, draft, editShot, errorAlert, kodakTile, openFilm, openPanel, openShotEditor, panel, pushWorkChanged, saveScript, settleFilm, shotEditor, slotsSaved, stepShot, switchVersion } from '../test/filmPageMocks.jsx';
+import { activeVersion, closeShotEditor, draft, durationField, editFullText, editShot, errorAlert, fullScreenplay, kodakTile, openFilm, openPanel, openShotEditor, panel, pushWorkChanged, saveScript, settleFilm, shotEditor, shotRow, slotsSaved, stepShot, switchVersion } from '../test/filmPageMocks.jsx';
 import { getWritersRoomWork, saveWritersRoomDraft, setWritersRoomActiveDraft } from '../services/apiWritersRoom.js';
-import { saveWritersRoomFinishing, saveWritersRoomPreviz } from '../services/apiFilm.js';
+import { saveFilmCreditsShot, saveWritersRoomFinishing, saveWritersRoomPreviz } from '../services/apiFilm.js';
+import { filmScript, writeFilmCreditsShot } from '../../../server/lib/film/filmScript.js';
+import { retimeFilmPreviz } from '../../../server/lib/film/filmPreviz.js';
+import { blockingRetimes } from '../../../server/lib/film/retime/rolledCutPatch.js';
+import { normalizeCreditsOutro } from '../../../server/lib/musicVideo/musicVideoCreditsOutro.js';
 import { filmLookPreset } from '../lib/filmLook.js';
 import { applyFilmShotEdits } from '../../../server/lib/film/shotEdits.js';
 import toast, { Toaster } from '../components/ui/Toast';
@@ -426,6 +430,36 @@ describe('Film undo of shot settings (#28323)', () => {
     const before = { cast: CAST, shots: SHOTS };
     const blocking = () => ({ cast: stored.previz.cast, shots: stored.previz.shots });
 
+    it('copies people to the chosen shots, which keep their camera, as one Undo step', async () => {
+      await openBlocking();
+      await click('Copy to other shots…');
+      const dialog = within(screen.getByRole('dialog', { name: 'Copy blocking to other shots' }));
+      expect(dialog.getByRole('checkbox', { name: /^People and set/ })).toBeChecked();
+      expect(dialog.getByRole('checkbox', { name: /^Camera/ })).not.toBeChecked();
+      fireEvent.click(dialog.getByRole('button', { name: 'All' }));
+      expect(dialog.getByRole('status')).toHaveTextContent('1 of the chosen shots already has blocking that will be replaced.');
+      await click('Copy to 1 shot');
+      expect(screen.queryByRole('dialog', { name: 'Copy blocking to other shots' })).not.toBeInTheDocument();
+      expect(stored.previz.shots.cabin).toEqual({ ...SHOTS.cabin, blocking: SHOTS.pier.blocking });
+      expect(stored.previz.shots.pier).toEqual(SHOTS.pier);
+      await undo();
+      expect(blocking()).toEqual(before);
+      expect(announced()).toHaveTextContent('Undid Copy blocking of shot pier to 1 shot');
+    });
+
+    it('continues from the previous shot, each person where they ended up, and takes that back in one step', async () => {
+      await openBlocking();
+      expect(screen.queryByRole('button', { name: 'Continue from previous shot' })).not.toBeInTheDocument();
+      await act(async () => { stepShot('next'); });
+      await click('Continue from previous shot');
+      expect(stored.previz.shots.cabin.blocking).toEqual([
+        track('ana', expect.objectContaining({ at: 0, position: [4, 0, 0] })), track('bo', expect.objectContaining({ at: 0, position: [7, 0, 0] })),
+      ]);
+      expect(stored.previz.shots.cabin).not.toHaveProperty('camera');
+      await undo();
+      expect(blocking()).toEqual(before);
+    });
+
     it('brings back the marks and camera keys of a reset shot with Cmd+Z, saves them, and resets it again', async () => {
       await openBlocking();
       await click('Reset shot');
@@ -652,6 +686,113 @@ describe('Film undo of shot settings (#28323)', () => {
         await saveElsewhere((work) => Object.assign(work, { body: work.body.replace('[[SHOT pier 4s', '[[SHOT pier 8s'), hash: 'typed' }), 'all');
         await undo();
         expect(blocking()).toEqual(before);
+      });
+    });
+
+    describe('when a length is typed (#28713)', () => {
+      const openPierText = async () => {
+        await act(async () => { fireEvent.click(screen.getByRole('tab', { name: 'Script' })); });
+        editShot();
+      };
+      const typeLength = async (...values) => {
+        for (const value of values) {
+          await act(async () => { fireEvent.change(durationField(), { target: { value } }); });
+        }
+      };
+      const save = async (text) => {
+        saveScript();
+        await waitFor(() => expect(stored.body).toContain(text));
+        await settled();
+      };
+      const cabinAna = () => ana(stored.previz.shots.cabin);
+      const cutMessage = /had 3D marks outside its new length/;
+
+      it('keeps every mark at its film time, whatever was typed before Save', async () => {
+        await openBlocking();
+        await openPierText();
+        await typeLength('8', '1', '8');
+        await save('[[SHOT pier 8s');
+        expect(ana(stored.previz.shots.pier)).toEqual([[0, 0], [0.125, 1], [0.25, 3], [0.5, 4]]);
+        expect(timesOf(stored.previz.shots.pier.camera)).toEqual([[0, 0], [0.5, 4]]);
+        expect(stored.previz.shots.cabin).toEqual(SHOTS.cabin);
+        expect(screen.queryByText(cutMessage)).toBeNull();
+      });
+
+      it('names the shot whose marks a shorter length moved to its edge', async () => {
+        await openBlocking();
+        await openPierText();
+        await typeLength('2');
+        await save('[[SHOT pier 2s');
+        expect(ana(stored.previz.shots.pier)).toEqual([[0, 0], [0.5, 1], [1, 3]]);
+        expect(await screen.findByText('Shot pier had 3D marks outside its new length. They are now at its edge.')).toBeInTheDocument();
+      });
+
+      it('applies a length typed in the full text and a moved cut in one save once each, and Undo gives the exact keys', async () => {
+        await openBlocking();
+        await act(async () => { fireEvent.click(screen.getByRole('tab', { name: 'Script' })); });
+        editFullText();
+        fireEvent.change(fullScreenplay(), { target: { value: SCRIPT.replace('[[SHOT cabin 6s', '[[SHOT cabin 12s') } });
+        await act(async () => { timeline.props.onMoveCut('pier', 'end', 3); });
+        await act(async () => { screen.getByRole('tab', { name: 'Script' }).focus(); });
+        await key();
+        await act(async () => { timeline.props.onMoveCut('pier', 'end', 3); });
+        await save('[[SHOT pier 3s');
+        expect(stored.body).toContain('[[SHOT cabin 13s');
+        expect(ana(stored.previz.shots.pier)).toEqual([[0, 0], [0.333, 1], [0.667, 3], [1, expect.closeTo(3.5, 1)]]);
+        // The marks of `cabin` were made for film seconds 4 and 10, and it now plays from 3 to 16.
+        expect(cabinAna()).toEqual([[0.077, 5], [0.538, 6]]);
+      });
+
+      it('gives back the exact keys when the cut was taken back before that save', async () => {
+        await openBlocking();
+        await act(async () => { fireEvent.click(screen.getByRole('tab', { name: 'Script' })); });
+        editFullText();
+        fireEvent.change(fullScreenplay(), { target: { value: SCRIPT.replace('[[SHOT cabin 6s', '[[SHOT cabin 12s') } });
+        await act(async () => { timeline.props.onMoveCut('pier', 'end', 3); });
+        await act(async () => { screen.getByRole('tab', { name: 'Script' }).focus(); });
+        await key();
+        await save('[[SHOT cabin 12s');
+        expect(stored.previz.shots.pier).toEqual(SHOTS.pier);
+        expect(cabinAna()).toEqual([[0, 5], [0.5, 6]]);
+      });
+
+      it('does not apply a length that an agent already applied', async () => {
+        await openBlocking();
+        await saveElsewhere((work) => {
+          const { version } = applyFilmShotEdits({ body: work.body, shots: {}, tracks: [], previz: blocking() }, [{ op: 'move-cut', shotId: 'pier', edge: 'end', atSec: 3 }]);
+          Object.assign(work, { body: version.body, hash: 'agent', previz: version.previz });
+        }, 'all');
+        const theirs = structuredClone(blocking());
+        await typeAndSave();
+        expect(blocking()).toEqual(theirs);
+      });
+
+      it('takes the blocking that a credits card with another length saved, so the next mark saves', async () => {
+        const card = (durationSec) => ({ credits: normalizeCreditsOutro({ title: 'A Journey', enabled: true, durationSec }), artworkImageId: 'card.png', filename: 'card.png' });
+        const { body } = writeFilmCreditsShot(SCRIPT, null, card(4));
+        serve({}, { revision: 'p0', cast: CAST, shots: { ...SHOTS, credits: { ...room, blocking: [track('ana', mark(0, 0), mark(0.5, 1))] } } });
+        stored.body = body;
+        // As the server does it (services/writersRoom/filmCredits.js).
+        saveFilmCreditsShot.mockImplementation(async (id, { shotId, credits }) => {
+          const next = writeFilmCreditsShot(stored.body, shotId, { ...card(4), credits }).body;
+          const retimed = retimeFilmPreviz(stored.previz, blockingRetimes(filmScript(stored.body).scenes, filmScript(next).scenes));
+          Object.assign(stored, { body: next, hash: 'card', previz: { ...retimed, revision: 'card' } });
+          return { work: await getWritersRoomWork(id), shotId };
+        });
+        await openFilm(undefined, '/film/example/shot/pier');
+        render(<Toaster />);
+        openPanel('shots');
+        await act(async () => { fireEvent.click(within(shotRow('credits')).getByRole('button', { name: /credits ·/ })); });
+        fireEvent.click(panel('shots').getByRole('button', { name: 'Edit credits' }));
+        fireEvent.change(await screen.findByLabelText('Length'), { target: { value: '8' } });
+        await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save credits' })); });
+        await settled();
+        openPanel('blocking');
+        await screen.findByText('3 of 3 shots blocked');
+        later();
+        await enter('#film-person-ana-pos-x', 2.5);
+        expect(timesOf(stored.previz.shots.credits.blocking[0].keys)).toEqual([[0, 2.5], [0.25, 1]]);
+        expect(toast.error).not.toHaveBeenCalled();
       });
     });
 

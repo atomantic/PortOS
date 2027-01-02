@@ -59,6 +59,11 @@ I used to count the carriages.
    own, as a plain timeline's is, and never replaces the film's release.
 8. **Check the export.** See [Review an exported cut](#review-an-exported-cut).
 
+The 3D view has the film's shape, so a 9:16 or 2.39:1 film shows what is in the
+frame, also when a set's saved camera was made in another shape. The lens stays
+as it is: a narrower film shows less at the sides, as a crop does. **Orbit** is a
+wide view of the set, and its drawn camera has the film's shape.
+
 In the 3D Stage, a character linked from Cast uses its attached Mixamo or CC3
 humanoid avatar at each instance's blocking marks. Use **Attach to Cast** in the
 Humanoid Avatar editor to make the model available to the Stage. Cast without a
@@ -148,8 +153,9 @@ has the same times. **Redo** gives back what you had before **Undo**.
 
 The 3D marks and camera keys of both shots keep their time in the film too, also
 with **Shot length**; those that fall outside a shot become one at its edge,
-which holds the position at that moment. A length typed in the Script panel or
-set by the credits card stretches them with the shot.
+which holds the position at that moment. The same holds for a length typed in the
+Script panel, once the script is saved, and for a length set by a credits card.
+PortOS names the shot when marks move to its edge.
 
 The spoken lines of the later shot, and a sound cue placed at it, also keep their
 time in the film. When the cut moves past the cue, the cue is then listed under
@@ -329,6 +335,32 @@ sound, way in, way out or text style. Then tick the shots, or choose **All** or
 - At a cut between two ticked shots, the way out of the first one plays.
 - Clip start, timed effects, screen direction, words, prompts, references, end
   frame and camera setup are never copied.
+
+### Copy 3D blocking to other shots
+
+Blocking is copied in the **Blocking** panel, for the shot at the playhead. A
+conversation is blocked once and then only its cameras change.
+
+- **Continue from previous shot** takes the previous shot's set and people, each
+  where they are at the end of it, as one mark each. It works once the previous
+  shot is blocked.
+- **Copy to other shots…** copies to the shots you tick. **People and set** is
+  the set, who is in the shot, their marks, poses, eyelines and who is in frame.
+  **Camera** is the saved camera, camera keys, point of view and the person kept
+  in frame. It says how many shots have blocking that will be replaced.
+
+Each copy saves once and is one **Undo** step. A shot of another length plays the
+same movement over its own length. A shot without a fixed name is not offered.
+
+- With **People and set** alone, a shot keeps its camera. Its saved camera goes
+  back to **Default** if the set changes, and its point of view or person kept
+  in frame is cleared if that person is not in the copy. Camera keys stay where
+  they are, so check them after a change of set.
+- With **Camera** alone, shots without blocking are left out. A saved camera is
+  taken only on the same set, and a point of view or person kept in frame only
+  where that person is in the shot.
+- A version holds at most 20,000 marks and camera keys. A copy over that is
+  refused and changes nothing.
 
 ### Analog picture and signal loss
 

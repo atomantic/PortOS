@@ -362,7 +362,7 @@ export default function StoryboardEditor({ boardId: id, panelId, boardPath, embe
       <header className={`shrink-0 border-b border-port-border space-y-2 ${embedded ? 'pb-2' : 'px-2 py-2 sm:px-4'}`}>
         {/* The name is edited in place, so the page heading is for screen readers. */}
         {embedded ? <h3 className="sr-only">{board.name}</h3> : <h1 className="sr-only">{board.name}</h1>}
-        <div className="flex items-center gap-1 sm:gap-2">
+        <div className="flex flex-wrap items-center gap-1 sm:flex-nowrap sm:gap-2">
           {embedded ? (
             <Link to={`/storyboards/${id}`} aria-label="Open in Storyboards" title="Open in Storyboards"
               className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded text-gray-400 hover:text-white">
@@ -387,7 +387,10 @@ export default function StoryboardEditor({ boardId: id, panelId, boardPath, embe
               <SlidersHorizontal size={18} />
             </button>
           )}
-          <TabPills tabs={VIEW_TABS} activeTab={view} onChange={setView} variant="pills" size="sm" ariaLabel="Storyboard view" controlsIdPrefix="storyboard-view-panel" />
+          {/* A row of their own on a phone, so the pills do not squeeze the name away. */}
+          <div className="basis-full sm:contents">
+            <TabPills tabs={VIEW_TABS} activeTab={view} onChange={setView} variant="pills" size="sm" ariaLabel="Storyboard view" controlsIdPrefix="storyboard-view-panel" />
+          </div>
         </div>
         {showSettings && (
           <div id="storyboard-settings" className="flex flex-wrap items-start gap-2">
