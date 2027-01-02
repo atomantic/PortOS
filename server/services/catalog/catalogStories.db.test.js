@@ -7,6 +7,7 @@ const { requireDbOrSkip } = await import('../../lib/dbTestGate.js');
 const { listIngredients } = await import('../catalogDB/ingredients.js');
 const { listCatalogStories, joinStory, draftStoryMember, __setStoryDepsForTests } = await import('./catalogStories.js');
 const catalogDB = await import('./catalogDB.js');
+const { CANONICAL_REFS_CTE, storyboardPanelMembersSql } = await import('../catalogDB/shared.js');
 const { listVideoSubjectLinks, linkVideoSubjects, addCatalogRecordToVideo, saveVideoSubjectToCatalog } = await import('../musicVideo/catalogCast.js');
 const health = await checkHealth().catch(error => ({ connected: false, error: error.message }));
 const ready = requireDbOrSkip('services/catalog/catalogStories.db.test', health.connected, health.error);
@@ -256,6 +257,65 @@ describe.skipIf(!ready)('catalog stories', () => {
     expect(runPrompt).not.toHaveBeenCalled();
     await expect(draft({ effort: 'high' })).rejects.toMatchObject({ status: 422, code: 'STORY_DRAFT_UNREADABLE' });
     expect(runPrompt).toHaveBeenCalledWith(expect.objectContaining({ effort: 'high' }));
+  });
+
+  // Uniquely catches the set-based id mapping in the story fragments drifting from
+  // catalog_canonical_ingredient_id, which it replaced.
+  it('follows shared identities, merges and undone merges the same way the per-row lookup does', async () => {
+    const names = ['shared', 'shared-to', 'merged', 'merged-to', 'undone', 'undone-to', 'chain', 'chain-mid', 'chain-to'];
+    const id = Object.fromEntries(names.map((name) => [name, `cat-chr-${key}-id-${name}`]));
+    const all = Object.values(id);
+    const boardId = `sb-${key}-identity`;
+    const sources = ['shared', 'merged', 'undone', 'chain'].map((name) => id[name]);
+    const sharedRef = { ingredient_id: id.shared, ref_kind: 'series', ref_id: ids.series, role: 'cast', deleted: false };
+    try {
+      await query(`INSERT INTO catalog_ingredients (id, type, name) SELECT t.id, 'character', t.id FROM unnest($1::text[]) AS t(id)`, [all]);
+      // Two members share a universe and one is in two, so the story lists each once.
+      await query('INSERT INTO universes (id, name) VALUES ($1, $1)', [`${ids.universe}-b`]);
+      await query(`INSERT INTO catalog_ingredient_refs (ingredient_id, ref_kind, ref_id, role) VALUES
+        ($1, 'universe', $3, 'cast'), ($2, 'universe', $4, 'cast'), ($1, 'universe', $5, 'cast'), ($6, 'universe', $3, 'cast')`,
+      [id['merged-to'], id.undone, ids.universe, `${key}-gone-universe`, `${ids.universe}-b`, id['chain-to']]);
+      await query('INSERT INTO storyboards (id, name, universe_id, data) VALUES ($1, $1, NULL, $2::jsonb)',
+        [boardId, toPgJson({ beats: [{ panels: [{ castIds: sources }] }] })]);
+      for (const [source, survivor, plan] of [['shared', 'shared-to', { source: { refs: [sharedRef] } }], ['chain', 'chain-mid', {}]]) {
+        await query(`INSERT INTO catalog_identity_operations
+          (id, source_id, survivor_id, source_owner, survivor_owner, local_owner, state, plan, plan_hash)
+          VALUES ($1, $2, $3, 'fixture-peer', 'fixture-local', 'fixture-local', 'committed', $4::jsonb, 'fixture')`,
+        [`${key}-op-${source}`, id[source], id[survivor], toPgJson(plan)]);
+      }
+      for (const [source, survivor, restored] of [['merged', 'merged-to', false], ['undone', 'undone-to', true], ['chain-mid', 'chain-to', false]]) {
+        await query(`INSERT INTO catalog_ingredient_merges (id, source_id, survivor_id, before_state, after_fingerprint, restored_at)
+          VALUES ($1, $2, $3, '{}'::jsonb, 'fixture', CASE WHEN $4 THEN NOW() END)`, [`${key}-merge-${source}`, id[source], id[survivor], restored]);
+      }
+
+      const rows = async (sql) => (await query(sql)).rows.map((row) => Object.values(row).join('|')).sort();
+      expect(await rows(`WITH ${CANONICAL_REFS_CTE} SELECT cid, ref_kind, ref_id FROM canonical_refs`)).toEqual(await rows(
+        `SELECT catalog_canonical_ingredient_id(ingredient_id), ref_kind, ref_id FROM catalog_identity_read_refs WHERE deleted = false`,
+      ));
+      const panelIds = (await query(`SELECT cid FROM (${storyboardPanelMembersSql()}) pm WHERE board_id = $1`, [boardId])).rows.map((row) => row.cid);
+      const perRow = (await query('SELECT catalog_canonical_ingredient_id(t.id) AS cid FROM unnest($1::text[]) AS t(id)', [sources])).rows.map((row) => row.cid);
+      expect(panelIds.sort()).toEqual(perRow.sort());
+      const survivors = [id['shared-to'], id['merged-to'], id.undone, id['chain-to']].sort();
+      expect(panelIds).toEqual(survivors);
+
+      expect((await ours('character')).find((s) => s.id === boardId))
+        .toMatchObject({ count: 4, universeIds: [ids.universe, `${ids.universe}-b`] });
+      const listed = async (filter) => (await listIngredients({ type: 'character', limit: 1000, ...filter }))
+        .items.map((item) => item.id).filter((itemId) => all.includes(itemId)).sort();
+      expect(await listed({ refKind: 'storyboard', refId: boardId })).toEqual(survivors);
+      expect(await listed({ refKind: 'series', refId: ids.series })).toEqual([id['shared-to']]);
+      expect(await listed({ refKind: 'universe', refId: ids.universe })).toEqual([id['chain-to'], id['merged-to'], id['shared-to']].sort());
+      expect(await listed({ orphaned: true })).toEqual([id.undone]);
+      // Everything left: the survivors with no ref. Sources never list.
+      expect(await listed({ unlinked: true })).toEqual([id['undone-to']]);
+    } finally {
+      await query('DELETE FROM catalog_identity_operations WHERE id LIKE $1', [`${key}-op-%`]);
+      await query('DELETE FROM catalog_ingredient_merges WHERE id LIKE $1', [`${key}-merge-%`]);
+      await query('DELETE FROM storyboards WHERE id = $1', [boardId]);
+      await query('DELETE FROM catalog_ingredient_refs WHERE ingredient_id = ANY($1)', [all]);
+      await query('DELETE FROM catalog_ingredients WHERE id = ANY($1)', [all]);
+      await query('DELETE FROM universes WHERE id = $1', [`${ids.universe}-b`]);
+    }
   });
 
   it('drafts a relative with the picked family as a visible block', async () => {
