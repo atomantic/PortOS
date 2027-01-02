@@ -8,13 +8,14 @@ import { join } from 'node:path';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { PATHS, copyFileGuarded, ensureDir } from '../../../lib/fileUtils.js';
 import { withBackupAssetPublication } from '../../../lib/backupSnapshotBoundary.js';
-import { renderProjectVoices } from '../../pipeline/projectVoiceOver.js';
+import { renderProjectVoices, unusedVoiceTake } from '../../pipeline/projectVoiceOver.js';
 
-/** Resolves to the finished take. The same line and voice reuse one file. */
+/** Resolves to the finished take. The same line and voice reuse one file unless `again` asks for a new read. */
 export async function readFilmLine(input, signal) {
   if (input.engine) return directedTake(input, signal);
-  const { text, voice } = input;
-  const [read] = await renderProjectVoices([{ id: 'read', text, voice, startSec: 0 }]);
+  const { text, voice, again } = input;
+  const line = { id: 'read', text, voice, startSec: 0 };
+  const [read] = await renderProjectVoices([line], again ? { takes: { read: unusedVoiceTake(line) } } : {});
   if (!read?.filename) throw new ServerError(read?.error ?? 'The voice returned no audio.', { status: 422, code: 'FILM_VOICE_READ' });
   const filename = read.filename.replace(/^dialogue-/, 'film-read-');
   const dest = join(PATHS.music, filename);

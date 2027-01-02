@@ -1,5 +1,6 @@
 // Render local project dialogue into a shared, content-addressed WAV cache.
 import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { readFile } from 'node:fs/promises';
 import { atomicWrite, PATHS } from '../../lib/fileUtils.js';
@@ -14,9 +15,21 @@ import { synthesize } from '../voice/tts.js';
 
 const failures = createBoundedStateMap();
 const renders = createSingleFlight();
-const filenameFor = line => 'dialogue-' + createHash('sha256').update(JSON.stringify([line.voice, line.text])).digest('hex') + '.wav';
+// A take above 0 is a read the user asked for again. Take 0 keeps the name of files made before takes.
+const filenameFor = (line, take) => 'dialogue-' + createHash('sha256').update(JSON.stringify(take ? [line.voice, line.text, take] : [line.voice, line.text])).digest('hex') + '.wav';
 
-export async function renderProjectVoices(lines, { regenerateId, inspect = false, signal } = {}) {
+/** The first take after `after` that no file holds yet, so speaking again never replaces a read another film uses. */
+export function unusedVoiceTake(line, after = 0) {
+  let take = after + 1;
+  for (;; take++) {
+    const filename = filenameFor(line, take);
+    // Film's single-line read keeps its own copy in the music library, which can arrive here without the cache file.
+    if (!existsSync(join(PATHS.audio, filename)) && !existsSync(join(PATHS.music, filename.replace(/^dialogue-/, 'film-read-')))) return take;
+  }
+}
+
+/** `takes` maps a line id to the take to speak; absent is take 0. */
+export async function renderProjectVoices(lines, { regenerateId, inspect = false, signal, takes = {} } = {}) {
   const results = [];
   let catalog;
   for (const raw of (Array.isArray(lines) ? lines : []).slice(0, 64)) {
@@ -27,7 +40,7 @@ export async function renderProjectVoices(lines, { regenerateId, inspect = false
       continue;
     }
     const line = parsed.data;
-    const filename = filenameFor(line);
+    const filename = filenameFor(line, takes[line.id]);
     const path = join(PATHS.audio, filename);
     let durationMs = 0;
     if (line.id !== regenerateId || inspect) {
@@ -43,7 +56,8 @@ export async function renderProjectVoices(lines, { regenerateId, inspect = false
             : 'Voice unavailable. Install the voice and its engine in Settings → Voice, then regenerate.');
         }
         durationMs = await renders.run(filename, async () => {
-          const { wav } = await synthesize(line.text, { engine, voice });
+          // The configured speed is the voice assistant's; film speech is always 1x.
+          const { wav } = await synthesize(line.text, { engine, voice, rate: 1 });
           const length = wavDurationMs(wav);
           if (!length) throw new Error('The voice returned an unreadable WAV.');
           await atomicWrite(path, wav);

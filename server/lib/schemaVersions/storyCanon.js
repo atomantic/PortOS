@@ -22,7 +22,8 @@ export const STORY_CANON_SCHEMA_VERSIONS = Object.freeze({
   // v18 = hidden shot text and placement of designed titles.
   // v19 = tape damage controls, effect placement and horizontal slit wipes.
   // v20 = zoom of a shot's crop and its move during the shot.
-  writersRoomWorks: 20,
+  // v21 = the take number of a Dialogue line that was spoken again.
+  writersRoomWorks: 21,
   // Writers Room folders (body-less, tombstoned).
   writersRoomFolders: 1,
   // Writers Room exercises (body-less).

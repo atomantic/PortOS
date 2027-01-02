@@ -105,10 +105,11 @@ export const buildFilmFollowShots = (id, draftId, options = {}) =>
   request(`/writers-room/works/${enc(id)}/versions/${enc(draftId)}/soundtrack/follow-shots`, { method: 'POST', ...options });
 
 // Speak the saved draft's lines with its speaker voices and bind the stem as Dialogue → `{ soundtrack, filename, lineCount, overruns }`.
-export const renderFilmVoiceLines = (id, draftId, { contentHash, baseRevision }, options = {}) =>
+// `respeak` is the index of one bound line to speak again as a new take.
+export const renderFilmVoiceLines = (id, draftId, { contentHash, baseRevision, respeak }, options = {}) =>
   request(`/writers-room/works/${enc(id)}/versions/${enc(draftId)}/soundtrack/voice-lines`, {
     method: 'POST',
-    body: JSON.stringify({ contentHash, baseRevision }),
+    body: JSON.stringify({ contentHash, baseRevision, respeak }),
     ...options,
   });
 

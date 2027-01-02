@@ -40,6 +40,13 @@ const FINISHING_FIELD_VERSIONS = [
 const needs = (track) => soundtrackWireVersion({ tracks: [{ role: 'score', filename: 'a.wav' }, track] });
 
 describe('soundtrackWireVersion', () => {
+  it('requires v21 for a Dialogue line spoken again, on the track or on a take', () => {
+    expect(STORY_CANON_SCHEMA_VERSIONS.writersRoomWorks).toBeGreaterThanOrEqual(21);
+    const lines = [{ shotId: 'a' }, { shotId: 'a', take: 1 }];
+    expect(needs({ role: 'dialogue', lines })).toBe(21);
+    expect(needs({ role: 'dialogue', takes: [{ lines }] })).toBe(21);
+  });
+
   it('reads the version from what the tracks hold', () => {
     expect(soundtrackWireVersion({ tracks: [] })).toBe(1);
     for (const tracks of ['x', [null]]) expect(soundtrackWireVersion({ tracks })).toBe(1);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { filmScript } from './filmScript.js';
-import { filmSrt, filmVoiceLinesStatus, filmVoiceSource, lengthenFilmShot } from './filmVoiceLines.js';
+import { filmSrt, filmVoiceLinesStatus, filmVoiceSource, filmVoiceTakes, lengthenFilmShot } from './filmVoiceLines.js';
 import { writersRoomSoundtrackSchema } from '../writersRoomValidation.js';
 
 const script = (line = 'Hello there.') => `INT. HALL - DAY
@@ -19,6 +19,14 @@ Ready.
 `;
 const voices = { ME: 'piper:alpha', CAPTAIN: 'piper:beta' };
 const source = (body, v = voices) => filmVoiceSource(filmScript(body).scenes, v);
+
+describe('filmVoiceTakes', () => {
+  it('keeps each read with its line, also after an identical line is added earlier or the line changes shot', () => {
+    const line = (shotId, text = 'Yes.') => ({ shotId, speaker: 'ME', text });
+    const stored = [{ ...line('b'), take: 2 }, { ...line('c', 'No.'), take: 1 }];
+    expect(filmVoiceTakes([line('a'), line('b'), line('d', 'No.')], stored)).toEqual([0, 2, 1]);
+  });
+});
 
 describe('filmVoiceSource', () => {
   it('changes with a spoken line, a voice or a shot start, not with takes or prose', () => {

@@ -6,6 +6,8 @@ import useMounted from '../../hooks/useMounted';
 import useSwapFocus from '../../hooks/useSwapFocus.js';
 import { Link } from '../../lib/router/index.js';
 import { listMusicLibrary } from '../../services/apiTracks';
+import { readFilmLine } from '../../services/apiFilm';
+import { useAsyncAction } from '../../hooks/useAsyncAction.js';
 import { libraryAudioName } from '../../lib/formatters';
 import { canFollowShots, resolveSoundtrackCues, soundtrackTrackKey } from '../../lib/filmScript.js';
 import DraftNumber from '../ui/DraftNumber';
@@ -33,6 +35,25 @@ function blockedReason(role, bound) {
   if (role === 'master' && (bound.has('score') || bound.has('effects'))) return 'Remove Score and Effects to use a master.';
   if ((role === 'score' || role === 'effects') && bound.has('master')) return 'The master carries this. Remove it to use stems.';
   return '';
+}
+
+// A read by a catalog voice names that voice as its model. A directed take names an engine instead.
+const isCatalogRead = (track) => track.generation?.provider === 'Local voice' && /^[a-z0-9-]+:[\w.-]+$/.test(track.generation.model ?? '');
+
+// The same words and voice as a new file; the current read stays as an alternative.
+function SpeakAgain({ workId, target, track, label, disabled, soundtrack }) {
+  const mounted = useMounted();
+  const [speak, busy] = useAsyncAction(async () => {
+    const take = await readFilmLine(workId, { text: track.generation.input, voice: track.generation.model, again: true }, { silent: true });
+    if (!mounted.current) return;
+    soundtrack.libraryChanged();
+    soundtrack.applyTake(target, take);
+  }, { errorMessage: 'The line could not be spoken again' });
+  return (
+    <button type="button" className="port-studio-btn" aria-label={`Speak ${label} again`} disabled={disabled || busy} onClick={() => speak()}>
+      {busy ? 'Speaking…' : 'Speak again'}
+    </button>
+  );
 }
 
 // A cue already has its file; it only mixes and places it.
@@ -165,6 +186,10 @@ function TrackRow({ role, label, track, missing, blocked, soundtrack, library, l
           </select>
         </div>
       )}
+      {track && sources.workId && isCatalogRead(track) && (
+        <SpeakAgain key={track.filename} workId={sources.workId} target={{ ...target, sourceFilename: track.filename }} track={track} label={label}
+          disabled={locked || soundtrack.busy} soundtrack={soundtrack} />
+      )}
       {track && (
         <FilmTakes shot={cue?.shot} target={target} track={track} disabled={locked || soundtrack.busy} auditioning={sources.auditioning} brokenFiles={sources.brokenFiles}
           onAudition={sources.onAudition} onStopAudition={sources.onStopAudition}
@@ -280,6 +305,8 @@ function VoiceLines({ soundtrack, speakers, scriptDirty, voiceStale, onLengthenS
     : !speakers.length ? 'Put a speaker in capitals above their lines to voice them.'
       : unvoiced.length ? `Choose a voice for ${unvoiced.join(', ')}.`
         : soundtrack.tracks.some(track => track.role === 'dialogue') ? '' : soundtrack.limitReason;
+  // Only the render that is playing has lines; a recorded take in its place has none.
+  const lines = soundtrack.tracks.find(track => track.role === 'dialogue')?.lines ?? [];
   return (
     <section aria-labelledby="film-voice-lines" className="space-y-1.5 rounded border border-port-border/80 bg-port-bg/40 p-2">
       <h4 id="film-voice-lines" className="text-xs font-semibold text-port-text">Voice lines</h4>
@@ -298,7 +325,7 @@ function VoiceLines({ soundtrack, speakers, scriptDirty, voiceStale, onLengthenS
       )}
       <div className="flex flex-wrap items-center gap-1.5">
         <button type="button" className="port-studio-btn port-studio-btn-primary" disabled={Boolean(blocked) || soundtrack.busy}
-          onClick={soundtrack.renderVoices}>
+          onClick={() => soundtrack.renderVoices()}>
           {soundtrack.rendering ? 'Rendering voice lines…' : 'Render voice lines'}
         </button>
         {blocked && <span className="text-[11px] text-port-text-subtle">{blocked}</span>}
@@ -307,6 +334,20 @@ function VoiceLines({ soundtrack, speakers, scriptDirty, voiceStale, onLengthenS
         <p role="status" className="text-[11px] text-port-warning">
           Voice lines are out of date: a spoken line, a voice, or a spoken shot's timing changed since they were rendered.
         </p>
+      )}
+      {lines.length > 0 && (
+        <details className="text-[11px]">
+          <summary className="cursor-pointer text-port-text-muted">Lines</summary>
+          <ul className="mt-1 space-y-1">
+            {lines.map((line, index) => (
+              <li key={`${index}:${line.shotId}`} className="flex flex-wrap items-center justify-between gap-1.5">
+                <span className="min-w-0 break-words">{line.speaker}: {line.text}</span>
+                <button type="button" className="port-studio-btn" aria-label={`Speak again: ${line.speaker}, ${line.text}`.slice(0, 80)}
+                  disabled={Boolean(blocked) || voiceStale || soundtrack.busy} onClick={() => soundtrack.renderVoices(index)}>Speak again</button>
+              </li>
+            ))}
+          </ul>
+        </details>
       )}
       {report?.error && (
         <p role="alert" className="text-[11px] text-port-error">

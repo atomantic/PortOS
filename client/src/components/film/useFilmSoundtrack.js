@@ -229,12 +229,12 @@ export default function useFilmSoundtrack({ work, plan, onChange, ownSave, onCon
     else if (await saved(place) === 'saved') return { id: cue.id };
   };
 
-  const renderVoices = useSingleFlight(async () => {
+  const renderVoices = useSingleFlight(async (respeak) => {
     if (!draft) return;
     setRendering(true);
     setVoiceReport(null);
     const outcome = await renderFilmVoiceLines(work.id, draftId, {
-      contentHash: draft.contentHash, baseRevision: stored?.revision ?? null,
+      contentHash: draft.contentHash, baseRevision: stored?.revision ?? null, respeak,
     }, { silent: true }).then((result) => ({ result }), (err) => ({ err }));
     if (!mounted.current) return;
     setRendering(false);

@@ -824,6 +824,21 @@ stays intact. If a shot still uses a file on the floor, the panel flags it.
 Ratings belong to this film across its versions. A shot’s own take review
 and other films using the same file keep their separate decisions.
 
+## Speak a line again
+
+Film and Pipeline speech does not follow the voice assistant's **Speech rate**.
+It is spoken at normal speed, unless an approved voice profile saves its own.
+A line made earlier at another speed keeps it until you speak it again.
+
+A catalog voice gives the same read for the same words. For a new read:
+
+- **Voice lines:** open **Lines** and choose **Speak again** on one line. Only
+  that line is spoken, and later renders keep the new read.
+- **Cues:** choose **Speak again** on a cue made with a catalog voice. The
+  earlier read stays in **Takes**.
+
+The new read is a new file, so other films that use the old one do not change.
+
 ## Direct narration or dialogue
 
 In **Soundtrack → Cues**, choose **Direct voice** for narration or use a local voice for a dialogue cue. Select the performance engine, enter the spoken line and describe the delivery separately. Set up local models and save reference recordings in Voice Studio. Change the acting direction or seed to try another take. Audition it against the picture before using it. A directed take keeps its own audio file even if you repeat the line.

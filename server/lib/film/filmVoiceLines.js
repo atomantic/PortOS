@@ -31,6 +31,23 @@ export function filmVoiceSource(scenes, voices = {}) {
   return hash(JSON.stringify(spoken));
 }
 
+/**
+ * The take each of `lines` was last spoken with, from the Dialogue track's stored lines. A line is matched in its own
+ * shot first, then by speaker and words, so a line that moved to another shot keeps its read.
+ */
+export function filmVoiceTakes(lines, stored = []) {
+  const left = [...stored];
+  const takes = lines.map(() => undefined);
+  for (const sameShot of [true, false]) {
+    lines.forEach(({ shotId, speaker, text }, index) => {
+      if (takes[index] !== undefined) return;
+      const at = left.findIndex((line) => line.speaker === speaker && line.text === text && (!sameShot || line.shotId === shotId));
+      if (at !== -1) takes[index] = left.splice(at, 1)[0].take ?? 0;
+    });
+  }
+  return takes.map((take) => take ?? 0);
+}
+
 /** `unknown` for a track made before signatures, else whether the script and voices still match it. */
 export function filmVoiceLinesStatus(track, source) {
   if (!track?.source || !source) return 'unknown';

@@ -21,6 +21,8 @@ const pictureHolds = (track, fields) => pictureShots(track).some((shot) => holds
 const zoomsOrMoves = (crop) => crop?.zoom != null || crop?.to != null;
 
 function trackWireVersion(track) {
+  // Before v21 a peer refused a Dialogue line's take number and lost the chosen read on its next render.
+  if (audioOf(track).some((item) => Array.isArray(item?.lines) && item.lines.some((line) => line?.take !== undefined))) return 21;
   if (pictureShots(track).some(({ crop }) => zoomsOrMoves(crop))) return 20;
   if (pictureHolds(track, ['crop'])) return 13;
   if (audioOf(track).some((item) => item?.followShots !== undefined)) return 8;
