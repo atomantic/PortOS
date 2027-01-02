@@ -205,10 +205,10 @@ export async function parseEcosystemFromPath(dirPath, { ecosystemFile } = {}) {
         delete proc.usesVite;
       }
 
-      return { processes, pm2Home, portsEditable };
+      return { processes, pm2Home, portsEditable, hasEcosystem: true };
     }
   }
-  return { processes: [], pm2Home: null };
+  return { processes: [], pm2Home: null, hasEcosystem: false };
 }
 
 /** Plan every requested process/label against one original snapshot, then write once. */
