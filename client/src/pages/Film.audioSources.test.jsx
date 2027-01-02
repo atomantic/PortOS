@@ -73,17 +73,19 @@ describe('Film audio sources (#25167)', () => {
   const voiceLink = () => screen.queryByRole('link', { name: 'Animate from voice' });
   const dialogue = { role: 'dialogue', filename: 'lines.wav', label: 'Voice lines', offsetSec: 0, gain: 1, muted: false };
 
-  it('offers the Dialogue track only for a selected shot, and sends that shot\'s part of it', async () => {
+  it('offers the Dialogue track for the shot at the playhead, and sends that shot\'s part of it', async () => {
     stored = { revision: 'r0', tracks: [dialogue] };
-    getWritersRoomWork.mockImplementation(async () => savedWork({ contentHash: 'hash', soundtrack: structuredClone(stored) }));
-    await openSoundtrack();
+    const spoken = savedWork({ contentHash: 'hash', soundtrack: structuredClone(stored) },
+      { activeDraftBody: '[[SHOT intro 2s]]\nA boat drifts.\n\n[[SHOT pier 4s]]\nA boat drifts.\n\nME\nHello.' });
+    getWritersRoomWork.mockImplementation(async () => spoken);
+    // The playhead opens in a shot without a spoken line.
+    await openSoundtrack(spoken);
     expect(screen.getByLabelText('Dialogue level')).toBeInTheDocument();
     expect(voiceLink()).toBeNull();
 
     // A shot later in the film gets its own seconds of the track.
     cleanup();
-    await openSoundtrack(savedWork({ contentHash: 'hash', soundtrack: structuredClone(stored) },
-      { activeDraftBody: '[[SHOT intro 2s]]\nRain.\n\n[[SHOT pier 4s]]\nA boat drifts.\n\nME\nHello.' }), '/film/example/shot/pier');
+    await openSoundtrack(spoken, '/film/example/shot/pier');
     expect(Object.fromEntries(new URL(voiceLink().href).searchParams)).toMatchObject({
       filmShot: 'pier', shotSec: '4', audioLeadSec: '0', audioStartSec: '2', audioLengthSec: '4' });
   });
