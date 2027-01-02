@@ -74,6 +74,7 @@ it('says the 3D shot was rendered again, and puts the new render in the cut besi
   render(<Film />);
   expect(await screen.findByText('The 3D shot was rendered again')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Use the new render' }));
+  expect(screen.getByRole('button', { name: 'Saving…' })).toBeDisabled();
   await waitFor(() => expect(onChange).toHaveBeenCalledTimes(1));
   expect(mocks.publish).toHaveBeenCalledExactlyOnceWith('film-1', 's010', { silent: true });
   // One edit, and only of the take lines: the shot's settings are not touched.
