@@ -15,10 +15,10 @@ const OVERLAY = '.react-joyride__overlay';
 // form. `buttons` are the tooltip's own buttons (each press closes one step),
 // `escape` says whether Escape closes a step, and `late` mounts the tour only
 // once the adapter waits for it. The overlay swallows clicks while it is up.
-const fakePage = ({ tourSteps = 0, buttons = ['Got it'], escape: pressEscape = false, late = false } = {}) => {
+const fakePage = ({ aiState = 'true', stopAtSettings = true, tourSteps = 0, buttons = ['Got it'], escape: pressEscape = false, late = false } = {}) => {
   let tour = late ? 0 : tourSteps;
   let pending = late ? tourSteps : 0;
-  const calls = { editorClicked: false, editorClickedUnderTour: false, pressed: [], escapes: 0, buttonSelectors: new Set() };
+  const calls = { showMore: 0, aiEvaluations: 0, editorClicked: false, editorClickedUnderTour: false, pressed: [], escapes: 0, buttonSelectors: new Set() };
   const page = {
     calls,
     goto: async () => {},
@@ -32,6 +32,8 @@ const fakePage = ({ tourSteps = 0, buttons = ['Got it'], escape: pressEscape = f
       },
     },
     evaluate: async (_fn, arg) => {
+      if (_fn.toString().includes('AI-generated content')) { calls.aiEvaluations++; return aiState; }
+      if (_fn.toString().includes('Content check lite')) return null;
       if (Array.isArray(arg) && (arg[1] === 'Got it' || arg[1] === 'Skip')) {
         calls.buttonSelectors.add(arg[0]);
         if (!tour || !buttons.includes(arg[1])) return false;
@@ -56,7 +58,7 @@ const fakePage = ({ tourSteps = 0, buttons = ['Got it'], escape: pressEscape = f
         setInputFiles: async () => {},
         click: async () => {
           if (sel === '[contenteditable=true]') { calls.editorClicked = true; if (tour) calls.editorClickedUnderTour = true; }
-          if (sel === 'text=Show more') throw new Error('stop here');
+          if (sel === 'text=Show more') { calls.showMore++; if (stopAtSettings) throw new Error('stop here'); }
         },
         first: () => node,
       };
@@ -67,7 +69,24 @@ const fakePage = ({ tourSteps = 0, buttons = ['Got it'], escape: pressEscape = f
 };
 
 const payload = { video: { path: '/tmp/v.mp4' }, caption: 'hello' };
-const run = (page) => expect(tiktokAdapter.prepare(page, payload)).rejects.toThrow(/stop here/);
+const run = (page) => expect(tiktokAdapter.prepare(page, { ...payload, aiLabel: true })).rejects.toThrow(/stop here/);
+
+describe('TikTok creator label', () => {
+  it.each([{}, { aiLabel: false }])('does not open creator label controls by default (%j)', async options => {
+    const page = fakePage();
+    const summary = await tiktokAdapter.prepare(page, { ...payload, ...options });
+    expect(summary.aiLabel).toMatch(/Left unchanged/);
+    expect(page.calls.showMore).toBe(0);
+    expect(page.calls.aiEvaluations).toBe(0);
+  });
+  it('only checks the label control for explicit opt-in', async () => {
+    const page = fakePage({ stopAtSettings: false, aiState: null });
+    const summary = await tiktokAdapter.prepare(page, { ...payload, aiLabel: true });
+    expect(summary.aiLabel).toMatch(/Not confirmed/);
+    expect(page.calls.showMore).toBe(1);
+    expect(page.calls.aiEvaluations).toBe(1);
+  });
+});
 
 describe('TikTok Studio tour', () => {
   it('presses Got it on every tooltip step before writing the caption', async () => {

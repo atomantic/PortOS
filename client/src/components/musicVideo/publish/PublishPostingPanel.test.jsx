@@ -308,17 +308,21 @@ describe('PublishPostingPanel (#9282)', () => {
     expect(publishing.prepare).toHaveBeenLastCalledWith('youtube', { includeChapters: true });
   });
 
-  it('turns on the Facebook AI label unless the director turns it off', () => {
+  it.each([['facebook', 'Facebook'], ['tiktok', 'TikTok'], ['instagram', 'Instagram Reels']])('applies %s AI labels only after opt-in, preserving intentional saved true', (target, name) => {
     const publishing = hook();
-    render(<PublishPostingPanel project={project()} publishing={publishing} />);
+    const { rerender } = render(<PublishPostingPanel project={project()} publishing={publishing} />);
     expandAll();
-    const card = row('Facebook');
-    fireEvent.change(within(card).getByLabelText('Post format'), { target: { value: 'native' } });
-    const label = within(card).getByLabelText("Add Facebook's AI label");
-    expect(label).toBeChecked();
+    const card = row(name);
+    if (target === 'facebook') fireEvent.change(within(card).getByLabelText('Post format'), { target: { value: 'native' } });
+    const label = within(card).getByRole('checkbox', { name: 'Apply the creator AI label when filling' });
+    expect(label).not.toBeChecked();
+    expect(within(card).getByText(/realistic AI content/)).toBeInTheDocument();
     fireEvent.click(label);
+    expect(label).toBeChecked();
     fireEvent.click(within(card).getByRole('button', { name: 'Fill draft' }));
-    expect(publishing.prepare).toHaveBeenLastCalledWith('facebook', { socialFormat: 'native', aiLabel: false });
+    expect(publishing.prepare).toHaveBeenLastCalledWith(target, expect.objectContaining({ aiLabel: true }));
+    rerender(<PublishPostingPanel project={project({ postOptions: { [target]: { aiLabel: true, ...(target === 'facebook' && { socialFormat: 'native' }) } } })} publishing={publishing} />);
+    expect(within(row(name)).getByRole('checkbox', { name: 'Apply the creator AI label when filling' })).toBeChecked();
   });
 
   it('fills a scheduled 9:16 follow-up after recording the original X post', () => {

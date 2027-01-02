@@ -42,8 +42,8 @@ export const PUBLISH_TARGETS = [
     note: 'Share your note with the YouTube link or upload the video. Open the post to record its link. Check the active profile or Page before posting.',
   },
   { target: 'shorts', label: 'YouTube Shorts', note: 'Original square or portrait video when eligible, or a 9:16 cut' },
-  { target: 'tiktok', label: 'TikTok', note: 'A 9:16 cut (the newest by default), labelled AI-generated' },
-  { target: 'instagram', label: 'Instagram Reels', note: 'A 9:16 cut (the newest by default), with the AI label' },
+  { target: 'tiktok', label: 'TikTok', note: 'A 9:16 cut (the newest by default)' },
+  { target: 'instagram', label: 'Instagram Reels', note: 'A 9:16 cut (the newest by default)' },
   { target: 'reddit', label: 'Reddit', note: 'A native video post to r/aivideo (title and flair, no body)' },
   { target: 'stackerNews', label: 'Stacker News', note: 'A link post to the full video' },
   {
@@ -54,7 +54,7 @@ export const PUBLISH_TARGETS = [
   {
     // `accountPlaceholder` marks an account that is a name, not an @handle.
     target: 'distrokid', label: 'DistroKid', accountPlaceholder: 'Artist name',
-    note: 'The song as a single to Spotify, Apple Music, YouTube Music and the other stores, with a square cover and the AI disclosure. Review the draft and press Upload on DistroKid',
+    note: 'The song as a single to Spotify, Apple Music, YouTube Music and the other stores, with a square cover and the distributor’s required contribution disclosures. Review the draft and press Upload on DistroKid',
     linkPlaceholder: 'Store link, if you have one',
   },
 ];
@@ -259,6 +259,20 @@ function TargetOptions({ target, kit, project, options, setOption, commitOption,
         {[...cuts].reverse().map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
       </select>));
   };
+  const socialDisclosure = () => {
+    const policy = target === 'tiktok'
+      ? 'https://support.tiktok.com/en/using-tiktok/creating-videos/ai-generated-content'
+      : 'https://about.fb.com/news/2024/02/labeling-ai-generated-images-on-facebook-instagram-and-threads/';
+    return <div className="min-w-0 space-y-1">
+      <label className="flex items-center gap-2 text-xs min-h-[44px] pointer-fine:sm:min-h-0">
+        <input type="checkbox" checked={options.aiLabel === true} onChange={(e) => setOption('aiLabel', e.target.checked)} />
+        Apply the creator AI label when filling
+      </label>
+      <p className="text-[11px] text-port-text-muted">Off means PortOS leaves the platform’s choice unchanged, not that disclosure is unnecessary. Review before posting; realistic AI content, including fictional scenes, can require disclosure.{' '}
+        <a className="underline" href={policy} target="_blank" rel="noreferrer">Disclosure rules</a>
+      </p>
+    </div>;
+  };
   const vertical = VERTICAL_TARGETS.includes(target);
   if (target === 'youtube' || target === 'shorts') {
     return (
@@ -274,7 +288,7 @@ function TargetOptions({ target, kit, project, options, setOption, commitOption,
               <option value="no">No, disclosure not required</option>
             </select>
             <p id={idFor('youtubeAiDisclosureHelp')} className="text-[11px] text-port-text-muted">
-              Choose Yes for AI-generated music that is the focus of the video or qualifying realistic AI content.
+              Review before publishing. AI-generated music that is the focus of the video or qualifying realistic AI content, including fictional scenes, requires disclosure.
               {' '}<a className="underline" href="https://support.google.com/youtube/answer/14328491" target="_blank" rel="noreferrer">YouTube’s disclosure rules</a>
             </p>
           </>
@@ -289,7 +303,7 @@ function TargetOptions({ target, kit, project, options, setOption, commitOption,
       </div>
     );
   }
-  if (vertical) return <div className="grid @sm:grid-cols-2 gap-2 items-end">{cutPicker()}{fitted}
+  if (vertical) return <div className="grid @sm:grid-cols-2 gap-2 items-end">{cutPicker()}{fitted}{(target === 'tiktok' || target === 'instagram') && socialDisclosure()}
     {target === 'instagram' && <div className="@sm:col-span-2 space-y-1">
       <label htmlFor={idFor('instagramShareToFacebook')} className="flex min-h-11 items-center gap-2 text-xs">
         <input id={idFor('instagramShareToFacebook')} type="checkbox" checked={options.instagramShareToFacebook !== false}
@@ -347,7 +361,7 @@ function TargetOptions({ target, kit, project, options, setOption, commitOption,
         ))}
         {options.socialFormat === 'native' && <div className="flex flex-wrap gap-x-4">
           {check('linksComment', 'Put the links (full video, song, other posts) in a first comment')}
-          {target === 'facebook' && check('aiLabel', "Add Facebook's AI label")}
+          {target === 'facebook' && socialDisclosure()}
         </div>}
       </div>
     );
@@ -429,11 +443,12 @@ function TargetOptions({ target, kit, project, options, setOption, commitOption,
           {text('producerName', 'Apple producer (real name)', fullName === 'Songwriter legal name' ? 'Same as the songwriter' : fullName)}
         </div>
         <div role="group" aria-label="Parts made with AI" className="flex flex-wrap gap-x-4">
-          <span className="text-[11px] text-port-text-muted self-center">Made with AI:</span>
+          <span className="text-[11px] text-port-text-muted self-center">Made with AI (distributor contribution disclosure):</span>
           {check('aiMusic', 'Music', true)}
           {check('aiVocals', 'All of the audio', true)}
           {check('aiLyrics', 'Lyrics', false)}
         </div>
+        <p className="text-[11px] text-port-text-muted">Answer the distributor’s contribution questions truthfully; these are not optional social labels.</p>
       </div>
     );
   }
@@ -444,6 +459,7 @@ function TargetOptions({ target, kit, project, options, setOption, commitOption,
     const longPost = isLongXPost(options.xFollowup ? options.xFollowupText : kit.copy?.x?.hook);
     return (
       <div className="space-y-2">
+        <p className="text-[11px] text-port-text-muted">PortOS does not change X’s media labels. Review the <a className="underline" href="https://help.x.com/en/rules-and-policies/authenticity" target="_blank" rel="noreferrer">authenticity rules</a> before posting.</p>
         {!project.filmVersion && <div className="min-w-0 space-y-1">
           <label className="block" htmlFor={idFor('xAspect')}>X video format</label>
           <select className={inputCls} id={idFor('xAspect')} value={options.xAspect || '16:9'} onChange={e => setOption('xAspect', e.target.value)}>
