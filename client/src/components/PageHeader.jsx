@@ -16,7 +16,8 @@
 //   titleBlockClassName — width floor of the title block (default `min-w-0`, which lets actions squeeze it away)
 //   subtitle   — optional descriptive tagline (hidden below `sm` to save space)
 //   subtitleOnMobile — keeps the subtitle below `sm`, for one that states the record's status
-//   actions    — optional ReactNode rendered right-aligned on the title row
+//   actions    — optional ReactNode rendered right-aligned on the title row; when
+//                it wraps onto several rows below `sm` they start at the left
 //                (counts, badges, `.port-btn` / `.port-btn-primary` /
 //                `.port-btn-secondary` buttons, or a compact tab control)
 //   compact    — single-row studio header density (~40px tall) for dense workspaces
@@ -69,7 +70,7 @@ export default function PageHeader({
         </div>
 
         {actions && (
-          <div className={`flex items-center ${compact ? 'gap-x-1.5 gap-y-1 lg:shrink-0 lg:flex-nowrap' : 'gap-x-2.5 gap-y-1 shrink-0'} flex-wrap justify-end min-w-0 max-w-full`}>
+          <div className={`flex items-center ${compact ? 'gap-x-1.5 gap-y-1 lg:shrink-0 lg:flex-nowrap' : 'gap-x-2.5 gap-y-1 shrink-0'} flex-wrap justify-start sm:justify-end min-w-0 max-w-full`}>
             {actions}
           </div>
         )}
