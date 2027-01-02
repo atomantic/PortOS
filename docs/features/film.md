@@ -143,6 +143,12 @@ A merged shot takes its settings from both sides, whichever shot you keep:
 Splitting a shot and merging the halves gives back its effects and clip start.
 **Undo** restores the kept shot's settings.
 
+To choose where a clip starts, pause on a frame in the shot editor and press
+**Set In here**. The shot then opens on that frame in **Cut window**, on
+**Stage** and in the finished film. While paused, **Stage** shows the frame that
+the finished film has there, also at another speed. While a clip plays, its
+picture can be a frame off.
+
 To change how long a shot plays, use **Shot length** under the clip in the shot
 editor: type it, step it by a frame, drag the end of the cut window, or pause on
 a frame and press **Set Out here**. **Change film length** moves the later shots

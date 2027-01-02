@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { shotEffectLabel } from '../../lib/musicVideoShotEffects.js';
 import { isMovingCrop } from '../../../../server/lib/film/filmFrame.js';
+import { filmSourceFrameSec } from '../../../../server/lib/film/retime/shotSourceWindow.js';
 import { isWholeShotSignal } from '../../../../server/lib/musicVideo/signalTuning.js';
 import { pictureCropStyle } from '../../lib/videoFrame.js';
 import { formatTimecode } from '../../lib/formatters.js';
@@ -74,6 +75,10 @@ export default function ShotPreviewPlayer({
   const sourceSpan = Math.max(0.05, shotSec * rate);
   const cutIn = Math.max(0, startSec);
   const cutOut = duration != null ? Math.min(duration, cutIn + sourceSpan) : cutIn + sourceSpan;
+  // The take second of the picture that the finished film shows `sec` into the shot, for a clip that plays forward.
+  const pictureSec = useCallback((sec, { speed = speedFps, moving = false } = {}) => filmSourceFrameSec(
+    { startSec: 0, endSec: shotSec }, { clipStartSec: cutIn, speedFps: speed }, sec, { durationSec: duration, fps, playing: moving },
+  ), [shotSec, cutIn, speedFps, duration, fps]);
 
   const reportPlayhead = useCallback((sec) => {
     setCurrentTime(sec);
@@ -94,19 +99,24 @@ export default function ShotPreviewPlayer({
   useEffect(() => {
     const video = videoRef.current;
     if (!take?.video || !video || playingRef.current) return;
-    const anchor = mode === 'cut'
-      ? (reverse && duration != null ? Math.max(cutIn, Math.min(duration - 0.001, cutOut)) : cutIn)
-      : video.currentTime;
+    const forwardCut = mode === 'cut' && !reverse;
+    const anchor = forwardCut ? Math.max(cutIn, pictureSec(0)) : mode !== 'cut' ? video.currentTime
+      : duration != null ? Math.max(cutIn, Math.min(duration - 0.001, cutOut)) : cutIn;
     if (video.readyState >= 1 && Number.isFinite(anchor)) {
       const clamped = duration != null ? clamp(anchor, 0, Math.max(0, duration - 0.001)) : Math.max(0, anchor);
-      setHeldTime(null);
+      setHeldTime(forwardCut ? 0 : null);
       if (Math.abs(video.currentTime - clamped) > 0.002) video.currentTime = clamped;
       reportPlayhead(clamped);
     }
-  }, [take?.video, mode, cutIn, cutOut, reverse, duration, videoRef, reportPlayhead]);
+  }, [take?.video, mode, cutIn, cutOut, reverse, duration, videoRef, reportPlayhead, pictureSec]);
 
-  // Effects and film layers follow the shot clock. Only the picture is retimed or reversed.
-  const sourceTime = Math.max(0, (reverse ? cutOut - currentTime : currentTime - cutIn) / rate);
+  // Effects and film layers follow the shot clock. Only the picture is retimed or reversed. A playing clip runs on from
+  // its opening picture. At rest, the clock is at the first film frame that shows the picture on screen.
+  const frameOnScreen = Math.floor(currentTime * fps + 0.01);
+  const sourceSec = reverse ? cutOut - currentTime
+    : playing ? currentTime - pictureSec(0, { moving: true })
+      : (frameOnScreen - Math.round(cutIn * fps)) / fps;
+  const sourceTime = Math.max(0, sourceSec / rate);
   const cutTime = heldTime ?? (take?.video ? sourceTime : currentTime);
   const pictureStyle = showCut ? pictureCropStyle(crop, mirror, cutTime / shotSec) : undefined;
   const showAudio = take?.video && Boolean(cutAudio);
@@ -126,12 +136,13 @@ export default function ShotPreviewPlayer({
     if (!take?.video) { setCurrentTime(sec); return; }
     const video = videoRef.current;
     if (!video || video.readyState < 1) return;
-    setHeldTime(sec > (cutOut - cutIn) / rate ? sec : null);
-    const t = clamp(reverse ? cutOut - sec * rate : cutIn + sec * rate, cutIn, cutOut);
+    // Slowed down, one picture lasts several film frames, so the clock keeps the one that was asked for.
+    setHeldTime(!reverse || sec > (cutOut - cutIn) / rate ? sec : null);
+    const t = reverse ? clamp(cutOut - sec * rate, cutIn, cutOut) : pictureSec(sec);
     if (Math.abs(video.currentTime - t) < 0.002) return;
     video.currentTime = t;
     reportPlayhead(t);
-  }, [take?.video, videoRef, reverse, cutIn, cutOut, rate, reportPlayhead]);
+  }, [take?.video, videoRef, reverse, cutIn, cutOut, rate, reportPlayhead, pictureSec]);
   const cueEffect = useCallback((effect, time) => {
     const cue = glitchPreviewTime(effect, time, 0, shotSec, fps);
     if (cue != null) cueCut(cue);
@@ -167,17 +178,20 @@ export default function ShotPreviewPlayer({
     const stopPoint = Math.max(cutIn, Math.min(duration - 0.001, cutOut));
     const span = Math.max(0, cutOut - cutIn) / rate;
     const length = holdLastFrame ? shotSec : span;
-    let elapsed = (reverse ? cutOut - video.currentTime : video.currentTime - cutIn) / rate;
+    const opening = reverse ? stopPoint : pictureSec(0, { moving: true });
+    let elapsed = (reverse ? cutOut - video.currentTime : video.currentTime - opening) / rate;
+    // From rest on the opening picture, the shot and its sound play from the very start.
+    const fromTop = elapsed * rate < (reverse ? 0 : 1 / fps);
     const start = () => {
       elapsed = 0;
-      video.currentTime = reverse ? stopPoint : cutIn;
+      video.currentTime = opening;
       reportPlayhead(video.currentTime);
     };
     const play = () => video.play().catch((err) => {
       if (err.name !== 'AbortError') setPlaying(false);
     });
     setHeldTime(null);
-    if (elapsed < 0 || elapsed >= span - 0.005) start();
+    if (fromTop || elapsed >= span - 0.005) start();
     if (reverse) video.pause();
     else {
       video.playbackRate = rate;
@@ -185,7 +199,7 @@ export default function ShotPreviewPlayer({
     }
     const tick = (now) => {
       if (reverse || elapsed >= span) elapsed += Math.max(0, now - lastTs) / 1000;
-      else elapsed = video.ended ? span : (video.currentTime - cutIn) / rate;
+      else elapsed = video.ended || video.currentTime >= duration ? span : (video.currentTime - opening) / rate;
       lastTs = now;
       if (elapsed >= length - 0.005) {
         if (!loop) {
@@ -217,7 +231,7 @@ export default function ShotPreviewPlayer({
       cancelAnimationFrame(raf);
       video.pause();
     };
-  }, [take?.video, mode, playing, reverse, loop, cutIn, cutOut, duration, rate, videoRef, reportPlayhead, holdLastFrame, shotSec]);
+  }, [take?.video, mode, playing, reverse, loop, cutIn, cutOut, duration, rate, videoRef, reportPlayhead, holdLastFrame, shotSec, pictureSec, fps]);
 
   // A still has no clock of its own, and only a moving crop gives it something to play.
   const stillMoves = Boolean(take) && !take.video && isMovingCrop(crop);
@@ -278,9 +292,12 @@ export default function ShotPreviewPlayer({
     setPlaying(false);
     video.pause?.();
     const maxSec = duration != null ? Math.max(0, duration - 0.001) : Infinity;
-    const rawTarget = mode === 'cut' && reverse && duration != null ? cutOut : cutIn;
+    const forwardCut = mode === 'cut' && !reverse;
+    // Full source shows the start frame itself. A sped-up cut opens a little after it.
+    const rawTarget = mode === 'cut' && reverse ? (duration != null ? cutOut : cutIn)
+      : Math.max(cutIn, pictureSec(0, { speed: forwardCut ? speedFps : 0 }));
     const target = clamp(Number.isFinite(rawTarget) ? rawTarget : 0, 0, maxSec);
-    setHeldTime(null);
+    setHeldTime(forwardCut ? 0 : null);
     video.currentTime = target;
     reportPlayhead(target);
   };
@@ -341,7 +358,7 @@ export default function ShotPreviewPlayer({
               </button>
             )}
             <span className="ml-1 font-mono text-[11px] tabular-nums text-port-text-muted">
-              {formatTimecode(currentTime)}
+              {formatTimecode(frameOnScreen / fps)}
             </span>
           </div>
         </div>
@@ -389,7 +406,7 @@ export default function ShotPreviewPlayer({
               setDuration(finite);
               if (finite != null) onDuration?.(src, finite);
               if (mode === 'cut' && cutIn > 0 && finite != null) {
-                const start = Math.min(cutIn, Math.max(0, finite - 0.001));
+                const start = Math.min(reverse ? cutIn : pictureSec(0), Math.max(0, finite - 0.001));
                 event.currentTarget.currentTime = start;
                 reportPlayhead(start);
               }

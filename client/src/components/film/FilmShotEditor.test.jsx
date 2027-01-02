@@ -370,8 +370,8 @@ it('plays both comparisons and adjacent default clips on one film clock with off
     const left = loadClip('Motion', 3);
     const right = loadClip('Alternate motion', 8);
     const after = loadClip('Next motion', 8);
-    expect(before.currentTime).toBeCloseTo(4.5);
-    expect(left.currentTime).toBeCloseTo(1);
+    expect(onFrame(before)).toBe(4.5 * 24);
+    expect(onFrame(left)).toBe(24);
     fireEvent.click(screen.getByRole('button', { name: 'Play' }));
     expect(before.paused).toBe(false);
     expect(left.paused).toBe(true);
@@ -427,24 +427,24 @@ it('maps repair check source times to the shared film time and seeks both clips'
   for (const [label, source] of [['In edge', 1], ['Middle', 2.5], ['Out edge', 4 - 1 / 24]]) {
     fireEvent.click(panel.getByRole('button', { name: new RegExp(label) }));
     expect(Number(screen.getByLabelText('Film time').value)).toBeCloseTo(4 + source - 1);
-    expect(left.currentTime).toBeCloseTo(source);
-    expect(right.currentTime).toBeCloseTo(source);
+    expect([onFrame(left), onFrame(right)]).toEqual([Math.round(source * 24), Math.round(source * 24)]);
   }
 });
 
-it('scrubs through a short clip without concealing its coverage gap', () => {
-  renderEditor([clip, secondClip], { shot: middle, scenes: [prior, middle, following] });
+it('scrubs through a short clip without concealing its coverage gap, on the frames of the finished film', () => {
+  // 0.458 s is frame 11, saved with three decimals.
+  renderEditor([clip, secondClip], { shot: middle, scenes: [prior, middle, following], finishingShots: { door: { clipStartSec: 0.458 } } });
   openCompare();
   const left = loadClip('Motion', 2);
   const right = loadClip('Alternate motion', 6);
   fireEvent.change(screen.getByLabelText('Film time'), { target: { value: '7' } });
   expect(left.currentTime).toBeCloseTo(1.999);
-  expect(right.currentTime).toBeCloseTo(3);
+  expect(onFrame(right)).toBe(11 + 3 * 24);
   expect(within(screen.getByRole('region', { name: 'Left take' })).getByText('Coverage gap · no source frame')).toBeVisible();
   expect(within(screen.getByRole('region', { name: 'Right take' })).queryByText('Coverage gap · no source frame')).not.toBeInTheDocument();
   Object.defineProperty(left, 'duration', { value: 6 });
   fireEvent.durationChange(left);
-  expect(left.currentTime).toBeCloseTo(3);
+  expect(onFrame(left)).toBe(11 + 3 * 24);
   expect(within(screen.getByRole('region', { name: 'Left take' })).queryByText('Coverage gap · no source frame')).not.toBeInTheDocument();
 });
 
@@ -508,8 +508,7 @@ it('inspects the exact pinned source frame outside the cut and returns to film t
   expect(left.currentTime).toBeCloseTo(6 - 1 / 24);
   expect(right.currentTime).toBeCloseTo(6 - 1 / 24);
   fireEvent.click(screen.getByRole('button', { name: 'Return to cut' }));
-  expect(left.currentTime).toBeCloseTo(4.999);
-  expect(right.currentTime).toBeCloseTo(4.999);
+  expect([onFrame(left), onFrame(right)]).toEqual([5 * 24 - 1, 5 * 24 - 1]);
   expect(screen.queryByText(/Inspecting source time/)).not.toBeInTheDocument();
 });
 

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { filmSourceFrameSec } from '../../../../../server/lib/film/retime/shotSourceWindow.js';
 import { formatTimecode } from '../../../lib/formatters.js';
-import { clipSpeedRate } from '../../../lib/musicVideoLayers.js';
+import { CLIP_TIMING_FPS, clipSpeedRate } from '../../../lib/musicVideoLayers.js';
 import { CaptionedVideo } from '../../media/CaptionedMedia.jsx';
 
 const clamp = (time, start, end) => Math.max(start, Math.min(end, time));
@@ -111,6 +112,9 @@ export function FilmCompareVideo({ shot, settings, clock, muted, onDuration, sou
     ? Math.max(offset, (duration !== null ? Math.min(duration - 0.001, spanSourceEnd) : spanSourceEnd) - elapsedSource)
     : offset + elapsedSource);
   const exhausted = duration !== null && (reversed ? offset >= duration : local >= duration);
+  // At rest, a forward take shows the picture that the finished film has at this time.
+  const picture = clock.playing || reversed || exhausted || sourceTime !== null ? local
+    : filmSourceFrameSec(shot, settings, elapsedSource / rate, { durationSec: duration, fps: CLIP_TIMING_FPS });
   const gap = sourceTime === null ? duration !== null && (offset >= duration || (!reversed && exhausted && !settings?.holdLastFrame)) : exhausted;
   const wantsPlayback = clock.playing && !outsideCut && !exhausted && !playFailed && !document.hidden;
   const { setMediaWaiting } = clock;
@@ -119,7 +123,7 @@ export function FilmCompareVideo({ shot, settings, clock, muted, onDuration, sou
     if (!video) return;
     if (video.playbackRate !== rate) video.playbackRate = rate;
     // Seek inside the last frame, and never let an inactive pane run past its cut.
-    const target = duration === null ? local : Math.min(local, Math.max(0, duration - 0.001));
+    const target = duration === null ? picture : Math.min(picture, Math.max(0, duration - 0.001));
     if (video.readyState >= 1 && Math.abs(video.currentTime - target) > (wantsPlayback && !reversed && !video.paused ? 0.12 : 0.001)) video.currentTime = target;
     const blocked = wantsPlayback && !reversed && (video.readyState < 3 || video.seeking);
     setMediaWaiting(video, blocked);
