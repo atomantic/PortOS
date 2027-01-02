@@ -662,6 +662,21 @@ describe('scheduled audit measurement workflow', () => {
       expect(untold.quality.tracker).toEqual({ readAt: null, failedAt: null, refreshing: true });
     });
 
+    it('does not bring back the score of a severe finding that is fixed through an issue its scan did not file', async () => {
+      const ago = (days, hours = 0) => new Date(now - days * 86_400_000 + hours * 3_600_000).toISOString();
+      const on = (at, worstSeverity) => ({ ...scanned('security', worstSeverity), agent_id: `run-${at}`, assessed_at: new Date(at) });
+      const severe = issue(1, { ...closed, createdAt: ago(25, 0.5), closedAt: ago(25, 1) });
+      const parked = issue(2, { createdAt: ago(60) });
+      const clean = Array.from({ length: 10 }, (_, index) => on(ago(20 - 2 * index), 0));
+      expect((await read([on(ago(25), 9), ...clean], tracked([severe, parked]))).security.score).toBe(100);
+      // The same day's second scan filed a lighter issue, which is its own and not the first scan's.
+      const sameDay = await read([on(ago(25), 9), on(ago(25, 5), 4), ...clean], tracked([severe, issue(3, { createdAt: ago(25, 6) })]));
+      expect(sameDay.security).toMatchObject({ score: 84, findings: { status: 'open', open: 1, scannedAt: ago(25, 5) } });
+      // The newest scan does count an older issue: a re-check met it again, and only the lighter new one is closed.
+      const recheck = await read([on(ago(9), 7), on(ago(2), 7)], tracked([issue(4, { createdAt: ago(9, 1) }), issue(5, { ...closed, createdAt: ago(2, 1), closedAt: ago(1) })]));
+      expect(recheck.security).toMatchObject({ score: 66, findings: { status: 'open', open: 1 } });
+    });
+
     it('reads rows stored by an older release, and a new clean row, by the same table in the summary and the history', async () => {
       const older = { app_id: 'app', category: 'security', agent_id: 'older', assessed_at: '2026-09-01T09:00:00Z', slice: null,
         report: report({ category: 'security', score: 92, worstSeverity: 0 }) };

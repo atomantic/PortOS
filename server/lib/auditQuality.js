@@ -573,15 +573,18 @@ const meanScore = rated => (rated.length ? Math.round(rated.reduce((sum, c) => s
 
 /**
  * Let each category score follow the tracker. It returns to 100 once the findings of its newest qualifying
- * run are closed, with no new scan. An earlier scan whose findings are still open keeps its lower score,
- * because a scan of another slice fixes nothing. `follow(id, scannedMs)` is `createScanFollower`'s reader.
+ * run are closed, with no new scan. An earlier scan keeps its lower score while an issue it filed is open,
+ * because a scan of another slice fixes nothing. `follow` is `createScanFollower`'s reader.
  * Adds the state as `findings`, with the scan that sets the score as `scannedAt` while one is open.
  */
 export function followTrackedFindings(quality, follow) {
   const categories = quality.categories.map(category => {
     const { window } = category;
     if (!window.left?.length) return category;
-    const scans = window.left.map(scan => ({ ...scan, state: follow(category.id, Date.parse(scan.assessedAt)) }));
+    // `left` is newest first, so the entry before an earlier scan is the next one that filed something.
+    const filedBefore = index => (index ? Date.parse(window.left[index - 1].assessedAt) : Infinity);
+    const scans = window.left.map((scan, index) => ({ ...scan,
+      state: follow(category.id, Date.parse(scan.assessedAt), scan.assessedAt === window.assessedAt ? null : filedBefore(index)) }));
     const open = scans.filter(scan => scan.state.status === 'open').sort((a, b) => a.score - b.score);
     if (open.length) {
       return { ...category, score: Math.min(window.score, open[0].score),
