@@ -1,5 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
 import express from '../lib/http/index.js';
+import { EventEmitter } from 'node:events';
+import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
+import { callRoute, expectAuthorizedWorkflows, expectRemoteRefusal, hostControlApp, REMOTE_ADDRESS } from '../test/helpers/hostControlTestHarness.js';
 import { mkdir, mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,10 +17,18 @@ const { musicDir } = await vi.hoisted(async () => {
   const { join } = await import('node:path');
   return { musicDir: await mkdtemp(join(tmpdir(), 'tracks-code-take-')) };
 });
-vi.mock('../lib/fileUtils.js', async (importOriginal) => {
-  const actual = await importOriginal();
-  return { ...actual, PATHS: { ...actual.PATHS, music: musicDir } };
-});
+const auth = vi.hoisted(() => ({ enabled: false }));
+vi.mock('../lib/paths.js', async (importOriginal) =>
+  makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-tracks-host-'), extraOverrides: { music: musicDir } }));
+vi.mock('../lib/fileUtils.js', async (importOriginal) =>
+  makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-tracks-host-'), extraOverrides: { music: musicDir } }));
+vi.mock('../services/auth.js', async (importOriginal) => ({
+  ...await importOriginal(), isAuthEnabled: vi.fn(async () => auth.enabled),
+}));
+vi.mock('../services/settings.js', async (importOriginal) => ({
+  ...await importOriginal(), settingsEvents: new EventEmitter(), getSettings: vi.fn(async () => ({})),
+}));
+afterAll(cleanupTempDataRoots);
 // The drawn-waveform draw route runs one LLM call — stub the provider seam.
 const { readSuperColliderPreview } = vi.hoisted(() => ({ readSuperColliderPreview: vi.fn() }));
 vi.mock('../services/superColliderRender.js', () => ({ readSuperColliderPreview }));
@@ -176,6 +187,31 @@ describe('tracks routes', () => {
     beatGrid.mockResolvedValueOnce(grid);
     expect((await read()).body).toEqual(grid);
     expect(beatGrid).toHaveBeenCalledWith(join(musicDir, 'demo.wav'));
+  });
+
+  describe('GET /library/beats host-control authorization', () => {
+    const mounts = [['/api/tracks', tracksRoutes]];
+    const path = '/api/tracks/library/beats?filename=demo.wav';
+    const grid = { bpm: 120, beats: [0, 0.5], downbeats: [0], hits: [] };
+    beforeEach(() => { auth.enabled = false; lib.store.set('demo.wav', true); beatGrid.mockResolvedValue(grid); });
+    it('refuses synthetic remote password-free GET and HEAD before local analysis', async () => {
+      await expectRemoteRefusal(mounts, ['get', path, undefined, beatGrid]);
+      await expectRemoteRefusal(mounts, ['get', '/api/tracks/library/beats/?filename=demo.wav', undefined, beatGrid]);
+      const head = await callRoute(await hostControlApp(REMOTE_ADDRESS, mounts), ['head', path]);
+      expect(head.status).toBe(403);
+      expect(beatGrid).not.toHaveBeenCalled();
+    });
+    it('allows local, delegated agent and signed-in operator sessions', async () => {
+      await expectAuthorizedWorkflows({ auth, mounts, workflows: [['get', path, undefined, beatGrid, 200]] });
+      const { createSession } = await import('../services/auth.js');
+      auth.enabled = true;
+      const operator = await createSession();
+      const before = beatGrid.mock.calls.length;
+      const response = await callRoute(await hostControlApp(REMOTE_ADDRESS, mounts), ['get', path], { Authorization: `Bearer ${operator.token}` });
+      expect(response.status).toBe(200);
+      expect(response.body).toEqual(grid);
+      expect(beatGrid).toHaveBeenCalledTimes(before + 1);
+    });
   });
 
   // Client choosers call this with no paging params; an envelope would render them empty.

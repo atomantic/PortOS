@@ -63,6 +63,20 @@ describe('mergeShotEffects', () => {
     }
   });
 
+  it.each([false, true])('restores outer transition placement after split/merge (keepSecond=%s)', keepSecond => {
+    const top = { y: -30, height: 40 }, side = { x: 25, width: 50 };
+    const shot = { transitionIn: 'shutter', transitionInPlacement: top, transitionOut: 'vhs-tear', transitionOutPlacement: side };
+    const [first, second] = splitShotEffects(shot, 2);
+    expect(cleanShotFinishing({ ...(keepSecond ? second : first), ...mergeShotEffects(first, second, 2, { keepSecond }) })).toEqual(shot);
+    // Inner placements may exist on independently edited neighboring shots; neither can survive as an outer placement.
+    const innerA = { transitionIn: 'shutter', transitionOut: 'vhs-tear', transitionOutPlacement: side };
+    const innerB = { transitionIn: 'shutter', transitionInPlacement: top, transitionOut: 'vhs-tear' };
+    const merged = mergeShotEffects(innerA, innerB, 2, { keepSecond });
+    expect(merged).toHaveProperty('transitionInPlacement', undefined);
+    expect(merged).toHaveProperty('transitionOutPlacement', undefined);
+    expect(cleanShotFinishing({ ...(keepSecond ? innerB : innerA), ...merged })).toEqual({ transitionIn: 'shutter', transitionOut: 'vhs-tear' });
+  });
+
   it('keeps what the first shot held past its end out of the second part', () => {
     const first = { textEffect: words({ startSec: 5 }), glitches: [{ style: 'glitch', atSec: 6 }] };
     for (const keepSecond of [false, true]) {
