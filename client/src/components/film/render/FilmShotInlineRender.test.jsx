@@ -598,6 +598,83 @@ describe('FilmShotInlineRender', () => {
     }
   });
 
+  it('keeps Queue clip disabled through debounce and refresh when returning to the prior prompt (A→B→A) while retaining display preview', async () => {
+    vi.useFakeTimers();
+    try {
+      let resolveRefresh;
+      mocks.previewFilmClips
+        .mockResolvedValueOnce({
+          lane: 'fal',
+          model: 'fal-ai/minimax/hailuo-02/standard/image-to-video',
+          estimateUsd: 0.28,
+          shots: [{ shotId: 'shot-18', clipSec: 6, prompt: 'Open the door', sentPrompt: 'Open the door. Hold.', promptAdditions: [{ id: 'cam', label: 'Camera', text: 'Hold.' }] }],
+          skipped: [],
+        })
+        .mockImplementationOnce(() => new Promise((resolve) => { resolveRefresh = resolve; }));
+
+      render(
+        <FilmShotInlineRender
+          workId="wr-1"
+          shot={SHOT}
+          revision={REVISION}
+          stable
+          savedMotion={{ motionPrompt: 'Open the door' }}
+        />,
+      );
+
+      await act(async () => { await Promise.resolve(); });
+      fireEvent.change(screen.getByLabelText('Render on'), { target: { value: 'fal' } });
+      fireEvent.change(screen.getByLabelText('Model'), { target: { value: 'fal-ai/minimax/hailuo-02/standard/image-to-video' } });
+      await act(async () => { vi.advanceTimersByTime(500); });
+      await act(async () => { await Promise.resolve(); });
+
+      expect(mocks.previewFilmClips).toHaveBeenCalledTimes(1);
+      expect(screen.getByText(/About \$0\.28/)).toBeInTheDocument();
+      const queue = screen.getByRole('button', { name: 'Queue clip' });
+      expect(queue).toBeEnabled();
+
+      // A → B → A: click Customize render prompt, then immediately Use shot prompt.
+      fireEvent.click(screen.getByRole('button', { name: 'Customize render prompt' }));
+      expect(queue).toBeDisabled();
+      fireEvent.click(screen.getByRole('button', { name: 'Use shot prompt' }));
+
+      // Before any new preview arrives, Queue clip must remain disabled while old preview stays visible for display only.
+      expect(mocks.previewFilmClips).toHaveBeenCalledTimes(1);
+      expect(queue).toBeDisabled();
+      expect(screen.getByText(/About \$0\.28/)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Show full prompt' })).toBeInTheDocument();
+
+      // Still disabled during the debounce window and while the fresh preview request is in flight.
+      await act(async () => { vi.advanceTimersByTime(499); });
+      expect(mocks.previewFilmClips).toHaveBeenCalledTimes(1);
+      expect(queue).toBeDisabled();
+      expect(screen.queryByText(/Preparing clip…/)).toBeNull();
+
+      await act(async () => { vi.advanceTimersByTime(1); });
+      expect(mocks.previewFilmClips).toHaveBeenCalledTimes(2);
+      expect(screen.getByText(/Preparing clip…/)).toBeInTheDocument();
+      expect(screen.getByText(/About \$0\.28/)).toBeInTheDocument();
+      expect(queue).toBeDisabled();
+
+      // Re-enables only after the fresh confirmation arrives.
+      await act(async () => {
+        resolveRefresh({
+          lane: 'fal',
+          model: 'fal-ai/minimax/hailuo-02/standard/image-to-video',
+          estimateUsd: 0.31,
+          shots: [{ shotId: 'shot-18', clipSec: 6, prompt: 'Open the door', sentPrompt: 'Open the door. Hold.', promptAdditions: [{ id: 'cam', label: 'Camera', text: 'Hold.' }] }],
+          skipped: [],
+        });
+        await Promise.resolve();
+      });
+      expect(screen.queryByText(/Preparing clip…/)).toBeNull();
+      expect(screen.getByText(/About \$0\.31/)).toBeInTheDocument();
+      expect(queue).toBeEnabled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('shows an inline notice when custom motion is cleared to blank or whitespace and clears it on text or Use shot prompt', async () => {
     render(
       <FilmShotInlineRender

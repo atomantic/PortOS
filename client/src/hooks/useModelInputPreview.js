@@ -26,12 +26,25 @@ const PREVIEW_DELAY_MS = 500;
  */
 export function useModelInputPreview(fetchPreview, body, { enabled = true, revision: context, retainOnContextChange = false } = {}) {
   const revision = `${useHouseRulesRevision()}:${context}`;
-  const [state, setState] = useState({ preview: null, error: null });
+  const [state, setState] = useState({ keySeq: -1, revSeq: -1, preview: null, error: null });
   const [attempt, setAttempt] = useState(0);
   const generation = useRef(0);
   const lastTrigger = useRef({ fetchPreview: null, key: null, revision: null });
   const key = enabled ? JSON.stringify(body) : null;
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
+
+  // Track monotonic request generations so returning to an older serialized key (A→B→A)
+  // or toggling enabled (true→false→true) cannot treat a previous response as fresh.
+  const [req, setReq] = useState({ fetchPreview, key, revision, attempt, keySeq: 0, revSeq: 0 });
+  let activeReq = req;
+  if (req.fetchPreview !== fetchPreview || req.key !== key || req.attempt !== attempt) {
+    activeReq = { fetchPreview, key, revision, attempt, keySeq: req.keySeq + 1, revSeq: req.revSeq + 1 };
+    setReq(activeReq);
+  } else if (req.revision !== revision) {
+    activeReq = { ...req, revision, revSeq: req.revSeq + 1 };
+    setReq(activeReq);
+  }
+  const { keySeq, revSeq } = activeReq;
 
   useEffect(() => {
     if (key === null) {
@@ -46,8 +59,8 @@ export function useModelInputPreview(fetchPreview, body, { enabled = true, revis
     const current = ++generation.current;
     const run = () => {
       fetchPreview(JSON.parse(key), { silent: true })
-        .then((preview) => { if (current === generation.current) setState({ key, fetchPreview, revision, attempt, preview, error: null }); })
-        .catch((err) => { if (current === generation.current) setState({ key, fetchPreview, revision, attempt, preview: null, error: err?.message || 'Preview failed' }); });
+        .then((preview) => { if (current === generation.current) setState({ keySeq, revSeq, preview, error: null }); })
+        .catch((err) => { if (current === generation.current) setState({ keySeq, revSeq, preview: null, error: err?.message || 'Preview failed' }); });
     };
     if (immediate) {
       run();
@@ -58,10 +71,10 @@ export function useModelInputPreview(fetchPreview, body, { enabled = true, revis
       clearTimeout(timer);
       generation.current++;
     };
-  }, [fetchPreview, key, revision, attempt]);
+  }, [fetchPreview, key, revision, attempt, keySeq, revSeq]);
 
-  if (enabled && state.key === key && state.fetchPreview === fetchPreview && state.attempt === attempt) {
-    if (state.revision === revision) return { preview: state.preview, error: state.error, retry };
+  if (enabled && state.keySeq === keySeq) {
+    if (state.revSeq === revSeq) return { preview: state.preview, error: state.error, retry };
     if (retainOnContextChange && state.preview) return { preview: state.preview, error: null, refreshing: true, retry };
   }
   return { preview: null, error: null, retry };
