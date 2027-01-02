@@ -12,6 +12,7 @@ import PreviewFilmLook from '../musicVideo/PreviewFilmLook.jsx';
 import TransitionGlitch from '../musicVideo/TransitionGlitch.jsx';
 import FilePickerButton from '../ui/FilePickerButton';
 import { ScriptLines } from './FilmScriptEditor';
+import FilmOrbitBar from './stage/FilmOrbitBar.jsx';
 import FilmShotTextOverlay from './stage/FilmShotTextOverlay.jsx';
 import FilmStagePicture from './stage/FilmStagePicture.jsx';
 import FilmPrevizView from './FilmPrevizView.jsx';
@@ -98,7 +99,7 @@ export function FilmStagePanel({
               <Box size={12} aria-hidden="true" />3D
             </button>
             {previz3d.on && (
-              <button type="button" className={`port-studio-btn px-1.5 ${previz3d.orbit ? 'port-studio-btn-primary' : ''}`} aria-pressed={previz3d.orbit} title="Look around the set; the shot's camera stays as framed" onClick={() => previz3d.setOrbit(!previz3d.orbit)}>
+              <button type="button" className={`port-studio-btn px-1.5 ${previz3d.orbit ? 'port-studio-btn-primary' : ''}`} aria-pressed={previz3d.orbit} title="Look around the set; drag a person to move them" onClick={() => previz3d.setOrbit(!previz3d.orbit)}>
                 <Orbit size={12} aria-hidden="true" />Orbit
               </button>
             )}
@@ -120,10 +121,13 @@ export function FilmStagePanel({
               position={position}
               read={read}
               orbit={previz3d.orbit}
+              orbitRef={previz3d.directing.orbitRef}
+              actorHandle={previz3d.directing.actorHandle}
               onBuildShot={previz3d.onBuildShot}
               frameAspect={previz3d.frameAspect}
             />
           </div>
+          {previz3d.orbit && <FilmOrbitBar view={previz3d.directing.keepView} />}
           {transport}
           <div className="max-h-28 shrink-0 overflow-y-auto border-t border-port-border/60 px-3 py-2">
             <ScriptLines shot={shot} compact />
