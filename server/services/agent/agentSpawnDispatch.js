@@ -7,7 +7,7 @@ import { updateTask } from '../cos/cosTaskStore.js';
 import { isExpectedUnpersistedMiss } from '../../lib/autonomousJobTask.js';
 import { redactStoredPrivacyPrompt } from '../../lib/privacyPrompt.js';
 import { isPrivateSecurityTask } from '../../lib/privateSecurityPolicy.js';
-import { PROVIDER_CONFIG_BLOCKED_CATEGORY } from '../../lib/taskBlockCategories.js';
+import { PROVIDER_CONFIG_BLOCKED_CATEGORY, UPSTREAM_SCREEN_BLOCKED_CATEGORY } from '../../lib/taskBlockCategories.js';
 import { ensureDir, PATHS, writeFileGuarded } from '../../lib/fileUtils.js';
 import { repoIssueUrlBase, resolveRepoForgeTarget } from '../../lib/workTracker.js';
 import { getAppById } from '../apps.js';
@@ -485,7 +485,7 @@ async function registerAndBindPreparedAgent(d, prep, runtime) {
       } catch (error) {
         return { exit: { value: await context.blockAndBail({
           reason: `Upstream claim could not be verified: ${error.message}`,
-          category: 'worktree-failed',
+          category: error.code === 'UPSTREAM_SCREEN_HELD' ? UPSTREAM_SCREEN_BLOCKED_CATEGORY : 'worktree-failed',
         }) } };
       }
     } else {

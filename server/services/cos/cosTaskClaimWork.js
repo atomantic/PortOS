@@ -437,6 +437,11 @@ export async function buildIssueReplanTask(app, { target, issueContext, override
     );
   }
   const cli = forgeCliForTracker(tracker) || 'gh';
+  if (forgeTarget?.contributionMode === 'upstream') {
+    const { checkUpstreamIssueForRead } = await import('../upstreamScreening.js');
+    const checked = await checkUpstreamIssueForRead({ app, target: forgeTarget, issueNumber: targetRef });
+    issueContext = issueContext && { ...issueContext, ...checked };
+  }
 
   const prompt = buildIssueReplanPrompt({
     appName: app.name,

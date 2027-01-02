@@ -4,6 +4,7 @@ import toast from '../../ui/Toast';
 import { prCompletionReviews } from '../../cos/constants';
 import { useCosTaskUpdates } from '../../../hooks/useCosTaskUpdates';
 import { createSlashdoTask } from '../../../services/apiAgents.js';
+import { allowUpstreamFindings } from '../../../services/apiApps.js';
 import { ISSUE_BODY_PREVIEW_MAX_CHARS, isCompleteIssueContext } from '../../../../../server/lib/cos/issueContext.js';
 
 const RUN_STATUS_RANK = { queuing: 0, queued: 1, active: 2, completed: 3, blocked: 3 };
@@ -85,6 +86,8 @@ export default function useIssueRuns(appId, { pin, overrideContext, prCompletion
   // run nor its sibling action can disable the others' buttons.
   const [runs, setRuns] = useState({});
   const runsRef = useRef({});
+  // A run the upstream safety check stopped, kept so the operator can allow it and continue.
+  const [heldRun, setHeldRun] = useState(null);
 
   // Keep the event-driven path based on the latest runs without putting a
   // mutable state snapshot in its effect dependencies. Socket callbacks can
@@ -98,6 +101,7 @@ export default function useIssueRuns(appId, { pin, overrideContext, prCompletion
   useEffect(() => {
     runsRef.current = {};
     setRuns({});
+    setHeldRun(null);
   }, [appId, repositoryScope]);
 
   const applyTaskUpdate = useCallback((task) => {
@@ -179,7 +183,8 @@ export default function useIssueRuns(appId, { pin, overrideContext, prCompletion
       ...(trimmedOverrideContext ? { overrideContext: trimmedOverrideContext } : {}),
     }, { silent: true })
       .catch(err => {
-        toast.error(err?.message || spec.failed(issue.number));
+        if (err?.code === 'UPSTREAM_SCREEN_HELD' && err.context?.findings?.length) setHeldRun({ issue, action, findings: err.context.findings });
+        else toast.error(err?.message || spec.failed(issue.number));
         return null;
       });
     if (!result) {
@@ -209,5 +214,17 @@ export default function useIssueRuns(appId, { pin, overrideContext, prCompletion
     toast.success(spec.queued(issue.number));
   }, [appId, replaceRuns, provider, model, effort, overrideContext, prCompletion, prCompletionTouched, reviewOverrides, invalidReviewOverride, contextOverLimit, repositoryScope]);
 
-  return { runs, handleRun };
+  const allowHeldRun = useCallback(async () => {
+    const { issue, action, findings } = heldRun;
+    const saved = await allowUpstreamFindings(appId, findings.map(({ key }) => key)).catch(err => {
+      toast.error(err?.message || 'Could not save your decision');
+      return null;
+    });
+    if (!saved) return;
+    setHeldRun(null);
+    await handleRun(issue, action);
+  }, [appId, heldRun, handleRun]);
+  const dismissHeldRun = useCallback(() => setHeldRun(null), []);
+
+  return { runs, handleRun, heldRun, allowHeldRun, dismissHeldRun };
 }

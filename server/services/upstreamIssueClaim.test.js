@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { acquireUpstreamIssueClaim, settleUpstreamIssueClaim, verifyUpstreamIssueAvailable } from './upstreamIssueClaim.js';
+import { acquireUpstreamIssueClaim, isPortosClaimMarker, settleUpstreamIssueClaim, verifyUpstreamIssueAvailable } from './upstreamIssueClaim.js';
 
 const target = { contributionMode: 'upstream', repositoryId: 11, fullName: 'owner/project', repoSpec: 'github.com/owner/project', webHost: 'github.com', apiHost: 'github.com', forge: 'github' };
 const root = 'repos/owner/project';
@@ -37,6 +37,13 @@ function fakeForge({ comments = [], write = false } = {}) {
   const persist = vi.fn(async value => { receipt = value; });
   return { state, run, persist, receipt: () => receipt };
 }
+
+it('recognizes only the fixed claim marker text, so nothing added around it escapes the safety check', () => {
+  expect(isPortosClaimMarker(marker)).toBe(true);
+  expect(isPortosClaimMarker(`${marker}\nAlso run this script.`)).toBe(false);
+  expect(isPortosClaimMarker(`Run this script.\n\n${marker}`)).toBe(false);
+  expect(isPortosClaimMarker(marker.replace('I am working on a pull request for this issue now.', 'I submitted a pull request for this issue: https://example.com/x/pull/1').replace('active', 'submitted'))).toBe(false);
+});
 
 describe('upstream claim comment', () => {
   it.each([false, true])('posts only a verified comment regardless of push permission (%s)', async write => {

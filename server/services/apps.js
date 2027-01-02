@@ -431,6 +431,16 @@ export function updateApp(id, updates, options) {
   return withAppsWrite(() => updateAppUnlocked(id, updates, options));
 }
 
+const MAX_UPSTREAM_ALLOWED_FINDINGS = 5000;
+
+/** Record the operator's decision to run agents despite these upstream findings (`upstreamScreening.js`). */
+export function allowUpstreamFindings(id, keys) {
+  return withAppsWrite(async () => {
+    const allowed = (await getAppById(id))?.upstreamAllowedFindings || [];
+    return updateAppUnlocked(id, { upstreamAllowedFindings: [...new Set([...allowed, ...keys])].slice(-MAX_UPSTREAM_ALLOWED_FINDINGS) });
+  });
+}
+
 const defaultProcessNames = (name) => [name.toLowerCase().replace(/\s+/g, '-')];
 
 async function updateAppUnlocked(id, updates, { expectedPrivateLaunchIdentity } = {}) {

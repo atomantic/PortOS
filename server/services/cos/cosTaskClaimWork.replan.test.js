@@ -19,6 +19,9 @@ vi.mock('../../lib/workTracker.js', async (importActual) => ({
   resolveAppForgeTarget: (...args) => resolveAppForgeTarget(...args),
 }));
 
+const checkUpstreamIssueForRead = vi.fn();
+vi.mock('../upstreamScreening.js', () => ({ checkUpstreamIssueForRead: (...args) => checkUpstreamIssueForRead(...args) }));
+
 import { buildIssueReplanTask } from './cosTaskClaimWork.js';
 
 const APP = { id: 'my-app', name: 'MyApp', repoPath: '/repo' };
@@ -115,6 +118,18 @@ describe('buildIssueReplanTask', () => {
     expect(task.prompt).toContain('Fetch the full live title and body of issue #42');
     expect(task.prompt).not.toContain('## Prefetched Issue Context');
     expect(task.prompt).not.toContain('ACCEPTANCE_CRITERION_AT_TAIL');
+  });
+
+  it('hands an upstream replan the checked issue text, and queues nothing when the check holds it', async () => {
+    onGithub({ contributionMode: 'upstream' });
+    checkUpstreamIssueForRead.mockResolvedValueOnce({ title: 'Checked title', body: 'Checked body' });
+    const args = { target: '42', issueContext: { number: 42, title: 'Browser title', body: 'Browser body' } };
+    const { prompt } = await buildIssueReplanTask(APP, args);
+    expect(prompt).toContain('Checked body');
+    expect(prompt).not.toContain('Browser body');
+
+    checkUpstreamIssueForRead.mockRejectedValueOnce(Object.assign(new Error('needs your review'), { code: 'UPSTREAM_SCREEN_HELD' }));
+    await expect(buildIssueReplanTask(APP, args)).rejects.toMatchObject({ code: 'UPSTREAM_SCREEN_HELD' });
   });
 
   it('refuses a tracker with no issue to comment on', async () => {
