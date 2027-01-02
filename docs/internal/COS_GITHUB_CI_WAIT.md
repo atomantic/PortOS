@@ -42,9 +42,18 @@ restarting the agent. It resumes the original task when the recorded PRs
 settle or when a required check failure, merge conflict, requested change or a
 branch behind a base that requires up-to-date branches needs action. If the
 wait expires after six hours, it surfaces a retained hold. A head that the task
-has not waited on before starts a new six hours. Each wait costs one run of the
+has not waited on before starts a new six hours, for every PR of a swarm wait,
+because one window covers the whole wait. Each wait costs one run of the
 task's spawn budget, so a task cannot wait without end.
 The resumed task checks live ownership, CI and reviews for every recorded PR.
+Until then, branch-reconcile treats the recorded branches as owned.
+
+Optional checks do not delay the resume. GitHub reports the merge state
+`UNSTABLE` when nothing required blocks the merge but an optional check failed
+or still runs. PortOS resumes the task when the required checks are green in
+that state too. It keeps waiting on `BLOCKED`, where something required is
+missing. In every case the run merges only after green required checks on the
+pinned head.
 
 A repository that requires no check has no required result to wait for. PortOS
 then resumes the task when every check on the PR is done, 15 minutes into the
@@ -84,7 +93,7 @@ only GitHub still has work, and the resumed run takes a slot again.
 |---|---|
 | Queued, or held because all slots are taken | No |
 | Run: build, test, review, push | Yes |
-| Run: watch CI, at most 10 minutes | Yes |
+| Run: watch CI, at most 10 minutes (to the end in the three cases below) | Yes |
 | Run ended, PortOS waits for GitHub | No |
 | CI settled or needs action, queued to resume | No |
 | Resumed run: merge and clean up, or fix, build and push | Yes |
@@ -95,9 +104,12 @@ so a run that dies frees its slot, and a restart finds the same owner.
 
 A claim that resumes goes before native claims that have not started. A claim
 that a person starts does not wait for a slot, but it counts as the owner of
-one, and its resumed run waits like any other. The last run that the spawn
-budget allows keeps its slot and watches CI to the end, because no run could
-resume it.
+one, and its resumed run waits like any other.
+
+Three runs keep their slot and watch CI to the end: the last run that the spawn
+budget allows, because no run could resume it; a run whose policy leaves the PR
+as a draft, because this wait never ends for a draft; and a run that the user
+starts after the six hours have passed, because no time is left to wait.
 
 ## A required check is intentionally being replaced
 
