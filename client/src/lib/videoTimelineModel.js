@@ -28,8 +28,9 @@ import {
   resolvePlaybackSegment,
   sameFades,
   segmentDuration,
+  timelineCanvas,
 } from '../../../server/lib/video/videoTimelineEdits.js';
-import { validTimelineCanvas, DEFAULT_CANVAS, MAX_FADE_SEC, OVERLAY_PLACE } from '../../../server/lib/video/videoTimelineConstraints.js';
+import { MAX_FADE_SEC, OVERLAY_PLACE } from '../../../server/lib/video/videoTimelineConstraints.js';
 
 export { historySourceDuration, MAX_FADE_SEC, OVERLAY_PLACE };
 export {
@@ -39,6 +40,7 @@ export {
   playedDuration,
   segmentDuration,
   segmentStarts,
+  timelineCanvas,
   timelineDuration,
   timelineFps,
   trimRefusal,
@@ -215,21 +217,13 @@ export const overlayOpacityAt = (overlay, t, limitSec = Infinity) => {
 };
 
 /**
- * Aspect ratio of the canonical render canvas — the project's own `canvas` (a
- * Film cut's frame), else the first CLIP segment's dimensions, mirroring resolveTimeline. The editor's preview must adopt it or
+ * Aspect ratio of the picture the export makes (`timelineCanvas`). The editor's preview must adopt it or
  * an overlay placed against a 16:9 box lands somewhere else in a portrait or
  * square export. `dimsFor(clipId)` resolves a clip's `{ width, height }`.
  */
 export const canvasAspectRatio = (segments, dimsFor, canvas = null) => {
-  if (validTimelineCanvas(canvas)) return canvas.width / canvas.height;
-  for (const segment of segments || []) {
-    if (segment.type === 'still') continue;
-    const dims = dimsFor(segment.clipId);
-    if (dims?.width > 0 && dims?.height > 0) return dims.width / dims.height;
-  }
-  // A stills-only project has no intrinsic geometry — the server falls back to
-  // 1280×720, so the preview must too.
-  return DEFAULT_CANVAS.width / DEFAULT_CANVAS.height;
+  const { width, height } = timelineCanvas(segments || [], dimsFor, canvas);
+  return width / height;
 };
 
 /** The limits of an overlay's X and Y, in canvas fractions. */

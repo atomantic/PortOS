@@ -2,7 +2,7 @@
 // order/timing, audio and finishing. A new aspect and shot crops are the only
 // permitted differences from the full-cut planner.
 import { timelineDuration } from '../video/videoTimelineEdits.js';
-import { timelineCutHash } from '../video/timelineRenders.js';
+import { rendersTimelineCut, timelineCutHash } from '../video/timelineRenders.js';
 import { validTimelineCanvas, timelineCanvasDiffers } from '../video/videoTimelineConstraints.js';
 
 export function filmReleaseRevisionKey(draft) {
@@ -18,7 +18,8 @@ export function filmTimelineRevisionKey(source) {
 
 export function nativeFilmContentHash(timeline) {
   return timelineCutHash({
-    ...timeline, canvas: null,
+    // Without the rate: an edit made before a film stored one keeps the proof it was given.
+    ...timeline, canvas: null, fps: null,
     segments: timeline.segments.map(({ crop: _crop, ...segment }) => segment),
   });
 }
@@ -35,7 +36,7 @@ export function nativeFilmRenderMatches({ timeline, entry, expectedContentHash, 
     && typeof expectedContentHash === 'string' && !!expectedContentHash
     && nativeFilmContentHash(timeline) === expectedContentHash
     && !!entry?.id && !entry.pendingDelete && entry.timelineProjectId === timeline.id
-    && !!entry.timelineCutHash && entry.timelineCutHash === timelineCutHash(timeline)
+    && rendersTimelineCut(entry, timeline)
     && validTimelineCanvas(timeline.canvas) && validTimelineCanvas(entry)
     && !timelineCanvasDiffers(entry, timeline.canvas)
     && expectedDuration > 0 && duration > 0 && Math.abs(duration - expectedDuration) <= tolerance;

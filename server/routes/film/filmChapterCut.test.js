@@ -1,5 +1,5 @@
 import { afterAll, expect, it, vi } from 'vitest';
-import { mkdir, rename, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import express from '../../lib/http/index.js';
 import { errorEvents, errorMiddleware, ServerError } from '../../lib/errorHandler.js';
@@ -13,12 +13,17 @@ const isolated = { dataRoot: ROOT };
 vi.mock('../../lib/paths.js', async importOriginal => makePathsProxy(await importOriginal(), isolated));
 vi.mock('../../lib/fileUtils.js', async importOriginal => makePathsProxy(await importOriginal(), isolated));
 vi.mock('../../services/catalog/catalogExtraction.js', () => ({ scanProseForIngredientRefs: async () => [] }));
+// The fixtures of the video takes are not videos. Each is five seconds long.
+vi.mock('../../lib/ffmpeg.js', async importOriginal => {
+  const actual = await importOriginal();
+  return { ...actual, probeVideoDuration: async (path, ...options) => (path.endsWith('.mp4') ? 5 : actual.probeVideoDuration(path, ...options)) };
+});
 
 const { default: router } = await import('../writersRoom.js');
 const { default: timelineRouter } = await import('../videoTimeline.js');
 const { filmLookPreset } = await import('../../lib/film/filmLook.js');
 const { selectTrackTake } = await import('../../lib/film/soundtrack/takes.js');
-const { getProject, loadProjects } = await import('../../services/videoTimeline/local.js');
+const { getProject, loadProjects, resolveTimeline } = await import('../../services/videoTimeline/local.js');
 const { saveHistory } = await import('../../services/videoGen/history.js');
 const { wrDraftPath } = await import('../../services/writersRoom/_shared.js');
 const { timelineCutHash } = await import('../../lib/video/timelineRenders.js');
@@ -245,6 +250,48 @@ it('keeps a prepared cut and its MP4 sizes distinct across changes of project fr
   const noRevision = await request(app).post(`${base}/film-chapter-cut`).send({ ...input, target: 'film' });
   expect(noRevision.status).toBe(201);
   expect(noRevision.body.source.finishingRevision).toBe(cropped.project.source.finishingRevision);
+});
+
+it('stores 24 fps with every cut of a film and exports at it, whatever rate the first take has (#28368)', async () => {
+  const work = (await request(app).post('/api/writers-room/works').send({ title: 'Mixed rates', kind: 'screenplay' })).body;
+  const base = `/api/writers-room/works/${work.id}`;
+  const body = 'INT. ROOM\n[[SHOT a 2s]]\n[[TAKE phone.mp4]]\nWait.\n[[SHOT b 2s]]\n[[TAKE wide.mp4]]\nRun.';
+  const saved = (await request(app).put(`${base}/draft`).send({ body })).body;
+  const draft = saved.drafts.find(item => item.id === saved.activeDraftVersionId);
+  await mkdir(join(ROOT(), 'videos'), { recursive: true });
+  for (const name of ['phone.mp4', 'wide.mp4']) await writeFile(join(ROOT(), 'videos', name), 'fixture');
+  const takes = (firstFps) => [
+    { id: 'phone', filename: 'phone.mp4', createdAt: '2026-01-01T00:00:00.000Z', width: 1080, height: 1920, fps: firstFps, numFrames: firstFps * 5 },
+    { id: 'wide', filename: 'wide.mp4', createdAt: '2026-01-01T00:00:00.000Z', width: 1920, height: 1080, fps: 24, numFrames: 120 },
+  ];
+  await saveHistory(takes(60));
+  const input = { draftId: draft.id, contentHash: draft.contentHash, soundtrackRevision: null };
+  const cut = (query, scope) => request(app).post(`${base}/film-chapter-cut${query}`).send({ ...input, ...scope });
+  const made = [
+    await cut('', { target: 'film' }), await cut('?independent=true', { target: 'film' }),
+    await cut('?independent=true', { target: 'shots', shotIds: ['a'] }),
+  ];
+  made.push(await request(app).post(`/api/video-timeline/projects/${made[0].body.id}/duplicate`).send({}));
+  for (const { status, body: project } of made) {
+    expect(status, JSON.stringify(project)).toBe(201);
+    expect((await getProject(project.id)).fps).toBe(24);
+    expect(await resolveTimeline(project, { pictureOnly: true })).toMatchObject({ canonW: 1920, canonH: 1080, fps: 24 });
+  }
+
+  // A cut from before the rate was stored has it at once, and keeps an export that had it already.
+  const file = join(ROOT(), 'video-projects.json');
+  const projects = JSON.parse(await readFile(file, 'utf8')).map(({ fps: _fps, ...project }) => project);
+  await writeFile(file, JSON.stringify(projects));
+  const { id } = made[0].body;
+  const export_ = { id: 'mp4', timelineProjectId: id, filename: 'film.mp4', createdAt: '2026-01-02T00:00:00.000Z', width: 1920, height: 1080,
+    timelineCutHash: timelineCutHash({ ...made[0].body, fps: undefined }) };
+  const listed = async () => (await request(app).get(`${base}/film-cuts`)).body.find(row => row.projectId === id).lastRender;
+  await saveHistory([...takes(24), { ...export_, fps: 24 }]);
+  expect(await listed()).toMatchObject({ historyId: 'mp4' });
+  expect(await listed()).not.toHaveProperty('olderCut');
+  await saveHistory([...takes(60), { ...export_, fps: 60 }]);
+  expect(await listed()).toMatchObject({ historyId: 'mp4', olderCut: true });
+  expect(await resolveTimeline(await getProject(id), { pictureOnly: true })).toMatchObject({ fps: 24 });
 });
 
 it('lists the cuts prepared from one film, with their source, and never another film\'s', async () => {

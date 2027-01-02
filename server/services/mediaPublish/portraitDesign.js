@@ -12,7 +12,7 @@ import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js'
 import { extractJson } from '../../lib/jsonExtract.js';
 import { portraitDesignInputSchema, portraitPlanSchema, portraitGeometry } from '../../lib/film/portraitDesign.js';
 import { canReviewImages } from '../../lib/image/imageReviewProviders.js';
-import { timelineCutHash } from '../../lib/video/timelineRenders.js';
+import { rendersTimelineCut } from '../../lib/video/timelineRenders.js';
 import { isWholeFilmSource } from '../../lib/film/filmCutStatus.js';
 import { admittedRenderMap } from '../renderActivity.js';
 import { emitToOperators } from '../socketIo.js';
@@ -199,7 +199,7 @@ async function finishDesign(record, provider, model, release) {
     // or an uploaded/gallery candidate, can establish omitted square pixels.
     const canonicalCanvas = isWholeFilmSource(timeline?.source)
       && !timeline.source.independent && !timeline.source.nativeReleaseId && timeline.source.workId === record.source.workId
-      && timelineCutHash(timeline) === record.source.timelineCutHash
+      && rendersTimelineCut(input.entry, timeline)
       && timeline.canvas?.width === input.entry.width && timeline.canvas?.height === input.entry.height ? timeline.canvas : null;
     const source = await portraitMediaFacts(input.path, { canonicalCanvas });
     if (input.entry.width !== source.width || input.entry.height !== source.height || !portraitGeometry(source)) throw portraitError('Master metadata does not match measured source geometry.');

@@ -49,7 +49,7 @@ async function loadTimeline(projectId) {
  * lanes are the ones a save of `segments` stores, attached overlays and sounds at their new times included.
  */
 function candidateCut({ project, metaFor }, operations) {
-  const { items, removed, refusal } = applyTimelineOperations(project.segments, operations, metaFor);
+  const { items, removed, refusal } = applyTimelineOperations(project.segments, operations, metaFor, project.fps);
   if (refusal) return { refusal };
   const segments = validateSegments(items.map(({ segment }) => segment));
   const settled = settleProposedLanes(project, segments, metaFor);

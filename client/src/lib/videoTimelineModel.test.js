@@ -707,8 +707,9 @@ describe('cutClip', () => {
     expect(cut(slow, 4 / 24, 'split')).toHaveLength(2);
   });
 
-  it('counts frames at the rate of the first clip that reports one, else 24', () => {
+  it('counts frames at the rate stored with the cut, else that of the first clip that reports one, else 24', () => {
     const metaFor = () => ({ fps: 30 });
+    expect(timelineFps([clip(0, 1)], metaFor, 50)).toBe(50);
     expect(timelineFps([still(1), clip(0, 1)], metaFor)).toBe(30);
     expect(timelineFps([still(1)], metaFor)).toBe(24);
   });

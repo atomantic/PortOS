@@ -920,6 +920,108 @@ describe('Film Look from a prepared Film cut', () => {
   });
 });
 
+describe('the size and frame rate of a cut (#28368)', () => {
+  const WIDE = { canvas: { width: 1920, height: 1080 }, fps: 24 };
+  const button = () => screen.getByRole('button', { name: /^Frame / });
+  const field = (name) => screen.getByRole('combobox', { name });
+  const choose = (name, value) => fireEvent.change(field(name), { target: { value } });
+  const sent = () => api.updateTimelineProject.mock.calls.map(([, { expectedUpdatedAt: _revision, ...patch }]) => patch);
+  const preview = () => Number.parseFloat(document.querySelector('.always-dark').style.aspectRatio);
+
+  // As the server answers: the whole saved project.
+  beforeEach(() => {
+    let revision = 1;
+    api.updateTimelineProject.mockReset().mockImplementation(async (_id, { expectedUpdatedAt: _revision, ...patch }) => {
+      api.project = { ...api.project, ...patch, updatedAt: `u${++revision}` };
+      return api.project;
+    });
+  });
+
+  it('follows the stored ones in the preview, the frame steps, a trim at the playhead and a slip', async () => {
+    // A portrait take at 24 fps comes first in a wide cut at 50 fps.
+    api.history = [{ ...api.history[0], width: 1080, height: 1920 }];
+    api.project = project({ segments: [clipSegment], canvas: WIDE.canvas, fps: 50 });
+    await renderEditor();
+    expect(button()).toHaveTextContent('1920×1080 · 50 fps');
+    expect(preview()).toBeCloseTo(1920 / 1080);
+    const playhead = screen.getByRole('slider', { name: 'Playhead position' });
+    expect(playhead).toHaveAttribute('step', '0.02');
+    fireEvent.change(playhead, { target: { value: '1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'End here' }));
+    await waitFor(() => expect(sent().at(-1).segments?.[0].outSec).toBeCloseTo(1.02, 6));
+    fireEvent.click(screen.getByRole('button', { name: /^A dramatic sunrise/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Slip source' }));
+    expect(screen.getByText(/^Frames of source footage at 50 fps/)).toBeInTheDocument();
+  });
+
+  it('shows what the clips give before the first save, then what that save stored', async () => {
+    api.project = project();
+    await renderEditor();
+    expect(button()).toHaveTextContent('1280×720 · 24 fps');
+    fireEvent.click(screen.getByRole('button', { name: 'Add to timeline' }));
+    expect(button()).toHaveTextContent('1920×1080 · 24 fps');
+    api.project = { ...api.project, ...WIDE };
+    await waitFor(() => expect(api.updateTimelineProject).toHaveBeenCalledOnce());
+    await act(async () => {});
+    // The stored size stays when the cut is empty again.
+    fireEvent.click(screen.getByRole('button', { name: 'Remove A dramatic sunrise from timeline' }));
+    expect(button()).toHaveTextContent('1920×1080 · 24 fps');
+  });
+
+  it('saves one change at a time, takes each back from its notice, and starts a second change from the first', async () => {
+    api.project = project({ segments: [clipSegment], ...WIDE });
+    await renderEditor();
+    expect(button()).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(button());
+    expect(button()).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('group', { name: 'Frame' })).toHaveAttribute('id', button().getAttribute('aria-controls'));
+    expect([...field('Frame rate').options].map((option) => option.text)).toEqual(['24 fps', '25 fps', '30 fps', '50 fps', '60 fps']);
+
+    choose('Aspect', '9:16');
+    choose('Frame rate', '30');
+    await waitFor(() => expect(button()).toHaveTextContent('1080×1920 · 30 fps'));
+    await waitFor(() => expect(sent()).toEqual([{ canvas: { width: 1080, height: 1920 }, fps: 24 }, { canvas: { width: 1080, height: 1920 }, fps: 30 }]));
+    await waitFor(() => expect(preview()).toBeCloseTo(1080 / 1920));
+
+    api.updateTimelineProject.mockClear();
+    choose('Height', '1280');
+    await waitFor(() => expect(button()).toHaveTextContent('720×1280 · 30 fps'));
+    await waitFor(() => expect(undoToastState.message).toBe('Frame changed'));
+    await act(async () => undoToastState.onUndo());
+    expect(sent()).toEqual([{ canvas: { width: 720, height: 1280 }, fps: 30 }, { canvas: { width: 1080, height: 1920 }, fps: 30 }]);
+    await waitFor(() => expect(button()).toHaveTextContent('1080×1920 · 30 fps'));
+  });
+
+  it('keeps a size and rate that are not in the lists as a choice, and shows the saved ones again after a failed save', async () => {
+    api.project = project({ segments: [clipSegment], canvas: { width: 1504, height: 1040 }, fps: 30000 / 1001 });
+    await renderEditor();
+    expect(button()).toHaveTextContent('1504×1040 · 29.97 fps');
+    fireEvent.click(button());
+    expect(field('Aspect')).toHaveDisplayValue('Other (1.45:1)');
+    expect(field('Height')).toHaveDisplayValue('1040p');
+    expect(field('Frame rate')).toHaveDisplayValue('29.97 fps');
+    api.updateTimelineProject.mockRejectedValueOnce(new Error('offline'));
+    choose('Height', '720');
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith("Couldn't change the frame: offline"));
+    expect(sent()).toEqual([{ canvas: { width: 1042, height: 720 }, fps: 30000 / 1001 }]);
+    await waitFor(() => expect(button()).toHaveTextContent('1504×1040 · 29.97 fps'));
+    expect(undoToastState.onUndo).toBeNull();
+  });
+
+  it('only says where they come from while Film manages the cut, and Escape goes back to the button', async () => {
+    const source = { kind: 'film', workId: 'wr-work-1', draftId: 'wr-draft-1', contentHash: 'a'.repeat(64), chapterId: null, managed: true };
+    api.project = project({ segments: [clipSegment], ...WIDE, source });
+    await renderEditor();
+    fireEvent.click(button());
+    const panel = screen.getByRole('group', { name: 'Frame' });
+    expect(panel).toHaveTextContent('This cut still follows its film.');
+    expect(within(panel).queryByRole('combobox')).not.toBeInTheDocument();
+    fireEvent.keyDown(panel, { key: 'Escape' });
+    expect(screen.queryByRole('group', { name: 'Frame' })).not.toBeInTheDocument();
+    expect(button()).toHaveFocus();
+  });
+});
+
 describe('route and refresh ownership', () => {
   it('keeps B lanes and its save token after a late A read completes', async () => {
     const oldRead = deferred();

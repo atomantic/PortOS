@@ -73,8 +73,8 @@ function keepBefore(segment, within, cutOptions) {
 }
 
 /**
- * Plan the edit. `segments` is the authored lane, `metaFor(clipId)` the history record of a placed clip, and `source` is
- * `{ clip, measuredSec, inSec, outSec, pictureOnly }`. Returns `{ reason }` when the edit is not possible, else:
+ * Plan the edit. `segments` is the authored lane, `metaFor(clipId)` the history record of a placed clip, `storedFps` the
+ * rate stored with the cut, and `source` is `{ clip, measuredSec, inSec, outSec, pictureOnly }`. Returns `{ reason }` when the edit is not possible, else:
  * - `segments`, the next lane, and `key`, the placed clip in it
  * - `startSec`, `endSec`, the span of the placed clip, `durationChange` of the cut, `totalSec` before it
  * - `replaced`, `[{ segment, sec }]` that an overwrite covers, and `split`, the clip an insert divides, or null
@@ -82,7 +82,7 @@ function keepBefore(segment, within, cutOptions) {
  * - `edges`, the pictures at each cut, `{ before, after }` as `[left, right]` pairs of `pictureAt`
  * - `undoKey`, the clip that stood at the playhead
  */
-export function planSourceEdit({ mode, segments, metaFor, playheadSec, source }) {
+export function planSourceEdit({ mode, segments, metaFor, storedFps, playheadSec, source }) {
   const { clip } = source;
   const range = resolveSourceRange(source);
   if (range.reason) return range;
@@ -92,7 +92,7 @@ export function planSourceEdit({ mode, segments, metaFor, playheadSec, source })
     fadeInSec: 0, fadeOutSec: 0, volume: source.pictureOnly ? 0 : 1,
   };
   const play = playLanes(segments, meta);
-  const fps = timelineFps(play.length > 0 ? play : [placed], meta);
+  const fps = timelineFps(play.length > 0 ? play : [placed], meta, storedFps);
   const slack = FRAME_SLACK / fps;
   const starts = segmentStarts(play);
   const totalSec = timelineDuration(play);

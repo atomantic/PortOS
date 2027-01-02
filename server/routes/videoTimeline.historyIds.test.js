@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
@@ -200,5 +200,96 @@ describe('Video Timeline — uploaded and imported history clips', () => {
     const res = await request(app).post(`/api/video-timeline/projects/${id}/render`).send({});
     expect(res.status).toBe(404);
     expect(JSON.stringify(res.body)).toContain('upload-0badf00d');
+  });
+});
+
+describe('Video Timeline — the size and frame rate of a cut (#28368)', () => {
+  const WIDE = { canvas: { width: 1920, height: 1080 }, fps: 24 };
+  const wide = { type: 'clip', clipId: GENERATED_ID, inSec: 0, outSec: 2 };
+  const phone = { type: 'clip', clipId: UPLOAD_ID, inSec: 0, outSec: 2 };
+  const url = (id) => `/api/video-timeline/projects/${id}`;
+  const stored = () => JSON.parse(readFileSync(join(tempRoot, 'video-projects.json'), 'utf8'))[0];
+  const frame = ({ canvas, fps }) => ({ canvas, fps });
+  const NONE = { canvas: undefined, fps: undefined };
+  const exported = async (project) => {
+    const { canonW: width, canonH: height, fps } = await resolveTimeline(project);
+    return { canvas: { width, height }, fps };
+  };
+  // A cut as the last version saved it: with neither.
+  const olderCut = (segments) => {
+    const project = {
+      id: 'older-cut', name: 'Older cut', createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z', schemaVersion: 2,
+      segments: segments.map((segment) => ({ fadeInSec: 0, fadeOutSec: 0, volume: 1, ...segment })), overlays: [], audio: { clipVolume: 1, tracks: [] },
+    };
+    writeFileSync(join(tempRoot, 'video-projects.json'), JSON.stringify([project]));
+    return project;
+  };
+  const rendered = (project, over) => h.history.push({
+    id: 'render', timelineProjectId: project.id, filename: 'render.mp4', createdAt: '2026-01-02T00:00:00.000Z', width: 1920, height: 1080, fps: 24, ...over,
+  });
+  const lastRender = async (id) => (await request(app).get(url(id))).body.lastRender;
+
+  beforeEach(() => {
+    h.history = [historyEntry(GENERATED_ID, { width: 1920, height: 1080 }), historyEntry(UPLOAD_ID, { width: 1080, height: 1920, fps: 60, numFrames: 300 })];
+  });
+
+  it('stores those of the first clip with the first save that has one, and exports at them after another clip moves to the front', async () => {
+    const id = await createProject();
+    expect(frame((await request(app).patch(url(id)).send({ name: 'Still empty' })).body)).toEqual(NONE);
+    const saved = await request(app).patch(url(id)).send({ segments: [wide, phone] });
+    expect(frame(saved.body)).toEqual(WIDE);
+
+    const moved = await request(app).patch(url(id)).send({ segments: [phone, wide] });
+    expect(moved.status).toBe(200);
+    expect(frame(stored())).toEqual(WIDE);
+    expect(await exported(moved.body)).toEqual(WIDE);
+    const { args } = buildFfmpegArgs(await resolveTimeline(moved.body), join(VIDEOS, 'out.mp4'));
+    expect(args.join(' ')).toContain('fps=24');
+    expect(args.join(' ')).not.toContain('fps=60');
+
+    const copy = await request(app).post(`${url(id)}/duplicate`).send({});
+    expect(frame(copy.body)).toEqual(WIDE);
+  });
+
+  it('gives an older cut those it rendered with, also when the save that stores them moves the clips', async () => {
+    const { id } = olderCut([wide, phone]);
+    expect(frame((await request(app).get(url(id))).body)).toEqual(WIDE);
+    expect(frame(stored())).toEqual(NONE);
+    const moved = await request(app).patch(url(id)).send({ segments: [phone, wide] });
+    expect(frame(moved.body)).toEqual(WIDE);
+    expect(await exported(stored())).toEqual(WIDE);
+  });
+
+  it('keeps the last export of an unchanged older cut current, and calls it older once the cut exports at another size or rate', async () => {
+    const project = olderCut([wide, phone]);
+    // The hash as the last version made it: of the cut without its size and rate.
+    rendered(project, { timelineCutHash: timelineCutHash({ ...(await request(app).get(url(project.id))).body, ...NONE }) });
+    expect(await lastRender(project.id)).not.toHaveProperty('olderCut');
+    await request(app).patch(url(project.id)).send({ name: 'Renamed', segments: stored().segments });
+    expect(frame(stored())).toEqual(WIDE);
+    expect(await lastRender(project.id)).not.toHaveProperty('olderCut');
+    const again = await request(app).post(`${url(project.id)}/render`).send({ again: false });
+    expect(again.body.code).toBe('RENDER_UNCHANGED');
+
+    for (const change of [{ fps: 30 }, { canvas: { width: 1280, height: 720 } }]) {
+      expect((await request(app).patch(url(project.id)).send(change)).status).toBe(200);
+      expect(await lastRender(project.id)).toMatchObject({ olderCut: true });
+      await request(app).patch(url(project.id)).send(WIDE);
+      expect(await lastRender(project.id)).not.toHaveProperty('olderCut');
+    }
+  });
+
+  it('saves a chosen size and rate, takes those of the clips again for null, and refuses what an export cannot have', async () => {
+    const { id } = olderCut([phone, wide]);
+    const chosen = { canvas: { width: 1440, height: 1080 }, fps: 29.97 };
+    expect(frame((await request(app).patch(url(id)).send(chosen)).body)).toEqual(chosen);
+    expect(await exported(stored())).toEqual(chosen);
+    for (const change of [
+      { fps: 0 }, { fps: 241 }, { fps: '24' }, { canvas: { width: 1921, height: 1080 } }, { canvas: { width: 1920 } },
+      { canvas: { width: 9000, height: 1080 } }, { canvas: { ...WIDE.canvas, fit: 'crop' } },
+    ]) expect((await request(app).patch(url(id)).send(change)).status, JSON.stringify(change)).toBe(400);
+    expect(frame(stored())).toEqual(chosen);
+    const cleared = await request(app).patch(url(id)).send({ canvas: null, fps: null });
+    expect(frame(cleared.body)).toEqual({ canvas: { width: 1080, height: 1920 }, fps: 60 });
   });
 });

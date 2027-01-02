@@ -235,7 +235,7 @@ describe('runStitch — timeline reuse, failure handling, and audio modes', () =
     expect(updateTimelineProjectMock).toHaveBeenCalledWith('timeline-1', { segments: [
       { type: 'clip', clipId: 'clip-1', inSec: 0, outSec: 5 },
       { type: 'clip', clipId: 'clip-2', inSec: 0, outSec: 5, placementId: 'second' },
-    ] });
+    ], canvas: null, fps: null });
 
     getTimelineProjectMock.mockResolvedValue({ id: 'timeline-1', segments: [
       { type: 'clip', clipId: 'an-older-take', placementId: 'first' }, { type: 'clip', clipId: 'clip-2', placementId: 'second' },

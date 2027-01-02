@@ -59,6 +59,9 @@ const lanesOf = (project) => withPlacementIds({
   },
 }, uuidv4);
 
+// The export's size and rate as the server stored them: the first save of a cut with a clip stores that clip's.
+const frameOf = ({ canvas, fps }) => ({ canvas: canvas ?? null, fps: fps ?? null });
+
 const hasEntry = (lanes, selection) => !!selection && laneEntries(lanes, selection.lane).some((e) => e._key === selection.key);
 
 // Where an added entry starts. Within 0.1 s of the cut's end (or past it),
@@ -356,7 +359,7 @@ export function useTimelineProjectData(projectId) {
     });
     setSavePending(false);
     if (!updated) return false;
-    setProject((p) => ({ ...p, updatedAt: updated.updatedAt, cutEditedAt: updated.updatedAt }));
+    setProject((p) => ({ ...p, ...frameOf(updated), updatedAt: updated.updatedAt, cutEditedAt: updated.updatedAt }));
     return true;
   }).then((saved) => {
     if (saved && pendingLanesRef.current === next) {
@@ -547,7 +550,7 @@ export function useTimelineProjectData(projectId) {
   const keepClip = useCallback((clip) => {
     setClipMetadata(previous => previous.has(clip.id) ? previous : new Map(previous).set(clip.id, clip));
   }, []);
-  const sourceEdit = useTimelineSourceEdit({ lanesRef, outdatedRef, metaFor, entryName, updateLanes, setSelection, keepClip });
+  const sourceEdit = useTimelineSourceEdit({ lanesRef, outdatedRef, metaFor, storedFps: project?.fps, entryName, updateLanes, setSelection, keepClip });
 
   const addClip = useCallback((clip) => {
     const fullDur = historySourceDuration(clip) ?? 4;
@@ -658,6 +661,21 @@ export function useTimelineProjectData(projectId) {
     showBoardUndoToast('Film Look removed', () => writeFinishing(removed));
   };
 
+  // `null` in `frame` lets the clips give that value again.
+  const writeFrame = (frame) => queueWrite(async () => {
+    const updated = await writeProject(frame).catch((err) => {
+      toast.error(`Couldn't change the frame: ${err.message}`);
+      return null;
+    });
+    if (!updated) return false;
+    setProject((p) => ({ ...p, ...frameOf(updated), updatedAt: updated.updatedAt, cutEditedAt: updated.updatedAt }));
+    return true;
+  });
+  const changeFrame = async (frame) => {
+    const before = frameOf(project);
+    if (await writeFrame(frame)) showBoardUndoToast('Frame changed', () => writeFrame(before));
+  };
+
   const flushForRender = () => {
     clearTimeout(saveTimerRef.current);
     saveTimerRef.current = null;
@@ -683,7 +701,7 @@ export function useTimelineProjectData(projectId) {
     // An edit made meanwhile keeps the old revision, so its save reports the conflict instead of overwriting these.
     if (lanesRef.current !== before) return true;
     updatedAtRef.current = saved.updatedAt;
-    setProject((p) => ({ ...p, updatedAt: saved.updatedAt, cutEditedAt: saved.updatedAt }));
+    setProject((p) => ({ ...p, ...frameOf(saved), updatedAt: saved.updatedAt, cutEditedAt: saved.updatedAt }));
     // All lanes: the save also moved the overlays and sounds attached to an edited clip.
     showLanes(lanesOf(saved));
     setSelection(null);
@@ -716,6 +734,7 @@ export function useTimelineProjectData(projectId) {
     setNameDraft,
     renameProject,
     removeFinishing,
+    changeFrame,
     metaFor,
     imageFor,
     clipsStatus,
