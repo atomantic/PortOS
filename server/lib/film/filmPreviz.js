@@ -337,7 +337,9 @@ export function removeFilmCameraKey(shot, at) {
 
 // One half of a keyed track cut at fraction `f`: the keys on that side rescaled onto 0..1, plus a key holding the value at the cut.
 function splitKeys(keys, f, sampleAt, side, limit) {
-  const held = { ...sampleAt(f), at: side === 'first' ? 1 : 0 };
+  // Two keys at the cut are a jump, as a merge leaves where the two shots met. Each half then holds its own side of it.
+  const atCut = keys.filter((key) => Math.abs(key.at - f) <= KEY_EPSILON);
+  const held = { ...sampleAt((side === 'first' ? atCut[0] : atCut.at(-1))?.at ?? f), at: side === 'first' ? 1 : 0 };
   const kept = keys.filter((key) => (side === 'first' ? key.at < f - KEY_EPSILON : key.at > f + KEY_EPSILON))
     .map((key) => ({ ...key, at: round(side === 'first' ? key.at / f : (key.at - f) / (1 - f)) }));
   // A half with no key of its own just holds the value at the cut.

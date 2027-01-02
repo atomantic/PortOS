@@ -401,6 +401,15 @@ describe('joinFilmPrevizShot (#28487)', () => {
     expect(joined(shot([key(0, 8), key(1, 10)]), shot([key(0, 0), key(1, 2)]), 0.4, 'previous').blocking[0]).toEqual(track);
   });
 
+  it('gives both shots their own marks back when it is split where they met', () => {
+    const places = ({ blocking: [{ keys }] }) => keys.map(({ at, position }) => [at, position[0]]);
+    for (const fraction of [0.4, 4 / 11, 7 / 11]) {
+      const merged = joined(shot([key(0, 0), key(1, 2)]), shot([key(0, 8), key(1, 10)]), fraction);
+      const { a, b } = splitFilmPrevizShot({ cast: [], shots: { a: merged } }, 'a', 'b', fraction).shots;
+      expect([places(a), places(b)], `${fraction}`).toEqual([[[0, 0], [1, 2]], [[0, 8], [1, 10]]]);
+    }
+  });
+
   it('holds the kept marks over a shot that was blocked on another set or not at all', () => {
     const kept = shot([key(0, 0), key(1, 4)]);
     const squeezed = [key(0, 0), key(0.5, 4)];
