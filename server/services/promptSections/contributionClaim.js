@@ -34,22 +34,27 @@ function queuedBlocks(queued) {
   const dataStart = rest.indexOf(DATA_HEAD);
   if (open >= 0 && (dataStart < 0 || open < dataStart)) {
     // Closing tags are neutralized inside the snapshot, so the first one ends it.
-    const end = rest.indexOf(ISSUE_CLOSE, open) + ISSUE_CLOSE.length;
-    issue = rest.slice(open, end);
-    rest = rest.slice(0, open) + rest.slice(end);
+    // A truncated snapshot has none: nothing from its opening tag on can be trusted.
+    const close = rest.indexOf(ISSUE_CLOSE, open);
+    const end = close + ISSUE_CLOSE.length;
+    if (close >= 0) issue = rest.slice(open, end);
+    rest = rest.slice(0, open) + (close >= 0 ? rest.slice(end) : '');
   }
   const data = rest.indexOf(DATA_HEAD);
-  if (data >= 0 && rest.endsWith(DATA_CLOSE)) {
+  if (data >= 0) {
     const section = rest.slice(data);
+    // Even a malformed section is public text, never searched for the guidance.
     rest = rest.slice(0, data);
-    const body = section.indexOf(DATA_OPEN) + DATA_OPEN.length;
-    const end = section.lastIndexOf(DATA_CLOSE);
-    // Tasks queued before the writer neutralized this text still carry raw tags.
-    taskData = section.slice(0, body) + neutralizePromptTags(section.slice(body, end)) + DATA_CLOSE;
+    if (section.endsWith(DATA_CLOSE)) {
+      const body = section.indexOf(DATA_OPEN) + DATA_OPEN.length;
+      // Tasks queued before the writer neutralized this text still carry raw tags.
+      taskData = section.slice(0, body) + neutralizePromptTags(section.slice(body, -DATA_CLOSE.length)) + DATA_CLOSE;
+    }
   }
   const start = rest.indexOf(OVERRIDE_HEAD);
   // The operator's own words may name the closing tag, so the last one ends them.
-  const override = start < 0 ? null : rest.slice(start, rest.lastIndexOf(OVERRIDE_CLOSE) + OVERRIDE_CLOSE.length);
+  const close = rest.lastIndexOf(OVERRIDE_CLOSE);
+  const override = start < 0 || close < start ? null : rest.slice(start, close + OVERRIDE_CLOSE.length);
   return { issue, override, taskData };
 }
 
