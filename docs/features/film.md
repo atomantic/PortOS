@@ -538,6 +538,10 @@ the take on screen in the cut, whether it is a clip or a still. To only start th
 next clip from a still, choose **Use as start frame** instead. **Use in cut**
 brings back a take you approved earlier.
 
+**From gallery** files a saved picture as a take of the open shot, and **Clip from
+gallery** a clip from Media History. Nothing is uploaded or copied: the take uses
+the same file.
+
 Choices about takes save by themselves, and **Undo** reverses the last one. If you
 have typed script changes that are not saved, your choices and splits wait with
 them for **Save script**. If you discard those changes instead, the effects a

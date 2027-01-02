@@ -633,7 +633,7 @@ export default function FilmShotEditor({
                       </button>
                     )}
                     {workId && onStoryboardTake && <FilmStoryboardPicks key={`${workId}:${shot.sceneId}`} workId={workId} onPick={onStoryboardTake} />}
-                    {onStoryboardTake && <FilmGalleryPick moodBoardId={moodBoardId} onPick={(filename) => onStoryboardTake(filename, 'Gallery')} />}
+                    {onStoryboardTake && <FilmGalleryPick moodBoardId={moodBoardId} onPick={(filename) => onStoryboardTake(filename, 'Gallery')} onPickClip={(filename) => onStoryboardTake(filename, 'Gallery')} />}
                   </div>
                   {startFromPrevious?.blocked && <p className="text-[11px] text-port-text-muted">{startFromPrevious.blocked}</p>}
                   <p className="text-xs text-port-text-muted">Choose local files to preview. Keep a take to upload it to the gallery.</p>
