@@ -48,7 +48,7 @@ async function staleSegmentFiles(plan, { startedAtMs = Infinity, unusedLooks = f
   const keep = new Set(segments.flatMap(s => [s.path, s.basePath, s.matchPath].filter(Boolean)));
   const verified = requireReplacement ? await completeOwners(plan, segments) : null;
   const ready = verified?.ready;
-  const complete = ready && [...ready.values()].every(Boolean);
+  const complete = ready && ready.size > 0 && [...ready.values()].every(Boolean);
   const owners = sceneId || (requireReplacement && !complete) ? await readJSONFile(segmentOwnersFile(plan.dir), {}, { strict: true }) : null;
   const incompleteBases = new Set(ready ? segments.filter(segment => !ready.get(ownerKey(segment))).map(segment => segment.baseKey) : []);
   const names = await readdir(plan.dir).catch(error => { if (error.code === 'ENOENT') return []; throw error; });
