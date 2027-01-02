@@ -660,17 +660,30 @@ export const DIR_SIZE_CONCURRENCY = 4;
 const DEFAULT_DIR_SIZE_TIMEOUT_MS = 60_000;
 const withDirSizePermit = createSemaphore(DIR_SIZE_CONCURRENCY);
 
+function runDirSizeSubprocess(timeoutMs, signal, invoke) {
+  const hasFiniteBudget = Number.isFinite(timeoutMs);
+  const deadline = hasFiniteBudget ? Date.now() + timeoutMs : Infinity;
+  return withDirSizePermit(() => {
+    const remainingMs = hasFiniteBudget ? deadline - Date.now() : timeoutMs;
+    if (hasFiniteBudget && remainingMs <= 0) {
+      throw new DOMException(`dirSize timed out after ${timeoutMs} ms`, 'TimeoutError');
+    }
+    return invoke(remainingMs);
+  }, { timeoutMs, signal });
+}
+
 // Size in bytes of every file under `path`. Shells out to `du -sk` (or
 // PowerShell on Windows) — orders of magnitude faster than walking with
 // node's recursive readdir on large trees (hundreds of GB / 200k+ files).
 // Subprocess execution is gated behind a shared 4-permit semaphore so outer
 // Promise.all fan-outs cannot flood the host with dozens of concurrent `du`
-// processes. Returns 0 + logs on failure (missing tool, permission denied,
-// timeout) so the Media Models endpoint stays responsive even on unusual
-// systems instead of throwing and 500ing the whole route. Counted/reporting
-// callers can pass `{ strict: true }` to reject instead, preserving
-// failed-vs-legitimately-empty.
-export async function dirSize(path, { strict = false, timeoutMs = DEFAULT_DIR_SIZE_TIMEOUT_MS } = {}) {
+// processes. `timeoutMs` bounds the combined semaphore wait and subprocess
+// runtime so expired callers never start stale work after a queue wait.
+// Returns 0 + logs on failure (missing tool, permission denied, timeout) so
+// the Media Models endpoint stays responsive even on unusual systems instead
+// of throwing and 500ing the whole route. Counted/reporting callers can pass
+// `{ strict: true }` to reject instead, preserving failed-vs-legitimately-empty.
+export async function dirSize(path, { strict = false, timeoutMs = DEFAULT_DIR_SIZE_TIMEOUT_MS, signal } = {}) {
   if (strict) {
     const present = await stat(path).then(
       () => true,
@@ -683,13 +696,14 @@ export async function dirSize(path, { strict = false, timeoutMs = DEFAULT_DIR_SI
   } else if (!existsSync(path)) {
     return 0;
   }
+  const signalOpt = signal ? { signal } : {};
   if (isWindows()) {
     // Pass the path via an env var so a literal apostrophe in the path can't
     // close the PowerShell string and inject commands.
-    const result = await withDirSizePermit(() => execFileAsync('powershell', [
+    const result = await runDirSizeSubprocess(timeoutMs, signal, (remainingMs) => execFileAsync('powershell', [
       '-NoProfile', '-Command',
       '(Get-ChildItem -Recurse -File $Env:DIRSIZE_TARGET | Measure-Object -Property Length -Sum).Sum',
-    ], { encoding: 'utf8', timeout: timeoutMs, env: { ...withoutServerSecretsEnv(), DIRSIZE_TARGET: path } })).catch((err) => ({ error: err }));
+    ], { encoding: 'utf8', timeout: remainingMs, ...signalOpt, env: { ...withoutServerSecretsEnv(), DIRSIZE_TARGET: path } })).catch((err) => ({ error: err }));
     if (result.error) {
       if (strict) throw result.error;
       console.log(`⚠️ dirSize(${path}) failed: ${result.error.message}`);
@@ -703,7 +717,7 @@ export async function dirSize(path, { strict = false, timeoutMs = DEFAULT_DIR_SI
     }
     return bytes;
   }
-  const result = await withDirSizePermit(() => execFileAsync('du', ['-sk', path], { encoding: 'utf8', timeout: timeoutMs })).catch((err) => ({ error: err }));
+  const result = await runDirSizeSubprocess(timeoutMs, signal, (remainingMs) => execFileAsync('du', ['-sk', path], { encoding: 'utf8', timeout: remainingMs, ...signalOpt })).catch((err) => ({ error: err }));
   if (result.error) {
     if (strict) throw result.error;
     console.log(`⚠️ dirSize(${path}) failed: ${result.error.message}`);

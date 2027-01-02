@@ -171,6 +171,145 @@ describe('shared directory-sizing semaphore across scanners', () => {
 
     const result = await scanPromise;
     expect(result).toEqual({ size: 4096, fileCount: 2 });
-    expect(targetTimeout).toBe(30_000);
+    expect(targetTimeout).toBeGreaterThan(0);
+    expect(targetTimeout).toBeLessThanOrEqual(30_000);
+  });
+
+  it('expires getDirSizeAndCount after 30s on a saturated semaphore queue without ever starting expired subprocesses', async () => {
+    const strictDir = join(root, 'expired-strict');
+    const lenientDir = join(root, 'expired-lenient');
+    const freshDir = join(root, 'fresh-after-expiry');
+    const blockers = Array.from({ length: DIR_SIZE_CONCURRENCY }, (_, i) => join(root, `sat-block-${i}`));
+
+    await Promise.all([
+      mkdir(strictDir, { recursive: true }),
+      mkdir(lenientDir, { recursive: true }),
+      mkdir(freshDir, { recursive: true }),
+      ...blockers.map((d) => mkdir(d, { recursive: true })),
+    ]);
+    await Promise.all([
+      writeFile(join(strictDir, 'a.txt'), 'a'),
+      writeFile(join(strictDir, 'b.txt'), 'b'),
+      writeFile(join(lenientDir, 'x.txt'), 'x'),
+      writeFile(join(lenientDir, 'y.txt'), 'y'),
+      writeFile(join(freshDir, 'z.txt'), 'z'),
+    ]);
+
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    try {
+      const releaseBlockers = [];
+      const startedTargets = [];
+      const allBlockersActive = Promise.withResolvers();
+      mocks.execFile.mockImplementation((command, args, options, callback) => {
+        const target = command === 'powershell' ? options?.env?.DIRSIZE_TARGET : args.at(-1);
+        startedTargets.push(target);
+        if (blockers.includes(target)) {
+          releaseBlockers.push(() => callback(null, { stdout: command === 'powershell' ? '1024\r\n' : `1\t${target}\n`, stderr: '' }));
+          if (releaseBlockers.length === DIR_SIZE_CONCURRENCY) allBlockersActive.resolve();
+          return;
+        }
+        callback(null, { stdout: command === 'powershell' ? '4096\r\n' : `4\t${target}\n`, stderr: '' });
+      });
+
+      // Hold all 4 permits with 60s dirSize scans.
+      const blockerPromises = blockers.map((d) => dirSize(d, { strict: true, timeoutMs: 60_000 }));
+      await allBlockersActive.promise;
+
+      const strictCountWalked = Promise.withResolvers();
+      const lenientCountWalked = Promise.withResolvers();
+      mocks.onReaddir = (path) => {
+        if (path === strictDir) strictCountWalked.resolve();
+        if (path === lenientDir) lenientCountWalked.resolve();
+      };
+
+      let strictSettled = false;
+      const strictScan = getDirSizeAndCount(strictDir, { strict: true }).catch((err) => {
+        strictSettled = true;
+        return { rejected: err };
+      });
+      let lenientSettled = false;
+      const lenientScan = getDirSizeAndCount(lenientDir, { strict: false }).then((val) => {
+        lenientSettled = true;
+        return val;
+      });
+
+      // Independent countFiles walks finish while all 4 dirSize permits remain held.
+      await Promise.all([strictCountWalked.promise, lenientCountWalked.promise]);
+      // Let dirSize's own stat() resolve and enqueue its waiter on the semaphore.
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(strictSettled).toBe(false);
+      expect(lenientSettled).toBe(false);
+
+      // Advance 30,001ms: both measurements must settle immediately without waiting for blockers.
+      await vi.advanceTimersByTimeAsync(30_001);
+      expect(strictSettled).toBe(true);
+      expect(lenientSettled).toBe(true);
+
+      const strictOutcome = await strictScan;
+      expect(strictOutcome.rejected).toBeInstanceOf(DOMException);
+      expect(strictOutcome.rejected.name).toBe('TimeoutError');
+      expect(await lenientScan).toEqual({ size: 0, fileCount: 2 });
+
+      // Release all blockers: expired subprocesses must never be started.
+      releaseBlockers.forEach((release) => release());
+      await Promise.all(blockerPromises);
+      await Promise.resolve();
+      expect(startedTargets).not.toContain(strictDir);
+      expect(startedTargets).not.toContain(lenientDir);
+
+      // Permits are still balanced: a fresh scan succeeds cleanly.
+      await expect(getDirSizeAndCount(freshDir, { strict: true })).resolves.toEqual({ size: 4096, fileCount: 1 });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('passes remaining category budget to subprocess when getDirSizeAndCount acquires a permit after waiting', async () => {
+    const targetDir = join(root, 'partial-wait');
+    const blockers = Array.from({ length: DIR_SIZE_CONCURRENCY }, (_, i) => join(root, `pw-block-${i}`));
+    await Promise.all([
+      mkdir(targetDir, { recursive: true }),
+      ...blockers.map((d) => mkdir(d, { recursive: true })),
+    ]);
+    await writeFile(join(targetDir, 'only.txt'), 'ok');
+
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    try {
+      const releaseBlockers = [];
+      const allBlockersActive = Promise.withResolvers();
+      let observedTimeout = null;
+      mocks.execFile.mockImplementation((command, args, options, callback) => {
+        const target = command === 'powershell' ? options?.env?.DIRSIZE_TARGET : args.at(-1);
+        if (blockers.includes(target)) {
+          releaseBlockers.push(() => callback(null, { stdout: command === 'powershell' ? '1024\r\n' : `1\t${target}\n`, stderr: '' }));
+          if (releaseBlockers.length === DIR_SIZE_CONCURRENCY) allBlockersActive.resolve();
+          return;
+        }
+        observedTimeout = options?.timeout ?? null;
+        callback(null, { stdout: command === 'powershell' ? '8192\r\n' : `8\t${target}\n`, stderr: '' });
+      });
+
+      const blockerPromises = blockers.map((d) => dirSize(d, { strict: true, timeoutMs: 60_000 }));
+      await allBlockersActive.promise;
+
+      const countWalkStarted = Promise.withResolvers();
+      mocks.onReaddir = (path) => {
+        if (path === targetDir) countWalkStarted.resolve();
+      };
+
+      const scanPromise = getDirSizeAndCount(targetDir, { strict: true });
+      await countWalkStarted.promise;
+      await new Promise((resolve) => setImmediate(resolve));
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      releaseBlockers[0]();
+      await expect(scanPromise).resolves.toEqual({ size: 8192, fileCount: 1 });
+      expect(observedTimeout).toBe(20_000);
+
+      releaseBlockers.slice(1).forEach((release) => release());
+      await Promise.all(blockerPromises);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
