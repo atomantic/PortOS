@@ -122,6 +122,17 @@ describe('finishingWireVersion', () => {
     expect(finishingWireVersion({ shots: { a: { framing: { fit: 'fit' } } } })).toBe(13);
   });
 
+  it('requires v20 for a crop that is enlarged or moves, on the shot and in a cue picture', () => {
+    expect(STORY_CANON_SCHEMA_VERSIONS.writersRoomWorks).toBeGreaterThanOrEqual(20);
+    const place = { x: 50, y: 50 };
+    for (const [crop, version] of [[place, 13], [{ ...place, zoom: 1.2 }, 20], [{ ...place, to: { ...place, zoom: 1 } }, 20]]) {
+      expect(finishingWireVersion({ shots: { a: { framing: { fit: 'crop', ...crop } } } })).toBe(version);
+      const runwayCue = { picture: [{ shotId: 'a', crop: { aspect: '16:9', ...crop } }] };
+      expect(needs({ role: 'effects', runwayCue })).toBe(version);
+      expect(needs({ role: 'score', takes: [{ runwayCue }] })).toBe(version);
+    }
+  });
+
   it('round trips tape damage and aperture controls only on capable peers', () => {
     expect(STORY_CANON_SCHEMA_VERSIONS.writersRoomWorks).toBeGreaterThanOrEqual(19);
     for (const shot of [

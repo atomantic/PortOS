@@ -8,6 +8,7 @@
 import { fitFades } from './videoTimelineFades.js';
 import { minTrimSec, resolveClipSpan, resolveStillFades } from './videoTimelineSourceSpans.js';
 import { clipSpeedRate } from '../musicVideo/musicVideoLayers.js';
+import { splitFraming } from '../film/filmFrame.js';
 import { splitShotEffects } from '../film/shotText.js';
 
 /** Project-time length a clip's trim plays for at its speed, without any held tail. */
@@ -184,14 +185,16 @@ export function cutTimelineClip(segment, within, edit, { fps, sourceDur, sourceF
     return part(base, segment.reverse ? { outSec: boundary } : { inSec: boundary });
   };
 
-  if (edit === 'start') return { clips: [after(segment)] };
-  if (edit === 'end') return { clips: [before(withoutHold(segment))] };
+  // A moving crop stays where it was at every picture that is kept.
+  const [firstCrop, secondCrop] = splitFraming(segment.crop, cut / duration).map(crop => crop && { crop });
+  if (edit === 'start') return { clips: [after({ ...segment, ...secondCrop })] };
+  if (edit === 'end') return { clips: [before({ ...withoutHold(segment), ...firstCrop })] };
   // The join gets no fade, the held frame stays at the end, and each effect stays with its end or moment of the shot.
   const [firstEffects, secondEffects] = splitShotEffects(segment, cut);
   return {
     clips: [
-      before({ ...withoutHold(segment), ...firstEffects, fadeOutSec: 0 }),
-      after({ ...segment, ...secondEffects, fadeInSec: 0 }),
+      before({ ...withoutHold(segment), ...firstEffects, ...firstCrop, fadeOutSec: 0 }),
+      after({ ...segment, ...secondEffects, ...secondCrop, fadeInSec: 0 }),
     ],
   };
 }

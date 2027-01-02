@@ -40,4 +40,16 @@ describe('cue picture speed and reverse (#25485)', () => {
     expect(filmCuePictureStale(source, scenes, { frame, shots: { ...shots, a: { framing: { fit: 'crop', x: 0, y: 50 } } } })).toBe(true);
     expect(filmCuePictureStale({ ...source, pictureDependent: false }, scenes, undefined)).toBe(false);
   });
+
+  it('marks a cue stale when the zoom or the move of its crop changes', () => {
+    const framed = (more) => finishing({ framing: { fit: 'crop', x: 50, y: 50, ...more } });
+    const zoomed = { zoom: 1.5, to: { x: 20, y: 50, zoom: 2 } };
+    const source = filmCueSourceSchema.parse(sourceFor(framed(zoomed)));
+    expect(source.picture[0].crop).toEqual({ aspect: '16:9', x: 50, y: 50, ...zoomed });
+    expect(filmCuePictureStale(source, scenes, framed(zoomed))).toBe(false);
+    for (const change of [{}, { ...zoomed, zoom: 1.6 }, { zoom: 1.5 }, { ...zoomed, to: { x: 20, y: 50, zoom: 2.1 } }]) {
+      expect(filmCuePictureStale(source, scenes, framed(change))).toBe(true);
+    }
+    expect(filmCuePictureStale(sourceFor(framed({})), scenes, framed({ zoom: 1 }))).toBe(false);
+  });
 });

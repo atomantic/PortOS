@@ -284,6 +284,20 @@ it('plans a baked clip of the exact timeline length for retimed, reversed and mi
   expect(picture.markers.map(marker => [marker.name, marker.marked_range.start_time.value])).toEqual([['Shot 4: hold last frame', 192]]);
 });
 
+it('bakes the held frame into the file of a shot whose crop moves, because the move goes on over it', () => {
+  const held = { type: 'clip', videoPath: '/takes/held.mp4', fps: 24, inSec: 0, outSec: 2, holdSec: 1, duration: 3 };
+  const planFor = (crop) => filmOtioPlan({
+    lanes: { name: 'Cut' }, resolved: { fps: 24, audioTracks: [], segments: [{ ...held, crop }] }, durations: new Map(), markers: [], audioNames: [],
+  });
+  const still = planFor({ x: 50, y: 50, zoom: 1.5 });
+  expect(still.bakes.map(bake => bake.frames)).toEqual([48]);
+  expect(still.timeline.tracks.children[0].children.map(child => child.OTIO_SCHEMA)).toEqual(['Clip.1', 'Gap.1']);
+  const moving = planFor({ x: 50, y: 50, to: { x: 50, y: 50, zoom: 1.5 } });
+  expect(moving.bakes.map(bake => bake.frames)).toEqual([72]);
+  expect(moving.timeline.tracks.children[0].children.map(child => child.OTIO_SCHEMA)).toEqual(['Clip.1']);
+  expect(moving.timeline.tracks.children[0].markers ?? []).toEqual([]);
+});
+
 it.skipIf(!ffmpeg)('packages an uploaded take without the place it was filmed, and leaves the library file as it is', async () => {
   const { base, revision } = await setup('Located Film', [], '[[CHAPTER one | One]]\nINT. ROOM\n[[SHOT a 2s]]\n[[TAKE one.mp4]]\nRun.');
   const take = join(ROOT(), 'videos', 'one.mp4');

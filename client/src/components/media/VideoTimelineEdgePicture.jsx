@@ -8,18 +8,18 @@ const NOTE_CLASS = 'absolute inset-0 flex items-center justify-center text-[10px
 
 /**
  * `sourceSec` is where the file rests. Give it the middle of the frame, so rounding cannot show the one before it.
- * `clip` is the take's record. Without a `segment` the box says `empty`.
+ * `clip` is the take's record. `progress` (0 to 1) is how far into the segment the picture is, for a crop that moves.
+ * Without a `segment` the box says `empty`.
  */
-export default function VideoTimelineEdgePicture({ segment, clip, sourceSec, label, empty = '' }) {
+export default function VideoTimelineEdgePicture({ segment, clip, sourceSec, progress = 0, label, empty = '' }) {
   const videoRef = useRef(null);
   const seek = () => { if (videoRef.current && sourceSec != null) videoRef.current.currentTime = sourceSec; };
   useEffect(seek, [sourceSec]);
 
-  const style = segment && pictureCropStyle(segment.crop, segment.mirror);
-  const className = `${FRAME_CLASS} ${segment?.mirror ? '-scale-x-100' : ''}`;
+  const style = segment && pictureCropStyle(segment.crop, segment.mirror, progress);
   let content = <span className={NOTE_CLASS}>{empty}</span>;
   if (segment?.type === 'still') {
-    content = <img src={assetUrl(segment.assetKind, segment.assetFile)} alt="" style={style} className={className} />;
+    content = <img src={assetUrl(segment.assetKind, segment.assetFile)} alt="" style={style} className={FRAME_CLASS} />;
   } else if (segment && !clip?.filename) {
     content = <span className={NOTE_CLASS}>Source missing</span>;
   } else if (segment) {
@@ -31,7 +31,7 @@ export default function VideoTimelineEdgePicture({ segment, clip, sourceSec, lab
         playsInline
         preload="auto"
         style={style}
-        className={className}
+        className={FRAME_CLASS}
         onLoadedMetadata={seek}
       />
     );

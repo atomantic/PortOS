@@ -74,6 +74,8 @@ import { writersRoomEvents } from '../writersRoomEvents.js';
 import { trackedRenderMap } from '../renderActivity.js';
 import { videoTimelineEditMap } from '../../lib/video/exportReviewMap.js';
 import { nativeFilmContentHash } from '../../lib/film/filmNativeRenderProof.js';
+import { isMovingCrop } from '../../lib/film/filmFrame.js';
+import { framingMoveFilter } from '../../lib/video/framingMoveFilter.js';
 import { timelineFinishingSchema, timelineSourceSchema } from '../../lib/video/videoTimelineValidation.js';
 import { timelineCanvasDiffers, timelineFitFilter, timelinePictureFields, validTimelineCanvas, DEFAULT_CANVAS, TIMELINE_NAME_MAX } from '../../lib/video/videoTimelineConstraints.js';
 import { uniqueFilmCutName } from '../../lib/video/filmCutNames.js';
@@ -767,21 +769,26 @@ export function buildFfmpegArgs(timeline, outputPath, { colorTagFilter = null, p
     // What its neighbours' effects take from it, out of its own stream so no file is decoded twice: footage outside the
     // trim, or its picture at a cut.
     const footage = [
-      dissolveIn?.before && !dissolveIn.before.hold && { ...dissolveIn.before, label: `lead${i}` },
-      dissolveOut?.after && !dissolveOut.after.hold && { ...dissolveOut.after, label: `past${i}` },
+      dissolveIn?.before && !dissolveIn.before.hold && { ...dissolveIn.before, label: `lead${i}`, at: 0 },
+      dissolveOut?.after && !dissolveOut.after.hold && { ...dissolveOut.after, label: `past${i}`, at: 1 },
     ].filter(Boolean);
     const heldFrames = wipeOut?.frames ?? (dissolveOut?.after?.hold ? dissolveOut.after.frames : 0);
     const edges = [dissolveIn?.before?.hold && `first${i}`, heldFrames > 0 && `tail${i}`].filter(Boolean);
     const split = (labels) => `${labels.length > 1 ? `,split=${labels.length}` : ''}[${labels.join('][')}]`;
 
-    const source = `[${vIdx}:v]${timelineFitFilter(seg, canonW, canonH)},format=yuv420p,fps=${fps}`;
-    const shown = `${trim},setpts=PTS-STARTPTS${reverseVideo}${speedVideo}${holdVideo}${frameFit}${fadeChain('fade', seg, interval)}`;
+    // A moving crop follows the shot's own frames, so it is drawn after the speed, the direction and the hold. Footage
+    // outside the shot keeps the position of the end it meets.
+    const moving = isMovingCrop(seg.crop);
+    const move = (options) => (moving ? `,${framingMoveFilter(seg.crop, canonW, canonH, options)}` : '');
+    const fitted = moving ? (seg.mirror ? 'hflip,' : '') : `${timelineFitFilter(seg, canonW, canonH)},format=yuv420p,`;
+    const source = `[${vIdx}:v]${fitted}fps=${fps}`;
+    const shown = `${trim},setpts=PTS-STARTPTS${reverseVideo}${speedVideo}${holdVideo}${frameFit}${move({ frames })}${fadeChain('fade', seg, interval)}`;
     let picture = layers.length ? `base${i}` : `v${i}`;
     if (footage.length) {
       filters.push(`${source}${split([`src${i}`, ...footage.map(({ label }) => `${label}src`)])}`, `[src${i}]${shown}${split([picture, ...edges])}`);
-      for (const { label, startFrame, frames: count } of footage) {
+      for (const { label, at, startFrame, frames: count } of footage) {
         // Padded for rounding like the segment itself: a file whose picture starts or ends a frame off would leave the blend a frame short.
-        filters.push(`[${label}src]trim=start=${fmt(startFrame / fps)}:end=${fmt((startFrame + count) / fps)},tpad=stop_mode=clone:stop=${roundingPadFrames(seg)}[${label}]`);
+        filters.push(`[${label}src]trim=start=${fmt(startFrame / fps)}:end=${fmt((startFrame + count) / fps)},tpad=stop_mode=clone:stop=${roundingPadFrames(seg)}${move({ at })}[${label}]`);
       }
     } else {
       filters.push(`${source},${shown}${split([picture, ...edges])}`);

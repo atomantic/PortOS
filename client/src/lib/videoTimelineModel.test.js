@@ -1,6 +1,7 @@
 // @vitest-environment node
 
 import { describe, it, expect } from 'vitest';
+import { framingAt } from '../../../server/lib/film/filmFrame.js';
 import {
   assetUrl,
   segmentDuration,
@@ -599,6 +600,20 @@ describe('cutClip', () => {
     expect(second._key).not.toBe('a');
     for (const part of [first, second]) expect(part).toMatchObject({ volume: 0.4, mirror: true, filmLook: { preset: 'x' } });
     expect(segmentDuration(first) + segmentDuration(second)).toBeCloseTo(4, 9);
+  });
+
+  it('keeps a moving crop where it was on every picture that stays, also over a held tail', () => {
+    const crop = { x: 50, y: 50, to: { x: 20, y: 50, zoom: 2 } };
+    for (const base of [{ ...clip(1, 4), holdSec: 1, crop }, { type: 'still', durationSec: 4, crop }]) {
+      const [first, second] = cut(base, 1, 'split');
+      const [kept] = cut(base, 1, 'start');
+      const [ended] = cut(base, 1 - 1 / 24, 'end');
+      for (const sec of [0, 0.5, 1]) expect(framingAt(first.crop, sec).zoom).toBeCloseTo(framingAt(crop, sec / 4).zoom, 5);
+      for (const sec of [0, 1.5, 3]) expect(framingAt(second.crop, sec / 3).x).toBeCloseTo(framingAt(crop, (1 + sec) / 4).x, 4);
+      expect([ended.crop, kept.crop]).toEqual([first.crop, second.crop]);
+    }
+    expect(cut({ ...full, crop: { x: 10, y: 50 } }, 1, 'split').map((part) => part.crop)).toEqual([{ x: 10, y: 50 }, { x: 10, y: 50 }]);
+    expect(cut(full, 1, 'split')[0]).not.toHaveProperty('crop');
   });
 
   const effects = {

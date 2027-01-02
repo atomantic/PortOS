@@ -10,6 +10,7 @@
 import { MAX_SEGMENTS } from '../../../server/lib/video/videoTimelineConstraints.js';
 import { minTrimSec } from '../../../server/lib/video/videoTimelineSourceSpans.js';
 import { freeEntries, resolveAttachments } from '../../../server/lib/video/videoTimelineAttachments.js';
+import { splitFraming } from '../../../server/lib/film/filmFrame.js';
 import { splitShotEffects } from '../../../server/lib/film/shotText.js';
 import { clipSpeedRate } from './musicVideoLayers.js';
 import { clamp } from './formatters.js';
@@ -67,8 +68,9 @@ function keepBefore(segment, within, cutOptions) {
     return reason ? { reason } : { clip: clips[0] };
   }
   const [effects] = splitShotEffects(segment, within);
+  const [crop] = splitFraming(segment.crop, within / segmentDuration(segment));
   const holdSec = within - played;
-  const kept = { ...segment, ...effects, fadeOutSec: 0, holdSec: holdSec * cutOptions.fps > FRAME_SLACK ? holdSec : undefined };
+  const kept = { ...segment, ...effects, ...(crop ? { crop } : {}), fadeOutSec: 0, holdSec: holdSec * cutOptions.fps > FRAME_SLACK ? holdSec : undefined };
   return { clip: { ...kept, ...fitFadePatch(kept, {}, within) } };
 }
 

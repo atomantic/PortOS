@@ -1,6 +1,7 @@
 // Shared Zod schemas for per-shot film look, cut transitions, wipes, cut handovers and in-shot glitches across Music Video and Film projects.
 
 import { FILM_PICTURE_FILE, FILM_REFERENCE_NAME_MAX, FILM_REFERENCE_ROLES, FILM_SHOT_REFERENCE_LIMIT } from './shotFrames.js';
+import { FRAMING_ZOOM, MIN_MOVE_PART } from './filmFrame.js';
 import { DESIGN_PLACEMENT_LIMITS, SHOT_TEXT_ENTRANCES, SHOT_TEXT_EXITS, SHOT_TEXT_LIMITS, SHOT_TEXT_POSITIONS, SHOT_TEXT_STYLES } from './shotText.js';
 import { TITLE_DESIGN_LIMITS, titleCodeProblem } from './title/titleDesign.js';
 import { TITLE_CARD_FONTS } from '../musicVideo/musicVideoTitleCard.js';
@@ -175,7 +176,17 @@ export const shotTextSchema = shotTextObject.superRefine((text, ctx) => {
 export const shotTextPatchSchema = shotTextObject.partial();
 
 export const FILM_START_SIGNATURE_MAX = 1000;
-export const cropFields = { x: z.number().min(0).max(100), y: z.number().min(0).max(100) };
+const cropPoint = { x: z.number().min(0).max(100), y: z.number().min(0).max(100) };
+const cropZoom = z.number().min(FRAMING_ZOOM.min).max(FRAMING_ZOOM.max);
+export const cropFields = {
+  ...cropPoint,
+  zoom: cropZoom.optional().describe('Enlargement of the crop, 1 to 3; 2 shows half the width and half the height. Absent is 1.'),
+  to: z.object({ ...cropPoint, zoom: cropZoom }).strict().optional()
+    .describe('Where the frame is at the end of the shot. It moves there over the whole shot with a soft start and end; absent stands still.'),
+  part: z.object({ from: z.number().min(0).max(1), to: z.number().min(0).max(1) }).strict()
+    .refine(({ from, to }) => to - from >= MIN_MOVE_PART, 'The part must end after it starts.').optional()
+    .describe('The stretch of a longer move this shot plays, 0 to 1. Splitting a shot sets it; absent is the whole move.'),
+};
 
 const shotReferencesSchema = z.array(z.object({
   filename: z.string().max(500).regex(FILM_PICTURE_FILE),
@@ -221,7 +232,7 @@ export const shotFinishingSchema = z.object({
     z.object({ fit: z.literal('fit') }).strict(),
     z.object({ fit: z.literal('crop'), ...cropFields }).strict(),
   ]).nullable().optional()
-    .describe('How the picture fills the frame: {"fit":"fit"}, or a crop centred by x and y in percent, e.g. {"fit":"crop","x":20,"y":50}; null clears it.'),
+    .describe('How the picture fills the frame: {"fit":"fit"}, or a crop placed by x and y in percent, e.g. {"fit":"crop","x":20,"y":50}. Add zoom (1 to 3) to enlarge it, and to to move the frame during the shot, e.g. {"fit":"crop","x":50,"y":50,"zoom":1,"to":{"x":30,"y":40,"zoom":1.3}}; null clears it.'),
   camera: shotCameraSchema.nullable().optional()
     .describe('Camera setup, reason and overrides for the shot (filmCameraSetups.js); null resets it to inherited.'),
   keptStart: z.string().max(FILM_START_SIGNATURE_MAX).nullable().optional()

@@ -52,6 +52,8 @@ Send only what was asked with `PATCH .../works/:id/versions/:draftId/finishing`.
 | "flip it" | `mirror` | `true` | true or false |
 | "turn the clip's sound up" | `clipVolume` | `1` | 0 to 4. 1 is as recorded. Absent is silent |
 | "reframe", "crop" | `framing` | `{"fit":"crop","x":20,"y":50}` | `x`, `y` 0 to 100, or `{"fit":"fit"}` |
+| "zoom in on her" | `framing` | `{"fit":"crop","x":20,"y":40,"zoom":1.5}` | `zoom` 1 to 3. 1 is the whole crop |
+| "push in slowly", "pan" | `framing` | `{"fit":"crop","x":50,"y":50,"to":{"x":50,"y":40,"zoom":1.2}}` | `to` is the end of the shot and needs `x`, `y` and `zoom`. The move takes the whole shot and is soft at both ends |
 | "warmer", "grainier" | `filmLook` | `{"grain":0.3,"warmth":0.2}` | Each control has its own range. Replaces the film's look on this shot. A `preset` name alone gives that preset's look |
 | "glitch into the shot" | `transitionIn` | `"film-burn"` | A transition style name |
 | "glitch out of the shot" | `transitionOut` | `"vhs-glitch"` | A transition style name |

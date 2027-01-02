@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { shotEffectLabel } from '../../lib/musicVideoShotEffects.js';
+import { isMovingCrop } from '../../../../server/lib/film/filmFrame.js';
 import { isWholeShotSignal } from '../../../../server/lib/musicVideo/signalTuning.js';
 import { pictureCropStyle } from '../../lib/videoFrame.js';
 import { formatTimecode } from '../../lib/formatters.js';
@@ -15,6 +16,7 @@ import { ChevronLeft, ChevronRight, Film, Pause, Play, Repeat, SkipBack, Video }
 
 const timedEffect = effect => Number.isFinite(effect?.atSec) && !isWholeShotSignal(effect) && effect.strength !== 0;
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+const sourceSize = (src, width, height) => ({ src, width, height, aspect: width / height });
 
 /**
  * Interactive preview stage for a single shot take inside the Shot Studio Drawer.
@@ -68,7 +70,6 @@ export default function ShotPreviewPlayer({
 
   const showCut = mode === 'cut' || !take?.video;
   const ratio = !showCut && sourceAspect ? sourceAspect : aspect;
-  const pictureStyle = showCut ? { ...pictureCropStyle(crop, mirror), transform: mirror ? 'scaleX(-1)' : undefined } : undefined;
   const rate = clipSpeedRate({ speedFps });
   const sourceSpan = Math.max(0.05, shotSec * rate);
   const cutIn = Math.max(0, startSec);
@@ -84,6 +85,7 @@ export default function ShotPreviewPlayer({
     setPlaying(false);
     setWaiting(false);
     setDuration(null);
+    setHeldTime(null);
     setCurrentTime(take?.video ? cutIn : 0);
   }, [src, take?.video]);
 
@@ -97,6 +99,7 @@ export default function ShotPreviewPlayer({
       : video.currentTime;
     if (video.readyState >= 1 && Number.isFinite(anchor)) {
       const clamped = duration != null ? clamp(anchor, 0, Math.max(0, duration - 0.001)) : Math.max(0, anchor);
+      setHeldTime(null);
       if (Math.abs(video.currentTime - clamped) > 0.002) video.currentTime = clamped;
       reportPlayhead(clamped);
     }
@@ -104,7 +107,8 @@ export default function ShotPreviewPlayer({
 
   // Effects and film layers follow the shot clock. Only the picture is retimed or reversed.
   const sourceTime = Math.max(0, (reverse ? cutOut - currentTime : currentTime - cutIn) / rate);
-  const cutTime = playing && heldTime != null ? heldTime : take?.video ? sourceTime : currentTime;
+  const cutTime = heldTime ?? (take?.video ? sourceTime : currentTime);
+  const pictureStyle = showCut ? pictureCropStyle(crop, mirror, cutTime / shotSec) : undefined;
   const showAudio = take?.video && Boolean(cutAudio);
   const listen = playing && showCut && showAudio && cutAudio.enabled && duration != null && (reverse || !waiting);
   const stopAudio = listen ? cutAudio.stop : null;
@@ -117,17 +121,21 @@ export default function ShotPreviewPlayer({
   const effects = glitchDraft?.glitches ?? glitches;
   const scenes = useMemo(() => effects?.length && shotSec > 0
     ? [{ sceneId: 'cut', startSec: 0, endSec: shotSec, glitches: effects, crop, mirror }] : null, [effects, shotSec, crop, mirror]);
-  const cueEffect = useCallback((effect, time) => {
-    const cue = glitchPreviewTime(effect, time, 0, shotSec, fps);
-    if (cue == null) return;
-    if (!take?.video) { setCurrentTime(cue); return; }
+  // Rest on the picture `sec` into the shot. Past the footage the last frame stays, and the shot's own clock goes on.
+  const cueCut = useCallback((sec) => {
+    if (!take?.video) { setCurrentTime(sec); return; }
     const video = videoRef.current;
     if (!video || video.readyState < 1) return;
-    const t = clamp(reverse ? cutOut - cue * rate : cutIn + cue * rate, cutIn, cutOut);
+    setHeldTime(sec > (cutOut - cutIn) / rate ? sec : null);
+    const t = clamp(reverse ? cutOut - sec * rate : cutIn + sec * rate, cutIn, cutOut);
     if (Math.abs(video.currentTime - t) < 0.002) return;
     video.currentTime = t;
     reportPlayhead(t);
-  }, [shotSec, fps, take?.video, videoRef, reverse, cutIn, cutOut, rate, reportPlayhead]);
+  }, [take?.video, videoRef, reverse, cutIn, cutOut, rate, reportPlayhead]);
+  const cueEffect = useCallback((effect, time) => {
+    const cue = glitchPreviewTime(effect, time, 0, shotSec, fps);
+    if (cue != null) cueCut(cue);
+  }, [shotSec, fps, cueCut]);
   useEffect(() => {
     if (showCut && previewEffects && !playing && glitchDraft) cueEffect(glitchDraft.glitches[glitchDraft.index], cutTime);
   }, [showCut, previewEffects, playing, glitchDraft, cutTime, cueEffect]);
@@ -211,7 +219,28 @@ export default function ShotPreviewPlayer({
     };
   }, [take?.video, mode, playing, reverse, loop, cutIn, cutOut, duration, rate, videoRef, reportPlayhead, holdLastFrame, shotSec]);
 
+  // A still has no clock of its own, and only a moving crop gives it something to play.
+  const stillMoves = Boolean(take) && !take.video && isMovingCrop(crop);
+  useEffect(() => {
+    if (!playing || take?.video) return undefined;
+    if (!stillMoves) { setPlaying(false); return undefined; }
+    let raf;
+    let last = performance.now();
+    let at = currentTime < shotSec - 1 / fps ? currentTime : 0;
+    const tick = (now) => {
+      at += Math.max(0, now - last) / 1000;
+      last = now;
+      if (at >= shotSec && !loop) { setCurrentTime(shotSec - 1 / fps); setPlaying(false); return; }
+      at %= shotSec;
+      setCurrentTime(at);
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [playing, take?.video, stillMoves, loop, shotSec, fps]);
+
   const togglePlay = () => {
+    if (stillMoves) { setPlaying((was) => !was); return; }
     const video = videoRef.current;
     if (!video) return;
     if (mode === 'source') {
@@ -223,6 +252,13 @@ export default function ShotPreviewPlayer({
   };
   if (playRef) playRef.current = togglePlay;
 
+  // What the controls under the picture can do with it. A change to one end of a move shows that end.
+  const cutPlayer = {
+    cueEdge: (edge) => { setPlaying(false); cueCut(edge === 'start' ? 0 : Math.max(0, shotSec - 1 / fps)); },
+    playing,
+    playStill: stillMoves ? togglePlay : null,
+  };
+
   const stepFrame = (delta) => {
     const video = videoRef.current;
     if (!video) return;
@@ -231,6 +267,7 @@ export default function ShotPreviewPlayer({
     const maxSec = duration != null ? Math.max(0, duration - 0.001) : Infinity;
     const base = Number.isFinite(video.currentTime) ? video.currentTime : 0;
     const next = clamp(base + delta / fps, 0, maxSec);
+    setHeldTime(null);
     video.currentTime = next;
     reportPlayhead(next);
   };
@@ -243,6 +280,7 @@ export default function ShotPreviewPlayer({
     const maxSec = duration != null ? Math.max(0, duration - 0.001) : Infinity;
     const rawTarget = mode === 'cut' && reverse && duration != null ? cutOut : cutIn;
     const target = clamp(Number.isFinite(rawTarget) ? rawTarget : 0, 0, maxSec);
+    setHeldTime(null);
     video.currentTime = target;
     reportPlayhead(target);
   };
@@ -324,7 +362,7 @@ export default function ShotPreviewPlayer({
             src={src}
             alt={take.name}
             loading="eager"
-            onLoad={({ currentTarget: img }) => { if (img.naturalHeight) setSource({ src, aspect: img.naturalWidth / img.naturalHeight }); }}
+            onLoad={({ currentTarget: img }) => { if (img.naturalHeight) setSource(sourceSize(src, img.naturalWidth, img.naturalHeight)); }}
             style={pictureStyle}
             className="h-full w-full object-contain"
             onError={() => setFailedSrc(src)}
@@ -345,7 +383,7 @@ export default function ShotPreviewPlayer({
             className="h-full w-full object-contain"
             onLoadedMetadata={(event) => {
               const { videoWidth, videoHeight } = event.currentTarget;
-              if (videoHeight) setSource({ src, aspect: videoWidth / videoHeight });
+              if (videoHeight) setSource(sourceSize(src, videoWidth, videoHeight));
               const sec = event.currentTarget.duration;
               const finite = Number.isFinite(sec) && sec > 0 ? sec : null;
               setDuration(finite);
@@ -379,7 +417,7 @@ export default function ShotPreviewPlayer({
 
       {showCut && src && failedSrc !== src && (cutControls || scenes || showAudio) && (
         <div className="flex flex-wrap items-center justify-between gap-2">
-          {cutControls?.(sourceAspect)}
+          {cutControls?.(source?.src === src ? source : null, cutPlayer)}
           {(scenes || showAudio) && (
             <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs">
               {showAudio && (

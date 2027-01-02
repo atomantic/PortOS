@@ -44,7 +44,7 @@ export default function ShotTextPreview({ effect, lengthSec, picture, aspect, cr
       <div className="relative mx-auto w-full overflow-hidden rounded border border-port-border bg-black"
         style={{ aspectRatio: String(frameRatio(aspect)), maxWidth: `${44 * frameRatio(aspect)}dvh` }}>
         {picture ? <img src={picture} alt="" className="absolute inset-0 h-full w-full object-contain"
-          style={{ ...pictureCropStyle(crop, mirror), transform: mirror ? 'scaleX(-1)' : undefined }} /> : null}
+          style={pictureCropStyle(crop, mirror, time / lengthSec)} /> : null}
         {effect?.hidden ? null : effect && window
           ? <FilmShotTextOverlay effect={effect} startSec={0} endSec={lengthSec} clock={clock} time={playing ? null : time} aspect={aspect} />
           : <p className="absolute inset-0 flex items-center justify-center p-3 text-center text-xs text-port-text-muted">{effect ? 'The text starts after this shot ends.' : 'Type a title to see it here.'}</p>}

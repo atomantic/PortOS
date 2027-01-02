@@ -36,11 +36,43 @@ it('moves a crop in the live cut, saves it once and returns to project framing w
   fireEvent.change(control, { target: { value: 'fit' } });
   await slotsSaved();
   expect(stage.style.objectFit).toBe('');
-  expect(drawer.queryByRole('slider', { name: 'Horizontal' })).toBeNull();
+  // It keeps its place, so that choosing a crop or a move shifts nothing below.
+  expect(drawer.getByRole('slider', { name: 'Horizontal' })).toBeDisabled();
   fireEvent.change(control, { target: { value: 'project' } });
   await slotsSaved();
   expect(saveWritersRoomFinishing).toHaveBeenLastCalledWith('example', 'one', expect.objectContaining({ frame, shots }), { silent: true });
   expect(stage).toHaveStyle({ objectFit: 'cover', objectPosition: '50% 50%' });
+});
+
+it('saves a move of the crop once per change, and takes it back with one Undo (#28325)', async () => {
+  let rev = 0;
+  saveWritersRoomFinishing.mockImplementation(async (_id, _draft, data) => ({ ...data, revision: `f${++rev}` }));
+  await openFilm(savedWork());
+  const stage = panel('stage').getByRole('img', { name: 'Frame' });
+  const drawer = openShotEditor();
+  const picture = drawer.getByRole('img', { name: 'Frame' });
+  Object.defineProperties(picture, { naturalWidth: { value: 1920 }, naturalHeight: { value: 1080 } });
+  fireEvent.load(picture);
+  const savedFraming = () => saveWritersRoomFinishing.mock.lastCall[2].shots.pier?.framing;
+  fireEvent.click(drawer.getByRole('checkbox', { name: 'Move during the shot' }));
+  await slotsSaved();
+  expect(savedFraming()).toEqual({ fit: 'crop', x: 50, y: 50, to: { x: 50, y: 50, zoom: 1 } });
+  // Changes in quick succession are one Undo step.
+  const later = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 60_000);
+  const zoom = drawer.getByRole('slider', { name: 'Zoom at the end' });
+  for (const value of ['110', '120', '130']) fireEvent.change(zoom, { target: { value } });
+  expect(saveWritersRoomFinishing).toHaveBeenCalledTimes(1);
+  // The Stage is parked on the start, the editor rests on the end.
+  expect(stage.style.transform).toBe('');
+  expect(Number(picture.style.transform.slice(6, -1))).toBeGreaterThan(1.299);
+  fireEvent.pointerUp(zoom);
+  await slotsSaved();
+  expect(saveWritersRoomFinishing).toHaveBeenCalledTimes(2);
+  expect(savedFraming().to.zoom).toBe(1.3);
+  fireEvent.click(drawer.getByRole('button', { name: /^Undo/ }));
+  await slotsSaved();
+  expect(savedFraming().to.zoom).toBe(1);
+  later.mockRestore();
 });
 
 describe('Film shot prompt', () => {

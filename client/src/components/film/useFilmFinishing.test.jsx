@@ -5,6 +5,7 @@ import { saveWritersRoomFinishing } from '../../services/apiFilm';
 import { assignCameraSetup, removeCameraSetup } from '../../../../server/lib/film/camera/filmCameraEdits.js';
 import { filmScript, splitFilmShot } from '../../../../server/lib/film/filmScript.js';
 import { clipSpeedRate } from '../../../../server/lib/musicVideo/musicVideoLayers.js';
+import { framingAt } from '../../../../server/lib/film/filmFrame.js';
 import { planCoverage } from '../../../../server/lib/video/coveragePlan.js';
 import { filmCoverageApply } from '../../../../server/lib/video/coveragePlanApply.js';
 import { filmCoverageInput } from '../../../../server/lib/video/coveragePlanInputs.js';
@@ -43,9 +44,9 @@ describe('useFilmFinishing clip sound drag (#24926)', () => {
 });
 
 describe('useFilmFinishing splitShot (#24977)', () => {
-  const setup = async (shot) => {
+  const setup = async (shot, others) => {
     vi.mocked(saveWritersRoomFinishing).mockReset().mockResolvedValue({ revision: 2 });
-    const work = { id: 'example', activeDraftVersionId: 'a', drafts: [{ id: 'a', contentHash: 'h', finishing: { revision: 1, shots: { door: shot } } }] };
+    const work = { id: 'example', activeDraftVersionId: 'a', drafts: [{ id: 'a', contentHash: 'h', finishing: { revision: 1, shots: { door: shot, ...others } } }] };
     const { result } = renderHook(() => useFilmFinishing({ work, onChange: vi.fn() }));
     return result;
   };
@@ -57,6 +58,20 @@ describe('useFilmFinishing splitShot (#24977)', () => {
     act(() => { result.current.splitShot('door', 'door-2', 2); });
     await waitFor(() => expect(saveWritersRoomFinishing).toHaveBeenCalledTimes(1));
     expect(saved()).toEqual({ door: { framing }, 'door-2': { framing } });
+  });
+
+  it('goes on with a moving crop in the second half, and merges the halves into the same move (#28325)', async () => {
+    const framing = { fit: 'crop', x: 50, y: 50, to: { x: 20, y: 50, zoom: 2 } };
+    const result = await setup({ framing });
+    act(() => { result.current.splitShot('door', 'door-2', 1, { lengthSec: 4 }); });
+    await waitFor(() => expect(saveWritersRoomFinishing).toHaveBeenCalledTimes(1));
+    const halves = saved();
+    for (const sec of [0, 0.5, 1]) expect(framingAt(halves.door.framing, sec).zoom).toBeCloseTo(framingAt(framing, sec / 4).zoom, 5);
+    for (const sec of [0, 1, 3]) expect(framingAt(halves['door-2'].framing, sec / 3).x).toBeCloseTo(framingAt(framing, (1 + sec) / 4).x, 4);
+    const split = await setup(halves.door, { 'door-2': halves['door-2'] });
+    act(() => { split.current.mergeShot({ keptId: 'door', removedId: 'door-2', side: 'next', firstSec: 1, secondSec: 3 }); });
+    await waitFor(() => expect(saveWritersRoomFinishing).toHaveBeenCalledTimes(1));
+    expect(saved().door).toEqual({ framing });
   });
 
   it('moves the fade and later glitches to the new half and copies whole-shot settings', async () => {

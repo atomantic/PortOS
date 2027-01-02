@@ -7,7 +7,7 @@
 
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { drawFigurePicture, drawFitted } from '../components/musicVideo/animaticPicture.js';
-import { pictureCropStyle } from '../lib/videoFrame.js';
+import { PICTURE_ZOOM, pictureCropStyle } from '../lib/videoFrame.js';
 
 // The canvas paints at most this wide, as the glitch overlay does.
 const MAX_CANVAS_PX = 960;
@@ -48,7 +48,8 @@ export default function useHeldPicture({ scenes, cuts, posters, figureRef }) {
       const img = new Image();
       img.src = src;
       const mirror = scene?.mirror === true;
-      const style = pictureCropStyle(scene?.crop, mirror) ?? { objectFit: 'contain' };
+      // The picture the shot ends on, so a moving crop is where it ends.
+      const style = { objectFit: 'contain', ...pictureCropStyle(scene?.crop, mirror, 1) };
       map.set(cut.fromSceneId, { img, mirror, style });
     }
     return map;
@@ -56,7 +57,7 @@ export default function useHeldPicture({ scenes, cuts, posters, figureRef }) {
 
   const keyOf = useCallback((cut, { width, height }) => {
     const still = stills.get(cut.fromSceneId);
-    return `${cut.cutFrame}:${width}x${height}:${still?.img.src ?? ''}:${still?.mirror}:${still?.style.objectPosition}`;
+    return `${cut.cutFrame}:${width}x${height}:${still?.img.src ?? ''}:${still?.mirror}:${still?.style.objectPosition}:${still?.style[PICTURE_ZOOM]}`;
   }, [stills]);
 
   // Draw `picture` on black, as the render letterboxes it. False keeps nothing.

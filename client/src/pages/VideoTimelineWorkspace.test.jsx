@@ -116,12 +116,34 @@ it('crops the still and mirrored video at their own offsets, then restores the u
   const slider = screen.getByRole('slider', { name: 'Playhead position' });
   fireEvent.change(slider, { target: { value: '2' } });
   const video = activeVideo(container);
-  expect(video).toHaveClass('-scale-x-100');
-  expect(video).toHaveStyle({ objectFit: 'cover', objectPosition: '75% 50%' });
+  expect(video).toHaveStyle({ objectFit: 'cover', objectPosition: '75% 50%', transform: 'scaleX(-1)' });
   expect(screen.getByTestId('overlay-preview').style.objectFit).toBe('');
   fireEvent.change(slider, { target: { value: '4' } });
   expect(activeVideo(container).style.objectFit).toBe('');
   expect(activeVideo(container).style.objectPosition).toBe('');
+});
+
+it('moves a crop from a Film cut with the playhead, while parked and during playback (#28325)', () => {
+  const segments = [{ ...still, crop: { x: 50, y: 50, to: { x: 50, y: 50, zoom: 2 } } }, { ...clip, mirror: true, crop: { x: 50, y: 50, zoom: 2, to: { x: 50, y: 50, zoom: 1 } } }];
+  const { container } = render(<VideoTimelineWorkspace {...fixture()} playSegments={segments} />);
+  const opening = container.querySelector('img[src="/data/images/opening.png"]');
+  const slider = screen.getByRole('slider', { name: 'Playhead position' });
+  expect(opening.style.transform).toBe('');
+  fireEvent.change(slider, { target: { value: '1' } });
+  expect(opening.style.transform).toBe('scale(1.5)');
+  let frames = [];
+  let now = 100;
+  vi.spyOn(performance, 'now').mockImplementation(() => now);
+  vi.spyOn(window, 'requestAnimationFrame').mockImplementation((run) => frames.push(run));
+  vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
+  fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+  now += 500;
+  // The picture follows the playhead on the display's next frame at the latest.
+  for (let i = 0; i < 2; i += 1) act(() => { const due = frames; frames = []; due.forEach((run) => run(now)); });
+  expect(Number(opening.style.transform.slice(6, -1))).toBeCloseTo(1.84375, 3);
+  fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
+  fireEvent.change(slider, { target: { value: '2' } });
+  expect(activeVideo(container).style.transform).toBe('translateX(0%) scaleX(-1) scale(2)');
 });
 
 it('halts playback at the timeline end and clamps the playhead when a trim shortens it', () => {
@@ -267,7 +289,7 @@ it('steps a reversed clip backwards during playback without playing the element,
   const back = { _key: 'back', type: 'clip', clipId: 'clip-1', inSec: 1, outSec: 5, reverse: true, mirror: true };
   const { container } = render(<VideoTimelineWorkspace {...fixture()} playSegments={[back]} total={4} />);
   const video = container.querySelector('video');
-  expect(video).toHaveClass('-scale-x-100');
+  expect(video).toHaveStyle({ transform: 'scaleX(-1)' });
   fireEvent.loadedMetadata(video);
   const clock = vi.spyOn(performance, 'now').mockReturnValue(100);
   const requestFrame = vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(1);

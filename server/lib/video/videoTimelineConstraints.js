@@ -1,30 +1,35 @@
 // Asset kinds and limits shared by Video Timeline storage and request validation.
 
+import { normalizeCrop } from '../film/filmFrame.js';
 
 export const IMAGE_ASSET_KINDS = ['images', 'video-thumbnails'];
 
 export const AUDIO_ASSET_KINDS = ['audio', 'music'];
 
-// Percent of the spare picture to discard on the left and top, after mirroring.
-const isPercent = value => Number.isFinite(value) && value >= 0 && value <= 100;
-export const isTimelineCrop = crop => isPercent(crop?.x) && isPercent(crop?.y);
+export const isTimelineCrop = crop => normalizeCrop(crop) !== null;
 
 /** The picture transform a segment keeps from a saved cut into its render. */
-export const timelinePictureFields = ({ mirror, crop } = {}) => ({
-  ...(mirror === true ? { mirror: true } : {}),
-  ...(isTimelineCrop(crop) ? { crop: { x: crop.x, y: crop.y } } : {}),
-});
+export const timelinePictureFields = ({ mirror, crop } = {}) => {
+  const window = normalizeCrop(crop);
+  return {
+    ...(mirror === true ? { mirror: true } : {}),
+    ...(window ? { crop: window } : {}),
+  };
+};
 
 // The FFmpeg filter that puts a source picture on a `w`×`h` canvas. Crop at source resolution, before resizing, and include
 // the source's pixel aspect ratio (sar) so an anamorphic wide take frames like the browser. Anchors refer to the flipped picture.
+// A crop that moves rests at its start here. `framingMoveFilter` renders the move.
 export function timelineFitFilter({ mirror, crop } = {}, w, h) {
   const flip = mirror ? 'hflip,' : '';
-  if (!isTimelineCrop(crop)) {
+  const window = normalizeCrop(crop);
+  if (!window) {
     // Fit by display aspect before making the pixels square. Older FFmpeg lacks scale's reset_sar.
     const fit = `scale='max(2,round(min(${w},${h}*dar)/2)*2)':'max(2,round(min(${h},${w}/dar)/2)*2)'`;
     return `${flip}${fit},pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2,setsar=1`;
   }
-  return `${flip}crop='min(iw,ih*${w}/${h}/sar)':'min(ih,iw*${h}/${w}*sar)':(iw-ow)*${crop.x}/100:(ih-oh)*${crop.y}/100:exact=1,scale=${w}:${h},setsar=1`;
+  const zoomed = window.zoom ? `/${window.zoom}` : '';
+  return `${flip}crop='min(iw,ih*${w}/${h}/sar)${zoomed}':'min(ih,iw*${h}/${w}*sar)${zoomed}':(iw-ow)*${window.x}/100:(ih-oh)*${window.y}/100:exact=1,scale=${w}:${h},setsar=1`;
 }
 
 /** Whether a project's own `canvas` (a Film cut's frame) sets its geometry; otherwise the first clip does. */

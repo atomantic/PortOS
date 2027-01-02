@@ -77,6 +77,33 @@ it('applies vertical framing in the cut and compare panes and opens the full cli
   expect(screen.getByRole('img', { name: 'Alternate' })).toHaveStyle({ objectPosition: '50% 0%' });
 });
 
+it('rests the picture on the end of a move that is edited, and plays a still through its move (#28325)', () => {
+  const frames = [];
+  vi.stubGlobal('requestAnimationFrame', (run) => frames.push(run));
+  vi.stubGlobal('cancelAnimationFrame', () => {});
+  vi.spyOn(performance, 'now').mockReturnValue(0);
+  const framing = { fit: 'crop', x: 50, y: 50, to: { x: 50, y: 50, zoom: 2 } };
+  renderEditor([saved(null)], { shot: { ...shot, framing, crop: framing }, onPatchFinishing: vi.fn(), projectFit: 'fit', frameAspect: '16:9', frameHeight: 1080 });
+  const picture = screen.getByRole('img', { name: 'Still' });
+  Object.defineProperties(picture, { naturalWidth: { value: 1600 }, naturalHeight: { value: 900 } });
+  fireEvent.load(picture);
+  expect(picture.style.transform).toBe('');
+  const scale = () => Number(picture.style.transform.match(/^scale\((.+)\)$/)[1]);
+  fireEvent.change(screen.getByRole('slider', { name: 'Horizontal at the end' }), { target: { value: '60' } });
+  // The last frame of the shot, not the moment after it.
+  expect(scale()).toBeGreaterThan(1.999);
+  fireEvent.change(screen.getByRole('slider', { name: 'Zoom' }), { target: { value: '110' } });
+  expect(picture.style.transform).toBe('');
+  fireEvent.keyDown(document.body, { code: 'Space', key: ' ' });
+  act(() => { frames.splice(0).forEach((run) => run(2000)); });
+  expect(scale()).toBe(1.5);
+  fireEvent.click(screen.getByRole('button', { name: 'Pause move' }));
+  expect(scale()).toBe(1.5);
+  expect(screen.getByRole('button', { name: 'Play move' })).toBeVisible();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
 it('compares any pair, with independent review, promotion and removal actions', () => {
   const still = saved(null);
   const onReview = vi.fn(), onChoose = vi.fn(), onRemove = vi.fn();

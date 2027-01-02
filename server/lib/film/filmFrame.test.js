@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { changeFrameAspect, DEFAULT_FRAME, FRAME_ASPECTS, filmSourceAspect, frameSize, generationFrame, isDefaultFrame, normalizeFrame, shotCrop } from './filmFrame.js';
+import { changeFrameAspect, DEFAULT_FRAME, FRAME_ASPECTS, filmSourceAspect, framingAt, frameSize, generationFrame, isDefaultFrame, isMovingCrop, joinFraming, normalizeFrame, shotCrop, splitFraming } from './filmFrame.js';
 import { writersRoomFinishingSchema } from '../writersRoomValidation.js';
 
 describe('film frame', () => {
@@ -65,5 +65,66 @@ describe('film frame', () => {
       expect(() => writersRoomFinishingSchema.parse({ ...input, shots: { face: { framing } } })).toThrow();
     }
     expect(() => writersRoomFinishingSchema.parse({ ...input, frame: { ...frame, aspect: '16:9' } })).toThrow();
+  });
+});
+
+describe('a moving crop', () => {
+  const push = { fit: 'crop', x: 50, y: 50, to: { x: 20, y: 70, zoom: 1.5 } };
+  const saved = (framing) => writersRoomFinishingSchema.parse({ baseRevision: null, shots: { face: { framing } } }).shots.face.framing;
+  const at = (framing, share) => Object.values(framingAt(framing, share));
+  const expectSame = (a, b) => a.forEach((value, i) => expect(value).toBeCloseTo(b[i], 4));
+
+  it('saves a zoom and a move, and refuses values that no control can give', () => {
+    expect(saved(push)).toEqual(push);
+    expect(saved({ fit: 'crop', x: 0, y: 0, zoom: 3 })).toEqual({ fit: 'crop', x: 0, y: 0, zoom: 3 });
+    for (const bad of [{ zoom: 0.9 }, { zoom: 3.1 }, { to: { x: 1, y: 1 } }, { to: { x: 101, y: 1, zoom: 1 } }, { part: { from: 0.5, to: 0.5 } }, { part: { from: 0, to: 1.1 } }]) {
+      expect(() => saved({ ...push, ...bad })).toThrow();
+    }
+    expect(() => saved({ fit: 'fit', zoom: 2 })).toThrow();
+  });
+
+  it('rests at both ends, moves softly between them and holds them outside the shot', () => {
+    expect(at(push, 0)).toEqual([50, 50, 1]);
+    expect(at(push, 1)).toEqual([20, 70, 1.5]);
+    expect(at(push, 0.5)).toEqual([35, 60, 1.25]);
+    // Smoothstep: a quarter of the time is 5/32 of the way.
+    expectSame(at(push, 0.25), [50 - 30 * 5 / 32, 50 + 20 * 5 / 32, 1 + 0.5 * 5 / 32]);
+    for (const [outside, edge] of [[-0.2, 0], [NaN, 0], [1.3, 1]]) expect(at(push, outside)).toEqual(at(push, edge));
+    expect(at({ x: 10, y: 20, zoom: 2 }, 0.7)).toEqual([10, 20, 2]);
+  });
+
+  it('keeps a stationary crop as it was saved before a zoom existed', () => {
+    for (const framing of [{ x: 0, y: 100 }, { x: 0, y: 100, zoom: 1 }, { x: 0, y: 100, zoom: 1, part: { from: 0, to: 0.5 } }]) {
+      expect(shotCrop(null, { framing: { fit: 'crop', ...framing } })).toEqual({ x: 0, y: 100 });
+    }
+    expect(isMovingCrop({ x: 50, y: 50, to: { x: 50, y: 50, zoom: 1 } })).toBe(false);
+    expect(isMovingCrop({ x: 50, y: 50, zoom: 2, to: { x: 50, y: 50, zoom: 1 } })).toBe(true);
+  });
+
+  it('splits into two shots that play the same move, also when a half is split again', () => {
+    const [first, rest] = splitFraming(push, 0.3);
+    const [second, third] = splitFraming(rest, 0.5);
+    for (const half of [first, second, third]) expect(saved(half)).toEqual(half);
+    for (const share of [0, 0.25, 0.6, 1]) {
+      expectSame(at(first, share), at(push, 0.3 * share));
+      expectSame(at(second, share), at(push, 0.3 + 0.35 * share));
+      expectSame(at(third, share), at(push, 0.65 + 0.35 * share));
+    }
+    expectSame(at(first, 1), at(second, 0));
+    const fixed = { fit: 'crop', x: 10, y: 10, zoom: 2 };
+    expect(splitFraming(fixed, 0.5)).toEqual([fixed, fixed]);
+  });
+
+  it('joins what a split made, and two moves that go on in one direction, and no others', () => {
+    const [first, rest] = splitFraming(push, 0.3);
+    const [second, third] = splitFraming(rest, 0.5);
+    const joined = shotCrop(null, { framing: joinFraming(joinFraming(first, second), third) });
+    expect(joined).toEqual(shotCrop(null, { framing: push }));
+    const on = { fit: 'crop', ...push.to, to: { x: 0, y: 80, zoom: 2 } };
+    expect(joinFraming(push, on)).toEqual({ ...push, to: on.to });
+    expect(joinFraming(push, { ...on, to: { x: 50, y: 80, zoom: 2 } })).toBeNull();
+    expect(joinFraming(push, { ...on, x: 21 })).toBeNull();
+    expect(joinFraming(push, { fit: 'crop', ...push.to })).toBeNull();
+    expect(joinFraming(undefined, push)).toBeNull();
   });
 });

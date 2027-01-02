@@ -1584,7 +1584,7 @@ export default function FilmWorkspace({
       </Suspense>}
       {reviewing && shot && !reading && (
         <FilmShotEditor beatTrack={beatTrack} key={`${shot.sceneId}:${shotCompare?.before.filename ?? ''}`} versionCompare={shotCompare} editStill={editingStill} workId={workId} frameAspect={finishing.frame?.aspect} shot={shot} scenes={filmProject.scenes} choices={choices} shortfalls={shortfalls} takeModels={takeModels} travel={travel}
-          projectFit={finishing.frame?.fit}
+          projectFit={finishing.frame?.fit} frameHeight={finishing.frame?.height}
           cutAudio={audioUrl || placedTracks.length ? playback.cutAudio : null} clipMuted={monitor.quiet('clips')}
           effectsOpen={editorSection === 'effects'} onToggleEffects={() => setEditorSection(editorSection === 'effects' ? 'takes' : 'effects')}
           finishingSaving={finishing.inFlight} finishingError={finishing.error} onRetryFinishing={finishing.retry}

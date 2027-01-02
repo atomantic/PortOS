@@ -1,8 +1,10 @@
 // The Video Timeline's picture. The entry that plays next is mounted hidden under the active one, a clip already on its
 // first frame, and the outgoing picture stays until its replacement has one.
-import { useCallback, useLayoutEffect, useRef, useState } from 'react';
-import { hasFrame, pictureCropStyle } from '../../lib/videoFrame.js';
-import { clipSourceTimeAt, segmentSource } from '../../lib/videoTimelineModel.js';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { applyPictureStyle, hasFrame, pictureCropStyle } from '../../lib/videoFrame.js';
+import { clipSourceTimeAt, findSegmentAt, segmentDuration, segmentSource } from '../../lib/videoTimelineModel.js';
+import { isMovingCrop } from '../../../../server/lib/film/filmFrame.js';
+import { useSongFrames } from '../musicVideo/animaticTiming.js';
 
 /** One line over the picture that says why it is not as expected. */
 export function TimelinePlayerStatus({ children }) {
@@ -40,12 +42,13 @@ function pictureOf(segment, index, metaFor) {
 }
 
 /**
+ * `t` is the playhead's project time. During playback the live one is in `playheadRef`.
  * `videoRef` holds the active clip's element, and null while a still or nothing is active. `onActiveMetadata` gets an
  * active clip that loads late. `onMediaError` and `onMediaLoad` hear every file, the hidden one too.
  * The active element has `data-ready` once its picture is on the screen.
  */
 export default function TimelineStagePicture({
-  segments, activeIndex, nextSegment, metaFor, videoRef, playing, onActiveMetadata, testId, onMediaError, onMediaLoad,
+  segments, activeIndex, nextSegment, metaFor, videoRef, playheadRef, t, playing, onActiveMetadata, testId, onMediaError, onMediaLoad,
 }) {
   const imageRef = useRef(null);
   const nextRef = useRef(null);
@@ -82,6 +85,20 @@ export default function TimelineStagePicture({
   // A clip the playhead has left is the next one again and stands where it stopped.
   useLayoutEffect(() => { cueNext(); }, [nextKey, cueNext]);
 
+  // A crop that moves follows the playhead. React renders the picture at the start of its move, so every render and every
+  // frame of playback puts it where it is now.
+  const moving = isMovingCrop(segments[activeIndex]?.crop);
+  const frameMove = useCallback((at) => {
+    const el = currentIsVideo ? videoRef.current : imageRef.current;
+    const { index, within } = findSegmentAt(segments, at);
+    if (!el || index !== activeIndex) return;
+    const { crop, mirror } = segments[index];
+    applyPictureStyle(el, pictureCropStyle(crop, mirror, within / segmentDuration(segments[index])));
+  }, [segments, activeIndex, currentIsVideo, videoRef]);
+  useLayoutEffect(() => { frameMove(playing ? playheadRef.current : t); });
+  const clock = useMemo(() => ({ read: () => ({ t: playheadRef.current }), playing }), [playheadRef, playing]);
+  useSongFrames(null, frameMove, moving && playing, clock);
+
   // The export ends a fade-out on black, so that picture is not held.
   const held = playing && current && previous && shown === previous.key && !(previous.segment.fadeOutSec > 0)
     ? previous : null;
@@ -101,8 +118,8 @@ export default function TimelineStagePicture({
     };
     const shared = {
       src: picture.src,
-      style: pictureCropStyle(picture.segment.crop, picture.segment.mirror),
-      className: `absolute inset-0 h-full w-full object-contain ${picture.segment.mirror ? '-scale-x-100' : ''} ${visible ? '' : 'invisible'}`,
+      style: pictureCropStyle(picture.segment.crop, picture.segment.mirror, picture === held ? 1 : 0),
+      className: `absolute inset-0 h-full w-full object-contain ${visible ? '' : 'invisible'}`,
       'aria-hidden': !active || undefined,
       'data-ready': ready ? 'true' : undefined,
       onError: failed,

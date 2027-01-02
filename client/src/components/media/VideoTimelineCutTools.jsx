@@ -23,7 +23,7 @@ function EdgePicture({ label, segment, edge, frames, fps, meta }) {
   const sec = segment.type === 'still' ? null : edgeSourceSec(segment, edge, fps, frames);
   return (
     <figure className="min-w-0 space-y-0.5">
-      <VideoTimelineEdgePicture segment={segment} clip={meta} sourceSec={sec} label={label} />
+      <VideoTimelineEdgePicture segment={segment} clip={meta} sourceSec={sec} progress={edge === 'first' ? 0 : 1} label={label} />
       <figcaption className="text-[10px] text-port-text-muted">
         {label}: {sec == null ? 'still' : <span className="tabular-nums">source {sec.toFixed(3)}s</span>}
       </figcaption>
