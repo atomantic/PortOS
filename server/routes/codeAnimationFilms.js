@@ -6,7 +6,7 @@ import { ServerError } from '../lib/errorHandler.js';
 import { asyncHandler } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { createFilmSchema, patchFilmSchema, filmAudioSchema, promoteFilmSchema, createShowcaseFilmSchema, trustImportedFilmSchema } from '../lib/codeAnimation/films.js';
-import { createFilmRoutes } from './filmRoutes.js';
+import { createFilmRoutes } from './filmRenderEngine.js';
 import { attachFilmAudio, codeAnimationFilmOwner, createFilmProject, patchFilmProject, getFilmState, trustImportedFilmSource, listFilmVideoHistory } from '../services/codeAnimation/films.js';
 
 const router = Router();
