@@ -1,11 +1,12 @@
 // Override the project's framing for one shot: place and enlarge the crop, and move it during the shot.
-import { useId } from 'react';
+import { useId, useRef } from 'react';
 import { ArrowLeftRight, Pause, Play } from '../../icons';
 import { FRAMING_ZOOM, frameRatio, frameSize } from '../../../../../server/lib/film/filmFrame.js';
 
 const center = { fit: 'crop', x: 50, y: 50 };
 const AXES = ['x', 'y'];
 const isCentered = (point) => AXES.every((axis) => point[axis] === 50);
+const samePoint = (a, b) => a.zoom === b.zoom && AXES.every((axis) => a[axis] === b[axis]);
 
 function FramingSlider({ label, percent, onPercent, ...input }) {
   const id = useId();
@@ -32,11 +33,23 @@ export default function FilmShotFraming({ shot, projectFit, frameAspect, frameHe
   const ratio = frameRatio(frameAspect);
   const start = { x: crop?.x ?? 50, y: crop?.y ?? 50, zoom: crop?.zoom ?? 1 };
   const end = crop?.to ?? null;
-  const patch = framing => onPatch(sceneId, { framing });
+  // The ends as they were when the drag of a slider began. A zoom that passes 100% gives up the end's position, and back above
+  // it the end has it again.
+  const drag = useRef(null);
+  const patch = framing => {
+    drag.current = null;
+    onPatch(sceneId, { framing });
+  };
   // Whether a window can travel along an axis: the picture extends beyond it there.
   const hasSpare = (axis, zoom) => zoom > 1 || (axis === 'x' ? source?.aspect > ratio : source?.aspect < ratio);
 
-  const framingOf = (from, to, part = crop?.part) => {
+  // A split half's `part` says at which of its ends the move goes on in the other half. An end that changes no longer meets
+  // the other half, so the move starts or stops softly there.
+  const partOf = (from, to) => {
+    const part = { from: samePoint(from, start) ? crop.part.from : 0, to: samePoint(to, end) ? crop.part.to : 1 };
+    return part.from > 0 || part.to < 1 ? part : null;
+  };
+  const framingOf = (from, to, part = to && crop?.part ? partOf(from, to) : null) => {
     const [first, last] = [{ ...from }, to && { ...to }];
     // An end without spare picture, at 100%, looks the same at every position. It takes the other end's, so that the
     // frame goes straight there.
@@ -48,10 +61,17 @@ export default function FilmShotFraming({ shot, projectFit, frameAspect, frameHe
     return { fit: 'crop', ...place, ...(zoom > 1 ? { zoom } : {}), ...(last ? { to: last } : {}), ...(last && part ? { part } : {}) };
   };
   const edit = (edge, key, value) => {
-    const framing = edge === 'start' ? framingOf({ ...start, [key]: value }, end) : framingOf(start, { ...end, [key]: value });
+    const slider = `${sceneId} ${edge} ${key}`;
+    if (drag.current?.slider !== slider) drag.current = { slider, start, end };
+    const before = drag.current;
+    const framing = edge === 'start' ? framingOf({ ...before.start, [key]: value }, before.end) : framingOf(before.start, { ...before.end, [key]: value });
     if (end) player?.cueEdge(edge);
     if (onPreview && onSettle) onPreview(sceneId, { framing });
-    else patch(framing);
+    else onPatch(sceneId, { framing });
+  };
+  const settleDrag = () => {
+    drag.current = null;
+    onSettle?.();
   };
   const swap = () => patch(framingOf(end, start, crop.part && { from: 1 - crop.part.to, to: 1 - crop.part.from }));
 
@@ -61,7 +81,7 @@ export default function FilmShotFraming({ shot, projectFit, frameAspect, frameHe
   const sliders = (edge, point) => {
     const suffix = edge === 'end' ? ' at the end' : '';
     const column = edge === 'end' ? 'col-start-2' : 'col-start-1';
-    const settle = { onPointerUp: onSettle, onPointerCancel: onSettle, onKeyUp: onSettle, onBlur: onSettle };
+    const settle = { onPointerUp: settleDrag, onPointerCancel: settleDrag, onKeyUp: settleDrag, onBlur: settleDrag };
     return [
       { key: 'zoom', label: 'Zoom', row: 'row-start-2', percent: point.zoom * 100, min: FRAMING_ZOOM.min * 100, max: FRAMING_ZOOM.max * 100, 'aria-describedby': `${id}-enlarged` },
       { key: 'x', label: 'Horizontal', row: 'row-start-3', percent: point.x },

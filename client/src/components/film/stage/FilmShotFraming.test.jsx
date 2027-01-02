@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { framingAt, shotCrop } from '../../../../../server/lib/film/filmFrame.js';
 import FilmShotFraming from './FilmShotFraming.jsx';
 
@@ -80,6 +80,42 @@ describe('FilmShotFraming (#28325)', () => {
     drag('Zoom', 120);
     drag('Horizontal', 40);
     expect(last(onPreview)).toEqual({ fit: 'crop', x: 40, y: 50, zoom: 1.2, to: { x: 100, y: 50, zoom: 1.5 } });
+  });
+
+  it('gives an end its position back when one drag takes its zoom to 100% and up again', () => {
+    const framing = { fit: 'crop', x: 20, y: 30, zoom: 1.5, to: { x: 80, y: 60, zoom: 1.5 } };
+    const { onPreview, last } = renderControls(framing);
+    for (const name of ['Zoom', 'Zoom at the end']) {
+      drag(name, 100);
+      drag(name, 150);
+      expect(last(onPreview), name).toEqual(framing);
+      fireEvent.pointerUp(slider(name));
+    }
+    // A drag that ends at 100% gives the position up.
+    drag('Zoom', 100);
+    fireEvent.pointerUp(slider('Zoom'));
+    drag('Zoom', 150);
+    expect(last(onPreview)).toEqual({ ...framing, x: 80, y: 60 });
+  });
+
+  it('makes a move of its own of a split half when its inner end changes, and not when the outer one does', () => {
+    const half = { fit: 'crop', x: 50, y: 50, zoom: 1.5, to: { x: 20, y: 50, zoom: 2 } };
+    for (const [part, name, left] of [
+      [{ from: 0, to: 0.25 }, 'Zoom', { from: 0, to: 0.25 }],
+      [{ from: 0, to: 0.25 }, 'Zoom at the end', undefined],
+      [{ from: 0.25, to: 1 }, 'Zoom', undefined],
+      [{ from: 0.25, to: 1 }, 'Zoom at the end', { from: 0.25, to: 1 }],
+      // The middle of three parts still goes on at the end that did not change.
+      [{ from: 0.25, to: 0.5 }, 'Zoom', { from: 0, to: 0.5 }],
+    ]) {
+      const { onPreview, last } = renderControls({ ...half, part });
+      drag(name, 180);
+      expect(last(onPreview).part, `${name} of ${part.from} to ${part.to}`).toEqual(left);
+      cleanup();
+    }
+    const { onPatch, last } = renderControls({ ...half, part: { from: 0, to: 0.25 } });
+    fireEvent.click(button('Center'));
+    expect(last(onPatch)).toEqual({ ...half, to: { x: 50, y: 50, zoom: 2 } });
   });
 
   it('keeps the stretch of a split move, turned round by Swap, and drops it with the move', () => {
