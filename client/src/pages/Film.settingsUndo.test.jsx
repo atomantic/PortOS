@@ -293,7 +293,7 @@ describe('Film undo of shot settings (#28323)', () => {
     expect(undoButton().title).toBe('Change speed of shot pier');
     fireEvent.click(undoButton());
     await settled();
-    expect(shotEditor().getByTestId('clip-speed-readout')).toHaveTextContent('24 fps');
+    expect(shotEditor().getByRole('spinbutton', { name: 'Speed' })).toHaveValue(24);
     expect(pier()).toEqual({ mirror: true });
     expect(undoButton()).toBeNull();
 
