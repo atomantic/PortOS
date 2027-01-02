@@ -326,6 +326,67 @@ describe('useVoiceEditor async lifetime, naming and session isolation', () => {
     expect(result.current.take.samples).toEqual(new Float32Array([0.2, 0.3]));
   });
 
+  it('fences a cancelled pending decodeSample in the same session so a newer import is not overwritten', async () => {
+    const firstDecode = deferred();
+    const secondDecode = deferred();
+    sampleAudio.decodeSample
+      .mockReturnValueOnce(firstDecode.promise)
+      .mockReturnValueOnce(secondDecode.promise);
+
+    const { result } = renderHook(
+      (props) => useVoiceEditor(props),
+      {
+        wrapper,
+        initialProps: {
+          profile: null,
+          reference: null,
+          recipe: null,
+          generator: null,
+          sessionKey: 'sample:::0',
+          onCreated: vi.fn(),
+          onChanged: vi.fn(),
+          onDeleted: vi.fn(),
+        },
+      },
+    );
+
+    const firstFile = new File(['a'], 'first.wav', { type: 'audio/wav' });
+    let firstImport;
+    act(() => {
+      firstImport = result.current.take.importTake(firstFile);
+    });
+    expect(result.current.take.busy).toBe('Decoding recording…');
+
+    act(() => {
+      result.current.take.cancelImport();
+    });
+    expect(result.current.take.busy).toBe('');
+    expect(result.current.take.error).toBe('');
+
+    const newerFile = new File(['b'], 'newer.wav', { type: 'audio/wav' });
+    let secondImport;
+    act(() => {
+      secondImport = result.current.take.importTake(newerFile);
+    });
+    expect(result.current.take.busy).toBe('Decoding recording…');
+
+    await act(async () => {
+      secondDecode.resolve({ samples: new Float32Array([0.5, 0.6]), baseWav: new ArrayBuffer(8) });
+      await secondImport;
+    });
+    expect(result.current.take.busy).toBe('');
+    expect(result.current.take.name).toBe('newer');
+    expect(result.current.take.samples).toEqual(new Float32Array([0.5, 0.6]));
+
+    // Late resolution of the cancelled decode must NOT overwrite the newer active take
+    await act(async () => {
+      firstDecode.resolve({ samples: new Float32Array([0.1, 0.2]), baseWav: new ArrayBuffer(8) });
+      await firstImport;
+    });
+    expect(result.current.take.name).toBe('newer');
+    expect(result.current.take.samples).toEqual(new Float32Array([0.5, 0.6]));
+  });
+
   it('ignores delayed save and deleteVoice callbacks after navigating to another session', async () => {
     const saveReq = deferred();
     const deleteReq = deferred();

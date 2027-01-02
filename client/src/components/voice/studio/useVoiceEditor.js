@@ -102,9 +102,9 @@ function useBaseTake(reference, initial, initialGenerator, sessionKey) {
     return () => controller.abort();
   }, [referenceId, attempt, sessionKey]);
 
-  const accept = async (blob, label, recipe, gen = generationRef.current) => {
+  const accept = async (blob, label, recipe, gen = generationRef.current, signal) => {
     const data = await decodeSample(blob);
-    if (!mounted.current || generationRef.current !== gen) return;
+    if (!mounted.current || generationRef.current !== gen || signal?.aborted) return;
     setRecording(data);
     setName(label.slice(0, 160));
     setRange({ start: 0, end: data.samples.length });
@@ -130,7 +130,7 @@ function useBaseTake(reference, initial, initialGenerator, sessionKey) {
     try {
       const blob = file || new Blob([await renderStudioBase(recipe, { ...options, signal: controller.signal })], { type: 'audio/wav' });
       if (!mounted.current || generationRef.current !== gen || controller.signal.aborted) return;
-      await accept(blob, file ? file.name.replace(/\.[^.]+$/, '') : recipe.voice || ({ auk: 'AuK voice', 'qwen-design': 'Qwen3 voice', 'zonos-small': 'Zonos voice' })[recipe.engine] || 'Voice', recipe, gen);
+      await accept(blob, file ? file.name.replace(/\.[^.]+$/, '') : recipe.voice || ({ auk: 'AuK voice', 'qwen-design': 'Qwen3 voice', 'zonos-small': 'Zonos voice' })[recipe.engine] || 'Voice', recipe, gen, controller.signal);
     } catch (err) {
       if (mounted.current && generationRef.current === gen && !controller.signal.aborted && err?.name !== 'AbortError') setError(err.message);
     } finally {

@@ -97,8 +97,14 @@ export default function FilmVoiceRead({ direct, workId, shot, voices, busy, run,
       </fieldset> : <VoicePicker value={voice} label="Voice" placeholder="Choose a local voice" disabled={busy} onChange={(next) => setVoice(next || '')} />}
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" className="port-studio-btn" disabled={!canSpeak}
-          onClick={() => run(async (done, { signal }) => done(await readFilmLine(workId, request, { silent: true, signal })))}>{busy ? 'Speaking…' : 'Speak line'}</button>
-        {busy && cancel && <button type="button" className="port-studio-btn" onClick={cancel}>Cancel render</button>}
+          onClick={() => {
+            const isDirected = Boolean(draft.engine);
+            return run(
+              async (done, { signal } = {}) => done(await readFilmLine(workId, request, isDirected ? { silent: true, signal } : { silent: true })),
+              { cancellable: isDirected },
+            );
+          }}>{busy ? 'Speaking…' : 'Speak line'}</button>
+        {busy && cancel && Boolean(draft.engine) && <button type="button" className="port-studio-btn" onClick={cancel}>Cancel render</button>}
         {submitHint && <p role="status" className="text-port-text-muted">{submitHint}</p>}
         <Link className="underline" to="/settings/voice">Voice settings</Link>
       </div>

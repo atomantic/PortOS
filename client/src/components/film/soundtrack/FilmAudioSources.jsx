@@ -78,20 +78,26 @@ export default function FilmAudioSources({ direct = false, target, track = null,
   const [take, setTake] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [cancellable, setCancellable] = useState(false);
   const [coding, setCoding] = useState(false);
   const mounted = useMounted();
   // A result that arrives after the user moved on stays in the library instead of replacing what they are looking at.
   const request = useRef(0);
-  const controllerRef = useRef(null);
-  const abortActive = () => {
-    if (!controllerRef.current) return;
+  const flightRef = useRef(null);
+  const abortCancellable = () => {
+    const active = flightRef.current;
+    if (!active?.cancellable) return false;
     request.current += 1;
-    controllerRef.current.abort();
-    controllerRef.current = null;
+    active.controller.abort();
+    flightRef.current = null;
+    return true;
   };
   useEffect(() => () => {
-    controllerRef.current?.abort();
-    controllerRef.current = null;
+    const active = flightRef.current;
+    if (active?.cancellable) {
+      active.controller.abort();
+      flightRef.current = null;
+    }
   }, []);
   const stopAudition = () => { if (take && auditioning === take.filename) onStopAudition?.(); };
   const offer = (next) => {
@@ -104,39 +110,48 @@ export default function FilmAudioSources({ direct = false, target, track = null,
     offer(next);
   };
   const leave = () => {
-    abortActive();
+    const aborted = abortCancellable();
     request.current += 1;
     stopAudition();
     setTake(null);
     setError('');
-    setBusy(false);
+    if (aborted) {
+      setBusy(false);
+      setCancellable(false);
+    }
   };
   const cancel = () => {
-    abortActive();
+    if (!abortCancellable()) return;
     setError('');
     setBusy(false);
+    setCancellable(false);
   };
-  const run = async (work) => {
-    if (controllerRef.current) return;
+  const run = async (work, { cancellable: isCancellable = false } = {}) => {
+    if (flightRef.current) return;
     const mine = ++request.current;
-    const controller = new AbortController();
-    controllerRef.current = controller;
+    const controller = isCancellable ? new AbortController() : null;
+    const flight = { cancellable: isCancellable, controller };
+    flightRef.current = flight;
     setBusy(true);
+    setCancellable(isCancellable);
     setError('');
     try {
       await work((next) => {
-        if (controller.signal.aborted) return;
+        if (controller?.signal.aborted) return;
         soundtrack.libraryChanged();
         if (mounted.current && mine === request.current && next) offer(next);
-      }, { signal: controller.signal });
+      }, controller ? { signal: controller.signal } : {});
     } catch (err) {
-      if (mounted.current && mine === request.current && !controller.signal.aborted && err?.name !== 'AbortError') {
+      if (mounted.current && mine === request.current && !controller?.signal.aborted && err?.name !== 'AbortError') {
         setError(err.message);
       }
     } finally {
-      if (controllerRef.current === controller) {
-        controllerRef.current = null;
-        if (mounted.current && mine === request.current) setBusy(false);
+      if (flightRef.current === flight) {
+        flightRef.current = null;
+        if (mounted.current) {
+          setBusy(false);
+          setCancellable(false);
+        }
       }
     }
   };
@@ -173,7 +188,7 @@ export default function FilmAudioSources({ direct = false, target, track = null,
             </option>)}
         </select>
       )}
-      {source === 'voice' && <FilmVoiceRead direct={direct} key={shot?.sceneId} workId={workId} shot={shot} voices={soundtrack.voices} busy={busy} run={run} cancel={cancel} />}
+      {source === 'voice' && <FilmVoiceRead direct={direct} key={shot?.sceneId} workId={workId} shot={shot} voices={soundtrack.voices} busy={busy} run={run} cancel={cancellable ? cancel : null} />}
       {source === 'elevenlabs' && <FilmElevenLabsRead key={shot?.sceneId} workId={workId} shot={shot} busy={busy} run={run} />}
       {source === 'runway' && (
         <div className="space-y-1">

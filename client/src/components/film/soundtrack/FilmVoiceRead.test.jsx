@@ -13,7 +13,9 @@ vi.mock('../../../services/apiVoice.js', () => ({
 }));
 
 vi.mock('../../../services/apiFilm.js', () => ({
+  readElevenLabsAccount: vi.fn(),
   readFilmLine: vi.fn(),
+  readFilmLineWithElevenLabs: vi.fn(),
 }));
 
 vi.mock('../../../services/apiCatalog.js', () => ({
@@ -239,5 +241,130 @@ describe('FilmVoiceRead inline hints, readiness checks, and cancellation', () =>
     await waitFor(() => {
       expect(screen.getByText('Take 2')).toBeInTheDocument();
     });
+  });
+
+  it('preserves in-flight lock and completion library refresh when switching sources during a pending ElevenLabs paid read', async () => {
+    const user = userEvent.setup();
+    const paidReq = deferred();
+    apiFilm.readElevenLabsAccount.mockResolvedValue({
+      connected: true,
+      voices: [{ id: 'el-1', label: 'Rachel' }],
+      models: [{ id: 'eleven_v3', label: 'Eleven v3', maxText: 1000 }],
+      credits: { remaining: 5000, tier: 'starter' },
+    });
+    apiFilm.readFilmLineWithElevenLabs.mockReturnValueOnce(paidReq.promise);
+
+    const soundtrack = {
+      voices: {},
+      busy: false,
+      error: null,
+      libraryChanged: vi.fn(),
+      applyTake: vi.fn(),
+      importTake: vi.fn(),
+    };
+
+    render(
+      <MemoryRouter>
+        <FilmAudioSources
+          target={{ role: 'voiceover', label: 'VO 1', startSec: 0 }}
+          workId="work-1"
+          shot={shot}
+          soundtrack={soundtrack}
+          library={[]}
+          loadLibrary={vi.fn()}
+          brokenFiles={{}}
+          onClose={vi.fn()}
+        />
+      </MemoryRouter>,
+    );
+
+    const sourceSelect = screen.getByLabelText('Source');
+    await user.selectOptions(sourceSelect, 'elevenlabs');
+
+    const elVoiceSelect = await screen.findByLabelText('ElevenLabs voice');
+    await user.selectOptions(elVoiceSelect, 'el-1');
+
+    const speakPaidBtn = screen.getByRole('button', { name: 'Speak with ElevenLabs credits' });
+    expect(speakPaidBtn).toBeEnabled();
+    await user.click(speakPaidBtn);
+
+    expect(apiFilm.readFilmLineWithElevenLabs).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Speaking…' })).toBeDisabled();
+
+    // Switch sources away and back while the paid read is still pending
+    await user.selectOptions(sourceSelect, 'voice');
+    expect(screen.queryByRole('button', { name: 'Cancel render' })).not.toBeInTheDocument();
+
+    await user.selectOptions(sourceSelect, 'elevenlabs');
+    const elVoiceSelectAgain = await screen.findByLabelText('ElevenLabs voice');
+
+    // Paid controls must remain disabled because the original paid request is still running
+    expect(elVoiceSelectAgain).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Speaking…' })).toBeDisabled();
+
+    // When the paid request finishes, library refreshes once, obsolete take is detached, and controls unlock
+    paidReq.resolve({ filename: 'el-take-1.wav', label: 'EL Take 1', origin: 'generated' });
+    await waitFor(() => {
+      expect(soundtrack.libraryChanged).toHaveBeenCalledTimes(1);
+    });
+    expect(screen.queryByText('EL Take 1')).not.toBeInTheDocument();
+    expect(elVoiceSelectAgain).toBeEnabled();
+    await user.selectOptions(elVoiceSelectAgain, 'el-1');
+    expect(screen.getByRole('button', { name: 'Speak with ElevenLabs credits' })).toBeEnabled();
+  });
+
+  it('does not offer Cancel render for non-cancellable catalog voice reads and preserves library refresh on source switch', async () => {
+    const user = userEvent.setup();
+    const catalogReq = deferred();
+    apiFilm.readFilmLine.mockReturnValueOnce(catalogReq.promise);
+
+    const soundtrack = {
+      voices: {},
+      busy: false,
+      error: null,
+      libraryChanged: vi.fn(),
+      applyTake: vi.fn(),
+      importTake: vi.fn(),
+    };
+
+    render(
+      <MemoryRouter>
+        <FilmAudioSources
+          target={{ role: 'voiceover', label: 'VO 1', startSec: 0 }}
+          workId="work-1"
+          shot={shot}
+          soundtrack={soundtrack}
+          library={[]}
+          loadLibrary={vi.fn()}
+          brokenFiles={{}}
+          onClose={vi.fn()}
+        />
+      </MemoryRouter>,
+    );
+
+    const sourceSelect = screen.getByLabelText('Source');
+    await user.selectOptions(sourceSelect, 'voice');
+    await user.selectOptions(screen.getByLabelText('Voice'), 'piper:amy');
+
+    await user.click(screen.getByRole('button', { name: 'Speak line' }));
+
+    expect(apiFilm.readFilmLine).toHaveBeenCalledWith(
+      'work-1',
+      { text: 'We need to leave now.', voice: 'piper:amy' },
+      { silent: true },
+    );
+    expect(screen.getByRole('button', { name: 'Speaking…' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Cancel render' })).not.toBeInTheDocument();
+
+    await user.selectOptions(sourceSelect, 'library');
+    await user.selectOptions(sourceSelect, 'voice');
+    expect(screen.getByRole('button', { name: 'Speaking…' })).toBeDisabled();
+
+    catalogReq.resolve({ filename: 'cat-take-1.wav', label: 'Catalog Take 1', origin: 'generated' });
+    await waitFor(() => {
+      expect(soundtrack.libraryChanged).toHaveBeenCalledTimes(1);
+    });
+    expect(screen.queryByText('Catalog Take 1')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Speak line' })).toBeInTheDocument();
   });
 });
