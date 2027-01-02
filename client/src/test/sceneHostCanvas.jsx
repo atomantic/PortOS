@@ -15,7 +15,7 @@ function canvasHandle({ props, canvas, getState, frame }) {
     pointer(type, { x = 0, y = 0, ...init } = {}) {
       const EventType = type === 'click' || type === 'dblclick' || type === 'contextmenu' ? MouseEvent : PointerEvent;
       const event = new EventType(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, pointerId: 1, isPrimary: true, button: 0, ...init });
-      Object.defineProperties(event, { offsetX: { value: x }, offsetY: { value: y } });
+      Object.defineProperties(event, { offsetX: { value: x }, offsetY: { value: y }, pageX: { value: x }, pageY: { value: y } });
       act(() => { canvas.dispatchEvent(event); });
       return event;
     },

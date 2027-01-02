@@ -10,6 +10,7 @@
  * panel, region or dialog, so a rename is one edit here and a namesake elsewhere breaks nothing.
  * Wait for one with `await waitFor(helper)`; a `queryBy` helper also serves absence checks.
  */
+import { useImperativeHandle } from 'react';
 import { beforeAll, expect, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from '../lib/router/index.js';
@@ -66,13 +67,20 @@ vi.mock('../services/apiMediaJobs.js', async (importOriginal) => ({ ...(await im
 // cold module graph out of the first test's 5 s lookup.
 beforeAll(() => import('../components/film/FilmWorkspace'));
 
-// The 3D viewport needs WebGL; this stand-in reports the frame the Film clock asked it to draw.
+// The 3D viewport needs WebGL; this stand-in reports the frame the Film clock asked it to draw. `previzStage.people` holds what
+// a press or a drag of a person calls, and `previzStage.view` is where the orbit view stands.
+const previz3d = vi.hoisted(() => ({ people: null, view: null }));
+export const previzStage = previz3d;
 vi.mock('../components/musicVideo/PrevizCanvas.jsx', () => ({
-  default: ({ frame, orbit, castModels, drawnAspect }) => (
-    <output data-testid="previz-frame" data-orbit={String(Boolean(orbit))} data-cast-models={JSON.stringify(castModels)} data-aspect={frame.camera.aspect} data-drawn-aspect={drawnAspect}>
-      {`${frame.cut.sceneId}: ${frame.actors.filter((actor) => actor.visible).map((actor) => actor.name).join(', ') || 'nobody'} at ${frame.camera.position.map((n) => n.toFixed(2)).join(' ')}`}
-    </output>
-  ),
+  default: ({ frame, orbit, castModels, drawnAspect, orbitLensMm, orbitRef, actorHandle }) => {
+    useImperativeHandle(orbit ? orbitRef : null, () => ({ getView: () => previz3d.view }));
+    previz3d.people = orbit ? actorHandle : null;
+    return (
+      <output data-testid="previz-frame" data-orbit={String(Boolean(orbit))} data-cast-models={JSON.stringify(castModels)} data-aspect={frame.camera.aspect} data-drawn-aspect={drawnAspect} data-orbit-lens={orbitLensMm}>
+        {`${frame.cut.sceneId}: ${frame.actors.filter((actor) => actor.visible).map((actor) => actor.name).join(', ') || 'nobody'} at ${frame.camera.position.map((n) => n.toFixed(2)).join(' ')}`}
+      </output>
+    );
+  },
 }));
 
 // The Development library: an in-memory library per test, updated by the import call.
