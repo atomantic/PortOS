@@ -50,8 +50,8 @@ export default function FilmPrevizView({ model, setNotes, duration, position, re
   // Orbit looks through the shot's lens, so a view kept as its camera is the picture that was on screen. While the film plays
   // the lens stays, or the view would jump at every cut.
   const lens = useRef(null);
-  if (frame && (!position.playing || lens.current === null)) lens.current = frame.camera.focalLengthMm;
-  const lensMm = orbit ? lens.current : frame?.camera.focalLengthMm;
+  if (frame && !(orbit && position.playing && lens.current)) lens.current = frame.camera.focalLengthMm;
+  const lensMm = lens.current;
 
   return (
     <div className="grid min-h-0 flex-1 place-items-center overflow-hidden bg-black [container-type:size]">

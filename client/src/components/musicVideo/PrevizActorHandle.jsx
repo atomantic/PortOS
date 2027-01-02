@@ -83,6 +83,7 @@ export default function PrevizActorHandle({ actor, timeSec, selected, onHold, on
     },
   });
   useEffect(() => cancel, [timeSec]);
+  useEffect(() => () => cursor(''), []);
   return (
     <SceneGroup {...handlers} onPointerOver={() => cursor('grab')} onPointerOut={() => cursor('')}>
       <PressArea pose={actor.pose} />

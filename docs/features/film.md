@@ -62,7 +62,22 @@ I used to count the carriages.
 The 3D view has the film's shape, so a 9:16 or 2.39:1 film shows what is in the
 frame, also when a set's saved camera was made in another shape. The lens stays
 as it is: a narrower film shows less at the sides, as a crop does. **Orbit** is a
-wide view of the set, and its drawn camera has the film's shape.
+wide view of the set through the shot's lens, and its drawn camera has the film's
+shape. Dashed lines show what a narrower film keeps of the view.
+
+Direct a shot in **Orbit**, with the film paused:
+
+- **Drag a person** to move them over the floor. Their height stays. The new place
+  is a mark at the playhead, so someone who has other marks in the shot now moves
+  between them. **Escape** or a second finger puts them back. A click opens the
+  person's card in **Blocking**, where the number fields set an exact place.
+- **Use this view as the camera** keys your view at the playhead with the shot's
+  lens, and turns Orbit off. In a shot with other camera keys, the camera then
+  moves between them. A person in **Keep in frame** is let go, because the camera
+  would turn to them. In a point-of-view shot the person holds the camera, so the
+  button is off.
+
+Each is saved once and is one **Undo** step.
 
 In the 3D Stage, a character linked from Cast uses its attached Mixamo or CC3
 humanoid avatar at each instance's blocking marks. Use **Attach to Cast** in the
