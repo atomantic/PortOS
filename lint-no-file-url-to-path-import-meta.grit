@@ -23,7 +23,19 @@ pattern constUrlStmt($id) {
 }
 
 pattern lexicalScope() {
-  or { JsBlockStatement(), JsFunctionBody(), JsSwitchStatement() }
+  or {
+    JsBlockStatement(),
+    JsFunctionBody(),
+    JsSwitchStatement(),
+    JsArrowFunctionExpression(),
+    JsForStatement(),
+    JsForInStatement(),
+    JsForOfStatement(),
+    JsParameters(),
+    JsWithStatement(),
+    JsClassDeclaration(),
+    JsClassExpression()
+  }
 }
 
 pattern scopeHasConstUrl($id) {
