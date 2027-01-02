@@ -29,6 +29,7 @@ const { default: router } = await import('../writersRoom.js');
 const { mutateVideoHistory } = await import('../../services/videoGen/history.js');
 const { listActiveRenders, trackedRenderMap } = await import('../../services/renderActivity.js');
 const { pruneFilmPreviews } = await import('../../services/writersRoom/film/previewFiles.js');
+const { resolveFilmCut } = await import('../../services/writersRoom/filmChapterCut.js');
 const app = express();
 app.use(express.json());
 app.use('/api/writers-room', router);
@@ -48,9 +49,9 @@ const shownFrames = args => args[args.indexOf('-filter_complex') + 1].match(/\[o
 
 beforeAll(async () => {
   await mkdir(join(ROOT(), 'videos'), { recursive: true });
-  const names = ['a', 'b', 'c', 'd', 'e'];
+  const names = ['a', 'b', 'c', 'd', 'e', 'phone'];
   for (const name of names) await writeFile(join(ROOT(), 'videos', `${name}.mp4`), name);
-  await mutateVideoHistory(() => names.map(name => ({ id: `upload-${name.repeat(8)}`, filename: `${name}.mp4`, numFrames: 720, fps: 24, width: 1280, height: 720 })));
+  await mutateVideoHistory(() => names.map(name => ({ id: `upload-${name.repeat(8)}`, filename: `${name}.mp4`, numFrames: 720, fps: name === 'phone' ? 30 : 24, width: 1280, height: 720 })));
 });
 beforeEach(async () => {
   exports.clear();
@@ -107,6 +108,14 @@ it('draws the shot with the neighbours its cuts need, from before its cut, and a
   expect(timesSec.at(-1)).toBeGreaterThan(3);
   expect(timesSec.length).toBeLessThanOrEqual(12);
   expect(notes).toEqual([]);
+});
+
+it('runs at the rate of the film\'s export, also when that comes from a shot it does not draw', async () => {
+  const { base, version, preview } = await film({ body: script([['a', 6, 'phone'], ...five.slice(1)]) });
+  const { resolved } = await resolveFilmCut(basename(base), { ...version, target: 'film', soundtrackRevision: null });
+  expect((await preview()).status).toBe(200);
+  expect(inputs(draws()[0])).not.toContain('phone');
+  expect(draws()[0].join(' ')).toMatch(new RegExp(`\\bfps=${resolved.fps}\\b`));
 });
 
 it('takes in the shot beyond a short neighbour, and stops at the ends of the film', async () => {
