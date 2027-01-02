@@ -22,6 +22,7 @@ import { maintenance } from '../../lib/maintenanceAdmission.js';
 
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { mediaJobEvents } from '../mediaJobQueue/index.js';
+import { isJobOrItsRetry } from '../mediaJobQueue/jobOrigin.js';
 import { parseSeasonCoverOwner, slotKeyForVariant } from './owners.js';
 import * as seriesSvc from './series.js';
 import { fileCoverIntoAutoCollection } from './coverUniverseFiler.js';
@@ -55,16 +56,17 @@ const handler = (job) => {
     await seriesSvc.updateSeasonOnSeries(seriesId, seasonId, (cur) => {
       const record = cur?.[target];
       if (!record) return {}; // season cleared the cover record between enqueue + landing
-      // Only stamp when THIS job is still the slot's active render. A
-      // re-render queued after us would have replaced `[slotKey].jobId`
-      // already — in that case dropping our completion is the correct
-      // behavior (the newer job's filename will overwrite ours anyway).
-      if (record[slotKey]?.jobId !== job.id) return {};
+      // Only stamp when this job (or one it replaced through Retry) is still
+      // the slot's active render. A re-render queued after us would have
+      // replaced `[slotKey].jobId` already — in that case dropping our
+      // completion is the correct behavior (the newer job's filename will
+      // overwrite ours anyway).
+      if (!isJobOrItsRetry(job, record[slotKey]?.jobId)) return {};
       reducerStamped = true;
       return {
         [target]: {
           ...record,
-          [slotKey]: { ...record[slotKey], filename },
+          [slotKey]: { ...record[slotKey], jobId: job.id, filename },
         },
       };
     }).then(() => { writeOk = true; }).catch((err) => {

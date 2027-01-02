@@ -103,6 +103,27 @@ describe('storyboardsFilenameHook', () => {
     expect(shotsOf(0)[0].startFrameFilename).toBeUndefined();
   });
 
+  it('fills the slot of the failed job a retry replaced, but not a slot rendered again since', async () => {
+    seedIssue([{ id: 'scene-01', shots: [
+      { id: 'shot-01', startFrameJobId: 'failed-job' },
+      { id: 'shot-02', startFrameJobId: 'newer-job' },
+    ] }]);
+
+    for (const [shotId, shotIndex, id, replaced] of [['shot-01', 0, 'retry-1', 'failed-job'], ['shot-02', 1, 'retry-2', 'old-job']]) {
+      mediaJobEvents.emit('completed', {
+        id,
+        kind: 'image',
+        params: { retryOf: [replaced] },
+        result: { filename: `${id}.png` },
+        owner: buildStoryboardsShotOwner({ issueId: 'iss-1', sceneIndex: 0, shotIndex, sceneId: 'scene-01', shotId }),
+      });
+      await hook.__testing.drain();
+    }
+
+    expect(shotsOf(0)[0]).toMatchObject({ startFrameJobId: 'retry-1', startFrameFilename: 'retry-1.png' });
+    expect(shotsOf(0)[1]).toEqual({ id: 'shot-02', startFrameJobId: 'newer-job' });
+  });
+
   it('skips when the scene the owner names is gone entirely', async () => {
     seedIssue([{ id: 'scene-02', shots: [{ id: 'shot-01', startFrameJobId: 'job-1' }] }]);
 

@@ -355,8 +355,16 @@ const settledStatus = (state) => (settledImageFrameCount(state) >= state.frameCo
 
 const hasSettledJob = (state, jobId) => state.completedJobIds.includes(jobId) || state.failedJobIds.includes(jobId);
 
+// A retried frame takes the place of the failed job it replaced; the error goes with the last failure.
+function dropReplacedFailures(state, retryOf) {
+  const failedJobIds = state.failedJobIds.filter((id) => !retryOf?.includes(id));
+  if (failedJobIds.length === state.failedJobIds.length) return state;
+  return { ...state, failedJobIds, ...(failedJobIds.length ? {} : { error: '' }) };
+}
+
 /** Completion: the frame becomes a panel take. Null if it cannot add a take or has already settled. */
-export async function attachPanelFrame({ storyboardId, panelId, nodeId, runId, jobId, filename }) {
+export async function attachPanelFrame({ storyboardId, panelId, nodeId, runId, jobId, filename, job }) {
+  const retryOf = job?.params?.retryOf;
   let takeId = null;
   const { board, result } = await mutateStoryboard(storyboardId, (draft) => {
     const { panel } = locate(draft, panelId);
@@ -365,7 +373,7 @@ export async function attachPanelFrame({ storyboardId, panelId, nodeId, runId, j
     // A full panel (a manual take or another run filled it meanwhile) drops
     // the frame, counted as failed so the node still settles.
     if (panel.takes.length >= STORYBOARD_LIMITS.takes) {
-      patchNodeState(draft, panelId, nodeId, (current) => countFailed(current, runId, jobId, `The panel is full (${STORYBOARD_LIMITS.takes} takes); a frame was dropped`));
+      patchNodeState(draft, panelId, nodeId, (current) => countFailed(current, runId, jobId, `The panel is full (${STORYBOARD_LIMITS.takes} takes); a frame was dropped`, retryOf));
       return;
     }
     takeId = newStoryboardEntityId('take');
@@ -374,7 +382,7 @@ export async function attachPanelFrame({ storyboardId, panelId, nodeId, runId, j
       if (current.runId !== runId) return null;
       // A redraw-all run asked for its first frame to become the panel's art.
       if (current.selectOnLand && !current.takeIds.length) panel.selectedTakeId = takeId;
-      const next = { ...current, completedJobIds: [...current.completedJobIds, jobId], takeIds: [...current.takeIds, takeId] };
+      const next = { ...dropReplacedFailures(current, retryOf), completedJobIds: [...current.completedJobIds, jobId], takeIds: [...current.takeIds, takeId] };
       return { ...next, status: settledStatus(next) };
     });
   }).catch((err) => {
@@ -386,16 +394,17 @@ export async function attachPanelFrame({ storyboardId, panelId, nodeId, runId, j
   return takeId ? { takeId } : null;
 }
 
-function countFailed(current, runId, jobId, reason) {
+function countFailed(current, runId, jobId, reason, retryOf) {
   if (current.runId !== runId || hasSettledJob(current, jobId)) return null;
-  const next = { ...current, failedJobIds: [...current.failedJobIds, jobId], error: String(reason).slice(0, RECIPE_LIMITS.error) };
+  const kept = dropReplacedFailures(current, retryOf);
+  const next = { ...kept, failedJobIds: [...kept.failedJobIds, jobId], error: String(reason).slice(0, RECIPE_LIMITS.error) };
   return { ...next, status: settledStatus(next) };
 }
 
 /** A failed or canceled frame is counted, and the node settles when its last frame does. */
-export async function failPanelFrame({ storyboardId, panelId, nodeId, runId, jobId }, status, error) {
+export async function failPanelFrame({ storyboardId, panelId, nodeId, runId, jobId, job }, status, error) {
   const reason = status === 'canceled' ? 'A frame was canceled' : (error || 'A frame failed');
-  const outcome = await mutateStoryboard(storyboardId, (draft) => patchNodeState(draft, panelId, nodeId, (current) => countFailed(current, runId, jobId, reason)))
+  const outcome = await mutateStoryboard(storyboardId, (draft) => patchNodeState(draft, panelId, nodeId, (current) => countFailed(current, runId, jobId, reason, job?.params?.retryOf)))
     .catch((err) => {
       if (err?.code !== 'NOT_FOUND') throw err;
     });
