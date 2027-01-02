@@ -1,5 +1,5 @@
 // Script edits for Film. A labelled edit is undoable from the board toast and Cmd/Ctrl+Z (Shift+Z redoes); typing is not. A choice about
-// a take, a split or a shot's length also saves itself, unless the script already holds edits the director has not saved.
+// a take, a split, a merge or a shot's length also saves itself, unless the script already holds edits the director has not saved.
 //
 // An edit can change saved settings with the text. It passes them as `settings`, and its Undo and Redo change both:
 // `{ finishing, soundtrack }` are the fields it changed (settingChanges.js), and `blocking` is a split (blockingSplits.js).

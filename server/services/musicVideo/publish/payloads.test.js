@@ -109,6 +109,24 @@ describe('buildPublishPayload (#9282)', () => {
     expect(() => buildPublishPayload('youtube', project({ copy: { youtube: { title: 'x'.repeat(101) } } }))).toThrow(/limit is 100/);
   });
 
+  it('uses a Media Publish release name for blank titles across title-capable destinations, without altering saved copy', () => {
+    const video = { ...project({ copy: {} }), name: 'Example Film', source: { kind: 'timeline', timelineId: 'cut' } };
+    for (const [target, options] of [
+      ['youtube', {}], ['shorts', {}], ['reddit', { subreddit: 'aivideo' }], ['stackerNews', {}], ['substack', { publication: 'example.substack.com', substackFormat: 'article' }],
+    ]) {
+      expect(buildPublishPayload(target, video, options).title).toBe(video.name);
+      expect(publishPreviewParts(target, video, buildPublishPayload(target, video, options))).toContainEqual({ label: 'Title', text: video.name });
+    }
+    expect(video.publishKit.copy).toEqual({});
+    video.name = 'Renamed Film';
+    video.publishKit.copy = { youtube: { title: 'Custom title' }, reddit: { title: ' ' } };
+    expect(buildPublishPayload('youtube', video).title).toBe('Custom title');
+    expect(buildPublishPayload('reddit', video).title).toBe('Renamed Film');
+    video.publishKit.posts = { shorts: { postedAt: '2026-01-01' } };
+    expect(() => buildPublishPayload('shorts', video)).toThrow(/title/);
+    expect(() => buildPublishPayload('stackerNews', { ...video, name: 'x'.repeat(81) })).toThrow(/limit is 80/);
+  });
+
   it('sends the newest 9:16 cut to Shorts, TikTok and Reels, linking the full video from Shorts', () => {
     const excerpts = [
       { status: 'complete', aspect: '9:16', filename: 'old.mp4', startSec: 0, endSec: 20, dependencies: evidence() },

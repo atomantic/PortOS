@@ -70,14 +70,45 @@ next** on the Timeline toolbar or in the Shots panel's **More shot actions**
 menu. On a narrow Timeline the toolbar shows these actions as icons; each keeps
 its name as a tooltip. The other shot goes away, its script text joins this one, and its stills
 and clips become alternate takes here. **Remove shot** deletes a shot, its takes
-and its text; the files stay in the gallery. Undo reverses both, and **Save
-script** keeps them.
+and its text; the files stay in the gallery. Undo reverses both. A merge saves by
+itself, as a split does; **Save script** keeps a removal.
+
+A merged shot takes its settings from both sides, whichever shot you keep:
+
+- The earlier shot gives the way in (its transition and wipe in).
+- The later shot gives the way out (its fade, transition or wipe out and the
+  effect on the cut) and the end frame.
+- Timed glitches of both stay at their place in the film. A shot holds eight:
+  switched-off ones go first, then the latest, and the message after the merge
+  says how many went. A whole-shot glitch stays only from the kept shot.
+- Text is the kept shot's, at its old place in the film. A kept shot with no
+  text takes the other shot's.
+- Text that the earlier shot held past its own end is left out, and its glitches
+  there stay at the cut.
+- Look, framing, mirror, sound, speed and reverse are the kept shot's. Its clip
+  start moves so that its picture plays at the same film time. Where the clip
+  has no more footage for that, the start stays at 0 and the message says how
+  far the picture moved.
+
+Splitting a shot and merging the halves gives back its effects and clip start.
+**Undo** restores the kept shot's settings.
 
 To change how long a shot plays, use **Shot length** under the clip in the shot
 editor: type it, step it by a frame, drag the end of the cut window, or pause on
 a frame and press **Set Out here**. **Change film length** moves the later shots
 with the cut. **Keep film length** makes the next shot longer or shorter by the
 same amount. It saves by itself, and Undo reverses it.
+
+You can also drag the cut between two shots on the Timeline. Moving a cut keeps
+both pictures where they are in time. The clip start of the later shot changes
+with it, and so do its glitches and any text with a start time; a reversed clip
+before the cut changes its clip start instead of sliding. A clip that starts at 0
+has nothing earlier to show, so a cut moved earlier shows it from its first
+frame. Text or a glitch that ends before the new cut is hidden or removed. PortOS
+says so when a move cannot keep something in place. The drag saves itself, and
+**Undo** reverses it. **Keep film length** does the same. A sound cue placed at
+the later shot still starts with its shot, so it moves by the distance the cut
+moved.
 
 To keep just the frames a shot plays, preview a saved clip, drag the highlighted
 source window and click **Trim to new take** beside the cut times. The new clip

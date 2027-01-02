@@ -22,6 +22,7 @@ import { sanitizeTaskMetadata, reviewerConfigMetadata } from '../../lib/cos/cosT
 import { resolveClaimReviewerConfig, hasReviewerOverride } from '../../lib/reviewerConfig.js';
 import { applyAppPlaceholders } from '../../lib/appPromptPlaceholders.js';
 import { claimReviewTiming, prStaysOpen, resolveEffectiveTaskPrCompletion } from '../../lib/prDisposition.js';
+import { EPIC_LABEL, titleMarksEpic } from '../../lib/dispatchLabels.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { getAppTaskTypeOverrides } from '../apps.js';
 import { getCodeReviewDefaults } from '../codeReview.js';
@@ -441,6 +442,16 @@ export async function buildIssueReplanTask(app, { target, issueContext, override
     );
   }
   const cli = forgeCliForTracker(tracker) || 'gh';
+  // A replan works from the checked copy whenever someone else wrote the issue; null means the user did.
+  const upstream = forgeTarget?.contributionMode === 'upstream';
+  const checkedIssue = upstream
+    ? await (await import('../upstreamScreening.js')).checkUpstreamIssueForRead({ app, target: forgeTarget, issueNumber: targetRef })
+    : await (await import('../appIssues.js')).checkIssueForRead({ app, tracker, target: forgeTarget, issueNumber: targetRef });
+  const checkedEpic = Boolean(checkedIssue) && (titleMarksEpic(checkedIssue.title) || checkedIssue.labels.some(label => String(label).toLowerCase() === EPIC_LABEL));
+  if (upstream && checkedEpic) {
+    // Its child issues are more text by other people, which nothing has checked.
+    throw new ServerError('Replan one of the upstream epic\'s issues instead; PortOS checks one issue at a time.', { status: 400, code: 'UPSTREAM_EPIC_UNSUPPORTED' });
+  }
 
   const prompt = buildIssueReplanPrompt({
     appName: app.name,
@@ -452,12 +463,14 @@ export async function buildIssueReplanTask(app, { target, issueContext, override
     // checkout, so it gets the plain path and no --repo flag it can't parse.
     repoFlag: (tracker === 'github' && forgeTarget?.repoSpec) ? forgeTarget.repoSpec : '',
     readOnlyUpstream: forgeTarget?.contributionMode === 'upstream',
+    checkedIssue,
+    checkedEpic,
   })
     // Reuses the claim flow's prefetched-issue block verbatim: the Issues tab has
     // already fetched this title/body, and the block's untrusted-data framing is
     // exactly what a prompt embedding someone else's issue text needs. Keyed on
     // the tracker's claim task type so its forge gate matches this run's forge.
-    + appendPrefetchedIssueContext(trackerToClaimTaskType(tracker), targetRef, issueContext)
+    + (checkedIssue ? '' : appendPrefetchedIssueContext(trackerToClaimTaskType(tracker), targetRef, issueContext))
     + appendClaimOverrideContext(overrideContext);
 
   return {

@@ -22,7 +22,7 @@ describe('shipped copy names a Models page by route, never by literal (#7419)', 
   // label (none currently overlap, but a future label might).
   const BREADCRUMB_PATTERN = new RegExp(
     `Models\\s*→\\s*(${MODELS_TAB_LABELS.slice().sort((a, b) => b.length - a.length)
-      .map((label) => label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`,
+      .map(RegExp.escape).join('|')})`,
     'g',
   );
 

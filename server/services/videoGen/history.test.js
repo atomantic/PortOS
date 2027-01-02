@@ -172,6 +172,33 @@ describe('getHistoryItem', () => {
   });
 });
 
+describe('readHistoryById', () => {
+  it('returns a defensive per-request Map so caller mutations cannot poison later lookups', async () => {
+    await history.saveHistory([
+      { id: 'original', filename: 'real.mp4' },
+      { id: 'original', filename: 'duplicate.mp4' },
+    ]);
+    const byId = await history.readHistoryById();
+    expect(byId).toBeInstanceOf(Map);
+    expect(byId.get('original')).toEqual({ id: 'original', filename: 'real.mp4' });
+    expect(Object.isFrozen(byId.get('original'))).toBe(true);
+
+    byId.set('original', { id: 'original', filename: 'wrong.mp4' });
+    byId.set('injected', { id: 'injected', filename: 'evil.mp4' });
+    expect(await history.getHistoryItem('original')).toEqual({ id: 'original', filename: 'real.mp4' });
+    expect(await history.getHistoryItem('injected')).toBeNull();
+
+    byId.delete('original');
+    byId.clear();
+    expect(await history.getHistoryItem('original')).toEqual({ id: 'original', filename: 'real.mp4' });
+    const nextById = await history.readHistoryById();
+    expect(nextById).not.toBe(byId);
+    expect(nextById.get('original')).toEqual({ id: 'original', filename: 'real.mp4' });
+    expect(nextById.has('injected')).toBe(false);
+    expect(io.reads).toBe(1);
+  });
+});
+
 describe('reads during continuous saves (#27356)', () => {
   const ids = rows => rows.map(row => row.id);
   // Every read is overtaken by a save, so no attempt sees a stable revision.

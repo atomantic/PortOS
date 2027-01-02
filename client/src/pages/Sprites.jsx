@@ -56,7 +56,7 @@ const AssetCollection = lazyWithReload(() => import('../components/sprites/Asset
 const SPRITE_EVENTS = ['sprites:changed'];
 const isActiveSpriteRun = (run) => run?.status === 'rendering' || run?.status === 'postprocessing';
 
-const loadSpriteRecords = () => listSpriteRecords({ silent: true });
+const loadSpriteRecords = () => listSpriteRecords({ silent: true, view: 'summary' });
 const loadAnimationProviders = async () => {
   const res = await listSpriteAnimationProviders({ silent: true });
   return Array.isArray(res?.providers) ? res.providers : [];

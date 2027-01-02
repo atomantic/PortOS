@@ -9,7 +9,12 @@ import { timelineCutHash } from '../lib/video/timelineRenders.js';
 // upload; the independent location-sanitizer suite covers decoding metadata.
 vi.mock('../lib/sharing/withoutLocation.js', async original => ({ ...await original(), withoutLocation: vi.fn(async source => source) }));
 vi.mock('../lib/paths.js', async original => makePathsProxy(await original(), { dataRoot: () => lazyTempDataRoot('media-publish-') }));
-const state = vi.hoisted(() => ({ records: new Map(), history: [], currentHistory: null, timelines: [], platforms: {}, corruptSettings: false, revision: null, emit: vi.fn(), retire: vi.fn(async () => {}), createNativeCut: vi.fn() }));
+const state = vi.hoisted(() => ({
+  records: new Map(), history: [], currentHistory: null, timelines: [], platforms: {}, corruptSettings: false, revision: null, revisionsByWorkId: null,
+  validateWorkId: false,
+  emit: vi.fn(), retire: vi.fn(async () => {}), createNativeCut: vi.fn(),
+  listProjects: vi.fn(), readHistorySnapshot: vi.fn(), readHistoryById: vi.fn(), getWork: vi.fn(), getActiveDraftsByWorkIds: vi.fn(),
+}));
 vi.mock('../lib/db.js', async original => {
   const query = async (sql, [id, json] = []) => {
     if (sql.includes('pg_advisory_xact_lock')) return { rows: [] };
@@ -39,16 +44,49 @@ vi.mock('../services/settings.js', async original => ({
   }),
 }));
 vi.mock('../services/videoGen/history.js', async original => ({
-  ...await original(), readHistorySnapshot: async () => state.history,
+  ...await original(),
+  readHistorySnapshot: async () => { state.readHistorySnapshot(); return state.history; },
+  readHistoryById: async () => {
+    state.readHistoryById();
+    const byId = new Map();
+    for (const item of state.currentHistory ?? state.history) {
+      if (item?.id !== undefined && !byId.has(item.id)) byId.set(item.id, item);
+    }
+    return byId;
+  },
   getHistoryItem: async id => (state.currentHistory ?? state.history).find(item => item.id === id),
 }));
 vi.mock('../services/videoTimeline/local.js', async original => ({
-  ...await original(), listProjects: async () => state.timelines, getProject: async id => state.timelines.find(t => t.id === id), retireFilmReleaseRenderStorage: state.retire,
+  ...await original(),
+  listProjects: async () => { state.listProjects(); return state.timelines; },
+  getProject: async id => state.timelines.find(t => t.id === id), retireFilmReleaseRenderStorage: state.retire,
 }));
 vi.mock('../services/writersRoom/filmChapterCut.js', async original => ({ ...await original(), createFilmChapterCut: state.createNativeCut }));
-vi.mock('../services/writersRoom/workManifest.js', async original => ({
-  ...await original(), getWork: async () => ({ activeDraftVersionId: state.revision.id, drafts: [state.revision] }),
-}));
+vi.mock('../services/writersRoom/workManifest.js', async original => {
+  const { assertValidWorkId } = await import('../services/writersRoom/_shared.js');
+  return {
+    ...await original(),
+    getWork: async id => {
+      state.getWork(id);
+      if (state.validateWorkId) assertValidWorkId(id);
+      const rev = state.revisionsByWorkId ? state.revisionsByWorkId.get(id) : state.revision;
+      return rev ? { activeDraftVersionId: rev.id, drafts: [rev] } : null;
+    },
+    getActiveDraftsByWorkIds: async workIds => {
+      const ids = [...new Set([...(workIds || [])].filter(Boolean))];
+      state.getActiveDraftsByWorkIds(ids);
+      if (state.validateWorkId) {
+        for (const id of ids) assertValidWorkId(id);
+      }
+      const active = new Map();
+      for (const id of ids) {
+        const rev = state.revisionsByWorkId ? state.revisionsByWorkId.get(id) : state.revision;
+        if (rev) active.set(id, rev);
+      }
+      return active;
+    },
+  };
+});
 vi.mock('../services/socketIo.js', async original => ({ ...await original(), emitToOperators: state.emit }));
 vi.mock('../services/tracks/index.js', async original => ({
   ...await original(), getTrack: async id => ({
@@ -86,6 +124,8 @@ const evidenceFor = id => {
 beforeEach(async () => {
   state.records.clear();
   state.revision = { id: 'active', contentHash: 'current', finishing: { frame: { aspect: '16:9', height: 720 } } };
+  state.revisionsByWorkId = null;
+  state.validateWorkId = false;
   state.pg = false;
   state.platforms = {};
   state.corruptSettings = false;
@@ -93,6 +133,11 @@ beforeEach(async () => {
   state.currentHistory = null;
   state.timelines = [{ ...cut }];
   state.emit.mockClear();
+  state.listProjects.mockClear();
+  state.readHistorySnapshot.mockClear();
+  state.readHistoryById.mockClear();
+  state.getWork.mockClear();
+  state.getActiveDraftsByWorkIds.mockClear();
   await mkdir(PATHS.videos, { recursive: true });
   await writeFile(join(PATHS.videos, 'full.mp4'), 'full cut');
 });
@@ -636,6 +681,12 @@ describe('publishing a Film or Timeline render', () => {
     expect(refreshed.versionHistory[0].publishKit.postOptions.x).toMatchObject({ xFollowup: true, xFollowupText: 'Earlier follow-up' });
     expect(refreshed.publishKit.postOptions.x.cutId).toBeUndefined();
     expect(refreshed.publishKit.posts).toBeUndefined();
+    // Blank titles remain linked to the canonical name after adopting the new
+    // render; the custom YouTube title and the earlier receipt remain intact.
+    const stacker = buildPublishPayload('stackerNews', { ...refreshed, publishKit: { ...refreshed.publishKit, links: { youtube: 'https://example.org/latest' } } });
+    expect(stacker.title).toBe('Saved release title');
+    expect(buildPublishPayload('youtube', refreshed, { releaseRenderId: 'latest-four-three' }).title).toBe('Saved title');
+    expect(refreshed.publishKit.copy.stackerNews).toBeUndefined();
     expect(state.records.size).toBe(1);
     expect((await request(app).get(releases)).body.items).toHaveLength(1);
     // Retired output aliases resolve to the stable owner, never to a writable old row.
@@ -899,5 +950,128 @@ describe('publishing a Film or Timeline render', () => {
     const res = await request(app).get(`${releases}/mp-original`);
     expect(res.status).toBe(200);
     expect(JSON.stringify(state.records.get('mp-original'))).toBe(before);
+  });
+
+  it('batches work active-draft lookups and reuses request snapshots across multiple films', async () => {
+    const filmIds = ['film-1', 'film-2', 'film-3', 'film-4'];
+    state.revisionsByWorkId = new Map(filmIds.map(id => [id, { id: `draft-${id}`, contentHash: `hash-${id}`, finishing: { frame: { aspect: '16:9', height: 720 } } }]));
+    state.timelines = [];
+    state.history = [];
+    for (let i = 0; i < filmIds.length; i++) {
+      const workId = filmIds[i];
+      const timelineId = `tl-${workId}`;
+      const timeline = {
+        ...cut, id: timelineId, name: `Film ${i + 1}`,
+        source: { kind: 'film', workId, draftId: `draft-${workId}`, contentHash: `hash-${workId}`, soundtrackRevision: null, finishingRevision: null, chapterId: null },
+      };
+      const filename = `${workId}.mp4`;
+      await writeFile(join(PATHS.videos, filename), `video-${workId}`);
+      state.timelines.push(timeline);
+      state.history.push({
+        ...master, id: `render-${workId}`, timelineProjectId: timelineId, filename,
+        createdAt: `2026-01-0${i + 1}T00:00:00Z`, timelineCutHash: timelineCutHash(timeline),
+      });
+    }
+    state.listProjects.mockClear();
+    state.readHistorySnapshot.mockClear();
+    state.readHistoryById.mockClear();
+    state.getWork.mockClear();
+    state.getActiveDraftsByWorkIds.mockClear();
+
+    const res = await request(app).get(releases);
+    expect(res.status).toBe(200);
+    expect(res.body.total).toBe(filmIds.length);
+    expect(res.body.items.map(item => item.id)).toEqual(['mp-render-film-4', 'mp-render-film-3', 'mp-render-film-2', 'mp-render-film-1']);
+    expect(res.body.items.every(item => item.filmVersion?.state === 'current')).toBe(true);
+    expect(state.listProjects).toHaveBeenCalledTimes(1);
+    expect(state.getActiveDraftsByWorkIds).toHaveBeenCalledTimes(1);
+    expect(new Set(state.getActiveDraftsByWorkIds.mock.calls[0][0])).toEqual(new Set(filmIds));
+    expect(state.getWork).not.toHaveBeenCalled();
+    expect(state.readHistorySnapshot).toHaveBeenCalledTimes(1);
+    expect(state.readHistoryById).toHaveBeenCalledTimes(1);
+  });
+
+  it('skips unrelated independent and unrendered film timelines when batching active-draft lookups', async () => {
+    const validWorkId = 'wr-work-11111111-1111-1111-1111-111111111111';
+    state.validateWorkId = true;
+    state.revisionsByWorkId = new Map([
+      [validWorkId, { id: 'wr-draft-11111111-1111-1111-1111-111111111111', contentHash: 'current', finishing: { frame: { aspect: '16:9', height: 720 } } }],
+    ]);
+    const validTimeline = {
+      ...cut,
+      id: 'valid-cut',
+      name: 'Valid Film',
+      source: { kind: 'film', workId: validWorkId, draftId: 'wr-draft-11111111-1111-1111-1111-111111111111', contentHash: 'current', soundtrackRevision: null, finishingRevision: null, chapterId: null },
+    };
+    const independentUnrendered = {
+      ...cut,
+      id: 'legacy-independent',
+      name: 'Legacy Independent',
+      source: { kind: 'film', workId: 'legacy-work', independent: true, contentHash: 'old', chapterId: null },
+    };
+    const unhashedUnrendered = {
+      ...cut,
+      id: 'legacy-no-hash',
+      name: 'Legacy No Hash',
+      source: { kind: 'film', workId: 'legacy-no-hash-work', chapterId: null },
+    };
+    state.timelines = [validTimeline, independentUnrendered, unhashedUnrendered];
+    state.history = [{
+      ...master,
+      id: 'valid-render',
+      timelineProjectId: validTimeline.id,
+      filename: 'full.mp4',
+      timelineCutHash: timelineCutHash(validTimeline),
+    }];
+    state.getWork.mockClear();
+    state.getActiveDraftsByWorkIds.mockClear();
+
+    const res = await request(app).get(releases);
+    expect(res.status).toBe(200);
+    expect(res.body.items).toHaveLength(1);
+    expect(res.body.items[0]).toMatchObject({ id: 'mp-valid-render', name: 'Valid Film', filmVersion: { state: 'current' } });
+    expect(state.getActiveDraftsByWorkIds).toHaveBeenCalledTimes(1);
+    expect(state.getActiveDraftsByWorkIds).toHaveBeenCalledWith([validWorkId]);
+    expect(state.getWork).not.toHaveBeenCalled();
+  });
+
+  it('batches active-draft lookups for orphaned saved film releases whose timeline was deleted', async () => {
+    const liveWorkId = 'wr-work-22222222-2222-2222-2222-222222222222';
+    const orphanWorkId = 'wr-work-33333333-3333-3333-3333-333333333333';
+    state.validateWorkId = true;
+    state.revisionsByWorkId = new Map([
+      [liveWorkId, { id: 'wr-draft-2222', contentHash: 'live-hash', finishing: { frame: { aspect: '16:9', height: 720 } } }],
+      [orphanWorkId, { id: 'wr-draft-3333', contentHash: 'orphan-hash', finishing: { frame: { aspect: '16:9', height: 720 } } }],
+    ]);
+    const liveTimeline = {
+      ...cut,
+      id: 'live-cut',
+      name: 'Live Film',
+      source: { kind: 'film', workId: liveWorkId, draftId: 'wr-draft-2222', contentHash: 'live-hash', soundtrackRevision: null, finishingRevision: null, chapterId: null },
+    };
+    state.timelines = [liveTimeline];
+    state.history = [{
+      ...master,
+      id: 'live-render',
+      timelineProjectId: liveTimeline.id,
+      filename: 'full.mp4',
+      createdAt: '2026-01-02T00:00:00Z',
+      timelineCutHash: timelineCutHash(liveTimeline),
+    }];
+    state.records.set('mp-orphan-render', {
+      name: 'Orphaned Film',
+      filmCanonical: true,
+      renderHistoryId: 'orphan-render',
+      source: { kind: 'film', workId: orphanWorkId, timelineId: 'deleted-cut', chapterId: null, filename: 'missing.mp4', renderedAt: '2026-01-01T00:00:00Z' },
+    });
+    state.getWork.mockClear();
+    state.getActiveDraftsByWorkIds.mockClear();
+
+    const res = await request(app).get(releases);
+    expect(res.status).toBe(200);
+    expect(res.body.items.map(item => item.id)).toEqual(['mp-live-render', 'mp-orphan-render']);
+    expect(res.body.items[1]).toMatchObject({ id: 'mp-orphan-render', unavailable: true, filmVersion: { state: 'unknown', activeDraftId: 'wr-draft-3333' } });
+    expect(state.getActiveDraftsByWorkIds.mock.calls).toEqual([[[liveWorkId]], [[orphanWorkId]]]);
+    expect(state.getWork).not.toHaveBeenCalled();
   });
 });

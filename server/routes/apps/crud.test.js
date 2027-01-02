@@ -61,6 +61,9 @@ vi.mock('../../services/apps.js', () => ({
   PORTOS_APP_ID: 'portos-default'
 }));
 
+const sandbox = vi.hoisted(() => ({ allowContainment: vi.fn(async () => {}), reconcileAppSandbox: vi.fn(async () => {}) }));
+vi.mock('../../services/appSandbox.js', () => sandbox);
+
 vi.mock('../../services/pm2.js', () => ({
   listProcessesStrict: vi.fn(),
   getAppStatusStrict: vi.fn()
@@ -956,6 +959,23 @@ describe('Apps CRUD Routes', () => {
   });
 
   describe('PUT /api/apps/:id', () => {
+    it('gets Docker ready when the sandbox or contribution mode changes, and still saves when that fails', async () => {
+      const saved = { id: 'app-001', name: 'Example', sandbox: 'docker' };
+      appsService.updateApp.mockResolvedValue(saved);
+      const put = (body) => request(app).put('/api/apps/app-001').send(body);
+
+      expect((await put({ name: 'Renamed' })).status).toBe(200);
+      expect(sandbox.reconcileAppSandbox).not.toHaveBeenCalled();
+
+      expect((await put({ contributionMode: 'upstream' })).status).toBe(200);
+      expect(sandbox.allowContainment).not.toHaveBeenCalled();
+      expect(sandbox.reconcileAppSandbox).toHaveBeenLastCalledWith(saved);
+
+      sandbox.allowContainment.mockRejectedValueOnce(new Error('settings unreadable'));
+      expect((await put({ sandbox: 'docker' })).body).toEqual(saved);
+      expect((await put({ sandbox: 'vm' })).status).toBe(400);
+    });
+
     it('should update an app', async () => {
       const updates = { name: 'Updated Name' };
       appsService.updateApp.mockResolvedValue({ id: 'app-001', name: 'Updated Name' });

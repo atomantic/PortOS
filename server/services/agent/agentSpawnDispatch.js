@@ -7,7 +7,7 @@ import { updateTask } from '../cos/cosTaskStore.js';
 import { isExpectedUnpersistedMiss } from '../../lib/autonomousJobTask.js';
 import { redactStoredPrivacyPrompt } from '../../lib/privacyPrompt.js';
 import { isPrivateSecurityTask } from '../../lib/privateSecurityPolicy.js';
-import { PROVIDER_CONFIG_BLOCKED_CATEGORY } from '../../lib/taskBlockCategories.js';
+import { PROVIDER_CONFIG_BLOCKED_CATEGORY, UPSTREAM_SCREEN_BLOCKED_CATEGORY } from '../../lib/taskBlockCategories.js';
 import { ensureDir, PATHS, writeFileGuarded } from '../../lib/fileUtils.js';
 import { repoIssueUrlBase, resolveRepoForgeTarget } from '../../lib/workTracker.js';
 import { getAppById } from '../apps.js';
@@ -42,6 +42,7 @@ import { cloudSwarmThreadCapacity, localEndpointOfProvider, providerBaseUrl } fr
 import { describeLocalPromptBudget, planLocalPromptBudget } from '../../lib/localPromptBudget.js';
 import { resolveAgentProviderAndModel } from './agentProviderResolution.js';
 import { prepareAgentWorkspace } from './agentWorkspacePrep.js';
+import { prepareAgentSandbox } from './agentSandbox.js';
 import { claimCheckoutIntact } from '../claimCheckoutProvision.js';
 import { buildClaim } from '../cos/cosTaskClaim.js';
 import { cosEvents, emitLog } from '../cos/cosEvents.js';
@@ -251,9 +252,11 @@ async function prepareDispatchPromptAndRuntime(d, prep, resolution) {
       }) } };
     }
   }
+  // Private, public-review and Stitch stages bring their own containment and prompt.
+  const sandbox = privateSecurity || publicReview || stitchEvaluation ? null : await prepareAgentSandbox({ task, agentId, prep });
   const promptResult = privateSecurity ? privatePrompt : stitchEvaluation ? stitchPrompt : await buildAgentPrompt(promptTask, config, workspacePath, worktreeInfo, {
     promptTrace,
-    claimDependencies: claimCheckout?.dependencies,
+    claimDependencies: sandbox?.dependencies ?? claimCheckout?.dependencies,
     claimTakeover: claimCheckout?.takeover ? claimCheckout : null,
     providerType: provider.type,
     providerId: provider.id,
@@ -265,7 +268,7 @@ async function prepareDispatchPromptAndRuntime(d, prep, resolution) {
   });
   let dependencyState;
   let dependencyGuidance = '';
-  if (prep.resolvedApp && !claimCheckout && !worktreeInfo && !privateSecurity && !publicReview && !isClaimFlowTask(task)) {
+  if (prep.resolvedApp && !sandbox && !claimCheckout && !worktreeInfo && !privateSecurity && !publicReview && !isClaimFlowTask(task)) {
     const { managedDependencyCheckout, readManagedDependencyState, dependencyCheckGuidance } = await import('../worktree/managedDependencyState.js');
     if (managedDependencyCheckout(prep.resolvedApp)) {
       dependencyState = await readManagedDependencyState({ ...prep.resolvedApp, repoPath: workspacePath });
@@ -275,7 +278,7 @@ async function prepareDispatchPromptAndRuntime(d, prep, resolution) {
   const basePrompt = typeof promptResult === 'string' ? promptResult : promptResult.userPrompt;
   const unmarkedPrompt = publicReview && !privateSecurity && !stitchEvaluation
     ? `${basePrompt}\n\n${formatPublicReviewInputPrompt(publicReviewPromptData)}`
-    : [basePrompt, dependencyGuidance].filter(Boolean).join('\n\n');
+    : [basePrompt, dependencyGuidance, sandbox?.guidance].filter(Boolean).join('\n\n');
   const systemPrompt = typeof promptResult === 'string' ? null : promptResult.systemPrompt;
   // A fallback step owns its effort override. On the primary, task settings
   // take precedence over orchestration role defaults.
@@ -300,6 +303,8 @@ async function prepareDispatchPromptAndRuntime(d, prep, resolution) {
     // its checkout credential lookup when this explicit token is present.
     requestedProvider.envVars = { ...requestedProvider.envVars, ...notificationAuth.env };
   }
+  // Launch-only, like the inbox token above: the stored provider never carries one app's paths.
+  if (sandbox) requestedProvider.envVars = { ...requestedProvider.envVars, ...sandbox.env(requestedProvider.envVars) };
   const { provider: runProvider, effort: taskEffort } = await dropUnsupportedOllamaThinking(
     requestedProvider,
     selectedModel,
@@ -485,7 +490,7 @@ async function registerAndBindPreparedAgent(d, prep, runtime) {
       } catch (error) {
         return { exit: { value: await context.blockAndBail({
           reason: `Upstream claim could not be verified: ${error.message}`,
-          category: 'worktree-failed',
+          category: error.code === 'UPSTREAM_SCREEN_HELD' ? UPSTREAM_SCREEN_BLOCKED_CATEGORY : 'worktree-failed',
         }) } };
       }
     } else {

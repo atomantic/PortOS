@@ -103,6 +103,8 @@ export const normalizeLyricCues = (cues) => normalizeList(cues, 'lc', (cue) => {
   return {
     text,
     ...(voice ? { voice } : {}),
+    // Track cues only: a person set this start, so a new alignment keeps it. A project's cues never carry it.
+    ...(cue.startSet === true && toTime(cue.startSec) != null ? { startSet: true } : {}),
     ...(words ? { words, ...(cue.suspect === true ? { suspect: true } : {}), ...(cue.unconfirmed === true ? { unconfirmed: true } : {}), ...(silentWords.length ? { silentWords } : {}) } : {}),
     ...matched,
   };

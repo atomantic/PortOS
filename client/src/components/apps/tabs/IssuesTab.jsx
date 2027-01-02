@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from '../../../lib/router/index.js';
-import { AlertTriangle } from '../../icons';
+import { AlertTriangle, ShieldAlert } from '../../icons';
 import { StackedCardsSkeleton } from '../../ui/TabSkeleton';
 import Banner from '../../ui/Banner';
 import toast from '../../ui/Toast';
@@ -11,8 +11,10 @@ import { useAsyncAction } from '../../../hooks/useAsyncAction';
 import IssueFilterToolbar, { IssueFilterEmptyState, IssueLabelFilters, useIssueFilters } from './IssueFilterToolbar';
 import IssueRunSettingsBar, { useIssueRunSettings } from './IssueRunSettingsBar';
 import IssueRow from './IssueRow';
+import ConfirmModal from '../../ui/ConfirmModal';
+import UpstreamFindingList from './UpstreamFindingList';
 import { useForgeRetry } from '../maintenance/useForgeRetry.js';
-import useIssueRuns, { runKey } from './useIssueRuns';
+import useIssueRuns, { ISSUE_ACTIONS, runKey } from './useIssueRuns';
 
 const FORGE_LABEL = { github: 'GitHub', gitlab: 'GitLab' };
 // Why the forge returned nothing, in the user's terms. Sentinel-aware: a
@@ -31,7 +33,8 @@ const DEFAULT_ISSUE_SETTINGS = { pin: {}, overrideContext: '' };
 
 export function IssueRows({ appId, appName, forge, issues, settings = DEFAULT_ISSUE_SETTINGS, embedded = false, repositoryScope }) {
   const [expanded, setExpanded] = useState(() => new Set());
-  const { runs, handleRun } = useIssueRuns(appId, settings, repositoryScope);
+  const { runs, handleRun, heldRun, allowHeldRun, dismissHeldRun } = useIssueRuns(appId, settings, repositoryScope);
+  const [allow, allowing] = useAsyncAction(allowHeldRun);
   const toggleExpanded = useCallback((number) => setExpanded(prev => {
     const next = new Set(prev);
     if (next.has(number)) next.delete(number); else next.add(number);
@@ -57,6 +60,23 @@ export function IssueRows({ appId, appName, forge, issues, settings = DEFAULT_IS
           contextOverLimit={settings.contextOverLimit}
         />
       ))}
+      {heldRun && (
+        <ConfirmModal
+          open
+          onClose={dismissHeldRun}
+          titleId="upstream-held-run"
+          icon={<ShieldAlert size={16} aria-hidden="true" />}
+          title={`Review before an agent works on #${heldRun.issue.number}`}
+          confirmLabel={`Allow and ${ISSUE_ACTIONS[heldRun.action].label.toLowerCase()}`}
+          onConfirm={allow}
+          busy={allowing}
+        >
+          <p className="text-sm text-port-text-muted">
+            Agents run without asking for permission, so PortOS checks other people&apos;s repositories and issues first. It stopped on this:
+          </p>
+          <UpstreamFindingList findings={heldRun.findings} />
+        </ConfirmModal>
+      )}
     </div>
   );
 }

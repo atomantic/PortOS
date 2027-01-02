@@ -30,6 +30,7 @@ import { PATHS, ensureDir } from '../../lib/fileUtils.js';
 import { resolveSpawnCwd, usesCreativeDirectorScratchCwd, creativeDirectorScratchCwd, usesDoReviewScratchCwd, doReviewScratchCwd } from '../../lib/spawnCwd.js';
 import { resolveTaskTargetBranch } from '../../lib/taskTargetBranch.js';
 import { canRunHostPrRemediation, hasTrustedForkHead } from '../../lib/prHandbackPolicy.js';
+import { UPSTREAM_SCREEN_BLOCKED_CATEGORY } from '../../lib/taskBlockCategories.js';
 import { resolveTaskForkHead } from '../../lib/forkHead.js';
 import { getAppWorkspace } from './agentAppWorkspace.js';
 import { INVESTIGATION_TASK_DELIVERY, isInvestigationTask } from '../../lib/investigationTasks.js';
@@ -274,6 +275,26 @@ export async function prepareAgentWorkspace({ agentId, task, inboxEnv, onPrepare
 }
 
 /**
+ * Block a launch in a repository other people write until its safety check passes, because the agent
+ * runs there with permission prompts off. A task pinned to the fork is included: the fork carries the
+ * same upstream code.
+ * @returns {Promise<object|null>} the blocked outcome, or null when the run may continue
+ */
+async function refuseUnscreenedUpstream({ task, resolvedApp, workspacePath, contribution = null }) {
+  const forkOfUpstream = task.metadata?.contributionModeAtQueue === 'origin' && Boolean(task.metadata.contributionTargetAtQueue);
+  if (!resolvedApp || (resolvedApp.contributionMode !== 'upstream' && !forkOfUpstream)) return null;
+  const { assertUpstreamLaunchClear } = await import('../upstreamScreening.js');
+  try {
+    await assertUpstreamLaunchClear({ app: resolvedApp, repoPath: workspacePath, contribution });
+    return null;
+  } catch (error) {
+    emitLog('info', `🛡️ Task ${task.id} held: ${error.message}`, { taskId: task.id });
+    await blockTask(task, error.message, UPSTREAM_SCREEN_BLOCKED_CATEGORY);
+    return { outcome: 'blocked', reason: error.message };
+  }
+}
+
+/**
  * Pick the checkout the agent runs in. The provisioning steps run in this fixed
  * order and any refusal, deferral, continued claim or JIRA branch returns at
  * once, so a later step never has to infer an earlier outcome from a flag.
@@ -331,6 +352,8 @@ async function prepareResolvedWorkspace({ agentId, task, workspacePath: sourceWo
       return { outcome: 'blocked', reason: error.message };
     }
   }
+  const unscreened = await refuseUnscreenedUpstream({ task, resolvedApp, workspacePath: sourceWorkspace, contribution });
+  if (unscreened) return unscreened;
   const remediationPin = resolveTaskPinnedHead(task.metadata);
   const explicitWorktree = isTruthyMeta(task.metadata?.useWorktree) || isTruthyMeta(task.metadata?.openPR) || remediationPin !== null;
   // A task pointed at an existing branch must run in a worktree whatever isolated
@@ -343,7 +366,11 @@ async function prepareResolvedWorkspace({ agentId, task, workspacePath: sourceWo
   // abandons the work the pointer was recorded to save.
   const existingBranch = resolveTaskTargetBranch(task.metadata);
   const wantsWorktree = explicitWorktree || !!existingBranch;
-  const ready = ({ workspacePath, worktreeInfo, jiraTicket = null, jiraBranchName = null, claimCheckout = null }) => {
+  const ready = async ({ workspacePath, worktreeInfo, jiraTicket = null, jiraBranchName = null, claimCheckout = null }) => {
+    // A contribution starts at the commit checked above. Any other run may have pulled the shared
+    // checkout or attached a branch since, so check the commit it really starts from.
+    const moved = contribution ? null : await refuseUnscreenedUpstream({ task, resolvedApp, workspacePath });
+    if (moved) return moved;
     // Announce the FINAL cwd, after any worktree reassignment, so the task log
     // names the directory the agent actually runs in rather than the repo it was
     // cut from (#3180).
@@ -367,8 +394,12 @@ async function prepareResolvedWorkspace({ agentId, task, workspacePath: sourceWo
       expectedGithubIssue: { ...inboxIssue, login: task.metadata.githubAccount?.login },
       readOnly: true,
       inboxEnv,
-    }).then(() => ({ ok: true }), error => ({ code: error.code }));
+    }).then(() => ({ ok: true }), error => ({ code: error.code, message: error.message }));
     if (!result?.ok) {
+      if (result?.code === 'UPSTREAM_SCREEN_HELD') {
+        await blockTask(task, result.message, UPSTREAM_SCREEN_BLOCKED_CATEGORY);
+        return { outcome: 'blocked', reason: result.message };
+      }
       const reason = result?.code === 'ISSUE_IN_FLIGHT'
         ? 'This GitHub issue is now closed, claimed, or covered by an open pull request.'
         : 'PortOS could not verify that the GitHub issue is still claimable with the inbox account.';

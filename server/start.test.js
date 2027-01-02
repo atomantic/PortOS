@@ -39,12 +39,13 @@ function withFixture(fn) {
       }}
     }};`;
   const loader = join(root, 'loader.mjs');
-  writeFileSync(loader, `export async function resolve(s,c,n){
+  writeFileSync(loader, `import { registerHooks } from 'node:module';
+  registerHooks({ resolve(s,c,n){
     if(s==='pg')return {url:${JSON.stringify('data:text/javascript,' + encodeURIComponent(stub))},shortCircuit:true};
-    const resolved=await n(s,c);
+    const resolved=n(s,c);
     if(resolved.url===${JSON.stringify(application)})return {url:'data:text/javascript,console.log("APPLICATION_IMPORTED")',shortCircuit:true};
     return resolved;
-  }`);
+  } });`);
 
   const run = async (args = [], endpoint = target, overrides = {}) => {
     const env = { ...process.env, NODE_ENV: 'test', PORTOS_DATA_ROOT: root,
@@ -53,7 +54,7 @@ function withFixture(fn) {
     delete env.VITEST;
     delete env.TEST_DB_OK;
     try {
-      const { stdout, stderr } = await execFileAsync(process.execPath, ['--loader', pathToFileURL(loader).href, entry, ...args], {
+      const { stdout, stderr } = await execFileAsync(process.execPath, ['--import', pathToFileURL(loader).href, entry, ...args], {
         encoding: 'utf8', timeout: 15_000, env,
       });
       return { status: 0, stdout, stderr };

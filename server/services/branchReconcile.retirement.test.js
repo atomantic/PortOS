@@ -717,7 +717,8 @@ describe('orphaned remote branches', () => {
       mockRemote(lsRemote([closed, reopened, hasPr, unknown].map(branch => [branch, RETIRE_HEAD])));
       execGh.mockImplementation(async args => args[0] === 'api'
         ? JSON.stringify({ data: { repository: {
-          nameWithOwner: 'atomantic/PortOS',
+          // Renamed on GitHub since the remote was set: it answers with the new name.
+          nameWithOwner: 'example/new-name',
           i41: { number: 41, state: 'CLOSED', stateReason: 'NOT_PLANNED' },
           i42: { number: 42, state: 'OPEN', stateReason: 'REOPENED' },
           i44: null,

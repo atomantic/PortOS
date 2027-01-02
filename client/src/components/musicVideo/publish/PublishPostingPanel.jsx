@@ -82,7 +82,7 @@ function verticalCutChoices(project) {
   const kit = project?.publishKit || {};
   const cuts = (project?.excerpts || [])
     .filter((e) => e?.status === 'complete' && e.aspect === '9:16' && e.filename)
-    .map((e) => ({ id: e.id, filename: e.filename, startSec: e.startSec, endSec: e.endSec, layout: 'native', stale: e.dependencyState?.status !== 'current', label: `Social cut ${fmtSec(e.startSec ?? 0)}-${fmtSec(e.endSec ?? 0)}` }));
+    .map((e) => ({ id: e.id, filename: e.filename, startSec: e.startSec, endSec: e.endSec, leadSec: e.leadSec, layout: 'native', stale: e.dependencyState?.status !== 'current', label: `Social cut ${fmtSec(e.startSec ?? 0)}-${fmtSec(e.endSec ?? 0)}` }));
   const crop = (kit.exports || []).find((e) => e.kind === 'vertical-9x16' && e.filename);
   if (crop && (kit.master?.renderHistoryId ?? null) === (project?.renderHistoryId ?? null)) {
     const layout = ['native', 'crop', 'framed'].includes(crop.layout) ? crop.layout : 'fit';
@@ -91,6 +91,23 @@ function verticalCutChoices(project) {
       label: `Kit vertical (${layoutLabel}) ${fmtSec(crop.startSec ?? 0)}-${fmtSec(crop.endSec ?? 0)}` });
   }
   return cuts;
+}
+
+/** The song's length, and the current final's when its opening or ending makes it differ (else null). */
+function fullEditLengths(project) {
+  const master = project?.publishKit?.master;
+  const songSec = project?.audioAnalysis?.durationSec;
+  const finalSec = master && (master.renderHistoryId ?? null) === (project.renderHistoryId ?? null) ? master.durationSec : null;
+  return { songSec, videoSec: finalSec > 0 && Math.abs(finalSec - songSec) > 0.1 ? finalSec : null };
+}
+
+/** What a cut from the start covers: the whole finished video (an imported one says so by `leadSec`) or the song alone. */
+function cutCoverage(cut, { songSec, videoSec }) {
+  if (cut.startSec !== 0) return '';
+  const lasts = sec => Math.abs(cut.endSec - sec) < 0.1;
+  if (cut.leadSec != null || lasts(videoSec ?? NaN)) return 'Full video · ';
+  if (lasts(songSec)) return videoSec ? 'Song only · ' : 'Full video · ';
+  return '';
 }
 
 /** The cut a fill posts: the director's pick, else the newest fresh one. */
@@ -945,6 +962,7 @@ function SharedVertical({ project, publishing, entries, rows, busy, setBusy }) {
   const [notice, setNotice] = useState('');
   const cuts = verticalCutChoices(project).filter(c => !c.stale).reverse();
   const selected = cuts.find(c => c.id === choice);
+  const lengths = fullEditLengths(project);
   const canUpload = project.id.startsWith('mv-') && project.audioAnalysis?.durationSec > 0 && publishing.uploadVertical;
   const xOnly = !entries.length && publishing.enabledTargets?.includes('x') && canUpload;
   if ((!entries.length && !xOnly) || (!cuts.length && !canUpload)) return null;
@@ -985,7 +1003,9 @@ function SharedVertical({ project, publishing, entries, rows, busy, setBusy }) {
       {xOnly ? <p>Select the imported cut under X video format.</p> :
         <p>Use one cut for {entries.map(e => e.label).join(', ')}. You can still change each destination separately.</p>}
       {canUpload && (
-        <label className="block text-port-text-muted">Import full edit · 9:16 MP4 with audio, same length as the song ({fmtSec(project.audioAnalysis.durationSec)})
+        <label className="block text-port-text-muted">Import full edit · 9:16 MP4 with audio, {lengths.videoSec
+          ? `the whole video ${fmtSec(lengths.videoSec)}, or the song alone ${fmtSec(lengths.songSec)}`
+          : `same length as the song (${fmtSec(lengths.songSec)})`}
           <input type="file" disabled={busy} accept="video/mp4" className="block max-w-full py-2" onChange={upload} />
         </label>
       )}
@@ -993,7 +1013,7 @@ function SharedVertical({ project, publishing, entries, rows, busy, setBusy }) {
         <div className="flex flex-wrap items-center gap-2">
           <select aria-label="Shared vertical cut" className={`${inputCls} max-w-full sm:flex-1`} value={selected?.id || ''} onChange={e => { setChoice(e.target.value); setNotice(''); }}>
             <option value="">Choose a cut…</option>
-            {cuts.map(c => <option key={c.id} value={c.id}>{c.startSec === 0 && Math.abs(c.endSec - project.audioAnalysis?.durationSec) < 0.1 ? 'Full video · ' : ''}{c.label}</option>)}
+            {cuts.map(c => <option key={c.id} value={c.id}>{cutCoverage(c, lengths)}{c.label}</option>)}
           </select>
           {selected && <a href={`/data/videos/${encodeURIComponent(selected.filename)}`} target="_blank" rel="noreferrer" className="text-port-accent">Preview cut</a>}
           <button type="button" className="port-btn port-btn-secondary" disabled={!selected || busy} onClick={apply}>Apply to destinations</button>

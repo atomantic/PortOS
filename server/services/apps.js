@@ -381,6 +381,7 @@ async function createAppUnlocked(appData) {
     // host at dispatch time — see server/lib/workTracker.js.
     workTracker: appData.workTracker || 'auto',
     ...(appData.contributionMode !== undefined ? { contributionMode: appData.contributionMode } : {}),
+    ...(appData.sandbox ? { sandbox: appData.sandbox } : {}),
     ...(Array.isArray(appData.issueFilingLabels) && appData.issueFilingLabels.length ? { issueFilingLabels: appData.issueFilingLabels } : {}),
     // Preserve explicit workflow choices at creation as well as update. Missing
     // fields inherit the current defaults when a new task is queued.
@@ -430,6 +431,25 @@ async function createAppUnlocked(appData) {
  */
 export function updateApp(id, updates, options) {
   return withAppsWrite(() => updateAppUnlocked(id, updates, options));
+}
+
+const MAX_UPSTREAM_ALLOWED_FINDINGS = 5000;
+
+/** Record the operator's decision to run agents despite these upstream findings (`upstreamScreening.js`). */
+export function allowUpstreamFindings(id, keys) {
+  return withAppsWrite(async () => {
+    const allowed = (await getAppById(id))?.upstreamAllowedFindings || [];
+    return updateAppUnlocked(id, { upstreamAllowedFindings: [...new Set([...allowed, ...keys])].slice(-MAX_UPSTREAM_ALLOWED_FINDINGS) });
+  });
+}
+
+/**
+ * Every saved decision on this machine, read without the cache or reconciliation, for a process other
+ * than the server. A key binds the exact content, so which app it was allowed for does not matter.
+ */
+export async function readAllowedUpstreamFindings() {
+  const { apps } = await readJSONFile(APPS_FILE, { apps: {} }, { strict: true });
+  return Object.values(apps || {}).flatMap(app => app?.upstreamAllowedFindings || []);
 }
 
 const defaultProcessNames = (name) => [name.toLowerCase().replace(/\s+/g, '-')];

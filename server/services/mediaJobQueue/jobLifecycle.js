@@ -13,7 +13,7 @@ import { loadMediaRuntimeModule } from '../bootHookRegistry.js';
 // projections include it. Cancellation intent alone does not claim an outcome.
 const hasUnclaimedRunningOutcome = (job) => job.status === 'running' && !job.terminating;
 
-export const canReceiveProgress = (job) => hasUnclaimedRunningOutcome(job);
+const canReceiveProgress = (job) => hasUnclaimedRunningOutcome(job);
 export const canRequestCancellation = (job) => hasUnclaimedRunningOutcome(job);
 
 export function claimTerminalOutcome(job) {

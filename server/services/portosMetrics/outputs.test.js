@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   loadConfig: vi.fn(),
   readPersistentMindHistory: vi.fn(),
   listSketchVerdicts: vi.fn(),
+  listCommissionSketchOutputs: vi.fn(),
   listAssetStampsSince: vi.fn(),
   listCommissions: vi.fn(),
   listProjects: vi.fn(),
@@ -16,7 +17,9 @@ const mocks = vi.hoisted(() => ({
 vi.mock('../cos/cosArchivedAgentScan.js', () => ({ scanArchivedAgents: mocks.scanArchivedAgents }));
 vi.mock('../cos/cosState.js', () => ({ loadState: mocks.loadState, loadConfig: mocks.loadConfig }));
 vi.mock('../agent/agentRunEventLog.js', () => ({ readPersistentMindHistory: mocks.readPersistentMindHistory }));
-vi.mock('../creativeSketches/store.js', () => ({ listSketchVerdicts: mocks.listSketchVerdicts }));
+vi.mock('../creativeSketches/store.js', () => ({
+  listSketchVerdicts: mocks.listSketchVerdicts, listCommissionSketchOutputs: mocks.listCommissionSketchOutputs,
+}));
 vi.mock('../mediaAssetIndex/db.js', () => ({ listAssetStampsSince: mocks.listAssetStampsSince }));
 vi.mock('../creativeCommissions/store.js', () => ({ listCommissions: mocks.listCommissions }));
 vi.mock('../creativeDirector/local.js', () => ({ listProjects: mocks.listProjects }));
@@ -144,8 +147,10 @@ describe('getOutputMetrics', () => {
     mocks.loadConfig.mockResolvedValue({ persistentMindProfile: { enabled: true } });
     mocks.readPersistentMindHistory.mockResolvedValue([]);
     mocks.listSketchVerdicts.mockResolvedValue([]);
+    mocks.listCommissionSketchOutputs.mockResolvedValue([{ run_id: 'run-set', media_key: 'image:idea.png' }]);
     mocks.listAssetStampsSince.mockResolvedValue([
       { mediaKey: 'image:mine.png', createdAt: at(29) },
+      { mediaKey: 'image:idea.png', createdAt: at(29) },
       { mediaKey: 'image:commissioned.png', createdAt: at(29) },
       { mediaKey: 'video:run-scene', createdAt: at(29) },
     ]);
@@ -161,6 +166,8 @@ describe('getOutputMetrics', () => {
     const outputs = await getOutputMetrics({ now });
     expect(outputs.mediaGen.last7).toMatchObject({ produced: 1, rated: 1, approvalRatePct: 100 });
     expect(outputs.creativeDirector.last7.produced).toBe(0);
+    // The pictures of deleted ideas are still a commission's.
+    expect(mocks.listCommissionSketchOutputs).toHaveBeenCalledWith({ includeDeleted: true });
   });
 
   it('marks only the failed source unavailable, including a partial read', async () => {

@@ -402,6 +402,34 @@ describe('scheduled claim-work pre-selection and server provisioning', () => {
       expect(emitLog).toHaveBeenCalledWith('info', expect.stringContaining('did not complete'), expect.anything());
     });
 
+    describe.each([['upstream', upstreamApp], ['own-repository', APP]])('when the safety check stops a claim in an %s app', (_mode, app) => {
+      const held = (scope, code = 'UPSTREAM_SCREEN_HELD') => Object.assign(new Error('needs your review'), { status: 409, code, context: { scope } });
+      const run = async () => {
+        state.interval = storedDefault;
+        state.detection.candidates.push({ ...state.detection.candidates[0], number: 43 });
+        return prepareManagedAppImprovementTask('claim-issue', app, COS_STATE);
+      };
+
+      it('moves past a flagged issue to the next one', async () => {
+        prepareAppIssueClaimMock.mockRejectedValueOnce(held('issue'));
+        const { task, skip } = await run();
+        expect(skip).toBeNull();
+        expect(task.metadata.claimTarget).toBe('43');
+      });
+
+      it.each([
+        ['repo', 'UPSTREAM_SCREEN_HELD', 'upstream-screen-held'],
+        ['guard', 'UPSTREAM_SCREEN_HELD', 'upstream-screen-held'],
+        [undefined, 'UPSTREAM_SCREEN_UNAVAILABLE', 'upstream-screen-unavailable'],
+      ])('stops at the first issue and says why for scope %s (%s)', async (scope, code, reason) => {
+        prepareAppIssueClaimMock.mockRejectedValueOnce(held(scope, code));
+        const { task, skip } = await run();
+        expect(task).toBeNull();
+        expect(skip).toMatchObject({ reason, remedy: expect.stringContaining('needs your review') });
+        expect(prepareAppIssueClaimMock).toHaveBeenCalledTimes(1);
+      });
+    });
+
     it('logs a failed preflight without its credentials or usage text', async () => {
       state.interval = storedDefault;
       const token = `ghp_${'a'.repeat(36)}`;

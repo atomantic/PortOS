@@ -20,6 +20,7 @@ import { resolveDetailTab } from '../../../lib/creativeLibraries';
 import { changedMusicVideoDescriptionOverLimit, MUSIC_VIDEO_SUBJECT_DESCRIPTION_MAX } from '../../../../../server/lib/musicVideo/musicVideoSubjectLimits.js';
 import { ingredientPayload, sameValue } from './ingredientDraft';
 import { showCatalogDeletedToast } from '../catalogRestore';
+import { showCatalogDeleteError } from '../catalogDeleteError';
 
 export default function useIngredientEditor({ id, tabParam, library, backPath, navigate }) {
   const detailView = library ? 'profile' : undefined;
@@ -333,7 +334,7 @@ export default function useIngredientEditor({ id, tabParam, library, backPath, n
     if (!record || identityReadOnly) return;
     const ok = await deleteCatalogIngredient(record.id, { silent: true })
       .then(() => true)
-      .catch((err) => { toast.error(err?.message || 'Delete failed'); return false; });
+      .catch((err) => { showCatalogDeleteError(err); return false; });
     if (ok) {
       showCatalogDeletedToast(record);
       if (mountedRef.current) navigate(backPath);

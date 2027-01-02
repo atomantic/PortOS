@@ -9,7 +9,7 @@
  * lives). A read-only task takes the fast path — no git pull, no worktree.
  */
 
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, vi, onTestFinished } from 'vitest';
 
 const prepareMetaHumanWorkspace = vi.hoisted(() => vi.fn());
 vi.mock('../catalog/catalogMetaHumanBuild.js', () => ({ prepareCastMetaHumanBuildWorkspace: prepareMetaHumanWorkspace }));
@@ -21,6 +21,8 @@ const auditTargets = vi.hoisted(() => ({
   upstream: { repositoryId: 20, repoSpec: 'github.com/upstream/widget', branch: 'main', webHost: 'github.com', fullName: 'upstream/widget', ref: 'refs/heads/main' },
 }));
 vi.mock('../managedAppRepositories.js', async actual => ({ ...await actual(), resolveAppContributionTarget: async () => auditTargets }));
+const launchScreen = vi.hoisted(() => vi.fn());
+vi.mock('../upstreamScreening.js', async actual => ({ ...await actual(), assertUpstreamLaunchClear: launchScreen }));
 vi.mock('../pendingMergeRecovery.js', () => ({ validatePendingMergeRecovery: (...args) => pendingGuardCheck(...args) }));
 vi.mock('../cos/cos.js', () => ({}));
 const resolveClaimForge = vi.hoisted(() => vi.fn());
@@ -191,7 +193,45 @@ describe('upstream quality workspace admission', () => {
       expect(task.metadata.contributionExecution).toMatchObject({ baseSha, assignedBranch: 'cos/audit' });
       expect(ensureLatest).not.toHaveBeenCalled();
       expect(fetchOrigin).not.toHaveBeenCalled();
+      expect(launchScreen).toHaveBeenCalledWith(expect.objectContaining({ contribution: expect.objectContaining({ baseSha }) }));
     } finally { execGit.mockImplementation(initial); }
+  });
+
+  describe('repository safety check of a run that carries no contribution', () => {
+    const pin = { contributionModeAtQueue: 'upstream', contributionTargetAtQueue: { originRepo: 'github.com/fork/widget', upstreamRepo: 'github.com/upstream/widget', originId: 10, upstreamId: 20, baseBranch: 'main' } };
+    const held = Object.assign(new Error('needs your review'), { code: 'UPSTREAM_SCREEN_HELD' });
+    const launch = (contributionMode, metadata) => {
+      getAppWorkspace.mockResolvedValueOnce(PATHS.root);
+      getAppById.mockResolvedValue({ id: 'app', name: 'Widget', contributionMode, repoPath: PATHS.root });
+      return prepareAgentWorkspace({ agentId: 'agent-replan', task: { id: 'replan', taskType: 'user', metadata: { app: 'app', useWorktree: false, noCodeOutput: true, ...metadata } } });
+    };
+    beforeEach(() => {
+      launchScreen.mockReset();
+      ensureLatest.mockReset().mockResolvedValue({ success: true, branch: 'main', upToDate: false });
+      onTestFinished(() => {
+        getAppById.mockReset().mockResolvedValue(null);
+        launchScreen.mockReset();
+        ensureLatest.mockReset();
+      });
+    });
+
+    it('blocks before the checkout is touched', async () => {
+      launchScreen.mockRejectedValueOnce(held);
+      expect(await launch('upstream', pin)).toMatchObject({ outcome: 'blocked', reason: 'needs your review' });
+      expect(JSON.stringify(updateTask.mock.calls)).toContain('upstream-screen-held');
+      expect(ensureLatest).not.toHaveBeenCalled();
+    });
+
+    it('checks again after the pull, which can bring in a commit nobody checked', async () => {
+      launchScreen.mockResolvedValueOnce().mockRejectedValueOnce(held);
+      expect(await launch('upstream', pin)).toMatchObject({ outcome: 'blocked', reason: 'needs your review' });
+      expect(ensureLatest.mock.invocationCallOrder[0]).toBeLessThan(launchScreen.mock.invocationCallOrder[1]);
+    });
+
+    it("never checks the owner's own repository", async () => {
+      expect(await launch('origin', {})).toMatchObject({ outcome: 'ready' });
+      expect(launchScreen).not.toHaveBeenCalled();
+    });
   });
 });
 describe('Feature Agent manual-task workspace', () => {

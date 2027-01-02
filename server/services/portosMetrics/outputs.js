@@ -210,21 +210,24 @@ async function readRatings(keys) {
 
 /**
  * The inputs both media blocks share: recent index rows, the live non-commission
- * projects, and every asset a commission produced (already counted under
- * `creativeCommissions`, deleted projects included).
+ * projects, and every asset a commission produced (idea sets included, and
+ * deleted projects and ideas: none of it is the user's own output).
  */
 async function readMediaInputs({ since }) {
-  const [{ listAssetStampsSince }, { listCommissions }, { listProjects }, collections] = await Promise.all([
+  const [{ listAssetStampsSince }, { listCommissions }, { listProjects }, collections, { listCommissionSketchOutputs }] = await Promise.all([
     import('../mediaAssetIndex/db.js'),
     import('../creativeCommissions/store.js'),
     import('../creativeDirector/local.js'),
     import('../mediaCollections.js'),
+    import('../creativeSketches/store.js'),
   ]);
-  const [assets, commissions, projects, allCollections] = await Promise.all([
+  const [assets, commissions, projects, allCollections, sketches] = await Promise.all([
     listAssetStampsSince(since),
     listCommissions({ strict: true }),
     listProjects({ includeDeleted: true }),
     collections.listCollections({ includeDeleted: true, requireComplete: true }),
+    // Not limited to `since`: an idea is saved before its render, which a retry can make days later.
+    listCommissionSketchOutputs({ includeDeleted: true }),
   ]);
   const runProjectIds = new Set(asArray(commissions)
     .flatMap((commission) => asArray(commission?.runs).map((run) => run?.projectId))
@@ -236,6 +239,7 @@ async function readMediaInputs({ since }) {
     ...asArray(commissions).map((commission) => commission?.id && collections.commissionCollectionId(commission.id)),
   ].filter(Boolean));
   const commissionKeys = new Set([
+    ...sketches.map((sketch) => sketch.media_key),
     ...allCollections.filter((collection) => collectionIds.has(collection.id))
       .flatMap((collection) => asArray(collection.items).map((entry) => collections.itemKey(entry))),
     ...commissioned.flatMap((project) => [

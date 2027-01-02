@@ -37,7 +37,7 @@ vi.mock('../lib/gitRemote.js', async (importOriginal) => ({
 import { atomicWrite, readJSONFile } from '../lib/fileUtils.js';
 import { clearHeldSlots } from './taskScheduleStore.js';
 import { cosEvents } from './cos/cosEvents.js';
-import { bulkUpdateAppTaskTypeOverride, createApp, deleteApp, getAllApps, getAppTaskTypeOverrides, getReservedPorts, invalidateCache, PORTOS_APP_ID, updateApp, updateAppTaskTypeOverride, updateAppTaskTypeOverrides } from './apps.js';
+import { allowUpstreamFindings, bulkUpdateAppTaskTypeOverride, createApp, deleteApp, getAllApps, getAppTaskTypeOverrides, getReservedPorts, invalidateCache, PORTOS_APP_ID, updateApp, updateAppTaskTypeOverride, updateAppTaskTypeOverrides } from './apps.js';
 
 it('binds an explicit PR author list to the live origin and can clear it without GitHub', async () => {
   invalidateCache();
@@ -51,6 +51,13 @@ it('binds an explicit PR author list to the live origin and can clear it without
   expect((await updateApp('app-1', { prReviewerAuthors: [] })).prReviewerAuthorPolicy).toBeNull();
   getOriginInfoMock.mockResolvedValueOnce(null);
   await expect(updateApp('app-1', { prReviewerAuthors: ['octocat'] })).rejects.toMatchObject({ code: 'PR_REVIEWER_ORIGIN_REQUIRED' });
+});
+
+it('adds allowed upstream findings to the saved ones, losing none of two decisions made at once', async () => {
+  invalidateCache();
+  readJSONFile.mockResolvedValue({ apps: { 'app-1': { name: 'Project', upstreamAllowedFindings: ['a'] } } });
+  const [, app] = await Promise.all([allowUpstreamFindings('app-1', ['b', 'a']), allowUpstreamFindings('app-1', ['c'])]);
+  expect(app.upstreamAllowedFindings).toEqual(['a', 'b', 'c']);
 });
 
 it('keeps unsent task types and fields when one task override is patched', async () => {
@@ -265,8 +272,9 @@ describe('portless / desktop apps (#2991)', () => {
 
   it('preserves explicit contribution mode and leaves ordinary defaults absent', async () => {
     readJSONFile.mockResolvedValue({ apps: { [PORTOS_APP_ID]: { name: 'PortOS' } } });
-    const created = await createApp({ name: 'Fork', repoPath: '/example/fork', contributionMode: 'upstream' });
+    const created = await createApp({ name: 'Fork', repoPath: '/example/fork', contributionMode: 'upstream', sandbox: 'off' });
     expect(atomicWrite.mock.calls.at(-1)[1].apps[created.id].contributionMode).toBe('upstream');
+    expect(atomicWrite.mock.calls.at(-1)[1].apps[created.id].sandbox).toBe('off');
     const ordinary = await createApp({ name: 'Ordinary', repoPath: '/example/ordinary' });
     expect(ordinary).not.toHaveProperty('contributionMode');
     expect((await updateApp(created.id, { name: 'Renamed' })).contributionMode).toBe('upstream');

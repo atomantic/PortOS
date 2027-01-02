@@ -6,6 +6,7 @@ export {
   createGame,
   deleteGame,
   getGame,
+  listGameSummaries,
   listGames,
   mutateGame,
   sanitizeGame,

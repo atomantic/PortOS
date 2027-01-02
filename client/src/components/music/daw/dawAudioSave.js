@@ -34,7 +34,7 @@ export function createAudioSave() {
       const track = await getTrack(id, { silent: true });
       if (!hasAudio(track)) await deleteTrack(id, { silent: true });
     } catch (err) {
-      if (err?.status !== 404) toast.error(`The empty track "${title}" could not be removed. Delete it in Tracks.`);
+      if (err?.status !== 404) toast.error(`The empty track "${title}" could not be removed. Delete it from its Track panel in the DAW.`);
     }
   };
 

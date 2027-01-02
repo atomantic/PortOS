@@ -12,6 +12,7 @@ vi.mock('../services/games/index.js', () => ({
   deleteGame: vi.fn(),
   getGame: vi.fn(),
   getGameIntegrity: vi.fn(),
+  listGameSummaries: vi.fn(async () => []),
   listGames: vi.fn(async () => []),
   publishGameArtwork: vi.fn(),
   publishGameMusic: vi.fn(),
@@ -56,6 +57,39 @@ describe('Game routes', () => {
     expect(response.body.total).toBe(5);
     expect(response.body.limit).toBe(2);
     expect(response.body.offset).toBe(1);
+  });
+
+  it('GET /?view=summary calls listGameSummaries and supports pagination', async () => {
+    const summaries = Array.from({ length: 3 }, (_, i) => ({
+      id: `game-${i}`,
+      appId: 'app-1',
+      name: `G${i}`,
+      spriteCount: i,
+      musicCount: 0,
+      artworkCount: 1,
+      createdAt: '2026-07-28T12:00:00.000Z',
+      updatedAt: '2026-07-28T12:00:00.000Z',
+    }));
+    games.listGameSummaries.mockResolvedValueOnce(summaries);
+    const plain = await request(makeApp()).get('/api/games?view=summary');
+    expect(plain.status).toBe(200);
+    expect(plain.body).toEqual(summaries);
+    expect(games.listGameSummaries).toHaveBeenCalledTimes(1);
+    expect(games.listGames).not.toHaveBeenCalled();
+
+    games.listGameSummaries.mockResolvedValueOnce(summaries);
+    const paged = await request(makeApp()).get('/api/games?view=summary&limit=1&offset=1');
+    expect(paged.status).toBe(200);
+    expect(paged.body).toEqual({ items: [summaries[1]], total: 3, limit: 1, offset: 1 });
+  });
+
+  it('GET /?view=full uses listGames', async () => {
+    games.listGames.mockResolvedValueOnce([{ id: 'game-1', name: 'Full Game' }]);
+    const response = await request(makeApp()).get('/api/games?view=full');
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual([{ id: 'game-1', name: 'Full Game' }]);
+    expect(games.listGames).toHaveBeenCalledTimes(1);
+    expect(games.listGameSummaries).not.toHaveBeenCalled();
   });
 
   it('validates sprite bindings before dispatch', async () => {
@@ -268,5 +302,14 @@ describe('Game list query validation', () => {
     const response = await request(makeApp()).get('/api/games?offset=1&offset=2');
     expect(response.status).toBe(400);
     expect(games.listGames).not.toHaveBeenCalled();
+    expect(games.listGameSummaries).not.toHaveBeenCalled();
+  });
+
+  it('GET / 400s on an invalid view value and never lists games', async () => {
+    vi.clearAllMocks();
+    const response = await request(makeApp()).get('/api/games?view=compact');
+    expect(response.status).toBe(400);
+    expect(games.listGames).not.toHaveBeenCalled();
+    expect(games.listGameSummaries).not.toHaveBeenCalled();
   });
 });

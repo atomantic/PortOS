@@ -7,17 +7,26 @@ import { resolveRenderVideoFile } from '../musicVideo/render/finalRenderFile.js'
 import { listProjects } from '../videoTimeline/local.js';
 import { readHistorySnapshot } from '../videoGen/history.js';
 
-export async function filmReleaseVersion(source, renderHistoryId, ownerId) {
+export async function filmReleaseVersion(source, renderHistoryId, ownerId, context = null) {
   if (source?.kind !== 'film' || !source.workId) return null;
-  const { getWork } = await import('../writersRoom/workManifest.js');
-  const work = await getWork(source.workId).catch(error => {
-    if (error.status !== 404) throw error;
-    return null;
-  });
-  const active = work?.drafts?.find(draft => draft.id === work.activeDraftVersionId);
+  let active;
+  if (context?.activeDraftsByWorkId) {
+    active = context.activeDraftsByWorkId.get(source.workId);
+  } else {
+    const { getWork } = await import('../writersRoom/workManifest.js');
+    const work = await getWork(source.workId).catch(error => {
+      if (error.status !== 404) throw error;
+      return null;
+    });
+    active = work?.drafts?.find(draft => draft.id === work.activeDraftVersionId);
+  }
   if (!active?.contentHash) return { state: 'unknown' };
-  const [timelines, history] = await Promise.all([listProjects(), readHistorySnapshot()]);
-  const latest = latestTimelineRenders(history);
+  const [timelines, history] = await Promise.all([
+    context?.timelines ? Promise.resolve(context.timelines) : listProjects(),
+    context?.history ? Promise.resolve(context.history) : context?.latest ? Promise.resolve(null) : readHistorySnapshot(),
+  ]);
+  const latest = context?.latest ?? latestTimelineRenders(history);
+  const resolveFile = context?.resolveRenderVideoFile ?? resolveRenderVideoFile;
   const cuts = timelines.filter(timeline => timeline.source?.kind === 'film' && timeline.source.workId === source.workId
     && timeline.source.chapterId == null && timeline.source.contentHash);
   if (!cuts.length) return { state: 'unknown', activeDraftId: active.id };
@@ -28,14 +37,14 @@ export async function filmReleaseVersion(source, renderHistoryId, ownerId) {
   if (current && current.draftId === active.id && !filmCutIsStale(current, active)
     && current.soundtrackRevision === (active.soundtrack?.revision ?? null) && current.finishingRevision === (active.finishing?.revision ?? null)
     && current.lastRender && !current.lastRender.olderCut) {
-    const entry = (await resolveRenderVideoFile(current.lastRender.historyId))?.entry;
+    const entry = (await resolveFile(current.lastRender.historyId))?.entry;
     if (entry && !entry.pendingDelete && entry.timelineProjectId === current.id && entry.filename === current.lastRender.filename && entry.timelineCutHash
       && entry.timelineCutHash === timelineCutHash(timelines.find(timeline => timeline.id === current.id))) candidates.push(entry);
   }
   for (const timeline of cuts.filter(cut => cut.source.nativeReleaseId && (!ownerId || cut.source.nativeReleaseId === ownerId))) {
     const expected = latest.get(timeline.id);
     if (!expected) continue;
-    const entry = (await resolveRenderVideoFile(expected.id))?.entry;
+    const entry = (await resolveFile(expected.id))?.entry;
     if (entry && nativeFilmRenderMatches({ timeline, entry, expectedContentHash: timeline.source.nativeContentHash,
       activeDraft: active, expectedWorkId: source.workId })) candidates.push(entry);
   }

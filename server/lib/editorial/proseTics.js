@@ -67,7 +67,7 @@ export const HEDGE_WORDS = Object.freeze([
 // cleanly. Bare "that" is deliberately OMITTED from the default: grammatical
 // "that" (relative clauses) dominates its count and would swamp the density
 // signal, so it ships behind the per-check `includeThat` toggle instead.
-export const CRUTCH_WORDS = Object.freeze([
+const CRUTCH_WORDS = Object.freeze([
   'just', 'really', 'very', 'quite', 'somewhat', 'suddenly', 'actually',
   'basically', 'literally', 'simply', 'totally', 'definitely', 'certainly',
   'in order to',
@@ -76,7 +76,7 @@ export const CRUTCH_WORDS = Object.freeze([
 // Common gesture verbs — the body-language tics that, repeated, read as a
 // nervous narrator twitch. Counted across the manuscript; an overused gesture
 // is flagged. Stored as base verbs; the matcher also catches the -s/-ing forms.
-export const GESTURE_WORDS = Object.freeze([
+const GESTURE_WORDS = Object.freeze([
   'nod', 'smile', 'shrug', 'sigh', 'frown', 'grin', 'smirk', 'wince',
   'blink', 'gasp', 'chuckle', 'glance', 'gulp', 'gawk', 'scowl', 'grimace',
 ]);

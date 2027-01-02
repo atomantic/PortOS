@@ -24,6 +24,11 @@ vi.mock('../lib/fileUtils.js', () => ({
 
 const resolveContribution = vi.hoisted(() => vi.fn());
 vi.mock('./managedAppRepositories.js', () => ({ resolveAppContributionTarget: resolveContribution }));
+const claimScreen = vi.hoisted(() => vi.fn());
+const issueScreen = vi.hoisted(() => vi.fn());
+const othersScreen = vi.hoisted(() => vi.fn(async () => null));
+vi.mock('./upstreamScreening.js', () => ({ assertUpstreamClaimClear: claimScreen }));
+vi.mock('./issueScreening.js', () => ({ assertIssueClear: issueScreen, assertOthersIssueClear: othersScreen }));
 
 import { homedir } from 'node:os';
 import { fileForgeIssue, listAppIssues, markAppIssueClaimed, prepareAppIssueClaim, probeForgeReachability, releaseAppIssueClaim, scrubForgeIssueText } from './appIssues.js';
@@ -526,10 +531,10 @@ describe('prepareAppIssueClaim', () => {
       .mockResolvedValueOnce(prs()).mockResolvedValueOnce('').mockResolvedValueOnce(issue([{ name: 'bug' }]));
     await prepareAppIssueClaim(APP, '42', 'github');
     expect(execGh.mock.calls.map(([args]) => args)).toEqual([
-      ['issue', 'view', '42', '--repo', 'github.com/acme/widget', '--json', 'labels,assignees,state,title'],
+      ['issue', 'view', '42', '--repo', 'github.com/acme/widget', '--json', 'labels,assignees,state,title,body,url,author'],
       expect.arrayContaining(['api', 'graphql', '--paginate', '--slurp', '-F', 'owner=acme', 'repo=widget', '--hostname', 'github.com']),
       ['issue', 'edit', '42', '--repo', 'github.com/acme/widget', '--remove-label', 'Help Wanted', '--remove-label', 'good first issue'],
-      ['issue', 'view', '42', '--repo', 'github.com/acme/widget', '--json', 'labels,assignees,state,title'],
+      ['issue', 'view', '42', '--repo', 'github.com/acme/widget', '--json', 'labels,assignees,state,title,body,url,author'],
     ]);
   });
 
@@ -731,7 +736,7 @@ describe('prepareAppIssueClaim', () => {
     await prepareAppIssueClaim({ ...APP, forgeAccount: 'other-user' }, '42', 'github');
     expect(resolveForgeForRepoMock).toHaveBeenCalledWith('/repo', { forgeAccount: 'other-user' });
     expect(execGh).toHaveBeenCalledWith(
-      ['issue', 'view', '42', '--repo', 'github.com/acme/widget', '--json', 'labels,assignees,state,title'], undefined,
+      ['issue', 'view', '42', '--repo', 'github.com/acme/widget', '--json', 'labels,assignees,state,title,body,url,author'], undefined,
       expect.objectContaining({ cwd: '/repo', env: expect.objectContaining({ GH_TOKEN: 'other-user-token' }) }),
     );
   });
@@ -828,7 +833,10 @@ describe('prepareAppIssueClaim', () => {
     ['missing repository', null, 'claim/issue-42', [[]], null, null],
     ['missing closing refs', 'acme/widget', 'fix/widget', [null], null, false],
     ['unreadable PR', 'acme/widget', null, null, null, null],
-  ])('scopes linked PR intent in preflight: %s', async (_case, repo, headRefName, closingPages, closingIssueMatch, claimHeadMatch) => {
+    // The remote still says acme/widget; GitHub answers with the repository's new name.
+    ['renamed repository', 'acme/gadget', 'claim/issue-42', [[['acme/gadget', 42]]], true, true, 'acme/gadget'],
+    ['unnamed issue repository', 'acme/widget', 'claim/issue-42', [[['acme/widget', 42]]], null, null, null],
+  ])('scopes linked PR intent in preflight: %s', async (_case, repo, headRefName, closingPages, closingIssueMatch, claimHeadMatch, issueNow = 'acme/widget') => {
     execGh
       .mockResolvedValueOnce(issue())
       .mockResolvedValueOnce(prs())
@@ -846,7 +854,8 @@ describe('prepareAppIssueClaim', () => {
           nodes: closing.map(([nameWithOwner, number]) => ({ number, repository: { nameWithOwner } })),
           pageInfo: { hasNextPage: index < closingPages.length - 1 },
         };
-        return { data: { repository: { nameWithOwner: repo, pullRequest: { headRefName, closingIssuesReferences } } } };
+        return { data: { issueRepository: { nameWithOwner: issueNow },
+          repository: { nameWithOwner: repo, pullRequest: { headRefName, closingIssuesReferences } } } };
       });
       execGh.mockResolvedValueOnce(JSON.stringify(pages));
     }
@@ -1126,6 +1135,15 @@ describe('verified upstream contribution issues', () => {
     });
     const pin = { originRepo: 'github.com/acme/widget', upstreamRepo: upstream.repoSpec, originId: 1, upstreamId: 2, baseBranch: 'main' };
     expect(await prepareAppIssueClaim(fork, '42', 'github')).toEqual({ epic: false });
+    expect(claimScreen).toHaveBeenCalledWith(expect.objectContaining({
+      app: fork, target: expect.objectContaining({ fullName: 'friend/widget' }), issue: expect.objectContaining({ number: 42 }), comments: [],
+    }));
+    claimScreen.mockRejectedValueOnce(Object.assign(new Error('needs your review'), { status: 409, code: 'UPSTREAM_SCREEN_HELD' }));
+    await expect(prepareAppIssueClaim(fork, '42', 'github')).rejects.toMatchObject({ code: 'UPSTREAM_SCREEN_HELD' });
+    claimScreen.mockClear();
+    await prepareAppIssueClaim(fork, '42', 'github', { readOnly: true });
+    expect(claimScreen).not.toHaveBeenCalled();
+    expect(issueScreen).toHaveBeenCalledWith(expect.objectContaining({ app: fork, issue: expect.objectContaining({ number: 42 }) }));
     let receipt;
     await markAppIssueClaimed(fork, '42', { expectedContributionTarget: pin, persistUpstreamReceipt: async value => { receipt = value; } });
     expect(receipt).toMatchObject({ commentId: 90, verified: true, actorId: 3, issueId: 10 });

@@ -842,3 +842,34 @@ it('forwards requests the sequencer preload admits', async () => {
   expect((await fetch({ headers: new Headers(socket) })).status).toBe(200);
   expect((await fetch({ headers: new Headers(headers) })).status).toBe(403);
 });
+
+it('destroys the upstream HTTP request when a proxied client closes early', async () => {
+  let upstreamStarted;
+  const upstreamStartedPromise = new Promise((resolve) => { upstreamStarted = resolve; });
+  let upstreamClosed;
+  const upstreamClosedPromise = new Promise((resolve) => { upstreamClosed = resolve; });
+  const upstream = createServer((_req, res) => {
+    res.once('close', () => {
+      if (!res.writableFinished) upstreamClosed();
+    });
+    res.writeHead(200, { 'content-type': 'text/plain' });
+    res.flushHeaders();
+    upstreamStarted();
+  });
+  const upstreamPort = await listen(upstream);
+  const port = await mountApp({ active: true, upstreamPort });
+
+  const clientReq = httpRequest({
+    host: '127.0.0.1',
+    port,
+    method: 'GET',
+    path: '/eidoverse-host/slow',
+    headers: { origin: `http://127.0.0.1:${port}` },
+  });
+  clientReq.on('error', () => {});
+  clientReq.end();
+
+  await upstreamStartedPromise;
+  clientReq.destroy();
+  await upstreamClosedPromise;
+});

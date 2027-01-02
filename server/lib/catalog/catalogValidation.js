@@ -36,6 +36,7 @@ import { isTruthyMeta } from '../metadataFlags.js';
 import { LOOK_AROUND_MAX_ANGLES, LOOK_AROUND_MOTION_IDS } from './catalogLookAround.js';
 import { LOCAL_NORMALS_MODE, OVERRIDABLE_REGISTRATIONS, REFERENCE_SLOTS, SURFACE_MAP_TYPES, VIEW_CAMERA_LIMITS, VIEW_SLOTS } from './catalogSurfaceMaps.js';
 import { STORY_DRAFT_LIMITS } from './catalogStoryDraft.js';
+import { REF_KINDS } from './catalogRefKinds.js';
 import { BLEND_MAX_STRENGTH_TAKES, DESIGN_FEATURES, DESIGN_FRAMINGS, DEFAULT_DESIGN_FRAMING, DESIGN_LINE_MAX, DESIGN_MAX_BLEND_REFS, DESIGN_MAX_TAKES, DESIGN_NOTE_MAX } from './catalogDesign.js';
 
 // Local ingredient types come from the active registry (system and user-defined).
@@ -53,16 +54,7 @@ const booleanish = z.preprocess((v) => {
   return undefined;
 }, z.boolean());
 
-export const REF_KINDS = Object.freeze([
-  'universe',
-  'series',
-  'issue',
-  'work',
-  'creative-director',
-  'music-video',
-  'storyboard',
-  'production-film',
-]);
+export { REF_KINDS };
 
 // Media-attachment kinds derived from the shared registry — same pattern.
 export const MEDIA_KINDS = MEDIA_KIND_IDS;

@@ -7,7 +7,7 @@ const positive = z.number().finite().positive();
 const identifier = z.string().min(1).max(128);
 const seed = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 
-export const videoExecutionParametersSchema = z.object({
+const videoExecutionParametersSchema = z.object({
   modelId: identifier,
   batchSize: z.number().int().min(1).max(20).optional(),
   mode: identifier.optional(),
@@ -56,7 +56,7 @@ const lipsyncAlignSchema = z.object({
   reason: z.string().regex(/^[a-z][a-z-]{0,31}$/),
 });
 
-export const videoExecutionDiagnosticsSchema = z.object({
+const videoExecutionDiagnosticsSchema = z.object({
   memory: memorySchema.optional(),
   termination: terminationSchema.optional(),
   lipsyncAlign: lipsyncAlignSchema.optional(),
