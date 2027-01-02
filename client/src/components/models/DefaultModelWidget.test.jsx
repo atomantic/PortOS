@@ -181,12 +181,12 @@ describe('DefaultModelWidget', () => {
     view.unmount();
   });
 
-  it('forwards toolFreeOneShot when saving regular, MoA, and composite selections', async () => {
+  it('resolves authoritative toolFreeOneShot for MoA, composite, and active selections without certifying uncached picker records', async () => {
     const view = render(<DefaultModelWidget />);
     fireEvent.click(await screen.findByRole('button', { name: /system default/ }));
     fireEvent.change(await screen.findByLabelText('Provider'), { target: { value: 'provider-b' } });
     await save();
-    expect(JSON.parse(localStorage.getItem(BROWSER_PICK_KEY))).toMatchObject({ providerId: 'provider-b', toolFreeOneShot: true });
+    expect(JSON.parse(localStorage.getItem(BROWSER_PICK_KEY))).toMatchObject({ providerId: 'provider-b', toolFreeOneShot: null });
 
     fireEvent.click(screen.getByRole('button', { name: /this browser/ }));
     fireEvent.change(await screen.findByLabelText('Provider'), { target: { value: 'moa:council' } });

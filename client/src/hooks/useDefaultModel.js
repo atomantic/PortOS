@@ -27,8 +27,9 @@ const EMPTY_SYSTEM = { providerId: '', providerName: '', model: '', effort: '', 
 const EMPTY = { status: 'loading', source: 'system', ...EMPTY_SYSTEM, system: EMPTY_SYSTEM, refreshing: false };
 
 let state = EMPTY;
-let generation = 0;
-let hydratingGeneration = -1;
+let readGeneration = 0;
+let hydrateGeneration = 0;
+let attemptedHydrateKey = null;
 let pendingRead = false;
 let pendingHydrate = false;
 let verifiedBrowserCapability = null;
@@ -103,16 +104,16 @@ const resolveDefaultModel = (system, pick) => {
 };
 
 function read(useBootstrap = false, { clearStaleSystemCapability = false } = {}) {
-  const started = ++generation;
+  const started = ++readGeneration;
   pendingRead = true;
   const fetchActive = () => getActiveProvider({ silent: true });
   const loader = useBootstrap ? readShellBootstrap('activeProvider', fetchActive) : fetchActive();
   return loader.then((active) => {
-    if (started !== generation) return;
+    if (started !== readGeneration) return;
     pendingRead = false;
     publish({ status: 'ready', refreshing: pendingHydrate, ...resolveDefaultModel(systemDefaultFrom(active), readBrowserPick()) });
   }, (error) => {
-    if (started !== generation) return;
+    if (started !== readGeneration) return;
     pendingRead = false;
     // Keep the last known choice; a failed read is not "no default".
     console.warn(`⚠️ Default model read failed: ${error?.message || error}`);
@@ -129,7 +130,8 @@ function read(useBootstrap = false, { clearStaleSystemCapability = false } = {})
 const invalidateAndRefresh = () => {
   invalidateProviders();
   verifiedBrowserCapability = null;
-  hydratingGeneration = -1;
+  hydrateGeneration += 1;
+  attemptedHydrateKey = null;
   pendingHydrate = false;
   pendingRead = true;
   const clearedSystem = { ...state.system, toolFreeOneShot: null };
@@ -161,8 +163,9 @@ function subscribe(listener) {
     if (listeners.size === 0) {
       unsubscribeEvents?.();
       unsubscribeEvents = null;
-      generation += 1;
-      hydratingGeneration = -1;
+      readGeneration += 1;
+      hydrateGeneration += 1;
+      attemptedHydrateKey = null;
       pendingRead = false;
       pendingHydrate = false;
       verifiedBrowserCapability = null;
@@ -178,15 +181,19 @@ function subscribe(listener) {
  * provider is absent.
  */
 export function hydrateBrowserPickToolFree() {
-  if (pendingRead || state.source !== 'browser' || state.toolFreeOneShot !== null || !state.providerId) return Promise.resolve();
-  const started = generation;
-  if (hydratingGeneration === started) return Promise.resolve();
-  hydratingGeneration = started;
-  pendingHydrate = true;
+  if (pendingRead || pendingHydrate || state.source !== 'browser' || state.toolFreeOneShot !== null || !state.providerId) {
+    return Promise.resolve();
+  }
   const targetProviderId = state.providerId;
+  const attemptKey = `${readGeneration}:${hydrateGeneration}:${targetProviderId}`;
+  if (attemptedHydrateKey === attemptKey) return Promise.resolve();
+  const startedRead = readGeneration;
+  const startedHydrate = ++hydrateGeneration;
+  attemptedHydrateKey = `${startedRead}:${startedHydrate}:${targetProviderId}`;
+  pendingHydrate = true;
   publish({ ...state, refreshing: true });
   return Promise.resolve(getProviders({ silent: true })).then((data) => {
-    if (started !== generation) return;
+    if (startedRead !== readGeneration || startedHydrate !== hydrateGeneration) return;
     pendingHydrate = false;
     const match = (data?.providers || []).find((provider) => provider.id === targetProviderId);
     const resolved = match
@@ -202,7 +209,7 @@ export function hydrateBrowserPickToolFree() {
     safeWriteJsonStorage(BROWSER_PICK_KEY, updatedPick);
     publish({ ...state, ...resolveDefaultModel(state.system, updatedPick), refreshing: pendingRead });
   }, () => {
-    if (started !== generation) return;
+    if (startedRead !== readGeneration || startedHydrate !== hydrateGeneration) return;
     pendingHydrate = false;
     publish({ ...state, refreshing: pendingRead });
   });
@@ -218,24 +225,25 @@ export function hydrateBrowserPickToolFree() {
  */
 export async function saveDefaultModel(pick, { system = false, stored = null } = {}) {
   const providerId = text(pick.providerId);
-  const explicitToolFree = booleanOrNull(pick.toolFreeOneShot ?? stored?.toolFreeOneShot);
+  const saveReadGeneration = readGeneration;
+  // Never certify stale picker metadata (`pick.toolFreeOneShot` / `stored.toolFreeOneShot`):
+  // only authoritative live metadata (MoA/composite grammar, live active provider, fresh
+  // provider list cache, or session-verified capability) may set a definite boolean.
   const liveToolFree = resolveToolFreeOneShot(providerId, state.system);
-  const toolFreeOneShot = liveToolFree ?? explicitToolFree;
   const next = {
     providerId,
     providerName: text(pick.providerName) || providerId,
     model: text(pick.model),
     effort: text(pick.effort),
-    toolFreeOneShot,
+    toolFreeOneShot: liveToolFree,
   };
   if (!system) {
-    verifiedBrowserCapability = toolFreeOneShot !== null ? { providerId, toolFreeOneShot } : null;
+    verifiedBrowserCapability = liveToolFree !== null ? { providerId, toolFreeOneShot: liveToolFree } : null;
     safeWriteJsonStorage(BROWSER_PICK_KEY, next);
-    generation += 1;
-    hydratingGeneration = -1;
-    pendingRead = false;
+    hydrateGeneration += 1;
+    attemptedHydrateKey = null;
     pendingHydrate = false;
-    publish({ status: 'ready', refreshing: false, ...resolveDefaultModel(state.system, next) });
+    publish({ status: 'ready', refreshing: pendingRead, ...resolveDefaultModel(state.system, next) });
     return;
   }
   const updates = {};
@@ -243,15 +251,31 @@ export async function saveDefaultModel(pick, { system = false, stored = null } =
   if (next.effort && next.effort !== text(stored?.effort)) updates.effort = next.effort;
   // Defaults first: a refused default must not leave the provider active on
   // its old defaults while the dialog reports the save failed.
-  if (Object.keys(updates).length > 0) await updateProvider(stored?.executionSourceProviderId || next.providerId, updates, { silent: true });
-  if (next.providerId !== state.system.providerId) await setActiveProvider(next.providerId);
+  let updatedRecord = null;
+  let activatedRecord = null;
+  if (Object.keys(updates).length > 0) updatedRecord = await updateProvider(stored?.executionSourceProviderId || next.providerId, updates, { silent: true });
+  if (next.providerId !== state.system.providerId) activatedRecord = await setActiveProvider(next.providerId);
   safeRemoveStorage(BROWSER_PICK_KEY);
   verifiedBrowserCapability = null;
-  generation += 1;
-  hydratingGeneration = -1;
+  const responseToolFree = booleanOrNull(
+    activatedRecord?.toolFreeOneShot
+      ?? activatedRecord?.provider?.toolFreeOneShot
+      ?? updatedRecord?.toolFreeOneShot
+      ?? updatedRecord?.provider?.toolFreeOneShot,
+  );
+  const systemToolFree = responseToolFree
+    ?? (readGeneration === saveReadGeneration ? liveToolFree : resolveToolFreeOneShot(providerId, state.system));
+  readGeneration += 1;
+  hydrateGeneration += 1;
+  attemptedHydrateKey = null;
   pendingRead = false;
   pendingHydrate = false;
-  const systemDefault = { ...next, model: next.model || text(stored?.defaultModel), effort: next.effort || text(stored?.effort) };
+  const systemDefault = {
+    ...next,
+    toolFreeOneShot: systemToolFree,
+    model: next.model || text(stored?.defaultModel),
+    effort: next.effort || text(stored?.effort),
+  };
   publish({ status: 'ready', refreshing: false, ...resolveDefaultModel(systemDefault, null) });
 }
 
@@ -259,11 +283,10 @@ export async function saveDefaultModel(pick, { system = false, stored = null } =
 export function clearBrowserPick() {
   safeRemoveStorage(BROWSER_PICK_KEY);
   verifiedBrowserCapability = null;
-  generation += 1;
-  hydratingGeneration = -1;
-  pendingRead = false;
+  hydrateGeneration += 1;
+  attemptedHydrateKey = null;
   pendingHydrate = false;
-  publish({ ...state, refreshing: false, ...resolveDefaultModel(state.system, null) });
+  publish({ ...state, refreshing: pendingRead, ...resolveDefaultModel(state.system, null) });
 }
 
 /**

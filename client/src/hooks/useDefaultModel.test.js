@@ -77,6 +77,10 @@ describe('useDefaultModel toolFreeOneShot', () => {
       defaultModel: 'gpt-5',
       toolFreeOneShot: false,
     });
+    vi.mocked(peekCachedProviders).mockReturnValue([
+      { id: 'codex-cli', name: 'Codex CLI', defaultModel: 'gpt-5', toolFreeOneShot: false },
+      { id: 'claude-api', name: 'Claude API', defaultModel: 'claude-sonnet', toolFreeOneShot: true },
+    ]);
     const { result, unmount } = renderHook(() => useDefaultModel());
     await waitFor(() => expect(result.current.status).toBe('ready'));
 
@@ -506,6 +510,158 @@ describe('useDefaultModel toolFreeOneShot', () => {
     await waitFor(() => expect(result.current.refreshing).toBe(false));
     expect(result.current.providerId).toBe('provider-b');
     expect(result.current.toolFreeOneShot).toBe(false);
+    unmount();
+  });
+
+  it('does not certify stale picker metadata on browser save while providers:changed refresh is pending in both directions', async () => {
+    vi.mocked(getActiveProvider).mockResolvedValueOnce({
+      id: 'editable-provider',
+      name: 'Editable Provider',
+      defaultModel: 'm1',
+      toolFreeOneShot: false,
+    });
+    const { result, unmount } = renderHook(() => useDefaultModel());
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    expect(result.current.toolFreeOneShot).toBe(false);
+
+    // Direction 1: false -> true; already-open picker still holds stale toolFreeOneShot: false
+    let resolveToTrue;
+    vi.mocked(getActiveProvider).mockImplementationOnce(() => new Promise((resolve) => { resolveToTrue = resolve; }));
+    act(() => {
+      socket.emitLocal('providers:changed');
+    });
+    expect(result.current.toolFreeOneShot).toBeNull();
+    expect(result.current.refreshing).toBe(true);
+
+    await act(async () => {
+      await saveDefaultModel(
+        { providerId: 'editable-provider', providerName: 'Editable Provider', model: 'm1', effort: '', toolFreeOneShot: false },
+        { system: false, stored: { id: 'editable-provider', defaultModel: 'm1', toolFreeOneShot: false } },
+      );
+    });
+    expect(result.current.source).toBe('browser');
+    expect(result.current.toolFreeOneShot).toBeNull();
+    expect(result.current.refreshing).toBe(true);
+    expect(JSON.parse(localStorage.getItem(BROWSER_PICK_KEY))).toMatchObject({
+      providerId: 'editable-provider',
+      toolFreeOneShot: null,
+    });
+
+    await act(async () => {
+      resolveToTrue({
+        id: 'editable-provider',
+        name: 'Editable Provider',
+        defaultModel: 'm1',
+        toolFreeOneShot: true,
+      });
+    });
+    await waitFor(() => expect(result.current.refreshing).toBe(false));
+    expect(result.current.toolFreeOneShot).toBe(true);
+    expect(result.current.system.toolFreeOneShot).toBe(true);
+
+    // Direction 2: true -> false; already-open picker still holds stale toolFreeOneShot: true
+    let resolveToFalse;
+    vi.mocked(getActiveProvider).mockImplementationOnce(() => new Promise((resolve) => { resolveToFalse = resolve; }));
+    act(() => {
+      socket.emitLocal('providers:changed');
+    });
+    expect(result.current.toolFreeOneShot).toBeNull();
+    expect(result.current.refreshing).toBe(true);
+
+    await act(async () => {
+      await saveDefaultModel(
+        { providerId: 'editable-provider', providerName: 'Editable Provider', model: 'm1', effort: '', toolFreeOneShot: true },
+        { system: false, stored: { id: 'editable-provider', defaultModel: 'm1', toolFreeOneShot: true } },
+      );
+    });
+    expect(result.current.source).toBe('browser');
+    expect(result.current.toolFreeOneShot).toBeNull();
+    expect(result.current.refreshing).toBe(true);
+
+    await act(async () => {
+      resolveToFalse({
+        id: 'editable-provider',
+        name: 'Editable Provider',
+        defaultModel: 'm1',
+        toolFreeOneShot: false,
+      });
+    });
+    await waitFor(() => expect(result.current.refreshing).toBe(false));
+    expect(result.current.toolFreeOneShot).toBe(false);
+    expect(result.current.system.toolFreeOneShot).toBe(false);
+    unmount();
+  });
+
+  it('keeps non-active stale picker browser save unknown until active refresh finishes and hydrateBrowserPickToolFree resolves fresh metadata', async () => {
+    vi.mocked(getActiveProvider).mockResolvedValueOnce({
+      id: 'primary-provider',
+      name: 'Primary Provider',
+      defaultModel: 'p1',
+      toolFreeOneShot: true,
+    });
+    const { result, unmount } = renderHook(() => useDefaultModel());
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+
+    let resolveActive;
+    vi.mocked(getActiveProvider).mockImplementationOnce(() => new Promise((resolve) => { resolveActive = resolve; }));
+    vi.mocked(getProviders).mockResolvedValueOnce({
+      providers: [
+        { id: 'primary-provider', name: 'Primary Provider', toolFreeOneShot: true },
+        { id: 'secondary-provider', name: 'Secondary Provider', toolFreeOneShot: false },
+      ],
+    });
+
+    act(() => {
+      socket.emitLocal('providers:changed');
+    });
+
+    await act(async () => {
+      await saveDefaultModel(
+        { providerId: 'secondary-provider', providerName: 'Secondary Provider', model: 's1', effort: '', toolFreeOneShot: true },
+        { system: false, stored: { id: 'secondary-provider', defaultModel: 's1', toolFreeOneShot: true } },
+      );
+    });
+    expect(result.current.providerId).toBe('secondary-provider');
+    expect(result.current.toolFreeOneShot).toBeNull();
+    expect(result.current.refreshing).toBe(true);
+
+    await act(async () => {
+      resolveActive({
+        id: 'primary-provider',
+        name: 'Primary Provider',
+        defaultModel: 'p1',
+        toolFreeOneShot: true,
+      });
+    });
+    await waitFor(() => expect(result.current.refreshing).toBe(false));
+    expect(result.current.toolFreeOneShot).toBeNull();
+
+    await act(async () => {
+      await hydrateBrowserPickToolFree();
+    });
+    expect(result.current.toolFreeOneShot).toBe(false);
+    unmount();
+  });
+
+  it('does not certify stale picker metadata on system default save when cache is invalidated', async () => {
+    vi.mocked(getActiveProvider).mockResolvedValueOnce({
+      id: 'primary-provider',
+      name: 'Primary Provider',
+      defaultModel: 'p1',
+      toolFreeOneShot: false,
+    });
+    const { result, unmount } = renderHook(() => useDefaultModel());
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+
+    await act(async () => {
+      await saveDefaultModel(
+        { providerId: 'secondary-provider', providerName: 'Secondary Provider', model: 's1', effort: '', toolFreeOneShot: true },
+        { system: true, stored: { id: 'secondary-provider', defaultModel: 's1', toolFreeOneShot: true } },
+      );
+    });
+    expect(result.current.source).toBe('system');
+    expect(result.current.providerId).toBe('secondary-provider');
+    expect(result.current.toolFreeOneShot).toBeNull();
     unmount();
   });
 });
