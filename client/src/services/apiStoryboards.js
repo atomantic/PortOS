@@ -60,7 +60,8 @@ export const removeStoryboardPanelTake = (id, panelId, takeId, options) =>
 // Panel maker. `recipe: null` restores the board's default recipe.
 export const updateStoryboardRecipe = (id, recipe, options) =>
   request(`/storyboards/${enc(id)}/recipe`, { ...json('PUT', { recipe }), ...options });
-// → { linkedRefs: [{ refId, image, label }] } — the panel's catalog images.
+// → { linkedRefs: [{ refId, image, label }], setCameraFallback: 'general' | 'none' | null } — the panel's
+// catalog images, and what is sent when its set camera has no picture.
 export const getStoryboardPanelMake = (id, panelId, options) =>
   request(`/storyboards/${enc(id)}/panels/${enc(panelId)}/make`, options);
 // patch: `{ text }` (an LLM node's output), `{ excludedRefs }` or `{ extraRefs }`.

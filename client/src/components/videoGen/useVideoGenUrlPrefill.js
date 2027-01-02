@@ -14,6 +14,8 @@ import { isVideoLoraFamily, loraFamilyOf, videoLoraFamily } from '../../lib/runn
 import { appendTriggerWords } from '../../lib/loraTriggers';
 import { framesCoveringShot } from '../../lib/videoGenParams';
 import { normalizeVideoTiling } from '../../lib/videoTilingOptions';
+import { fitAudioToShot } from '../../lib/shotAudio.js';
+import { formatCount } from '../../lib/formatters.js';
 import { canKeepGenerationDraft } from '../../hooks/useGenerationDraft.js';
 
 const REMIX_GATE_KEYS = ['modelId', 'numFrames', 'fps', 'seed', 'steps', 'guidanceScale', 'tiling', 'disableAudio'];
@@ -30,6 +32,10 @@ export const readVideoGenIncoming = (searchParams) => ({
   // A Film shot's length (and its id) so the duration can be sized to cover the shot.
   incomingShotSec: searchParams.get('shotSec'),
   incomingShotId: searchParams.get('filmShot'),
+  // A Film voice handoff: where the recording sits on the shot's clock (`fitAudioToShot`).
+  incomingAudioLeadSec: searchParams.get('audioLeadSec'),
+  incomingAudioStartSec: searchParams.get('audioStartSec'),
+  incomingAudioLengthSec: searchParams.get('audioLengthSec'),
 });
 
 /**
@@ -43,6 +49,7 @@ export function useVideoGenUrlPrefill({
   const {
     incomingSourceImage, incomingAudioFilename, incomingPrompt, incomingNegativePrompt,
     incomingWidth, incomingHeight, incomingShotSec,
+    incomingAudioLeadSec, incomingAudioStartSec, incomingAudioLengthSec,
   } = incoming;
   const { setPrompt, setNegativePrompt, setStylePreset, setSelectedUniverse } = fields.prompt;
   const { setModelId, setRemixSourceModel, setSelectedLoras } = fields.model;
@@ -73,13 +80,25 @@ export function useVideoGenUrlPrefill({
         if (!response.ok) throw new Error('The selected audio take could not be loaded.');
         return response.blob();
       })
-      .then((blob) => {
+      .then(async (blob) => {
+        if (incomingAudioLeadSec == null) return new File([blob], incomingAudioFilename, { type: blob.type || 'audio/wav' });
+        const leadSec = Number(incomingAudioLeadSec) || 0;
+        const fitted = await fitAudioToShot(blob, {
+          leadSec,
+          startSec: Number(incomingAudioStartSec) || 0,
+          lengthSec: Number(incomingAudioLengthSec) || Infinity,
+          totalSec: Number(incomingShotSec) || 0,
+        });
+        const file = new File([fitted], `${incomingAudioFilename.replace(/\.[^.]+$/, '')}.wav`, { type: 'audio/wav' });
+        // `AudioPanel` shows this beside the name; it goes away with the file.
+        return leadSec > 0 ? Object.assign(file, { note: `${formatCount(leadSec, { maximumFractionDigits: 2 })} s of silence added in front` }) : file;
+      })
+      .then((file) => {
         if (cancelled) return;
-        const type = blob.type || 'audio/wav';
-        setAudioFile(new File([blob], incomingAudioFilename, { type }));
+        setAudioFile(file);
         setSearchParams((prev) => {
           const next = new URLSearchParams(prev);
-          next.delete('audioFilename');
+          ['audioFilename', 'audioLeadSec', 'audioStartSec', 'audioLengthSec'].forEach((key) => next.delete(key));
           return next;
         }, { replace: true });
       })

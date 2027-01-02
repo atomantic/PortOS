@@ -24,6 +24,11 @@ vi.mock('../../services/apiImageVideo', () => ({
   listImageGalleryFacets: async () => ({ universes: [], categories: [], kinds: [], collections: [] }),
 }));
 vi.mock('../../services/apiUniverseBuilder', async (importOriginal) => ({ ...await importOriginal(), listUniverseNames: async () => [] }));
+const getStoryboardPanelMake = vi.fn();
+vi.mock('../../services/apiStoryboards.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getStoryboardPanelMake: (...args) => getStoryboardPanelMake(...args),
+}));
 
 const panel = {
   id: 'panel-1',
@@ -104,6 +109,15 @@ describe('panel cast image picker', () => {
     const select = await screen.findByLabelText('Image for Aunt Mae');
     expect(select.value).toBe('gone.png');
     expect(screen.getByRole('option', { name: 'Saved image missing' })).toBeTruthy();
+  });
+});
+
+describe('panel set camera', () => {
+  it('says beside the menu when the saved camera has no picture to send', async () => {
+    listCatalogIngredientsByIds.mockResolvedValue([]);
+    getStoryboardPanelMake.mockResolvedValue({ linkedRefs: [], setCameraFallback: 'general' });
+    renderCast({ castIds: [], environmentIds: ['set-1'], setShot: { environmentId: 'set-1', shotId: 'shot-gone' } });
+    expect((await screen.findByRole('status')).textContent).toBe('The saved camera has no picture; the general set picture is sent');
   });
 });
 

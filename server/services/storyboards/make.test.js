@@ -210,6 +210,36 @@ describe('storyboard panel maker', () => {
     expect(nodeState(drawn.body, 'node-image')).toMatchObject({ sentPrompt: record.sentPrompt, promptAdditions: record.promptAdditions });
   });
 
+  // Uniquely catches the set camera menu changing nothing the panel's drawing sends, and a
+  // camera with no picture stopping the draw or passing unannounced.
+  it('sends the picture of the panel\'s set camera over the chosen place image, and the general one once the camera is gone', async () => {
+    const camera = { id: 'shot-window', label: 'Toward the window' };
+    let shots = [camera];
+    __setDepsForTests({
+      linkedMedia: async (ids) => new Map(ids.map((id) => [id, [
+        { kind: 'portrait', mediaKey: `${id}.png` },
+        { kind: 'reference', mediaKey: 'chosen.png' },
+        { kind: 'reference', mediaKey: 'window.png', role: 'greybox-shot:shot-window' },
+      ]])),
+      ingredient: async (id) => ({ id, name: 'Kitchen', type: 'place', payload: { greybox: { shots } } }),
+    });
+    const { id, panelId } = await boardWithPanel({
+      action: 'Doors', environmentIds: ['set-example-1'], linkMedia: { 'set-example-1': 'chosen.png' },
+      setShot: { environmentId: 'set-example-1', shotId: camera.id },
+    }, { writer: false });
+    const make = () => api('get', `/${id}/panels/${panelId}/make`);
+
+    expect((await make()).body).toEqual({ linkedRefs: [{ refId: 'set-example-1', image: 'window.png', label: 'Kitchen · Toward the window' }], setCameraFallback: null });
+    expect((await api('post', `/${id}/panels/${panelId}/draw`)).status).toBe(200);
+    expect(enqueue.mock.calls[0][0].params.referenceImagePaths).toEqual(['/gallery/window.png']);
+
+    shots = [];
+    expect((await make()).body).toEqual({ linkedRefs: [{ refId: 'set-example-1', image: 'chosen.png', label: 'Kitchen' }], setCameraFallback: 'general' });
+    await attachPanelFrame({ ...enqueue.mock.calls[0][0].params.storyboardPanelRender, jobId: 'job-1', filename: 'drawn.png' });
+    expect((await api('post', `/${id}/panels/${panelId}/draw`)).status).toBe(200);
+    expect(enqueue.mock.calls[1][0].params.referenceImagePaths).toEqual(['/gallery/chosen.png']);
+  });
+
   it('writes a prompt from the panel words and the visible system prompt, recording exactly what was sent', async () => {
     const { id, panelId } = await boardWithPanel();
     const res = await api('post', `/${id}/panels/${panelId}/make/node-writer/run`);

@@ -11,6 +11,7 @@ import GalleryImagePicker from '../imageGen/GalleryImagePicker';
 import IngredientPicker from '../IngredientPicker';
 import useDrawerTab from '../../hooks/useDrawerTab';
 import { listCatalogIngredientsMedia, listCatalogIngredientsByIds } from '../../services/apiCatalog.js';
+import { getStoryboardPanelMake } from '../../services/apiStoryboards.js';
 import { STORYBOARD_LIMITS } from '../../../../server/lib/storyboard/storyboardVocabulary.js';
 import {
   SHOT_ANGLES, SHOT_ANGLE_HINTS, SHOT_ANGLE_LABELS, SHOT_COMPOSITIONS, SHOT_COMPOSITION_HINTS, SHOT_COMPOSITION_LABELS,
@@ -406,7 +407,19 @@ function LinkedImagePicker({ panel, names, onPatch }) {
 }
 
 /** Which saved camera of a linked place the panel is seen from; its shot sends that camera's photo of the set. */
-function SetCameraPicker({ panel, names, cameras, onPatch }) {
+function SetCameraPicker({ boardId, panel, names, cameras, onPatch }) {
+  // The server says whether the saved camera has a picture to send.
+  const [fallback, setFallback] = useState(null);
+  const cameraKey = panel.setShot ? `${panel.setShot.environmentId}|${panel.setShot.shotId}` : '';
+  useEffect(() => {
+    let active = true;
+    setFallback(null);
+    if (!cameraKey) return undefined;
+    getStoryboardPanelMake(boardId, panel.id, { silent: true })
+      .then((res) => { if (active) setFallback(res?.setCameraFallback || null); })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [boardId, panel.id, cameraKey]);
   const places = panel.environmentIds.filter((id) => cameras[id]?.length);
   const chosen = panel.setShot;
   const value = chosen ? `${chosen.environmentId}|${chosen.shotId}` : '';
@@ -429,12 +442,19 @@ function SetCameraPicker({ panel, names, cameras, onPatch }) {
           </optgroup>
         ))}
       </select>
-      <p className="mt-1 text-xs text-gray-500">The shot uses this view of the set in place of the generic set image.</p>
+      <p className="mt-1 text-xs text-gray-500">The shot uses this view of the set in place of the generic set image, and of an image chosen above for this place.</p>
+      {fallback && (
+        <p role="status" className="mt-1 text-xs text-port-warning">
+          {fallback === 'general'
+            ? 'The saved camera has no picture; the general set picture is sent'
+            : 'The saved camera has no picture, and this place has no general picture to send'}
+        </p>
+      )}
     </section>
   );
 }
 
-function CastTab({ panel, onPatch }) {
+function CastTab({ boardId, panel, onPatch }) {
   const [names, setNames] = useState({});
   // Saved greybox cameras of the linked places, by place id.
   const [cameras, setCameras] = useState({});
@@ -498,7 +518,7 @@ function CastTab({ panel, onPatch }) {
         </section>
       ))}
       <LinkedImagePicker panel={panel} names={names} onPatch={onPatch} />
-      <SetCameraPicker panel={panel} names={names} cameras={cameras} onPatch={onPatch} />
+      <SetCameraPicker boardId={boardId} panel={panel} names={names} cameras={cameras} onPatch={onPatch} />
       <IngredientPicker
         open={!!group}
         type={group?.type}
@@ -555,7 +575,7 @@ export default function PanelDrawer({ open, board, found, panelNumber, sketchNon
       ) : activeTab === 'make' ? (
         <PanelMakeTab key={found.panel.id} board={board} found={found} sketchNonce={sketchNonce} handlers={handlers} />
       ) : activeTab === 'cast' ? (
-        <CastTab key={found.panel.id} panel={found.panel} onPatch={handlers.onPatch} />
+        <CastTab key={found.panel.id} boardId={board.id} panel={found.panel} onPatch={handlers.onPatch} />
       ) : activeTab === 'notes' ? (
         <div>
           <label htmlFor={`panel-${found.panel.id}-notes`} className={labelClass}>Notes</label>
