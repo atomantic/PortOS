@@ -239,6 +239,7 @@ export default function FilmWorkspace({
     reservedShotIds,
     onReplaceBody,
     carrySplits,
+    rollCuts,
     open,
     openShotInScript,
   };
@@ -749,7 +750,8 @@ export default function FilmWorkspace({
 
   // `from` and `to` are the script around an edit that only moves cuts. The pictures, text, glitches and cues of the shots
   // beside them stay where they are in film time. Returns the `settings` of the script edit (undo/useFilmBodyEdits.js).
-  function rollCuts(from, to) {
+  // `clipStarts` are the clip starts the edit sets next, by shot, so nothing is lost where those clips cannot keep their place.
+  function rollCuts(from, to, clipStarts = {}) {
     if (!finishing.available) return undefined;
     const { scenes } = filmScript(to);
     const side = (shotId) => {
@@ -762,7 +764,8 @@ export default function FilmWorkspace({
     const shots = finishing.rollCuts(cuts);
     const sound = soundtrack.rollCuts?.(cuts, scenes);
     // Moving the cut back does not restore these, so say what happened.
-    const lost = new Set([...shots.lost, ...(sound?.lost ?? [])].map(({ shotId, kind }) => ROLL_LOSSES[kind](shotId)));
+    const lost = new Set([...shots.lost, ...(sound?.lost ?? [])].filter(({ shotId, kind }) => kind !== 'clip' || !Object.hasOwn(clipStarts, shotId))
+      .map(({ shotId, kind }) => ROLL_LOSSES[kind](shotId)));
     if (lost.size) toast.warning(`${[...lost].join(' ')} Undo brings it back.`);
     return { finishing: shots.changes, soundtrack: sound?.changes, cuts };
   }
@@ -801,13 +804,16 @@ export default function FilmWorkspace({
     onReplaceBody(split.body, 'Split shot', { save: true, settings });
   };
   // The picture is carried by the script; what belonged to the whole shot or its end moves with the split. Finishing and sound
-  // save now and blocking once the script is saved. Returns the `settings` of the script edit (undo/useFilmBodyEdits.js).
-  function carrySplits(splits) {
-    const settings = { finishing: {}, soundtrack: {} };
+  // save now and blocking once the script is saved. Returns the `settings` of the script edit (undo/useFilmBodyEdits.js), which
+  // start from those of the cuts the same edit `rolled` before.
+  function carrySplits(splits, rolled = {}) {
+    const settings = { finishing: {}, soundtrack: {}, ...rolled };
     for (const { fromId, toId, firstSec, lengthSec, video } of splits) {
+      const moved = settings.finishing[fromId]?.after;
+      const entry = moved ? { ...finishing.shots?.[fromId], ...moved } : finishing.shots?.[fromId];
       if (finishing.available) settings.finishing = joinChanges(settings.finishing, finishing.splitShot(fromId, toId, firstSec, { video, lengthSec }));
       const source = plan.scenes.find((item) => item.sceneId === fromId);
-      if (source) settings.soundtrack = joinChanges(settings.soundtrack, soundtrack.splitShot?.({ ...source, startSec: 0, endSec: lengthSec }, finishing.shots?.[fromId], { toId, firstSec }));
+      if (source) settings.soundtrack = joinChanges(settings.soundtrack, soundtrack.splitShot?.({ ...source, startSec: 0, endSec: lengthSec }, entry, { toId, firstSec }));
     }
     // A shot that an earlier split just made has no blocking yet, so its own split is held as well.
     if (previz.available && Object.keys(previz.previz.shots).length) settings.blocking = { splits: splits.map(({ fromId, toId, firstSec, lengthSec }) => ({ fromId, toId, ratio: firstSec / lengthSec })) };
@@ -832,7 +838,7 @@ export default function FilmWorkspace({
         if (bodyRef.current !== text || coverageRevision(text) !== coveragePlan.revision) throw new Error('The script changed. Plan coverage again before applying.');
         // Settings can have changed while the director read the list, so they are edited as they are now.
         const live = recoveryLiveRef.current;
-        const settings = live.carrySplits(applied.splits);
+        const settings = live.carrySplits(applied.splits, live.rollCuts(text, applied.rolledBody, applied.clipStarts));
         // The plan maps its takes at 1x forward, so a shot it gives a start or a new take drops its old retime.
         if (live.finishing.available) {
           for (const [sceneId, clipStartSec] of Object.entries(applied.clipStarts)) {

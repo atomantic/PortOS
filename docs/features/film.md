@@ -122,7 +122,9 @@ before the cut changes its clip start instead of sliding. A clip that starts at 
 has nothing earlier to show, so a cut moved earlier shows it from its first
 frame. Text or a glitch that ends before the new cut is hidden or removed. PortOS
 says so when a move cannot keep something in place. The drag saves itself, and
-**Undo** reverses it. **Keep film length** does the same.
+**Undo** reverses it. **Keep film length** does the same, and so does **Apply to
+timeline…** in Plan coverage, except that a shot the plan gives a clip starts
+that clip where the plan says.
 
 A sound cue placed at the later shot also keeps its time in the film. When the
 cut moves past the cue, the cue is then listed under the shot that now plays at

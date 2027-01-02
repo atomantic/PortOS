@@ -346,17 +346,8 @@ export default function useFilmSoundtrack({ work, plan, onChange, onConflict, on
     patch: (key, fields) => update((tracks) => tracks.map((track) => (soundtrackTrackKey(track) === key ? { ...track, ...fields } : track))),
     // `shot` and `entry` are the split shot and its finishing as they were; a track that follows shots keeps sounding across the new cut.
     // Returns the fields it changed by track key, for the undo entry of the split (undo/settingChanges.js).
-    splitShot: (shot, entry, split) => {
-      let changes = {};
-      if (tracks.some((track) => track.followShots)) {
-        update((list) => {
-          const next = list.map((track) => (track.followShots ? { ...track, followShots: splitFollowPiece(track.followShots, shot, entry, split) } : track));
-          changes = fieldChanges(byTrackKey(list), byTrackKey(next));
-          return next;
-        });
-      }
-      return changes;
-    },
+    splitShot: (shot, entry, split) => editTracks((entries) => Object.fromEntries(Object.entries(entries).map(([key, track]) => (
+      [key, track.followShots ? { ...track, followShots: splitFollowPiece(track.followShots, shot, entry, split) } : track])))),
     // `keptId` now covers `first` and `second` (`{ shot, entry }` as they were) and `removedId` left the script. A track that
     // follows shots joins their parts, and a cue of either shot keeps its film second, now counted from the kept shot.
     // Returns the changed fields, as `splitShot` does, and `silenced` when a part of a followed sound was left out.

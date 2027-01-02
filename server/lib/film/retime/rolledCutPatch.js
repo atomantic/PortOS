@@ -93,8 +93,8 @@ export const movedCuts = (before, after) => after.flatMap(({ sceneId, startSec }
 /** `cuts` moved back where they were. */
 export const reversedCuts = (cuts) => cuts.map((cut) => ({ ...cut, delta: -cut.delta }));
 
-/** Where a cue is placed to start at film second `atSec` of `scenes`, or null when no shot that a cue can name covers it. */
-export function cuePlaceAt(scenes, atSec) {
+// Where a cue is placed to start at film second `atSec` of `scenes`, or null when no shot that a cue can name covers it.
+function cuePlaceAt(scenes, atSec) {
   const shot = scenes.find(({ startSec, endSec }) => startSec <= atSec && atSec < endSec);
   if (!shot || !stableFilmShotIds(scenes).has(shot.sceneId)) return null;
   return { anchorShotId: shot.sceneId, offsetSec: round3(atSec - shot.startSec), anchorAtSec: shot.startSec };
