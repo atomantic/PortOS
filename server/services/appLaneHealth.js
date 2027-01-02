@@ -287,6 +287,7 @@ async function readLaneSnapshot(app, options) {
   const young = usable && age < CACHE_TTL_MS && fetchedMs >= after;
   if (!refresh && !pending && (young || (atOnce && now - failed?.at < RETRY_AFTER_FAILURE_MS))) return answer;
   if (!pending) {
+    const startedAt = Date.now();
     const run = async () => {
       const forge = upstreamForge || await resolveForge();
       if (!forge) return { ok: false, reason: 'forge-unavailable' };
@@ -301,7 +302,8 @@ async function readLaneSnapshot(app, options) {
     pending = run().catch(() => ({ ok: false, reason: 'issues', error: 'Lane health could not be refreshed.' }))
       .then(result => {
         if (result.ok) failures.delete(file);
-        else failures.set(file, { at: now, reason: result.reason });
+        // Dated when it ended: a read can take longer to fail than the pause that follows it.
+        else failures.set(file, { at: now + Date.now() - startedAt, reason: result.reason });
         // The page reads again on this event, so the renewal must no longer count as running.
         inflight.delete(file);
         emitToOperators('app:lane-health', { appId: app.id, data: asPage(result.ok ? report(result.snapshot, now) : result) });
