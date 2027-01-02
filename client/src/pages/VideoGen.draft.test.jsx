@@ -68,6 +68,40 @@ describe('VideoGen draft', () => {
     expect(screen.queryByRole('button', { name: 'Start empty' })).toBeNull();
   });
 
+  it('fits a Film voice to its shot and files the clip there', async () => {
+    const models = [videoGenModel('voice', { runtime: 'ltx2', supportedModes: ['a2v'] })];
+    state.getVideoGenStatus.mockResolvedValue(videoGenStatus(models));
+    state.getVideoGenModelContext.mockResolvedValue(videoGenModelContext(models));
+    state.generateVideo.mockResolvedValue({ jobId: 'job-1' });
+    state.modelStatuses.voice = { id: 'voice', cached: true, sizeBytes: 1 };
+    state.modelDownloadExtra = { textEncoder: { cached: true } };
+    // One second of full-scale voice at 100 Hz.
+    vi.stubGlobal('OfflineAudioContext', function Decoder() {
+      this.decodeAudioData = async () => ({ numberOfChannels: 1, sampleRate: 100, length: 100, getChannelData: () => new Float32Array(100).fill(1) });
+    });
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(new Blob(['audio'], { type: 'audio/ogg' }))));
+    try {
+      await renderVideoGenPage('/media/video?width=1024&height=576&shotSec=4&film=work-example&filmDraft=draft-example&filmShot=pier'
+        + '&mode=a2v&audioFilename=line.ogg&audioLeadSec=2');
+      await new Promise((r) => setTimeout(r, 1500));
+      await waitFor(() => expect(state.locationSearch).not.toContain('audioFilename'));
+      typePrompt('she speaks');
+      const generate = screen.getByRole('button', { name: /^(Generate|Render)/ });
+      await waitFor(() => expect(generate.disabled).toBe(false));
+      await act(async () => { fireEvent.click(generate); });
+      await waitFor(() => expect(state.generateVideo).toHaveBeenCalled());
+      const request = state.generateVideo.mock.calls[0][0];
+      expect(request.filmShot).toEqual({ workId: 'work-example', draftId: 'draft-example', shotId: 'pier' });
+      const audio = Object.values(request).find((value) => value?.name === 'line.wav');
+      const bytes = await new Promise((resolve) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.readAsArrayBuffer(audio); });
+      const samples = new Int16Array(bytes, 44);
+      expect(audio.note).toBe('2 s of silence added in front');
+      expect(samples).toHaveLength(400);
+      expect(samples.findIndex((sample) => sample !== 0)).toBe(200);
+      expect(samples.findLastIndex((sample) => sample !== 0)).toBe(299);
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it('keeps edits to a Send to Video prompt after a reload of the current address', async () => {
     const view = await mount('/media/video?prompt=as%20sent&sourceImageFile=example-still.png');
     await waitFor(() => expect(state.locationSearch).toBe('?sourceImageFile=example-still.png'));

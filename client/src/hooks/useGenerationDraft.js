@@ -14,7 +14,7 @@ import {
 
 // A link with any of these brings its own content, so the draft stays out of the form.
 const HANDOFF_PARAMS = [
-  'prompt', 'negativePrompt', 'remix', 'initImageFile', 'audioFilename', 'mindRenderProposal', 'lora',
+  'prompt', 'negativePrompt', 'remix', 'initImageFile', 'audioFilename', 'audioLeadSec', 'audioStartSec', 'audioLengthSec', 'mindRenderProposal', 'lora',
   'modelId', 'numFrames', 'fps', 'seed', 'steps', 'guidance', 'guidanceScale', 'quantize', 'tiling', 'disableAudio',
 ];
 
