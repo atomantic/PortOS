@@ -14,7 +14,7 @@ import { FloatingLane, LaneTitle, TimelineBlock } from './VideoTimelineLanes';
 // dnd-kit's default keyboard codes claim Enter as well as Space. Narrowing the
 // drag to Space leaves Enter free to select the block, so the two activations
 // can't fight over one keystroke (see `TimelineBlock` in
-// components/media/VideoTimelineLanes.jsx). Tab stays an end key so tabbing
+// components/videoTimeline/VideoTimelineLanes.jsx). Tab stays an end key so tabbing
 // away can't strand a drag in flight.
 const TIMELINE_KEYBOARD_CODES = {
   start: ['Space'],

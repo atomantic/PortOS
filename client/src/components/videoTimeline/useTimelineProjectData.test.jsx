@@ -1,26 +1,26 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { getGalleryImages, getTimelineProject, getVideoHistoryByIds, updateTimelineProject } from '../services/apiImageVideo.js';
-import { listMusicLibrary } from '../services/apiTracks.js';
-import { showBoardUndoToast } from '../components/ui/BoardUndoToast.jsx';
-import toast from '../components/ui/Toast';
-import socket from '../services/socket';
-import { MemoryRouter } from '../lib/router/index.js';
+import { getGalleryImages, getTimelineProject, getVideoHistoryByIds, updateTimelineProject } from '../../services/apiImageVideo.js';
+import { listMusicLibrary } from '../../services/apiTracks.js';
+import { showBoardUndoToast } from '../ui/BoardUndoToast.jsx';
+import toast from '../ui/Toast';
+import socket from '../../services/socket';
+import { MemoryRouter } from '../../lib/router/index.js';
 import { useTimelineProjectData } from './useTimelineProjectData';
 
-vi.mock('../services/apiSystem.js', () => ({ getSettings: vi.fn(async () => ({ videoAudioTrackLimit: 20 })) }));
-vi.mock('../services/apiImageVideo.js', () => ({
+vi.mock('../../services/apiSystem.js', () => ({ getSettings: vi.fn(async () => ({ videoAudioTrackLimit: 20 })) }));
+vi.mock('../../services/apiImageVideo.js', () => ({
   getGalleryImages: vi.fn(), getTimelineProject: vi.fn(), getVideoHistoryByIds: vi.fn(), updateTimelineProject: vi.fn(),
   listMediaCollectionSummaries: async () => [],
 }));
-vi.mock('../services/apiTracks.js', () => ({ listMusicLibrary: vi.fn() }));
-vi.mock('../hooks/useGalleryPage', () => {
+vi.mock('../../services/apiTracks.js', () => ({ listMusicLibrary: vi.fn() }));
+vi.mock('../../hooks/useGalleryPage', () => {
   const page = { items: [] };
   return { useGalleryPage: () => page };
 });
-vi.mock('../hooks/useUnsavedChangesGuard', () => ({ default: (dirty) => ({ dirty, proceed: vi.fn() }) }));
-vi.mock('../components/ui/BoardUndoToast.jsx', () => ({ showBoardUndoToast: vi.fn() }));
-vi.mock('../components/ui/Toast', () => ({ default: Object.assign(vi.fn(), { error: vi.fn() }) }));
+vi.mock('../../hooks/useUnsavedChangesGuard', () => ({ default: (dirty) => ({ dirty, proceed: vi.fn() }) }));
+vi.mock('../ui/BoardUndoToast.jsx', () => ({ showBoardUndoToast: vi.fn() }));
+vi.mock('../ui/Toast', () => ({ default: Object.assign(vi.fn(), { error: vi.fn() }) }));
 
 const clip = { type: 'clip', placementId: 'shot', clipId: 'clip-1', inSec: 0, outSec: 4 };
 const overlay = { type: 'image', placementId: 'title', assetKind: 'images', assetFile: 'title.png', durationSec: 2 };

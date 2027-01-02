@@ -5,7 +5,7 @@ import useConfirmDelete from '../hooks/useConfirmDelete';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from '../lib/router/index.js';
 import { Plus, Film, Trash2, Clock, Copy, Settings as SettingsIcon } from '../components/icons';
-import TimelineDuplicate from '../components/media/TimelineDuplicate.jsx';
+import TimelineDuplicate from '../components/videoTimeline/TimelineDuplicate.jsx';
 import MediaSettingsDrawer from '../components/settings/MediaSettingsDrawer';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import ListLoadError from '../components/ui/ListLoadError';

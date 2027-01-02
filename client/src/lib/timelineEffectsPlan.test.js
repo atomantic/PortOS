@@ -5,7 +5,7 @@ import { effectsSecAt, finishingLook, finishingWindowAt, plainCutNote, timelineE
 import { historySourceDuration, resolvePlaybackLanes, timelineFps } from './videoTimelineModel.js';
 
 // The player half of the effects parity fixture. server/services/videoTimeline/local.effects.test.js plans the same cut for the
-// export, and client/src/pages/VideoTimelineWorkspace.effects.test.jsx looks at the frames the player draws.
+// export, and client/src/components/videoTimeline/VideoTimelineWorkspace.effects.test.jsx looks at the frames the player draws.
 it('plans the effects of a cut on the frames the export puts them', () => {
   const metaFor = (id) => ({ id, filename: `${id}.mp4`, fps: fixture.fps, numFrames: fixture.takes[id] });
   const { segments } = resolvePlaybackLanes({ segments: fixture.segments }, { sourceDurationFor: (id) => historySourceDuration(metaFor(id)), bedDurationFor: () => null });

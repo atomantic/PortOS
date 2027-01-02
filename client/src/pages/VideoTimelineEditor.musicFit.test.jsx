@@ -13,7 +13,7 @@ vi.mock('../services/apiMusicFit.js', () => ({
   planMusicFit: (...args) => api.plan(...args), applyMusicFit: (...args) => api.apply(...args),
 }));
 vi.mock('../lib/musicFitPlayback.js', () => ({ createFitPlayer: () => ({ play: api.play, stop: api.stop }) }));
-vi.mock('./TimelineProposalDrawer', () => ({ default: () => null }));
+vi.mock('../components/videoTimeline/TimelineProposalDrawer', () => ({ default: () => null }));
 vi.mock('../services/apiImageVideo', () => ({
   listImageGalleryPage: async () => ({ items: [], total: 0, offset: 0, limit: 24 }),
   listMediaCollectionSummaries: async () => [],

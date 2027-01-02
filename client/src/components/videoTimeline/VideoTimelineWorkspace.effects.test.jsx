@@ -1,15 +1,15 @@
 import { Profiler } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import parity from '../../../server/lib/video/fixtures/timelineEffects.json' with { type: 'json' };
-import { historySourceDuration, resolvePlaybackLanes, timelineDuration } from '../lib/videoTimelineModel.js';
+import parity from '../../../../server/lib/video/fixtures/timelineEffects.json' with { type: 'json' };
+import { historySourceDuration, resolvePlaybackLanes, timelineDuration } from '../../lib/videoTimelineModel.js';
 import VideoTimelineWorkspace from './VideoTimelineWorkspace';
 
 // What an effect paints is covered with the render's recipes. These tests ask when it paints, from which pictures.
-vi.mock('../../../server/lib/musicVideo/musicVideoWipes.js', async (importOriginal) => ({
+vi.mock('../../../../server/lib/musicVideo/musicVideoWipes.js', async (importOriginal) => ({
   ...(await importOriginal()), createMusicVideoWipePainter: () => () => true,
 }));
-vi.mock('../../../server/lib/musicVideo/musicVideoGlitchCanvas.js', () => ({ createMusicVideoGlitchPainter: () => () => {} }));
+vi.mock('../../../../server/lib/musicVideo/musicVideoGlitchCanvas.js', () => ({ createMusicVideoGlitchPainter: () => () => {} }));
 
 const look = { version: 2, preset: 'custom', vignette: 0.5 };
 // Two seconds of a six-second take, with two seconds to spare on each side.
