@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 
@@ -201,6 +202,8 @@ function openCompare() {
   fireEvent.change(screen.getByLabelText('Handles'), { target: { value: '1.5' } });
 }
 
+const onFrame = (video) => Math.floor(video.currentTime * 24);
+
 function loadClip(name, duration) {
   const video = screen.getByLabelText(name);
   let paused = true;
@@ -307,6 +310,23 @@ it('previews a timed effect on the reversed cut and clears only the preview with
   expect(screen.queryByLabelText('Preview effects')).toBeNull();
   expect(screen.queryByTestId('animatic-glitch')).toBeNull();
   expect(onPatchFinishing).not.toHaveBeenCalled();
+});
+
+it.each([['Add effect', 48], ['Home-movie events', 12], ['Signal loss', 36]])('shows what %s adds to a paused shot at once, and then leaves the playhead free (#28721)', (add, frame) => {
+  function Editor() {
+    const [glitches, setGlitches] = useState(null);
+    return <FilmShotEditor shot={{ ...middle, glitches }} scenes={[middle]} choices={[clip]} shortfalls={new Map()} effectsOpen
+      finishingShots={{ door: { clipStartSec: 1 } }} onPatchFinishing={(_id, patch) => setGlitches(patch.glitches)}
+      onSelect={vi.fn()} onClose={vi.fn()} onChoose={vi.fn()} onTryFiles={vi.fn()} onEditScript={vi.fn()} onSave={vi.fn()} />;
+  }
+  render(<Editor />);
+  const video = loadClip('Motion', 8);
+  expect(onFrame(video)).toBe(24);
+  fireEvent.click(screen.getByRole('button', { name: add }));
+  expect(onFrame(video)).toBe(24 + frame);
+  expect(screen.getByTestId('animatic-glitch')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Previous preview frame' }));
+  expect(onFrame(video)).toBe(24 + frame - 1);
 });
 
 it('describes a centred Film dissolve and offers score-beat analysis for a timed effect', () => {

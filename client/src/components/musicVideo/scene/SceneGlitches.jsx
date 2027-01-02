@@ -1,5 +1,5 @@
 import { selectXsClass as selectCls } from '../controlClasses.js';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import useFieldDraft from '../../../hooks/useFieldDraft.js';
 import { onColorPicked } from '../../../lib/colorPicked.js';
 import { SIGNAL_EFFECT_HINTS } from '../../../lib/musicVideoShotEffects.js';
@@ -214,8 +214,20 @@ export default function SceneGlitches({ beatTrack, fieldId, scene, onChange, onP
     onChange({ glitches: next.length ? next : null });
   };
   const previewRow = (index, patch) => onPreview?.(patch ? glitchesWithEdit(glitches, index, patch) : null, index);
+  // A paused picture goes to the first new effect. Its preview ends when the saved shot has it.
+  const added = useRef(false);
+  const add = (...effects) => {
+    const next = [...glitches, ...effects];
+    added.current = true;
+    onPreview?.(next, glitches.length);
+    onChange({ glitches: next });
+  };
+  useEffect(() => {
+    if (added.current) onPreview?.(null);
+    added.current = false;
+  }, [scene.glitches, onPreview]);
   // A new glitch lands halfway through the shot, where it is easy to find and move.
-  const add = () => save([...glitches, { atSec: round3(Math.round(spanSec / 2 / STEP_SEC) * STEP_SEC), style: NEW_GLITCH_STYLE }]);
+  const middleSec = round3(Math.round(spanSec / 2 / STEP_SEC) * STEP_SEC);
   const recipe = homeMovieGlitches(spanSec);
   const signal = signalLossGlitches(spanSec);
   const btnCls = 'inline-flex min-h-[44px] items-center gap-1 rounded border border-port-border px-2 text-port-text-muted hover:text-port-text pointer-fine:sm:min-h-[28px] disabled:opacity-50';
@@ -230,24 +242,24 @@ export default function SceneGlitches({ beatTrack, fieldId, scene, onChange, onP
       )}
       <div className="flex flex-wrap items-center gap-1.5">
         {glitches.length < MUSIC_VIDEO_SHOT_GLITCH_LIMIT && (
-          <button type="button" onClick={add} disabled={disabled} className={btnCls}>
+          <button type="button" onClick={() => add({ atSec: middleSec, style: NEW_GLITCH_STYLE })} disabled={disabled} className={btnCls}>
             <Plus size={12} aria-hidden="true" /> Add effect
           </button>
         )}
         {glitches.length < MUSIC_VIDEO_SHOT_GLITCH_LIMIT && (
-          <button type="button" onClick={() => save([...glitches, { atSec: 0, ...signalStylePatch('signal-tune') }])}
+          <button type="button" onClick={() => add({ atSec: 0, ...signalStylePatch('signal-tune') })}
             disabled={disabled} className={btnCls} title="Adjust a moving band, color shift and interference on this shot">
             <Plus size={12} aria-hidden="true" /> Signal tuning
           </button>
         )}
         {glitches.length + recipe.length <= MUSIC_VIDEO_SHOT_GLITCH_LIMIT && (
-          <button type="button" onClick={() => save([...glitches, ...recipe])} disabled={disabled} className={btnCls}
+          <button type="button" onClick={() => add(...recipe)} disabled={disabled} className={btnCls}
             title="A gentle gate jump every few seconds and one soft warm leak">
             <Plus size={12} aria-hidden="true" /> Home-movie events
           </button>
         )}
         {signal.length > 0 && glitches.length + signal.length <= MUSIC_VIDEO_SHOT_GLITCH_LIMIT && (
-          <button type="button" onClick={() => save([...glitches, ...signal])} disabled={disabled} className={btnCls}
+          <button type="button" onClick={() => add(...signal)} disabled={disabled} className={btnCls}
             title="Bend, stack and split the picture mid-shot. Adjust the length and strength of each effect separately.">
             <Plus size={12} aria-hidden="true" /> Signal loss
           </button>

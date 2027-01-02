@@ -36,12 +36,12 @@ export default function useTimelineEffectSelection({
     const t = glitchPreviewTime(glitches[index], timeRef.current, shot.startSec, shot.endSec);
     if (t != null) seek?.(roundMs(t), false);
   }, [setDraft, timeRef]);
+  // Playing, run up to the effect. Paused, rest on a frame that shows it, so the next effect is added in the same place.
   const cueEffect = (shot, glitch) => {
     if (!Number.isFinite(glitch?.atSec)) return;
-    if (glitch.style === 'signal-tune') {
-      const t = glitchPreviewTime(glitch, timeRef.current, shot.startSec, shot.endSec);
-      if (t != null) cue(t);
-    } else cue(shot.startSec + glitch.atSec - LOOP_LEAD_SEC);
+    const t = playing && glitch.style !== 'signal-tune' ? shot.startSec + glitch.atSec - LOOP_LEAD_SEC
+      : glitchPreviewTime(glitch, timeRef.current, shot.startSec, shot.endSec);
+    if (t != null) cue(t);
   };
   // A new in-shot effect at the playhead, selected and cued.
   const addEffect = (style = NEW_GLITCH_STYLE) => {
@@ -50,7 +50,8 @@ export default function useTimelineEffectSelection({
     if (!shot || t >= shot.endSec || !onEditShot) return;
     const glitches = Array.isArray(shot.scene.glitches) ? shot.scene.glitches : [];
     if (glitches.length >= MUSIC_VIDEO_SHOT_GLITCH_LIMIT) return;
-    const { atSec } = effectTimeAt(shot, t);
+    // The frame on screen, not the nearest one: the playhead can rest late in its frame.
+    const { atSec } = effectTimeAt(shot, Math.floor(t * 24 + 1e-6) / 24);
     const glitch = style === 'signal-tune' ? { atSec, ...signalStylePatch(style) } : { atSec, style };
     onEditShot(shot.sceneId, { glitches: [...glitches, glitch] });
     setEffectsOfId(shot.sceneId);
