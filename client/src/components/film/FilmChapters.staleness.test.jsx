@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 
+vi.mock('../../services/apiSystem.js', async original => ({ ...await original(), getSettings: vi.fn(async () => ({})) }));
 vi.mock('../../lib/router/index.js', () => ({ Link: ({ children }) => <a>{children}</a>, useNavigate: () => vi.fn() }));
 
 const { default: FilmChapters } = await import('./FilmChapters.jsx');
