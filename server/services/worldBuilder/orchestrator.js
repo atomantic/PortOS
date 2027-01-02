@@ -16,6 +16,7 @@ import {
   animatorResponseSchema, assemblerResponseSchema, directorResponseSchema, isAnimatorResponse, isDirectorResponse, conceptResponseSchema, isAssemblerResponse, editorResponseSchema, isConceptResponse, isEditorResponse, isReviewResponse,
   reviewResponseSchema, trimWorldRuns,
 } from '../../lib/worldBuilder/worldBuilderRuns.js';
+import { runErrorWords } from '../../lib/worldBuilder/runErrorWords.js';
 import { ROLE_FOR_RUN_KIND, WORLD_ROLES } from '../../lib/worldBuilder/worldRoles.js';
 import { runCancellablePrompt } from '../cancellablePrompt.js';
 import { runPromptThroughProvider } from '../promptRunner.js';
@@ -569,7 +570,7 @@ async function executeRun(projectId, runId, input, prepared, signal) {
   } catch (error) {
     const canceled = signal.aborted;
     if (!canceled) console.log(`⚠️ World Builder ${input.kind} run ${runId} failed: ${cleanError(error)}`);
-    await finishRun(projectId, runId, canceled ? { status: 'canceled', error: null } : { status: 'failed', error: cleanError(error) });
+    await finishRun(projectId, runId, canceled ? { status: 'canceled', error: null } : { status: 'failed', error: runErrorWords(cleanError(error)) });
   } finally {
     controllers.delete(runId);
     active.delete(runId);

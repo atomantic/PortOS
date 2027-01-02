@@ -1,4 +1,5 @@
-import { memo, Suspense, useEffect, useMemo, useRef } from 'react';
+import { memo, Suspense, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import PrevizActorHandle from './PrevizActorHandle.jsx';
 import PrevizAvatar from './PrevizAvatar.jsx';
 import * as THREE from 'three';
 import { createMesh, withProps } from '../../lib/three/assignProps.js';
@@ -123,7 +124,10 @@ function Arms({ pose, hands, color }) {
 }
 
 // A person at their mark in their pawn color, at their figure scale; the shoulders show which way the body faces and the nose where the head turns. Riding a vehicle, a two-wheeled frame in the vehicle's pawn color sits under a seated figure; a sitter has a seat block, a runner leans forward.
-function Actor({ actor, labelPortal, avatarKey, timeSec }) {
+// `handle`, when given, makes them pickable (PrevizActorHandle.jsx). A dragged person is drawn where the drag holds them; their mark moves once, when it ends.
+function Actor({ actor: marked, labelPortal, avatarKey, timeSec, handle }) {
+  const [held, setHeld] = useState(null);
+  const actor = useMemo(() => (held ? { ...marked, position: held } : marked), [marked, held]);
   const riding = actor.pose === 'ride';
   const sitting = actor.pose === 'sit';
   const { body, lift, lean = 0, tilt = 0 } = previzPoseBody(actor.pose);
@@ -144,6 +148,7 @@ function Actor({ actor, labelPortal, avatarKey, timeSec }) {
             <PrevizAvatar mediaKey={avatarKey} actor={actor} timeSec={timeSec} fallback={proxy} gaze={actor.gaze && <GazeRay />} />
           </ErrorBoundary>
         ) : proxy}
+        {handle && <PrevizActorHandle {...handle} actor={marked} timeSec={timeSec} selected={handle.selectedId === marked.subjectId} onHold={setHeld} />}
       </SceneGroup>
       <SceneLabel portal={labelPortal} position={[0, (tilt ? lift + 0.5 : lift + body) * scale + 0.25, 0]} text={actor.name} />
     </SceneGroup>
@@ -297,9 +302,13 @@ function orbitStart(frame) {
   return { pivot: pivot.toArray(), position: pivot.clone().add(back).add(new THREE.Vector3(0, reach * 0.35, 0)).toArray() };
 }
 
-function OrbitView({ frame, drawnAspect }) {
+// A view from straight above or below has no up direction, so a camera saved from it could come out turned.
+const LEAST_TILT = 0.03;
+
+function OrbitView({ frame, drawnAspect, orbitRef, lensMm }) {
   const camera = useThree((state) => state.camera);
   const invalidate = useThree((state) => state.invalidate);
+  const controls = useRef(null);
   const start = useRef(null);
   start.current ??= orbitStart(frame);
   useEffect(() => {
@@ -307,7 +316,19 @@ function OrbitView({ frame, drawnAspect }) {
     camera.lookAt(...start.current.pivot);
     invalidate();
   }, [camera, invalidate]);
-  return <><OrbitControls makeDefault target={start.current.pivot} /><TakingCamera camera={frame.camera} aspect={drawnAspect} /></>;
+  useEffect(() => {
+    if (!lensMm) return;
+    camera.fov = fovFromFocalLength(lensMm);
+    camera.updateProjectionMatrix();
+    invalidate();
+  }, [camera, invalidate, lensMm]);
+  useImperativeHandle(orbitRef, () => ({ getView: () => ({ position: camera.position.toArray(), target: controls.current.target.toArray() }) }), [camera]);
+  return (
+    <>
+      <OrbitControls ref={controls} makeDefault target={start.current.pivot} minDistance={0.1} minPolarAngle={LEAST_TILT} maxPolarAngle={Math.PI - LEAST_TILT} />
+      <TakingCamera camera={frame.camera} aspect={drawnAspect} />
+    </>
+  );
 }
 
 const StaticSetGeometry = memo(function StaticSetGeometry({ greybox, dark }) {
@@ -338,10 +359,12 @@ const StaticSetGeometry = memo(function StaticSetGeometry({ greybox, dark }) {
  * clock (its marked practicals on after dark), each visible person as an avatar or proxy and each named prop as a proxy, seen through the
  * cut's camera at its lens and aspect. `labelPortal` is the DOM overlay for names. With `orbit`, a free
  * camera looks around the set instead and the taking camera is drawn where it stands; the cut's own
- * camera is never changed. `children` mount last in a set's scene, after everything that the frame moves,
- * and `onError` gets an error that stops that scene.
+ * camera is never changed. The orbit view looks through the lens `orbitLensMm` when it is given, and `orbitRef` gets
+ * `{ getView() }`, which returns its `{ position, target }`. `actorHandle` (`{ selectedId, onSelect, onGrab, onMove }`,
+ * PrevizActorHandle.jsx) lets people be selected and dragged there. `children` mount last in a set's scene, after everything
+ * that the frame moves, and `onError` gets an error that stops that scene.
  */
-export default function PrevizCanvas({ frame, modelSrc = null, castModels = NO_CAST_MODELS, labelPortal, orbit = false, drawnAspect, children = null, onError }) {
+export default function PrevizCanvas({ frame, modelSrc = null, castModels = NO_CAST_MODELS, labelPortal, orbit = false, drawnAspect, orbitLensMm, orbitRef, actorHandle, children = null, onError }) {
   const { greybox, camera } = frame;
   // With `drawnAspect`, the shape belongs to the drawn camera alone: the orbit view itself is wide.
   const viewAspect = orbit && drawnAspect ? '16:9' : camera.aspect;
@@ -375,8 +398,8 @@ export default function PrevizCanvas({ frame, modelSrc = null, castModels = NO_C
         {greybox.source === 'glb' && modelSrc && <Suspense fallback={null}><GreyboxModel src={modelSrc} onReady={noop} /></Suspense>}
         {greybox.source !== 'glb' && <StaticSetGeometry greybox={greybox} dark={dark} />}
         {(frame.props || []).map((prop) => <PropProxy key={prop.subjectId} prop={prop} dark={dark} labelPortal={labelPortal} />)}
-        {frame.actors.filter((actor) => actor.visible || (orbit && actor.holder)).map((actor) => <Actor key={actor.subjectId} actor={actor} avatarKey={Object.hasOwn(castModels, actor.subjectId) ? castModels[actor.subjectId] : null} timeSec={frame.timeSec ?? 0} labelPortal={labelPortal} />)}
-        {orbit ? <OrbitView frame={frame} drawnAspect={drawnAspect} /> : <CameraRig camera={camera} />}
+        {frame.actors.filter((actor) => actor.visible || (orbit && actor.holder)).map((actor) => <Actor key={actor.subjectId} actor={actor} avatarKey={Object.hasOwn(castModels, actor.subjectId) ? castModels[actor.subjectId] : null} timeSec={frame.timeSec ?? 0} labelPortal={labelPortal} handle={orbit ? actorHandle : undefined} />)}
+        {orbit ? <OrbitView frame={frame} drawnAspect={drawnAspect} orbitRef={orbitRef} lensMm={orbitLensMm} /> : <CameraRig camera={camera} />}
         {children}
       </ThreeCanvas>
     </WebGLCanvasGuard>

@@ -1,6 +1,6 @@
 // Film Blocking panel: build cuts, repair stale shots, manage cast instances and key the current shot's people and camera at the playhead.
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import useFieldDraft from '../../hooks/useFieldDraft.js';
 import { plural } from '../../lib/formatters.js';
 import InlineConfirmRow from '../ui/InlineConfirmRow.jsx';
@@ -10,6 +10,7 @@ import FilmCopyBlocking from './apply/FilmCopyBlocking.jsx';
 import FilmBlockingSave from './FilmBlockingSave.jsx';
 import FilmSaveError from './FilmSaveError.jsx';
 import { filmShotLabel } from './filmShotLabel.js';
+import { cameraKeysFull, marksFull } from './stage/stageBlocking.js';
 import {
   FILM_PREVIZ_BUILTIN_SETS, buildFilmPreviz, copyFilmPrevizShot, defaultFilmPrevizShot, filmPrevizCopyRefusal, filmPrevizInstanceNames, filmPrevizSet, keyFilmBlocking, keyFilmCamera,
   KEY_EPSILON, newFilmPrevizInstanceId, pruneFilmPrevizShots, relinkFilmPrevizShot, removeFilmBlockingKey, removeFilmCameraKey, sampleFilmBlocking, sampleFilmCamera,
@@ -201,11 +202,8 @@ const vectorFields = (prefix, vector, onCommit, limit = FILM_PREVIZ_LIMITS.coord
     onCommit={(value) => onCommit(vector.map((v, j) => (j === i ? value : fixed(v))))} />
 ));
 
-// At its limit a track takes no key at a new time (keyFilmBlocking, keyFilmCamera), so an edit here would be lost.
-const keysFull = (keys, at, limit) => keys.length >= limit && !keys.some((key) => Math.abs(key.at - at) < KEY_EPSILON);
-
-function FullNotice({ subject, limit }) {
-  return <p role="status" className="text-[11px] text-port-warning">This shot has the most {subject} ({limit}). Remove one first.</p>;
+function FullNotice({ reason }) {
+  return reason && <p role="status" className="text-[11px] text-port-warning">{reason}</p>;
 }
 
 function KeyStrip({ keys, at, label: subject, onSeek, onRemove }) {
@@ -258,14 +256,22 @@ function HandsEditor({ id, hands, name, onKey }) {
 const PERSON_STEPS = { position: 'Move', facingDegrees: 'Turn', pose: 'Change pose of', head: 'Turn head of', hands: 'Move hands of' };
 const CAMERA_STEPS = { position: 'Move camera', target: 'Aim camera', focalLengthMm: 'Change focal length' };
 
-function PersonEditor({ instance, name, track, at, shot, patchShot, onSeek }) {
+function PersonEditor({ instance, name, track, at, shot, selected, patchShot, onSeek }) {
+  const card = useRef(null);
+  // Whoever is picked in the 3D view is brought into view here. Only the panel scrolls: `scrollIntoView` would also shift the page's clipped boxes.
+  useEffect(() => {
+    const panel = selected && card.current.closest('.overflow-y-auto');
+    if (!panel) return;
+    const [box, rect] = [panel, card.current].map((element) => element.getBoundingClientRect());
+    if (rect.top < box.top || rect.bottom > box.bottom) panel.scrollTop += rect.top - box.top;
+  }, [selected]);
   const sample = sampleFilmBlocking(track, at);
   const id = `film-person-${instance.id}`;
   const key = (change) => patchShot((current) => keyFilmBlocking(current, instance.id, at, change), { label: `${PERSON_STEPS[Object.keys(change)[0]]} ${name}` });
   const head = sample.head || { yaw: 0, pitch: 0, roll: 0 };
   const shown = !Array.isArray(shot.visibleIds) || shot.visibleIds.includes(instance.id);
   return (
-    <li className="space-y-1 rounded border border-port-border/70 p-1.5">
+    <li ref={card} aria-current={selected ? true : undefined} className={`space-y-1 rounded border border-port-border/70 p-1.5 ${selected ? 'ring-2 ring-port-accent' : ''}`}>
       <div className="flex flex-wrap items-center gap-1.5 text-xs">
         <strong className="min-w-0 flex-1 truncate">{name}</strong>
         <label className="inline-flex items-center gap-1 text-[11px]">
@@ -287,7 +293,7 @@ function PersonEditor({ instance, name, track, at, shot, patchShot, onSeek }) {
       </div>
       <KeyStrip keys={track.keys} at={at} label={name} onSeek={onSeek}
         onRemove={track.keys.length > 1 ? (when) => patchShot((current) => removeFilmBlockingKey(current, instance.id, when), { label: `Remove a key of ${name}` }) : null} />
-      {keysFull(track.keys, at, FILM_PREVIZ_LIMITS.keys) && <FullNotice subject="marks a person can have" limit={FILM_PREVIZ_LIMITS.keys} />}
+      <FullNotice reason={marksFull(track, at)} />
       <div className="flex flex-wrap items-center gap-1.5">{vectorFields(`${id}-pos`, sample.position, (position) => key({ position }))}</div>
       <div className="flex flex-wrap items-center gap-1.5">
         <NumberField id={`${id}-facing`} text="Body facing°" value={fixed(sample.facingDegrees, 1)} min={-720} max={720} step={5} onCommit={(facingDegrees) => key({ facingDegrees })} />
@@ -334,7 +340,7 @@ function CameraEditor({ shot, at, frameCamera, patchShot, onSeek }) {
       {keyed && <KeyStrip keys={shot.camera} at={at} label="Camera" onSeek={onSeek} onRemove={(when) => patchShot((current) => removeFilmCameraKey(current, when), { label: 'Remove a camera key' })} />}
       {shot.holderId ? <p className={label}>A point-of-view rides its holder’s eyes.</p> : (
         <>
-          {keysFull(shot.camera || [], at, FILM_PREVIZ_LIMITS.cameraKeys) && <FullNotice subject="camera keys it can have" limit={FILM_PREVIZ_LIMITS.cameraKeys} />}
+          <FullNotice reason={cameraKeysFull(shot, at)} />
           <div className="flex flex-wrap items-center gap-1.5"><span className={label}>Position</span>{vectorFields('film-camera-pos', camera.position, (position) => key({ position }))}</div>
           <div className="flex flex-wrap items-center gap-1.5"><span className={label}>Aim</span>{vectorFields('film-camera-aim', camera.target, (target) => key({ target }))}</div>
           {warning && <p role="alert" className="text-[11px] text-port-warning">{warning}</p>}
@@ -347,7 +353,7 @@ function CameraEditor({ shot, at, frameCamera, patchShot, onSeek }) {
   );
 }
 
-function ShotEditor({ scene, shot, previz, names, catalog, at, frameCamera, commit, onSeek }) {
+function ShotEditor({ scene, shot, previz, names, catalog, at, selected, frameCamera, commit, onSeek }) {
   const patchShot = (transform, step) => commit((current) => {
     const existing = current.shots[scene.sceneId];
     return existing ? { ...current, shots: { ...current.shots, [scene.sceneId]: transform(existing) } } : current;
@@ -397,7 +403,7 @@ function ShotEditor({ scene, shot, previz, names, catalog, at, frameCamera, comm
       <section aria-label="People in this shot" className="space-y-1">
         <h5 className="text-[11px] font-semibold text-port-text">People (keyed at the playhead)</h5>
         <ul className="space-y-1.5">
-          {blocked.map((track) => <PersonEditor key={`${scene.sceneId}:${track.instanceId}`} instance={byId.get(track.instanceId)} name={names[track.instanceId]} track={track} at={at} shot={shot} patchShot={patchShot} onSeek={onSeek} />)}
+          {blocked.map((track) => <PersonEditor key={`${scene.sceneId}:${track.instanceId}`} instance={byId.get(track.instanceId)} name={names[track.instanceId]} track={track} at={at} shot={shot} selected={selected?.id === track.instanceId ? selected : null} patchShot={patchShot} onSeek={onSeek} />)}
         </ul>
         {absent.length > 0 && (
           <div className="flex flex-wrap gap-1">
@@ -471,7 +477,7 @@ function CopyBlocking({ scene, listScenes, stableIds, previz, commit }) {
   );
 }
 
-export default function FilmPrevizPanel({ scenes, listScenes = scenes, stableIds, scene, previz, catalog, problems, at, frameCamera, commit, available, busy, error, onRetry, loop, onToggleLoop, onSeek, save = null }) {
+export default function FilmPrevizPanel({ scenes, listScenes = scenes, stableIds, scene, previz, catalog, problems, at, selected = null, frameCamera, commit, available, busy, error, onRetry, loop, onToggleLoop, onSeek, save = null }) {
   if (!available) return <p className="text-xs text-port-text-muted">Save the screenplay to block its shots in 3D.</p>;
   const blockedCount = [...stableIds].filter((id) => Object.hasOwn(previz.shots, id)).length;
   const names = filmPrevizInstanceNames(previz.cast);
@@ -511,7 +517,7 @@ export default function FilmPrevizPanel({ scenes, listScenes = scenes, stableIds
             <RelinkBlocking key={scene.sceneId} ids={problems.unresolvedShotIds}
               onRelink={(from) => commit((current) => relinkFilmPrevizShot(current, scenes, from, scene.sceneId))} />
           )}
-          {shot && <ShotEditor scene={scene} shot={shot} previz={previz} names={names} catalog={catalog} at={at} frameCamera={frameCamera} commit={commit} onSeek={onSeek} />}
+          {shot && <ShotEditor scene={scene} shot={shot} previz={previz} names={names} catalog={catalog} at={at} selected={selected} frameCamera={frameCamera} commit={commit} onSeek={onSeek} />}
         </div>
       )}
     </div>

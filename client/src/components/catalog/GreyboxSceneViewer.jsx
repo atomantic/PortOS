@@ -84,7 +84,8 @@ export const PartMesh = memo(function PartMesh({ part, color, selected, onSelect
   );
 });
 
-function SelectionRing() {
+/** A ring on the floor around whoever is selected. */
+export function SelectionRing() {
   useSceneObject(() => createMesh(
     new THREE.RingGeometry(0.4, 0.5, 32),
     new THREE.MeshBasicMaterial({ color: '#ffdd55', side: THREE.DoubleSide }),

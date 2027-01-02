@@ -427,7 +427,7 @@ describe('World Builder runs', () => {
     world.prompt = async () => { throw new Error('Provider api is unavailable (usage-limit) and fallback is disabled'); };
     await start();
     await settled();
-    expect(lastRun()).toMatchObject({ status: 'failed', error: expect.stringContaining('usage-limit') });
+    expect(lastRun()).toMatchObject({ status: 'failed', error: 'api is not available right now (usage limit). Choose another one or try again later.' });
     expect(providerStatusEvents.listenerCount('status:changed')).toBe(0);
   });
 
