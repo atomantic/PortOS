@@ -369,13 +369,26 @@ export function splitFilmPrevizShot(previz, fromId, toId, fraction) {
 const sameSample = (a, b) => (typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) <= 0.002
   : a && b && typeof a === 'object' ? Object.keys({ ...a, ...b }).every((key) => sameSample(a[key], b[key])) : a === b);
 
+// The finest step between two key times: a split scales times up, so keys this far apart stay distinct through it.
+const KEY_STEP = 0.001;
+
+// Saved key times must strictly increase, and scaling two shots into one can round keys onto each other. The earlier one
+// moves back, so its value still holds until the later one; dropping it would slide the movement across the whole part.
+function apart(keys) {
+  const times = keys.map((key) => key.at);
+  for (let i = times.length - 2; i >= 0; i -= 1) if (times[i] >= times[i + 1]) times[i] = round(times[i + 1] - KEY_STEP);
+  // Keys pushed below the shot's first frame go forward again.
+  for (let i = 0; i < times.length; i += 1) times[i] = Math.max(times[i], i ? round(times[i - 1] + KEY_STEP) : 0);
+  return keys.map((key, i) => (key.at === times[i] ? key : { ...key, at: times[i] }));
+}
+
 // The two halves of a keyed track joined at fraction `cut` of the new shot, each key at its film time. The value changes
 // at the cut as it did between the two shots, and a key there that changes nothing (a split's held key) is left out.
 function joinKeys(first, second, cut, sample, limit) {
   const a = first?.map((key) => ({ ...key, at: round(key.at * cut) }));
   const b = second?.map((key) => ({ ...key, at: round(cut + key.at * (1 - cut)) }));
-  if (!a || !b) return (a ?? b).slice(0, limit);
-  const end = { ...sample(first, 1), at: round(cut - KEY_EPSILON) };
+  if (!a || !b) return apart((a ?? b).slice(0, limit));
+  const end = { ...sample(first, 1), at: round(cut - KEY_STEP) };
   const start = { ...sample(second, 0), at: round(cut) };
   const earlier = a.filter((key) => key.at < cut - KEY_EPSILON);
   const later = b.filter((key) => key.at > cut + KEY_EPSILON);
@@ -387,7 +400,7 @@ function joinKeys(first, second, cut, sample, limit) {
   } else {
     keys = [...a.filter((key) => key.at < end.at), ...(end.at >= 0 ? [end] : []), start, ...later];
   }
-  return keys.length > limit ? [...keys.slice(0, limit - 1), keys.at(-1)] : keys;
+  return apart(keys.length > limit ? [...keys.slice(0, limit - 1), keys.at(-1)] : keys);
 }
 
 const blockedSet = (shot) => JSON.stringify(shot.set ?? { kind: 'builtin', id: FILM_PREVIZ_DEFAULT_SET });
@@ -396,7 +409,8 @@ const blockedSet = (shot) => JSON.stringify(shot.set ?? { kind: 'builtin', id: F
  * The opposite of `splitFilmPrevizShot`: `keptId`'s blocking over both shots, with `removedId` on `side` of it and
  * `fraction` the earlier shot's share of the joined length. Marks and camera keys keep their film time. The kept shot's
  * set, view, point of view and aim stay; a removed shot blocked on another set gives no marks, as its positions mean
- * nothing there. `removedId`'s own entry stays. Returns `previz` unchanged when neither shot has blocking.
+ * nothing there. A kept shot framed by its saved view takes no camera keys, which would override that view.
+ * `removedId`'s own entry stays. Returns `previz` unchanged when neither shot has blocking.
  */
 export function joinFilmPrevizShot(previz, { keptId, removedId, side, fraction }) {
   const kept = previz?.shots?.[keptId];
@@ -417,7 +431,8 @@ export function joinFilmPrevizShot(previz, { keptId, removedId, side, fraction }
       keys: span(trackOf(first, id)?.keys, trackOf(second, id)?.keys, (keys, f) => sampleFilmBlocking({ keys }, f), FILM_PREVIZ_LIMITS.keys),
     }));
   }
-  const camera = span(first?.camera, second?.camera, (keys, f) => sampleFilmCamera({ camera: keys }, f), FILM_PREVIZ_LIMITS.cameraKeys);
+  const camera = kept && !kept.camera?.length ? undefined
+    : span(first?.camera, second?.camera, (keys, f) => sampleFilmCamera({ camera: keys }, f), FILM_PREVIZ_LIMITS.cameraKeys);
   if (camera) joined.camera = camera;
   if (kept && other && Array.isArray(kept.visibleIds)) {
     const added = (other.blocking ?? []).map((track) => track.instanceId)

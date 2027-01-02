@@ -2,10 +2,10 @@
 // them with the script. Runs against a stand-in for the server's stored draft.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, waitFor } from '@testing-library/react';
-import { draft, openFilm, slotsSaved, settleFilm } from '../test/filmPageMocks.jsx';
+import { draft, openFilm, pushWorkChanged, slotsSaved, settleFilm } from '../test/filmPageMocks.jsx';
 import { getWritersRoomWork, saveWritersRoomDraft } from '../services/apiWritersRoom.js';
 import { buildFilmFollowShots, saveWritersRoomFinishing, saveWritersRoomPreviz, saveWritersRoomSoundtrack } from '../services/apiFilm.js';
-import { filmScript, stableFilmShotIds } from '../lib/filmScript.js';
+import { filmScript, splitFilmShot, stableFilmShotIds } from '../lib/filmScript.js';
 import toast from '../components/ui/Toast';
 
 const timeline = vi.hoisted(() => ({ props: null }));
@@ -167,5 +167,109 @@ describe('Film merge of sound and 3D blocking (#28487)', () => {
     await waitFor(() => expect(stored.previz.shots).toEqual(previz.shots));
     await settled();
     expect(pieces()).toEqual(followShots.pieces);
+  });
+});
+
+describe('Film merge, Undo and what changed since (#28487)', () => {
+  beforeEach(() => { vi.spyOn(toast, 'error'); });
+  afterEach(() => {
+    const errors = [...toast.error.mock.calls];
+    cleanup();
+    vi.restoreAllMocks();
+    for (const mock of [getWritersRoomWork, saveWritersRoomDraft, saveWritersRoomFinishing, saveWritersRoomPreviz, saveWritersRoomSoundtrack]) mock.mockReset();
+    expect(errors).toEqual([]);
+  });
+
+  const xs = (id) => stored.previz.shots[id].camera.map((item) => item.position[0]);
+  const blockedFilm = (shots) => ({ revision: 'p0', cast: [], shots });
+
+  it('brings both halves back blocked after keeping the new half while its split still saved', async () => {
+    await open({ previz: blockedFilm({ pier: blocked(0) }) });
+    const finish = holdSave();
+    await split();
+    // The split is on the page but not saved yet.
+    const halves = filmScript(splitFilmShot(SCRIPT, 'pier', 2).body).scenes;
+    await act(async () => { timeline.props.onNavigateShot(halves.find((shot) => shot.sceneId === 'pier-2')); });
+    await merge('previous');
+    await finish();
+    await scriptHas('[[SHOT pier-2 4s');
+    await settled();
+    await undo();
+    await scriptHas('[[SHOT pier 2s');
+    await settled();
+    await waitFor(() => expect(xs('pier-2')).toEqual([2, 4]));
+    expect(xs('pier')).toEqual([0, 2]);
+  });
+
+  it('gives the middle shot of two quick merges the blocking of the first one after Undo of the second', async () => {
+    const body = SCRIPT.replace('[[SHOT cabin', '[[SHOT mid 2s]]\nWaves.\n\n[[SHOT cabin');
+    await open({ body, previz: blockedFilm({ pier: blocked(0), mid: blocked(10), cabin: blocked(20) }) });
+    await select('mid');
+    const finish = holdSave();
+    await merge('next');
+    await select('pier');
+    await merge('next');
+    await finish();
+    await scriptHas('[[SHOT pier 12s');
+    await settled();
+    await undo();
+    await scriptHas('[[SHOT mid 8s');
+    await settled();
+    await waitFor(() => expect(xs('mid')).toEqual([10, 14, 20, 24]));
+    expect(xs('pier')).toEqual([0, 4]);
+  });
+
+  it('joins a mark added after the Undo when the merge is made again', async () => {
+    await open({ previz: blockedFilm({ pier: blocked(0), cabin: blocked(20) }), body: SCRIPT });
+    await merge('next');
+    await scriptHas('[[SHOT pier 10s');
+    await settled();
+    await undo();
+    await waitFor(() => expect(stored.body).toBe(SCRIPT));
+    await settled();
+    const marked = { ...blocked(0), camera: [...camera(0), { at: 0.5, position: [7, 2, 9], target: [0, 1, 0], focalLengthMm: 50 }].sort((a, b) => a.at - b.at) };
+    stored.previz = { ...stored.previz, revision: 'by-hand', shots: { ...stored.previz.shots, pier: marked } };
+    await pushWorkChanged({ draftId: 'one', part: 'previz' });
+    await settled();
+    await redo();
+    await scriptHas('[[SHOT pier 10s');
+    await settled();
+    await waitFor(() => expect(xs('pier')).toEqual([0, 7, 4, 20, 24]));
+  });
+
+  it('keeps a cue nudged after the merge at that film time through Undo and Redo', async () => {
+    const cue = { id: 'a', role: 'effects', filename: 'a.wav', label: 'a', offsetSec: 1, gain: 1, muted: false, anchorShotId: 'cabin', anchorAtSec: 4 };
+    await open({ tracks: [cue] });
+    await select('cabin');
+    await merge('previous');
+    await scriptHas('[[SHOT cabin 10s');
+    await settled();
+    // Film 5 s is nudged to 5.5 s.
+    stored.soundtrack = { revision: 'by-hand', tracks: [{ ...stored.soundtrack.tracks[0], offsetSec: 5.5 }] };
+    await pushWorkChanged({ draftId: 'one', part: 'soundtrack' });
+    await settled();
+    await undo();
+    await waitFor(() => expect(stored.body).toBe(SCRIPT));
+    await settled();
+    expect(stored.soundtrack.tracks).toEqual([{ ...cue, offsetSec: 1.5 }]);
+    await redo();
+    await scriptHas('[[SHOT cabin 10s');
+    await settled();
+    expect(stored.soundtrack.tracks).toEqual([{ ...cue, offsetSec: 5.5, anchorAtSec: 0 }]);
+  });
+
+  it('says when the other shot\'s followed sound is left silent', async () => {
+    vi.spyOn(toast, 'success');
+    const followShots = { pieces: [{ shotId: 'pier', inSec: 0, durationSec: 4, clipStartSec: 0, take: 'test.mp4' }, { shotId: 'cabin', inSec: 4, durationSec: 6, clipStartSec: 0, take: 'cabin.mp4' }] };
+    await open({ tracks: [{ role: 'effects', filename: 'sea.wav', label: 'Sea', offsetSec: 0, gain: 1, muted: false, followShots }] });
+    await merge('next');
+    await scriptHas('[[SHOT pier 10s');
+    await settled();
+    expect(stored.soundtrack.tracks[0].followShots.pieces).toEqual([followShots.pieces[0]]);
+    expect(toast.success).toHaveBeenCalledWith(expect.stringContaining('followed sound could not be joined'));
+    await undo();
+    await waitFor(() => expect(stored.body).toBe(SCRIPT));
+    await settled();
+    expect(stored.soundtrack.tracks[0].followShots).toEqual(followShots);
   });
 });

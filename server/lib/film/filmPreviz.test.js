@@ -407,3 +407,46 @@ describe('joinFilmPrevizShot (#28487)', () => {
     expect(joined(kept, undefined).blocking[0].keys).toEqual(squeezed);
   });
 });
+
+describe('joinFilmPrevizShot saves what the server accepts (#28487)', () => {
+  // A seeded generator, so a failing run repeats.
+  let seed = 28487;
+  const random = () => { seed = (seed * 48271) % 2147483647; return seed / 2147483647; };
+  const camera = (x) => [0, 1].map((at) => ({ at, position: [x + at, 2, 9], target: [0, 1, 0], focalLengthMm: 50 }));
+  const shot = (x) => ({ set: { kind: 'builtin', id: 'floor' }, camera: camera(x),
+    blocking: [{ instanceId: 'i-ana', keys: [0, 1].map((at) => ({ at, position: [x + at, 0, 0], facingDegrees: 0, pose: 'stand' })) }] });
+  // Merges the shots of these lengths into the first, one at a time, checking every result as the save route does.
+  const mergeAll = (lengths) => {
+    let previz = { cast: [{ id: 'i-ana', name: 'Ana' }], shots: Object.fromEntries(lengths.map((_sec, i) => [`s${i}`, shot(i * 3)])) };
+    let total = lengths[0];
+    for (let i = 1; i < lengths.length; i += 1) {
+      previz = joinFilmPrevizShot(previz, { keptId: 's0', removedId: `s${i}`, side: 'next', fraction: total / (total + lengths[i]) });
+      total += lengths[i];
+      const saved = writersRoomPrevizSchema.safeParse({ baseRevision: null, baseContentHash: 'a'.repeat(64), previz });
+      expect(saved.error?.issues, lengths.join('/')).toBeUndefined();
+    }
+    return previz.shots.s0;
+  };
+
+  it('keeps the cut of an earlier merge when a long third shot shrinks it', () => {
+    const joined = mergeAll([1, 1, 6]);
+    // The first shot's camera still plays its whole move inside its own eighth of the shot.
+    expect(sampleFilmCamera(joined, 0.123).position[0]).toBeGreaterThan(0.9);
+    expect(sampleFilmCamera(joined, 0.125).position[0]).toBe(3);
+  });
+
+  it('stays valid over random runs of up to six shots', () => {
+    for (let run = 0; run < 400; run += 1) {
+      mergeAll(Array.from({ length: 3 + Math.floor(random() * 4) }, () => Math.round((1 + random() * (run % 2 ? 7 : 40)) * 10) / 10));
+    }
+  });
+
+  it('keeps the saved view of a kept shot when the other one has camera keys', () => {
+    const { camera: _keys, ...viewed } = { ...shot(0), viewShotId: 'floor-wide' };
+    const previz = { cast: [], shots: { a: viewed, b: shot(5) } };
+    const joined = joinFilmPrevizShot(previz, { keptId: 'a', removedId: 'b', side: 'next', fraction: 0.5 }).shots.a;
+    expect(joined.viewShotId).toBe('floor-wide');
+    expect(joined.camera).toBeUndefined();
+    expect(joined.blocking[0].keys.at(-1).position[0]).toBe(6);
+  });
+});
