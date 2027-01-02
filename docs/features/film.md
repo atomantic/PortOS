@@ -51,7 +51,12 @@ I used to count the carriages.
    the file against the saved Film. An MP4 from before January 2027 can play a
    dissolve as a hard cut, so a film with a dissolve then renders once more.
    **Timeline options → Prepare full-film cut** makes an independent editing
-   copy. Choose **Render chapter** for a named chapter.
+   copy. Choose **Render chapter** for a named chapter. An agent can also cut a
+   teaser from chosen shots in any order, where each shot keeps its own way in
+   and out (a dissolve or wipe out of it now leads into whichever shot follows,
+   and the last shot has none to dissolve into) and the film's sound is left out
+   while each clip keeps its own level. In Publish a teaser is a release of its
+   own, as a plain timeline's is, and never replaces the film's release.
 8. **Check the export.** See [Review an exported cut](#review-an-exported-cut).
 
 In the 3D Stage, a character linked from Cast uses its attached Mixamo or CC3
@@ -628,6 +633,20 @@ An agent can upload a clip or still made in another app and file it under a shot
 in one call; its skill has the command. Media History shows what the file was
 made from.
 
+### Suggestions you accept
+
+**Project → Request review** has an agent look at the whole film and suggest
+edits. An agent you are already talking to can add its own ideas to the same list;
+ask it to suggest instead of change. Nothing in the film changes until you choose
+**Accept edit**.
+
+A suggestion can rewrite a passage of the script or change how one shot plays: its
+speed, clip start, clip sound, look, effects, text or framing. Each setting shows
+its old and new value. If you changed that setting after the suggestion was made,
+**Accept edit** is refused and the shot stays as you left it. The editor's **Undo**
+does not cover an accepted edit, so start a **New version** first if you want a way
+back.
+
 ### Check the start stills
 
 Swapping in another clip can leave the shot's old still in place, and the next
@@ -715,6 +734,24 @@ file, or could not be read. None of these stop editing. Waveforms load only for
 the part of a timeline in view. Turn them off with **Waveforms** beside the zoom
 control; the choice is remembered in this browser and is not saved with the cut.
 
+## Effects in the Video Timeline player
+
+The Video Timeline player draws the looks, dissolves, fades through black,
+wipes, glitches and shot texts of the cut while you scrub and play. Each one
+starts on the same frame as in the render, in the same order. The line under the
+player names a beat toggle, which plays as a cut in the render too.
+
+A dissolve shows held pictures here, as it does on the Stage: the picture the
+next clip starts on comes in, then the picture the clip before it ended on goes
+out. PortOS can take those pictures out of an MP4 only. A WebM or MOV clip comes
+in with its stored picture, which is from the middle of the clip, and goes out
+with it when you jump past the cut instead of playing through it. In the render a
+clip keeps moving through the dissolve when its file has enough footage past the
+cut.
+
+On a slow machine, clear **Effects** beside the zoom control. It changes only the
+player, and the choice is remembered in this browser.
+
 ## Review an exported cut
 
 A good take does not prove the cut is good. Open a review on a prepared cut's
@@ -757,8 +794,8 @@ still or take. It only reads and calls no model.
 - Suggested edits need an API provider, or a command-line provider that can run
   without tools. PortOS sends no second request when an answer cannot be used.
 - The newest five suggestions of a timeline are kept, only on this machine.
-- The preview of suggested edits is approximate, like the timeline's own. It
-  names the effects that only the render shows.
+- The preview of suggested edits shows the cut without its effects, and names the
+  ones that only the render shows.
 - After **Update cut**, the last MP4 still shows the cut before the update. Film
   marks it **Open older render** and offers **Render** until the new cut is
   rendered.

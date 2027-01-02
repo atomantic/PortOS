@@ -3,7 +3,7 @@
 // One builder serves both the preview route and the run it previews, so the
 // text shown is the text sent. Parts keep their order; the prompt is their join.
 export function buildContinuationPrompt({ run, previousPrompt, previousOutput, instructions }) {
-  const failed = run?.success === false;
+  const failed = run?.success === false && run.outcome !== 'waiting';
   // Run metadata stores the fix inside the error analysis; a top-level field is legacy.
   const suggestedFix = run?.suggestedFix || run?.errorAnalysis?.suggestedFix || null;
   const sections = [

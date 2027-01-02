@@ -53,6 +53,11 @@ neither a success nor a failure, and the app's run list, run cards and completio
 messages say **Waiting for GitHub**. A refused wait counts as a failure. An
 expired wait holds the task; the run record does not change.
 
+The CLI run record carries `outcome: 'waiting'`. Its `success` stays `false`, so
+readers check `outcome` first: the Runs tab, the `failed` filter, "delete failed
+runs" and the memory "used by" list do not treat it as failed. The
+`run.finalized` ledger event keeps `success: false` and has no marker.
+
 Optional checks do not delay the resume. GitHub reports the merge state
 `UNSTABLE` when nothing required blocks the merge but an optional check failed
 or still runs. PortOS resumes the task when the required checks are green in

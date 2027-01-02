@@ -89,7 +89,7 @@ A domain with five or more cohesive modules lives in its own named subdirectory 
 | `persistent/` | Persistent Mind context and capability execution, attachments, and bundles. |
 | `portosMetrics/` | The aggregate PortOS Metrics report and its optional Stitch Loop reporting. |
 | `productionRules/` | House-rule storage, prompt injection, keep rates, suggestions, and take outcomes. |
-| `projectReview/` | Request review on Film and Music Video projects: queues the reviewing or acting agent, takes its report, applies accepted edits. |
+| `projectReview/` | Request review on Film and Music Video projects: queues the reviewing or acting agent, takes its report, keeps the suggestions of a session outside any run, applies accepted edits. |
 | `promptRunner/` | Prompt execution, fallback policy, local budgets, and schema repair. |
 | `prReviewer/` | Security scan results, review output processing, approvals and handback. |
 | `promptSections/` | Prompt sections for agent context, claims, and completion. |

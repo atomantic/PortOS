@@ -20,6 +20,7 @@ function cacheCandidates({ installRoot, home, env }) {
     [installRoot, 'data/image-covers', 'Image covers'],
     [installRoot, 'data/video-poster-thumbnails', 'Video poster thumbnails'],
     [installRoot, 'data/dev-artifact-previews', 'Development file previews'],
+    [installRoot, 'data/video-thumbnails/film-previews', 'Film shot previews'],
     [installRoot, 'node_modules', 'PortOS dependencies'],
     [installRoot, 'client/node_modules', 'Client dependencies'],
     [installRoot, 'server/node_modules', 'Server dependencies'],

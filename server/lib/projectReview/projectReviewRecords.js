@@ -5,15 +5,18 @@
  * project's own record (`directorReviews`, newest first). A `review` run
  * reports findings for the director to accept, dismiss or hand to an agent; an
  * `action` run makes the edits itself and reports what it changed. A run's
- * `scope` (projectReviewScope.js) can narrow it to the project's code. Every
- * transform takes the stored list and returns a new one, so the owning store
- * applies it under its own write serialization.
+ * `scope` (projectReviewScope.js) can narrow it to the project's code. A
+ * review with `origin: 'session'` had no run: a session the director was
+ * already in filed it finished. Every transform takes the stored list and
+ * returns a new one, so the owning store applies it under its own write
+ * serialization.
  *
  * Peer sync: `directorReviews` is an additive field on the whole-record
- * project body. An older peer stores it verbatim and has no route that acts on
- * it, so no schema bump is needed. Retention keeps the newest
- * `MAX_DIRECTOR_REVIEWS` runs on the whole project and `MAX_CODE_REVIEWS` on
- * its code, and never drops one that is still open.
+ * project body. An older peer stores it verbatim, and shows a finding whose
+ * edit type it does not know without Accept, so no schema bump is needed.
+ * Retention keeps the newest `MAX_DIRECTOR_REVIEWS` runs on the whole project,
+ * `MAX_CODE_REVIEWS` on its code and `MAX_SESSION_REVIEWS` filed by sessions,
+ * and never drops one that is still open.
  */
 
 import { randomUUID } from 'node:crypto';
@@ -30,13 +33,15 @@ export const FINDING_SEVERITIES = Object.freeze(['high', 'medium', 'low']);
 // else (a render, a recut, a larger code change) goes to an agent the director approves.
 export const DIRECT_EDIT_TYPES = Object.freeze({
   'music-video': ['shot-text', 'retime-shot', 'remove-shot', 'reorder-shots', 'code-replace'],
-  film: ['script-replace'],
+  film: ['script-replace', 'shot-settings'],
 });
 export const SHOT_TEXT_FIELDS = Object.freeze(['prompt', 'framePrompt', 'endFramePrompt', 'visualIntent', 'label']);
 
 export const MAX_DIRECTOR_REVIEWS = 6;
 // Asked for one shot at a time, so they get room of their own.
 export const MAX_CODE_REVIEWS = 24;
+// A talkative session must not push out a review the director asked for.
+export const MAX_SESSION_REVIEWS = 6;
 export const MAX_REVIEW_FINDINGS = 30;
 export const MAX_REVIEW_CHANGES = 40;
 export const MAX_REVIEW_LINKS = 20;
@@ -60,11 +65,30 @@ const replaceReview = (list, next) => list.map((entry) => (entry.id === next.id 
 
 // Newest first; drop the oldest settled runs past each cap, never an open one.
 function retain(list) {
-  const room = { project: MAX_DIRECTOR_REVIEWS, code: MAX_CODE_REVIEWS };
-  const group = (review) => (review.scope ? 'code' : 'project');
+  const room = { project: MAX_DIRECTOR_REVIEWS, code: MAX_CODE_REVIEWS, session: MAX_SESSION_REVIEWS };
+  const group = (review) => (review.origin === 'session' ? 'session' : review.scope ? 'code' : 'project');
   for (const review of list) if (isOpenReview(review)) room[group(review)] -= 1;
   return list.filter((review) => isOpenReview(review) || room[group(review)]-- > 0);
 }
+
+const newReview = ({ id, mode, now, providerId = '', model = '', effort = '', note = '', ...more }) => ({
+  id,
+  mode,
+  status: 'queued',
+  createdAt: now,
+  updatedAt: now,
+  providerId,
+  model,
+  effort,
+  note,
+  taskId: null,
+  ...more,
+  prompt: '',
+  summary: '',
+  findings: [],
+  changes: [],
+  links: [],
+});
 
 /**
  * Add a queued run to the front of `list`. `findingIds` with `sourceReviewId`
@@ -72,7 +96,7 @@ function retain(list) {
  * scope, and marks them queued. Returns `{ list, review }`.
  */
 export function startReviewOnList(list, input, { now = new Date().toISOString(), id = `prv-${randomUUID()}` } = {}) {
-  const { mode, providerId = '', model = '', effort = '', note = '', sourceReviewId = null, findingIds = null } = input;
+  const { mode, providerId, model, effort, note, sourceReviewId = null, findingIds = null } = input;
   if (!DIRECTOR_REVIEW_MODES.includes(mode)) throw reviewError(400, 'VALIDATION_ERROR', `Unknown review mode: ${mode}`);
   let scope = input.scope || null;
   if (!sourceReviewId && blockingReview(list, mode, scope)) {
@@ -96,26 +120,18 @@ export function startReviewOnList(list, input, { now = new Date().toISOString(),
       findings: source.findings.map((finding) => (ids.has(finding.id) ? { ...finding, status: 'queued', actionReviewId: id } : finding)),
     });
   }
-  const review = {
-    id,
-    mode,
-    status: 'queued',
-    createdAt: now,
-    updatedAt: now,
-    providerId,
-    model,
-    effort,
-    note,
-    taskId: null,
+  const review = newReview({
+    id, mode, now, providerId, model, effort, note,
     ...(scope ? { scope } : {}),
     ...(sourceReviewId ? { sourceReviewId, findingIds: [...findingIds] } : {}),
-    prompt: '',
-    summary: '',
-    findings: [],
-    changes: [],
-    links: [],
-  };
+  });
   return { list: retain([review, ...next]), review };
+}
+
+/** Add a finished review that a session outside any run filed. Returns `{ list, review }`. */
+export function addSessionReview(list, report, { now = new Date().toISOString(), id = `prv-${randomUUID()}` } = {}) {
+  const filed = recordReviewReport([newReview({ id, mode: 'review', now, origin: 'session' }), ...list], id, report, { now });
+  return { ...filed, list: retain(filed.list) };
 }
 
 /** Record the exact prompt and the CoS task that runs it. */

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { TIMELINE_NAME_MAX } from '../../../server/lib/video/videoTimelineConstraints.js';
 import { releaseFrameMedia } from '../../../server/lib/musicVideo/musicVideoPublishExports.js';
+import { coversWholeFilm } from '../../../server/lib/film/filmCutStatus.js';
 import { Link, Navigate, useLocation, useParams } from '../lib/router/index.js';
 import { formatDateTime, formatDurationSec } from '../lib/formatters.js';
 import { useSocketResource } from '../hooks/useSocketResource.js';
@@ -276,7 +277,7 @@ function FilmReleaseStatus({ project, reload, publishing, timeZone, preferredRen
     <section className="rounded-lg border border-port-border bg-port-card p-3 space-y-2 text-sm" aria-label="Film release version">
       <p className={version.canPublish ? 'text-port-success font-medium' : 'text-port-warning font-medium'}>{version.canPublish ? 'Current Film version' : version.conflict ? 'Choose the single active Film release' : !isActive ? 'Earlier Film release · read only' : latestAvailable ? 'Latest Film render is ready' : 'Current Film render required'}</p>
       {!version.canPublish && <p className="text-xs text-port-text-muted">{latestAvailable ? 'Use the latest render in this same release. Your saved title, copy and destination settings stay; previously posted links remain in history.' : isActive ? 'Render the current Film and select it here before preparing or publishing.' : 'This is an earlier saved record. Open the active release to prepare the current Film.'}</p>}
-      {version.conflict && project.source.chapterId == null && <button type="button" className="port-btn port-btn-secondary" disabled={busy} onClick={() => perform(() => selectFilmRelease(project.id))}>Keep this release active</button>}
+      {version.conflict && coversWholeFilm(project.source) &&<button type="button" className="port-btn port-btn-secondary" disabled={busy} onClick={() => perform(() => selectFilmRelease(project.id))}>Keep this release active</button>}
       {!version.canPublish && Object.keys(publishing?.drafts || {}).map((target) => (
         <div key={target} className="flex items-center gap-2 text-xs">
           <span>{target} has an earlier draft. Review or discard it before updating the release.</span>
