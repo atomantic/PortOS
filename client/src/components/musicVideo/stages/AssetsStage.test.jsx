@@ -142,6 +142,25 @@ describe('Music video Assets page', () => {
     expect(searchingText.query()).toBeNull();
   });
 
+  // The page holds cut prompts, so a word beyond the cut is found only by the server, also for a file that lands mid-search.
+  it('finds a still by a word beyond its cut prompt, and searches again when a file arrives', async () => {
+    api.searchMusicVideoMediaPool
+      .mockResolvedValueOnce({ items: [{ kind: 'image', assetId: 'floor.png' }] })
+      .mockResolvedValueOnce({ items: [{ kind: 'image', assetId: 'floor.png' }, { kind: 'image', assetId: 'fresh.png' }] });
+    renderPage();
+    await splicerCloseUpButton.find();
+    fireEvent.change(screen.getByLabelText('Search prompts or shot number'), { target: { value: 'falcon' } });
+    expect(await screen.findByRole('button', { name: /Spare frame/ })).toBeVisible();
+    expect(splicerCloseUpButton.query()).toBeNull();
+
+    api.getMusicVideoMediaPool.mockResolvedValueOnce({
+      items: [...pool, { kind: 'image', assetId: 'fresh.png', prompt: 'Fresh render…' }],
+    });
+    await act(async () => { socket.emit('image-gen:completed'); });
+    expect(await screen.findByRole('button', { name: /Fresh render/ })).toBeVisible();
+    expect(screen.getByRole('button', { name: /Spare frame/ })).toBeVisible();
+  });
+
   it('loads the tile derivative first, falls back to its original, and opens the original directly', async () => {
     const { container } = renderPage();
     const button = await stillFromShot1SplicerCloseButton.find();

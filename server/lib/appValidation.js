@@ -11,7 +11,7 @@ import { emptyToUndefined, presetProviderIdSchema, partialWithoutDefaults } from
 import { findCronExpressionError } from './cronValidation.js';
 import { INTERVAL_TYPES, decodeIntervalType, isCronExpression, isKnownIntervalType } from './cos/scheduleCadence.js';
 import { sanitizeTaskMetadata } from './cos/cosTaskMetadata.js';
-import { MERGE_METHODS, TASK_PR_COMPLETION_VALUES } from './prDisposition.js';
+import { CONTRIBUTION_MODES, MERGE_METHODS, TASK_PR_COMPLETION_VALUES } from './prDisposition.js';
 import { WORK_TRACKERS } from './workTracker.js';
 import { MAX_PR_REVIEWER_AUTHORS, isPrReviewerLogin, prReviewerLoginKey } from './prReviewerAuthors.js';
 import { nullishString } from './sharedSchemas.js';
@@ -232,7 +232,21 @@ export const appSchema = z.object({
   pm2Home: z.string().optional(), // Custom PM2_HOME path for apps that run in their own PM2 instance
   disabledTaskTypes: z.array(z.string()).optional(), // Legacy: migrated to taskTypeOverrides
   taskTypeOverrides: z.record(appTaskTypeOverrideSchema).optional(), // Per-task overrides: { [taskType]: { enabled, interval, intervalMs, providerId, model, taskMetadata } }
-  contributionMode: z.enum(['origin', 'upstream']).optional(),
+  contributionMode: z.enum(CONTRIBUTION_MODES).optional(),
+  // Existing repository labels PortOS should always attach when filing new
+  // issues for this app (e.g. `conductor:skip` on a repo with an issue bridge).
+  issueFilingLabels: z.array(
+    z.string().trim().min(1).max(100)
+      .refine(value => !/[\r\n\t"'`$\\]/.test(value), 'Label cannot contain quotes, backticks, variables, backslashes, or control characters')
+  ).max(10).transform(values => {
+    const seen = new Set();
+    return values.filter(value => {
+      const key = value.toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }).optional(),
   defaultUseWorktree: z.boolean().optional(),
   defaultOpenPR: z.boolean().optional(),
   // Omitted inherits reviewed PortOS auto-merge for new tasks; PATCH must not

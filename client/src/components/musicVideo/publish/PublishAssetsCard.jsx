@@ -58,7 +58,6 @@ function KitDownloads({ kit }) {
 export default function PublishAssetsCard({ project, publishKit }) {
   const kit = project?.publishKit || {};
   const idFor = (s) => `mv-publish-${project?.id}-${s}`;
-  const [loudnessPreset, setLoudnessPreset] = useState('as-mixed');
   const [upscaleSource, setUpscaleSource] = useState(null);
   const [upscaledVideo, setUpscaledVideo] = useState(null);
   const currentRender = useRef(null);
@@ -76,7 +75,7 @@ export default function PublishAssetsCard({ project, publishKit }) {
         summary={kit.builtAt ? `Built ${new Date(kit.builtAt).toLocaleDateString()}` : 'Not built yet'} defaultOpen={!kit.builtAt}
         actions={(
           <div className="flex flex-wrap items-center gap-2">
-            <button type="button" disabled={!canBuild || publishKit.building || !!publishKit.cropBlockedReason} onClick={() => publishKit.build({ loudnessPreset })}
+            <button type="button" disabled={!canBuild || publishKit.building || !!publishKit.cropBlockedReason} onClick={() => publishKit.build()}
               className="port-btn port-btn-tint flex items-center gap-1 disabled:opacity-50 rounded px-2 py-1.5 text-xs min-h-[44px] pointer-fine:sm:min-h-0">
               <Package size={13} /> {kit.builtAt ? 'Rebuild kit' : 'Build publishing kit'}
             </button>
@@ -87,7 +86,7 @@ export default function PublishAssetsCard({ project, publishKit }) {
           {canBuild && (
             <div className="flex flex-wrap items-center gap-2 text-xs">
               <label htmlFor={idFor('loudness')}>Copy loudness</label>
-              <select id={idFor('loudness')} value={loudnessPreset} disabled={publishKit.building} onChange={e => setLoudnessPreset(e.target.value)}
+              <select id={idFor('loudness')} value={publishKit.loudnessPreset || 'as-mixed'} disabled={publishKit.building} onChange={e => publishKit.setLoudnessPreset(e.target.value)}
                 className="rounded border border-port-border bg-port-bg px-2 py-1.5 min-h-11 pointer-fine:sm:min-h-0 disabled:opacity-50">
                 <option value="as-mixed">As mixed</option>
                 <option value="web">Web (−14 LUFS)</option>

@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { mkdir, writeFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { setTimeout as delay } from 'node:timers/promises';
 import { pdfSnapshot, summarizePdf, textRuns } from '../../test/pdfStructure.js';
 import { standardFont } from '../../lib/pdfStandardFonts.js';
 import { PDF_IMAGE_FIXTURES } from '../../test/pdfImageFixtures.js';
@@ -51,6 +52,18 @@ const mockSeries = {
   name: 'Bone Walker',
   logline: 'A cult, a city, a child.',
 };
+
+const readImageSpy = vi.hoisted(() => ({ hook: null }));
+vi.mock('../../lib/pdfImageEmbed.js', async () => {
+  const actual = await vi.importActual('../../lib/pdfImageEmbed.js');
+  return {
+    ...actual,
+    readImageFromMedia: (filename, opts) => {
+      const invoke = () => actual.readImageFromMedia(filename, opts);
+      return readImageSpy.hook ? readImageSpy.hook(filename, invoke) : invoke();
+    },
+  };
+});
 
 const getIssueMock = vi.fn(async () => structuredClone(mockIssue));
 const getSeriesMock = vi.fn(async () => structuredClone(mockSeries));
@@ -173,6 +186,32 @@ describe('buildComicPdf — happy path', () => {
     });
     const { pageCount } = await buildComicPdf('iss-test', { includeBackCover: false });
     expect(pageCount).toBe(3); // cover + page1 + colophon — back skipped
+  });
+
+  it('reads page images sequentially with peak concurrency of 1', async () => {
+    let inFlight = 0;
+    let peakInFlight = 0;
+    let readCount = 0;
+    readImageSpy.hook = async (_filename, invoke) => {
+      inFlight += 1;
+      peakInFlight = Math.max(peakInFlight, inFlight);
+      readCount += 1;
+      try {
+        await delay(5);
+        return await invoke();
+      } finally {
+        inFlight -= 1;
+      }
+    };
+    try {
+      const { pageCount } = await buildComicPdf('iss-test');
+      expect(pageCount).toBe(4);
+      expect(readCount).toBe(3);
+      expect(peakInFlight).toBe(1);
+      expect(inFlight).toBe(0);
+    } finally {
+      readImageSpy.hook = null;
+    }
   });
 });
 

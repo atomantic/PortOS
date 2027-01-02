@@ -29,7 +29,7 @@ const CLIPPABLE_FIELDS = new Set(['content', 'old_string', 'new_string', 'new_so
 const MAX_OPERATION_CHARS = 4000;
 
 const ASSIGNED_SECRET = /\b([\w-]*(?:password|passwd|secret|token|api[-_]?key)[\w-]*\s*[=:]\s*)(?:"[^"]*"|'[^']*'|[^\s"',;]+)/gi;
-const redact = (text) => scrubSecretTokens(text).replace(ASSIGNED_SECRET, '$1[REDACTED]');
+export const redactPermissionText = (text) => scrubSecretTokens(text).replace(ASSIGNED_SECRET, '$1[REDACTED]');
 
 const RISKS = [
   {
@@ -104,11 +104,11 @@ export function describePermissionRequest(request) {
   const { toolName, toolInput, clippedFields = [], inputHash, cwd = null, worktreePath = null, sessionId, promptId = null } = request;
   const kind = PLANNING_TOOLS.has(toolName) ? 'planning-choice' : 'permission';
   const raw = describeOperation(toolName, toolInput);
-  const operation = redact(raw);
+  const operation = redactPermissionText(raw);
   const fullyShown = operation.length <= MAX_OPERATION_CHARS && clippedFields.every(field => CLIPPABLE_FIELDS.has(field));
   const risks = RISKS.filter(risk => risk.pattern.test(raw));
   const outside = outsideWorktree(toolName, toolInput, { cwd, worktreePath });
-  const statedReason = typeof toolInput.description === 'string' ? redact(toolInput.description).slice(0, 300) : '';
+  const statedReason = typeof toolInput.description === 'string' ? redactPermissionText(toolInput.description).slice(0, 300) : '';
   return {
     kind,
     toolName,

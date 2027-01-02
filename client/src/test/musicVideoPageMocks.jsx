@@ -19,7 +19,7 @@ import { MockEventSource } from './mockEventSource.js';
 import MusicVideo from '../pages/MusicVideo.jsx';
 import { locator } from './locator.js';
 import { modalDialog } from './musicVideoControls.js';
-import { listMusicVideoProjects, listMusicVideoProjectSummaries, listMusicVideoProjectVersions, getMusicVideoProject, getMusicVideoCatalogCompletion } from '../services/apiMusicVideo.js';
+import { listMusicVideoProjects, listMusicVideoProjectSummaries, listMusicVideoProjectVersions, getMusicVideoProject, getMusicVideoProjectCard, getMusicVideoCatalogCompletion } from '../services/apiMusicVideo.js';
 import { getTrack, listTrackSummaries } from '../services/apiTracks.js';
 vi.mock('../hooks/useMediaUsages', () => ({ useMediaUsages: () => ({}), refreshMediaUsages: () => Promise.resolve() }));
 vi.mock('../components/threads/RecordThreadsStrip.jsx', () => ({ default: () => null }));
@@ -534,6 +534,8 @@ export function installMusicVideoPageHooks() {
     listMusicVideoProjectVersions.mockReset().mockResolvedValue([]);
     getMusicVideoProject.mockReset();
     getMusicVideoProject.mockImplementation(async id => (await listMusicVideoProjects({ silent: true })).find(project => project.id === id));
+    getMusicVideoProjectCard.mockReset();
+    getMusicVideoProjectCard.mockImplementation(async id => (await listMusicVideoProjects({ silent: true })).find(project => project.id === id));
     getMusicVideoCatalogCompletion.mockReset();
     listTrackSummaries.mockReset().mockResolvedValue([]);
     getTrack.mockReset().mockImplementation(async (id) => ({ id }));

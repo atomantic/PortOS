@@ -1,11 +1,11 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Pause, Play, Volume2, VolumeX } from '../components/icons';
 import { BedAudio } from '../components/media/VideoTimelineLanes';
+import TimelineStagePicture, { TimelinePlayerStatus } from '../components/media/TimelineStagePicture.jsx';
 import WaveformToggle from '../components/media/waveform/WaveformToggle.jsx';
 import VideoTimelineTracks from '../components/media/VideoTimelineTracks';
 import toast from '../components/ui/Toast';
 import { clamp, formatTimecode } from '../lib/formatters';
-import { pictureCropStyle } from '../lib/videoFrame.js';
 import {
   assetUrl, bedAssetId, clampOverlayPlace, cutClip, fadeMultiplier, findSegmentAt, historySourceDuration, overlayOpacityAt, segmentDuration, segmentStarts, timelineFps,
 } from '../lib/videoTimelineModel';
@@ -98,7 +98,7 @@ export default function VideoTimelineWorkspace({
 
   const {
     t, playing, muted, seek, togglePlaying, toggleMuted,
-    videoRef, bedRegistry, activeSegment, playable, activeWithin, activeStart,
+    videoRef, bedRegistry, activeSegment, activeIndex, nextSegment, placeLoadedVideo, activeWithin, activeStart, status,
   } = useTimelinePlayback({
     playSegments, playTracks, clipVolume: audio.clipVolume, total, metaFor, playheadRef, visible, onFrameRef, selectedOverlay,
   });
@@ -203,10 +203,6 @@ export default function VideoTimelineWorkspace({
     [patchLane],
   );
 
-  const cropStyle = pictureCropStyle(activeSegment?.crop, activeSegment?.mirror);
-  const activeStillSrc = activeSegment?.type === 'still'
-    ? assetUrl(activeSegment.assetKind, activeSegment.assetFile)
-    : null;
   // The same linear ramp ffmpeg's `fade` applies, rendered as a black scrim so
   // the preview shows the cut the export will make.
   const activeFadeScrim = activeSegment
@@ -267,16 +263,15 @@ export default function VideoTimelineWorkspace({
           '--timeline-preview-width': `min(100%, calc(max(180px, 40dvh) * ${canvasAspect}))`,
         }}
       >
-        <video
-          ref={videoRef}
-          style={cropStyle}
-          className={`absolute inset-0 w-full h-full ${playable ? '' : 'invisible'} ${activeSegment?.mirror ? '-scale-x-100' : ''}`}
-          playsInline
-          preload="auto"
+        <TimelineStagePicture
+          segments={playSegments}
+          activeIndex={activeIndex}
+          nextSegment={nextSegment}
+          metaFor={metaFor}
+          videoRef={videoRef}
+          playing={playing}
+          onActiveMetadata={placeLoadedVideo}
         />
-        {activeStillSrc && (
-          <img src={activeStillSrc} alt="" style={cropStyle} className={`absolute inset-0 w-full h-full object-contain ${activeSegment.mirror ? '-scale-x-100' : ''}`} />
-        )}
         {activeSegment && isSegmentMissing(activeSegment) && (
           <div className="absolute inset-0 flex items-center justify-center text-port-text-muted text-sm">
             Source missing
@@ -320,6 +315,7 @@ export default function VideoTimelineWorkspace({
             Add clips to start
           </div>
         )}
+        <TimelinePlayerStatus>{status}</TimelinePlayerStatus>
       </div>
 
       {renderOnly.length > 0 && (

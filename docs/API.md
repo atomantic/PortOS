@@ -83,6 +83,10 @@ default. Three reads keep an older name and also accept `view`:
 - `GET /api/music-video` returns cards; `view=full` returns records, and
   `view=summary` or `summary=1|true` returns the cursor-paged cards.
 
+`GET /api/music-video/:id?view=card` returns one project's card, the same object
+the list returns. `GET /api/music-video/:id/media-pool` carries each take's whole
+prompt; `?prompts=short` cuts each to 300 characters at a word.
+
 `GET /api/creative-director?ids=` names its records, so it returns them in full
 unless `view=summary` is sent. `GET /api/creative-director` also accepts
 `sort=updated` and `statusFilter=in-progress` (with optional `limit`/`offset`)
@@ -197,7 +201,7 @@ library by basename.
 | --- | --- |
 | `GET /sessions` | Array of live session summaries with lane counts |
 | `GET /projects` | `{ sessions, library }`: live DAW project summaries, and Music Library tracks that have no project yet |
-| `POST /projects/open-track` | The project for a library track, created from the track on first open. Send `{ trackId }` for the active take or `{ trackId, renderId }` for a specific take. A track whose project was deleted gets a fresh project at the same id and a higher revision, so this call is how a deleted project is opened again. |
+| `POST /projects/open-track` | The project for a library track, created from the track on first open. Send `{ trackId }` for the active take or `{ trackId, renderId }` for a specific take. A track whose project was deleted gets a fresh project at the same id and a higher revision, so this call is how a deleted project is opened again. An existing project is never changed for `renderId`: when no clip plays that take and no code lane holds its source, the reply adds `pendingTake: { trackId, renderId, title }`. |
 | `POST /sessions` | `201` and the session. Supply a `title` and optionally a `trackId` to seed an audio lane from its active take. |
 | `GET /sessions/:id` | Full session with arrangement and mixer settings, including its `revision` |
 | `PATCH /sessions/:id` | Updated session. Send the top-level fields to replace. Optional `expectedRevision` (the `revision` you read) and `client` (the editor's name, shown to other open windows) apply as in [batched edits](#batched-edits). |

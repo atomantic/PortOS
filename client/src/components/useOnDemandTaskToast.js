@@ -178,6 +178,10 @@ export function useOnDemandTaskToast() {
           });
           return;
         }
+        if (data?.note) {
+          toast(`${task}${scope}: ${data.note}`, { duration: 10000, icon: '⚠️' });
+          return;
+        }
         // error-log-triage's deterministic pass IS the run; the reason is its
         // result line.
         if (data?.taskType === 'error-log-triage' && data?.reason) {

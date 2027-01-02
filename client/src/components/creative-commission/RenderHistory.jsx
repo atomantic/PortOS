@@ -32,7 +32,7 @@ import { useConfirmDelete } from '../../hooks/useConfirmDelete.js';
 import { sketchReaction } from '../ideas/ideaRows';
 import { RunFeedback } from './RunFeedback.jsx';
 import RunReason from './RunReason.jsx';
-import SketchSetRun from './SketchSetRun.jsx';
+import SketchSetRun, { SketchLink } from './SketchSetRun.jsx';
 
 // Launch status (`run.status`) is written once when the commission fires and never
 // advances, so only a skipped/failed launch is worth printing. The render's real
@@ -174,6 +174,8 @@ export default function RenderHistory({
   const renderCard = (r) => {
     const made = sketchesByRun?.get(r.id);
     const project = r.projectId ? projectsById.get(r.projectId) : null;
+    // A finished render's one idea; a set shows its ideas as tiles.
+    const idea = !r.sketchIds && made?.length === 1 && made[0].status !== 'deleted' ? made[0] : null;
     return <RunCard
       key={r.id}
       run={r}
@@ -188,7 +190,8 @@ export default function RenderHistory({
       hasSketches={Boolean(made?.length)}
       current={feedbackByRun[r.id]}
       onRate={onRate}
-      onlySketch={!r.sketchIds && made?.length === 1 && made[0].status !== 'deleted' && !hasOnlyRunReaction(r, made[0], feedbackByRun[r.id]) ? made[0] : null}
+      idea={idea}
+      onlySketch={idea && !hasOnlyRunReaction(r, idea, feedbackByRun[r.id]) ? idea : null}
       onRateSketch={onRateSketch}
       sketches={(r.sketchIds || made?.length > 1 || (made?.length && !project)) && (sketchesByRun ? (
         <SketchSetRun run={r} sketches={made} onRateSketch={onRateSketch} onSketchesLoaded={onSketchesLoaded} />
@@ -250,6 +253,7 @@ function RunCard({
   hasSketches,
   current,
   onRate,
+  idea,
   onlySketch,
   onRateSketch,
   sketches,
@@ -276,6 +280,7 @@ function RunCard({
       View output <ExternalLink className="size-3.5" aria-hidden="true" />
     </Link>
   );
+  const ideaLink = !sketches && idea && <SketchLink sketch={idea} />;
   return (
     <div
       id={`commission-run-${r.id}`}
@@ -308,6 +313,7 @@ function RunCard({
           {r.trigger === 'manual' && <span className="text-[10px] uppercase tracking-wide text-port-text-muted">manual</span>}
           {length && <span className="text-port-text-muted">Length: {length}</span>}
           {compact && output}
+          {compact && ideaLink}
           {r.synthTrackId && (
             <Link to={`/music/daw/track/${encodeURIComponent(r.synthTrackId)}`} className="port-btn port-btn-secondary">Open Synth draft</Link>
           )}
@@ -320,9 +326,9 @@ function RunCard({
 
         {sketches}
 
-        {!compact && output && (
+        {!compact && (output || ideaLink) && (
           <div className="flex flex-wrap items-center justify-between gap-x-3">
-            {output}
+            <div className="flex flex-wrap items-center gap-x-3 text-xs">{output}{ideaLink}</div>
             {preview.kind === 'video' && <VideoGifExport compact key={preview.jobId} videoId={preview.jobId} />}
           </div>
         )}

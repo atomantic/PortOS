@@ -78,6 +78,22 @@ describe.skipIf(!runDb)('tracks DB adapter round-trip', () => {
     expect(await db.getTrack(t.id)).toEqual(t);
   });
 
+  it('projects the selected take and update date from the database, not a newer unrelated take', async () => {
+    const selected = { id: 'take-selected', audioFilename: 'selected.wav', title: 'Chosen version', source: 'suno', sunoSongId: '00000000-0000-4000-8000-000000000001', createdAt: '2026-01-02T00:00:00Z', lyrics: 'private' };
+    const newer = { id: 'take-newer', audioFilename: 'newer.wav', createdAt: '2026-01-03T00:00:00Z' };
+    const track = await db.createTrack({ title: 'Example', audioFilename: selected.audioFilename, renders: [selected, newer] });
+    const summary = (await db.listTrackSummaries()).find(row => row.id === track.id);
+    expect(summary).toMatchObject({ createdAt: track.createdAt, updatedAt: track.updatedAt, activeTake: {
+      audioFilename: selected.audioFilename, title: selected.title, createdAt: selected.createdAt, source: 'suno', sunoSongId: selected.sunoSongId,
+    } });
+    expect(summary).not.toHaveProperty('renders');
+    expect(summary.activeTake).not.toHaveProperty('lyrics');
+    await db.updateTrack(track.id, { audioFilename: newer.audioFilename });
+    expect((await db.listTrackSummaries()).find(row => row.id === track.id).activeTake).toEqual({ audioFilename: newer.audioFilename, createdAt: newer.createdAt });
+    await db.updateTrack(track.id, { renders: [selected, { ...selected, id: 'take-ambiguous' }, newer], audioFilename: selected.audioFilename });
+    expect((await db.listTrackSummaries()).find(row => row.id === track.id)).not.toHaveProperty('activeTake');
+  });
+
   it('listTracks excludes tombstones; update preserves absent keys', async () => {
     const live = await db.createTrack({ title: 'Live' });
     const dead = await db.createTrack({ title: 'Dead' });

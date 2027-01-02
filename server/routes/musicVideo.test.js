@@ -516,6 +516,24 @@ describe('musicVideo routes', () => {
     expect(response.body).toMatchObject({ items: [], total: 2, offset: 0, nextCursor: '1' });
   });
 
+  it('GET /:id?view=card answers that project\'s list card without reading the record, and 404s once deleted', async () => {
+    svc.listProjects.mockResolvedValue([
+      { id: 'mv-1', name: 'A', scenes: [{ sceneId: 's1' }] },
+      { id: 'mv-2', name: 'B', status: 'complete', scenes: [] },
+    ]);
+    const listed = (await request(app).get('/api/music-video')).body.find(project => project.id === 'mv-2');
+    const card = await request(app).get('/api/music-video/mv-2?view=card');
+    expect(card.status).toBe(200);
+    expect(card.body).toEqual(listed);
+    expect(svc.getProject).not.toHaveBeenCalled();
+
+    // A deleted project has no header, as the store leaves it out.
+    svc.listProjects.mockResolvedValue([]);
+    const gone = await request(app).get('/api/music-video/mv-2?view=card');
+    expect(gone.status).toBe(404);
+    expect(gone.body.code).toBe('NOT_FOUND');
+  });
+
   it('GET /:id 404s when missing', async () => {
     svc.getProject.mockResolvedValue(null);
     const r = await request(app).get('/api/music-video/mv-x');

@@ -56,6 +56,16 @@ function SentPrompt({ id }) {
   return <button type="button" disabled={loading} onClick={load} className="self-start text-port-accent hover:underline pointer-coarse:min-h-11">Show what was sent</button>;
 }
 
+/** The way from a run to its idea; nothing while it is still being made. */
+export function SketchLink({ sketch }) {
+  const retry = canTryAgain(sketch);
+  if (!retry && WAITING[sketch.status]) return null;
+  return (
+    <Link to={`/creative-commission?sketch=${encodeURIComponent(sketch.id)}`} aria-label={retry ? `Open to try again: ${sketch.title}` : undefined}
+      className="self-start text-port-accent hover:underline pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center">{retry ? 'Open to try again' : 'Open sketch'}</Link>
+  );
+}
+
 function SketchTile({ sketch, onOpen, onRate }) {
   return (
     <li className="flex min-w-0 flex-col overflow-hidden rounded border border-port-border bg-port-card">
@@ -66,13 +76,7 @@ function SketchTile({ sketch, onOpen, onRate }) {
         {sketch.premise && <p className="text-port-text-muted">{sketch.premise}</p>}
         <SketchSeed sketch={sketch} />
         <SentPrompt id={sketch.id} />
-        {!canTryAgain(sketch) && !WAITING[sketch.status] && (
-          <Link to={`/creative-commission?sketch=${encodeURIComponent(sketch.id)}`} className="self-start text-port-accent hover:underline pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center">Open sketch</Link>
-        )}
-        {canTryAgain(sketch) && (
-          <Link to={`/creative-commission?sketch=${encodeURIComponent(sketch.id)}`} aria-label={`Open to try again: ${sketch.title}`}
-            className="self-start text-port-accent hover:underline pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center">Open to try again</Link>
-        )}
+        <SketchLink sketch={sketch} />
         {sketch.status !== 'failed' && !WAITING[sketch.status] && (
           <div className="mt-auto pt-1">
             <RunFeedback sketch runId={sketch.id} name={sketch.title} onRate={onRate} current={sketchReaction(sketch)} />

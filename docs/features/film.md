@@ -57,6 +57,13 @@ humanoid avatar at each instance's blocking marks. Use **Attach to Cast** in the
 Humanoid Avatar editor to make the model available to the Stage. Cast without a
 supported avatar still appear as capsule figures.
 
+To split a shot, move the playhead to the new cut and press the scissors on the
+Timeline toolbar. The second half takes the fade out, the effect on the cut, the
+end frame, and the text and glitches that come after the cut. Both halves keep
+the look, and 3D blocking keeps its timing. A split, a coverage plan and a
+lengthened shot save by themselves. **Undo** restores the shot with its effects,
+clip start, speed and blocking, and keeps a setting you changed after the split.
+
 To join two shots, select one and use **Merge with previous** or **Merge with
 next** on the Timeline toolbar or in the Shots panel's **More shot actions**
 menu. On a narrow Timeline the toolbar shows these actions as icons; each keeps
@@ -84,7 +91,10 @@ the clip timing makes the shot as long as the clip, with the same choice.
 In the shot editor, **Frames** sorts a shot's stills into **Start**, **End** and
 **Unused**. Clips open on the start frame and move to the end frame. Tap a still,
 then choose **Use as start frame** or **Use as end frame**. When the cut plays a
-still, that still is the start frame.
+still, that still is the start frame. **Start from previous shot** and **End frame
+from next shot** take the picture the cut shows of the neighbor, a still or a clip
+frame, and flip it when exactly one of the two shots has **Mirror** on, so the
+frames meet as the cut shows them.
 
 **Make GIF loop** plays pictures over and over as a silent clip for the whole
 shot, made on this machine at no charge. Start with the shot's stills and add any
@@ -135,12 +145,18 @@ the last MP4’s size when known. After changing the frame, save and choose
 
 ### Keeping exports
 
-Film verifies the new file before moving superseded, unused exports to
+Film verifies the replacement before moving superseded, unused exports to
 Trash. If a render fails or you cancel it, the previous file stays available.
-**Keep master** protects a specific export. **Stop keeping** makes it
-eligible for cleanup on a later render. Files needed by a release, export
-review or another project stay available. A saved release keeps its exact
-file, even after its timeline is gone.
+The latest verified full-film export of each exact native aspect ratio stays
+available; an exact current release binding, a saved take, shared file, active
+publishing or unfinished review can keep an additional MP4. An explicit slot
+replacement may retire its old format if that exact file is no longer bound.
+Earlier posted receipts and completed review notes remain as history, not permanent file pins.
+An existing kept render remains protected until its pin is removed in Advanced.
+Use **Advanced · Review earlier Film renders** in **Render & export** to see the precise
+eligible files, byte counts and reasons before moving old MP4s to Trash without
+deleting the Film or its saved cuts. Source footage and all Film versions stay
+in the library.
 
 You can keep working while a film renders. If the film changes before the
 render ends, the finished MP4 is still saved, is marked as an earlier edit,
@@ -485,8 +501,9 @@ next clip from a still, choose **Use as start frame** instead. **Use in cut**
 brings back a take you approved earlier.
 
 Choices about takes save by themselves, and **Undo** reverses the last one. If you
-have typed script changes that are not saved, your choices wait with them for
-**Save script**.
+have typed script changes that are not saved, your choices and splits wait with
+them for **Save script**. If you discard those changes instead, the effects a
+split moved go back to its shot.
 
 Stills, clips and some voices cost money or quota. You choose the provider, and
 the page shows what will be sent before you start. You can also render on your

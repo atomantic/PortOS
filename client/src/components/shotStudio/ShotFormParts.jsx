@@ -57,12 +57,12 @@ export function ShotActions({ actions = [], testId, children = null }) {
   );
 }
 
-/** What the render costs: `{ text, badge?, accept? }`. `accept` is the `ShotToggle` a render without a price needs. */
+/** What the render costs: `{ text, badge?, accept?, stale? }`. `accept` is the `ShotToggle` a render without a price needs. */
 export function ShotPrice({ price }) {
   if (!price) return null;
   return (
     <>
-      <p role="status" className="text-xs text-port-text">
+      <p role="status" className={`text-xs ${price.stale ? 'text-port-text-muted' : 'text-port-text'}`} data-stale={price.stale || undefined}>
         {price.text}
         {price.badge && <span className="ml-1.5 rounded bg-port-accent/15 px-1 text-[10px] text-port-accent">{price.badge}</span>}
       </p>

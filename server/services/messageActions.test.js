@@ -254,7 +254,7 @@ describe('message action availability errors', () => {
       mocks.requestHelp.mockRejectedValueOnce(new Error('Store unavailable'));
       const result = expect(executeAction(accountId, message.id, 'archive')).rejects.toMatchObject({
         status: 504, code: 'PROVIDER_LOGIN_TIMEOUT',
-        context: { livePath: `/browser/live/auth?${new URLSearchParams({ site: 'https://outlook.office.com/mail/' })}` },
+        context: { livePath: `/browser/live/auth?${new URLSearchParams({ site: 'https://outlook.office.com/mail/', control: '1' })}` },
       });
       await vi.advanceTimersByTimeAsync(120_000);
       await result;

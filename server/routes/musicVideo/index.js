@@ -53,7 +53,7 @@ import { getActivePublishKitBuild } from '../../services/musicVideo/publishKit.j
 import { createCatalogReads } from '../../services/musicVideo/catalogCheckin.js';
 import { presentProjectForRead } from '../../services/musicVideo/projects/projectPresentation.js';
 import { openProjectView, withoutReviewHistory } from '../../services/musicVideo/projects/openProjectView.js';
-import { listProjectCards, listProjectCardPage, listProjectNavRows } from '../../services/musicVideo/projects/projectCards.js';
+import { listProjectCards, listProjectCardPage, listProjectNavRows, readProjectCard } from '../../services/musicVideo/projects/projectCards.js';
 import { getMusicVideoOutroStats } from '../../services/musicVideo/statsOutro.js';
 import lyricsRoutes from './lyrics.js';
 import treatmentRoutes from './treatment.js';
@@ -181,6 +181,12 @@ router.get('/:id', asyncHandler(async (req, res) => {
   // Read on demand, not shipped with every open: the review's archived history (`/:id/review-history`)
   // and the prompts of takes a shot does not use (`/:id/scenes/:sceneId/takes`, or all of them with `view=full`).
   const { view } = validateRequest(musicVideoProjectReadQuerySchema, req.query);
+  // A listed card refreshes from the list's own card cache, never from the whole record.
+  if (view === 'card') {
+    const card = await readProjectCard(req.params.id);
+    if (!card) throw new ServerError('Project not found', { status: 404, code: 'NOT_FOUND' });
+    return res.json(card);
+  }
   const p = await requireProject(req.params.id, { summary: true });
   const activePublishKitBuild = getActivePublishKitBuild(p.id);
   const project = await presentProjectForRead(p, { catalogCheckinResolved: true });

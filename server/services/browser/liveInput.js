@@ -165,15 +165,21 @@ export function createLiveInput({ isAllowed, watching }) {
   };
 
   /** Tell a view who holds its tab. Read after the check, so the last message sent is always the current state. */
-  async function tell(view) {
+  async function tell(view, takeSeq) {
     if (!await isAllowed(view)) return;
     const control = holderOf(view.targetId);
     const own = control?.view === view;
     view.socket.emit('browser-live:control', {
-      viewId: view.id, holder: own ? 'you' : control ? 'other' : 'none', controlId: own ? control.id : null, ended: view.controlEnd ?? null,
+      viewId: view.id,
+      holder: own ? 'you' : control ? 'other' : 'none',
+      controlId: own ? control.id : null,
+      ended: view.controlEnd ?? null,
+      ...(takeSeq != null ? { takeSeq } : {}),
     });
   }
-  const tellAll = (targetId) => { for (const view of watching(targetId)) void tell(view); };
+  const tellAll = (targetId, { originView, takeSeq } = {}) => {
+    for (const view of watching(targetId)) void tell(view, view === originView ? takeSeq : undefined);
+  };
 
   function end(control, reason) {
     if (control.released) return control.released;
@@ -187,10 +193,10 @@ export function createLiveInput({ isAllowed, watching }) {
     return control.released;
   }
 
-  async function take(view, { takeover }) {
+  async function take(view, { takeover, takeSeq }) {
     if (!view.attached || !await isAllowed(view)) return;
     for (let current = controls.get(view.targetId); current; current = controls.get(view.targetId)) {
-      if (!current.released && (current.view === view || !takeover)) return tell(view);
+      if (!current.released && (current.view === view || !takeover)) return tell(view, takeSeq);
       await end(current, 'taken-over');
       if (view.closed) return;
     }
@@ -202,7 +208,7 @@ export function createLiveInput({ isAllowed, watching }) {
     console.log('🖱️ Live browser control started');
     // The browser window is rarely in front on the host, and a page without focus takes no keys.
     view.session.send('Emulation.setFocusEmulationEnabled', { enabled: true }).catch(() => {});
-    tellAll(view.targetId);
+    tellAll(view.targetId, { originView: view, takeSeq });
   }
 
   async function runBatch(control, events) {

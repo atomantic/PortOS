@@ -396,6 +396,7 @@ export {
 // narrowest-first so the dropdown reads as a widening scale.
 export const ISSUE_AUTHOR_FILTER_OPTIONS = [
   { value: 'self', label: 'Filed by me only', description: 'Only claim open issues you filed (the /do:next --self security boundary — avoids acting on work embedded in a third party\'s issue)' },
+  { value: 'self-or-assigned', label: 'Filed by me or assigned to me', description: 'Claim open issues you filed (unassigned), or open issues assigned exclusively to you that have not been started yet (no in-progress label, branch, or open PR)' },
   { value: 'collaborators', label: 'Me + collaborators', description: 'Claim open issues filed by you or by any account with access to the repo (GitHub collaborators / GitLab project members, including group-inherited access)' },
   { value: 'owner', label: 'Owner-filed only', description: 'Only claim open issues filed by the repository owner/creator' },
   { value: 'any', label: 'Any author', description: 'Claim the next eligible open issue regardless of who filed it' }

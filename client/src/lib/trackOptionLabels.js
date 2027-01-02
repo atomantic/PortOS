@@ -1,5 +1,5 @@
 /**
- * `trackOptionLabels(tracks)` — ID-keyed library option labels with title, artist, duration, creation
+ * `trackOptionLabels(tracks)` — ID-keyed library option labels with title, artist, duration, updated (or creation)
  * date, missing-audio status, and stable collision-resolving ID suffixes.
  *
  * Build before filtering selector eligibility.
@@ -15,12 +15,13 @@ export function trackOptionLabels(tracks = []) {
   const groups = new Map();
   for (const track of tracks) {
     const duration = formatDurationSec(track.durationSec);
+    const updated = formatDateShort(track.updatedAt);
     const created = formatDateShort(track.createdAt);
     const label = [
       track.title?.trim() || 'Untitled track',
       track.artist?.trim(),
       duration === '—' ? 'Duration unknown' : duration,
-      created === '—' ? 'Created unknown' : `Created ${created}`,
+      updated !== '—' ? `Updated ${updated}` : created === '—' ? 'Created unknown' : `Created ${created}`,
       !track.audioFilename && 'No audio',
     ].filter(Boolean).join(' · ');
     if (!groups.has(label)) groups.set(label, []);

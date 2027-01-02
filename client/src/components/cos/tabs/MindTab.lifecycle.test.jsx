@@ -3,6 +3,9 @@ import { act } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { buildResendPayloadsByTurn } from '../mind/MindTrajectoryFeed.jsx';
+import { safeMessageImages } from './MindPanelParts.jsx';
+import * as mindTurnProgress from '../../../lib/mindTurnProgress.js';
 
 
 describe('MindTab', () => {
@@ -645,5 +648,133 @@ describe('MindTab async lifecycle and socket sync', () => {
     renderTab();
     await screen.findByText('Mind state');
     expect(screen.queryByTestId('mind-failure-count')).not.toBeInTheDocument();
+  });
+
+  it('updates live elapsed badges at 1Hz without re-rendering MindWorkspaceDrawers or historical MindTurnActivity rows', async () => {
+    const events = [];
+    let seq = 1;
+    for (let i = 0; i < 20; i += 1) {
+      const turnId = `hist-turn-${i}`;
+      events.push(
+        event({ eventId: `msg-${i}`, sequence: seq++, kind: 'mind.message.accepted', turnId: null, data: { messageId: `m-${i}`, displayText: `Prompt ${i}` } }),
+        event({ eventId: `wake-${i}`, sequence: seq++, kind: 'mind.wake', turnId, at: '2026-08-26T12:00:00.000Z', data: { messageIds: [`m-${i}`] } }),
+        event({ eventId: `done-${i}`, sequence: seq++, kind: 'mind.turn.completed', turnId, at: '2026-08-26T12:00:10.000Z', data: { elapsedMs: 10_000, summaryText: `Completed ${i}` } }),
+      );
+    }
+    const activeTurnId = 'live-turn-1';
+    events.push(
+      event({ eventId: 'wake-live', sequence: seq++, kind: 'mind.wake', turnId: activeTurnId, at: '2026-08-26T12:10:00.000Z', data: {} }),
+      event({ eventId: 'req-live', sequence: seq++, kind: 'mind.model.request', turnId: activeTurnId, at: '2026-08-26T12:10:01.000Z', data: {} }),
+    );
+
+    api.getPersistentMind.mockResolvedValue(response({
+      state: { ...response().state, status: 'thinking', activeTurnId },
+      events,
+    }));
+    api.getPersistentMindRuntime.mockResolvedValue({
+      observedAt: '2026-08-27T12:02:40.000Z',
+      inference: {
+        active: true,
+        turnId: activeTurnId,
+        elapsedMs: 160_000,
+        heartbeatAgeMs: 5_000,
+        heartbeatStale: false,
+        providerId: 'ollama',
+        model: 'demo-model',
+        residency: { status: 'loaded', backend: 'ollama', loaded: true },
+      },
+      context: { chars: 12000, maxChars: 32000, approximateTokens: 3000, summaryState: 'ready', memoryCount: 4 },
+      system: {
+        memory: { total: 8 * 1024 ** 3, used: 4 * 1024 ** 3, free: 4 * 1024 ** 3, usagePercent: 50 },
+        process: { rss: 256 * 1024 ** 2, heapUsed: 64 * 1024 ** 2, heapTotal: 128 * 1024 ** 2 },
+        cpu: { cores: 8, loadAvg1m: 1.25 },
+      },
+    });
+
+    vi.useFakeTimers();
+    const describeSpy = vi.spyOn(mindTurnProgress, 'describeMindTurnProgress');
+    const runtimeSpy = vi.spyOn(mindTurnProgress, 'mindTurnActivityRuntimeMs');
+    const view = renderTab('/cos/mind?panel=context');
+    try {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(screen.getByTestId('mind-typing-indicator')).toHaveTextContent('2m 40s');
+      expect(screen.getByTestId('mind-thought-status')).toHaveTextContent('2m 40s');
+      expect(screen.getByTestId('mind-turn-progress-detail')).toHaveTextContent('2m 40s');
+      const liveToggle = screen.getByRole('button', { name: /^Live turn activity/, hidden: true });
+      expect(within(liveToggle).getByTestId('mind-turn-runtime')).toHaveTextContent('2m 40s');
+
+      describeSpy.mockClear();
+      runtimeSpy.mockClear();
+
+      for (let tick = 0; tick < 5; tick += 1) {
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(1_000);
+        });
+      }
+
+      expect(screen.getByTestId('mind-typing-indicator')).toHaveTextContent('2m 45s');
+      expect(screen.getByTestId('mind-thought-status')).toHaveTextContent('2m 45s');
+      expect(screen.getByTestId('mind-turn-progress-detail')).toHaveTextContent('2m 45s');
+      expect(within(liveToggle).getByTestId('mind-turn-runtime')).toHaveTextContent('2m 45s');
+
+      // Root MindTab (and therefore MindWorkspaceDrawers) did not re-render on ticks.
+      expect(describeSpy).not.toHaveBeenCalled();
+      // Only the 1 active MindTurnActivity re-rendered on the 5 ticks; none of the 20 historical rows did.
+      expect(runtimeSpy).toHaveBeenCalledTimes(5);
+    } finally {
+      describeSpy.mockRestore();
+      runtimeSpy.mockRestore();
+      view.unmount();
+      vi.useRealTimers();
+    }
+  });
+
+  it('precomputes resend payloads in O(N) with exact parity across byTurn, byWake, and prior-message fallbacks', () => {
+    const referenceFindResendPayload = (allEvents, turnId, activity) => {
+      const byTurn = allEvents.find((e) => e.turnId === turnId && e.kind === 'mind.message.accepted');
+      const wake = activity.find((e) => e.kind === 'mind.wake');
+      const wakeMessageIds = Array.isArray(wake?.data?.messageIds) ? new Set(wake.data.messageIds) : null;
+      const byWake = wakeMessageIds
+        ? allEvents.find((e) => e.kind === 'mind.message.accepted' && wakeMessageIds.has(e.data?.messageId))
+        : null;
+      const source = byTurn || byWake || (() => {
+        const firstTurnIdx = allEvents.findIndex((e) => e.turnId === turnId);
+        const limit = firstTurnIdx === -1 ? allEvents.length : firstTurnIdx;
+        for (let i = limit - 1; i >= 0; i -= 1) {
+          if (allEvents[i]?.kind === 'mind.message.accepted') return allEvents[i];
+        }
+        return null;
+      })();
+      if (!source) return null;
+      const text = typeof source.data?.displayText === 'string' ? source.data.displayText : '';
+      return { text, images: safeMessageImages(source) };
+    };
+
+    const validImage = { attachmentId: 'att-1', path: '/api/screenshots/a.png', originalName: 'a.png' };
+    const events = [
+      // Turn with no prior message at all -> null
+      { eventId: 'w0', kind: 'mind.wake', turnId: 't-none', data: {} },
+      // Multi-messageId wake where messageIds are listed out of order -> earliest event index wins
+      { eventId: 'm1', kind: 'mind.message.accepted', turnId: null, data: { messageId: 'id-1', displayText: 'First accepted', images: [validImage] } },
+      { eventId: 'm2', kind: 'mind.message.accepted', turnId: null, data: { messageId: 'id-2', displayText: 'Second accepted' } },
+      { eventId: 'w-multi', kind: 'mind.wake', turnId: 't-wake-multi', data: { messageIds: ['id-2', 'id-1'] } },
+      // Fallback to latest prior accepted message before the turn starts
+      { eventId: 'w-prior', kind: 'mind.wake', turnId: 't-prior', data: { messageIds: ['missing-id'] } },
+      // Direct byTurn match takes precedence over wake and prior
+      { eventId: 'w-direct', kind: 'mind.wake', turnId: 't-direct', data: { messageIds: ['id-1'] } },
+      { eventId: 'm-direct', kind: 'mind.message.accepted', turnId: 't-direct', data: { messageId: 'id-direct', displayText: 'Direct turn message' } },
+    ];
+
+    const indexed = buildResendPayloadsByTurn(events);
+    for (const turnId of ['t-none', 't-wake-multi', 't-prior', 't-direct']) {
+      const activity = events.filter((e) => e.turnId === turnId && e.kind !== 'mind.message.accepted');
+      expect(indexed.get(turnId)).toEqual(referenceFindResendPayload(events, turnId, activity));
+    }
+    expect(indexed.get('t-none')).toBeNull();
+    expect(indexed.get('t-wake-multi')).toEqual({ text: 'First accepted', images: [validImage] });
+    expect(indexed.get('t-prior')).toEqual({ text: 'Second accepted', images: [] });
+    expect(indexed.get('t-direct')).toEqual({ text: 'Direct turn message', images: [] });
   });
 });

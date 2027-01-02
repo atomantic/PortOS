@@ -3,6 +3,7 @@ import { AlertTriangle, BellRing, Brain, CirclePause, CirclePlay, PhoneCall, Pho
 import Banner from '../../ui/Banner';
 import { timeUntil } from '../../../lib/formatters.js';
 import { describeMindTurnProgress, mindTurnHeadline, mindTurnRuntimeSnapshot } from '../../../lib/mindTurnProgress.js';
+import { useLiveTurnProgress } from './MindPanelParts.jsx';
 
 const STATUS_HEADLINES = {
   waiting: 'Waiting for the next wake',
@@ -11,11 +12,12 @@ const STATUS_HEADLINES = {
   disabled: 'Mind disabled',
 };
 
-function PersistentMindThoughtStatus({ state, model, progress }) {
+function PersistentMindThoughtStatus({ state, model, progress, sampleReceivedAt = null }) {
   // A caller with no /mind/runtime snapshot (the CoS Config tab) still gets the
   // state-only reading: the quota/retry phase resolves from the public state
   // alone, while elapsed and heartbeat freshness stay absent rather than guessed.
-  const turn = progress || describeMindTurnProgress({ state });
+  const baseTurn = progress || describeMindTurnProgress({ state });
+  const turn = useLiveTurnProgress(baseTurn, sampleReceivedAt);
   const scheduled = state?.started && state?.nextWakeAt && ['idle', 'waiting'].includes(state.status);
   const headline = mindTurnHeadline(turn, timeUntil)
     || (turn.phase === 'thinking' ? `Thinking${model ? ` with ${model}` : ''}`
@@ -76,6 +78,7 @@ export default function MindHeader({
   isPaused,
   mind,
   turnProgress,
+  sampleReceivedAt = null,
   runtime,
   profileReady,
   lifecyclePending,
@@ -116,6 +119,7 @@ export default function MindHeader({
       <PersistentMindThoughtStatus
         state={state}
         progress={turnProgress}
+        sampleReceivedAt={sampleReceivedAt}
         model={mindTurnRuntimeSnapshot(state, runtime)?.model || model}
       />
       <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1" role="group" aria-label="Persistent mind lifecycle">

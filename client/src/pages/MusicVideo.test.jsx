@@ -8,7 +8,7 @@ import {
 import { screen, waitFor, fireEvent, within, act } from '@testing-library/react';
 import { useLocation } from '../lib/router/index.js';
 import { listUniverseNames } from '../services/apiUniverseBuilder.js';
-import { listMusicVideoProjects, listMusicVideoProjectSummaries, cloneMusicVideoProject, updateMusicVideoProject, deleteMusicVideoProject, getMusicVideoProject, getMusicVideoCatalogCompletion } from '../services/apiMusicVideo.js';
+import { listMusicVideoProjects, listMusicVideoProjectSummaries, cloneMusicVideoProject, updateMusicVideoProject, deleteMusicVideoProject, getMusicVideoProject, getMusicVideoProjectCard, getMusicVideoCatalogCompletion } from '../services/apiMusicVideo.js';
 import { locator } from '../test/locator.js';
 
 const alphaHeading = locator('Role', 'heading', { name: 'Alpha' });
@@ -168,7 +168,7 @@ describe('MusicVideo project status filter', () => {
       const items = statusFilter === 'archived' ? (scrap.libraryArchived ? [scrap] : []) : [active];
       return { items, total: items.length, nextCursor: null };
     });
-    getMusicVideoProject.mockImplementation(async id => id === scrap.id ? scrap : active);
+    getMusicVideoProjectCard.mockImplementation(async id => id === scrap.id ? scrap : active);
     renderMV();
     await screen.findByRole('heading', { name: active.name });
     openCardMenu(active);
@@ -195,7 +195,7 @@ describe('MusicVideo project status filter', () => {
     completedButton.click();
     await screen.findByRole('heading', { name: completed.name });
     current = stale;
-    getMusicVideoProject.mockResolvedValue({ ...stale, isCompleted: undefined, renderDependencyState: { status: 'stale' } });
+    getMusicVideoProjectCard.mockResolvedValue(stale);
     await pushSocket('music-video:blender', { projectId: completed.id, kind: 'state' });
     await waitFor(() => expect(screen.queryByRole('heading', { name: completed.name })).not.toBeInTheDocument());
     inProgressButton.click();
@@ -205,11 +205,11 @@ describe('MusicVideo project status filter', () => {
   it('does not trust an unpresented run event to reclassify a stale project', async () => {
     const stale = { ...PROJECT_NO_CLIP, status: 'complete', isCompleted: false, renderHistoryId: 'final', composition: { mode: 'blender' } };
     listMusicVideoProjectSummaries.mockResolvedValue({ items: [stale], total: 1, nextCursor: null });
-    getMusicVideoProject.mockResolvedValue({ ...stale, isCompleted: undefined, renderDependencyState: { status: 'stale' } });
+    getMusicVideoProjectCard.mockResolvedValue(stale);
     renderMV('/music-video');
     await screen.findByRole('heading', { name: stale.name });
     await pushSocket('music-video:production', { projectId: stale.id, project: { ...stale, isCompleted: undefined } });
-    await waitFor(() => expect(getMusicVideoProject).toHaveBeenCalledWith(stale.id, { silent: true }));
+    await waitFor(() => expect(getMusicVideoProjectCard).toHaveBeenCalledWith(stale.id, { silent: true }));
     expect(screen.getByRole('heading', { name: stale.name })).toBeInTheDocument();
   });
 
@@ -225,19 +225,19 @@ describe('MusicVideo project status filter', () => {
     completedButton.click();
     await screen.findByRole('heading', { name: listed.name });
     projects = [listed, { ...hidden, isCompleted: true }];
-    getMusicVideoProject.mockResolvedValue({ ...hidden, isCompleted: undefined, renderDependencyState: { status: 'current' } });
+    getMusicVideoProjectCard.mockResolvedValue({ ...hidden, isCompleted: true });
     await pushSocket('music-video:blender', { projectId: hidden.id, kind: 'state' });
     expect(await screen.findByRole('heading', { name: hidden.name })).toBeInTheDocument();
     const calls = listMusicVideoProjectSummaries.mock.calls.length;
     await pushSocket('music-video:blender', { projectId: hidden.id, kind: 'state' });
-    await waitFor(() => expect(getMusicVideoProject.mock.calls.filter(([id]) => id === hidden.id)).toHaveLength(2));
+    await waitFor(() => expect(getMusicVideoProjectCard.mock.calls.filter(([id]) => id === hidden.id)).toHaveLength(2));
     expect(listMusicVideoProjectSummaries).toHaveBeenCalledTimes(calls);
     projects = [listed, hidden];
-    getMusicVideoProject.mockResolvedValue({ ...hidden, isCompleted: undefined, renderDependencyState: { status: 'stale' } });
+    getMusicVideoProjectCard.mockResolvedValue(hidden);
     await pushSocket('music-video:blender', { projectId: hidden.id, kind: 'state' });
     await waitFor(() => expect(screen.queryByRole('heading', { name: hidden.name })).not.toBeInTheDocument());
     projects = [listed, { ...hidden, isCompleted: true }];
-    getMusicVideoProject.mockResolvedValue({ ...hidden, isCompleted: undefined, renderDependencyState: { status: 'current' } });
+    getMusicVideoProjectCard.mockResolvedValue({ ...hidden, isCompleted: true });
     await pushSocket('music-video:blender', { projectId: hidden.id, kind: 'state' });
     expect(await screen.findByRole('heading', { name: hidden.name })).toBeInTheDocument();
   });
@@ -473,18 +473,19 @@ describe('MusicVideo index follows projects changed elsewhere (#15724)', () => {
     expect(projectGrid.get()).not.toHaveTextContent('Arrived Elsewhere');
     await pushSocket('music-video:project:changed', { id: 'mv-new' });
     await waitFor(() => expect(projectGrid.get()).toHaveTextContent('Arrived Elsewhere'));
-    expect(getMusicVideoProject).not.toHaveBeenCalledWith('mv-new', expect.anything());
+    expect(getMusicVideoProjectCard).not.toHaveBeenCalledWith('mv-new', expect.anything());
   });
 
-  it('renames a listed card from that one record and does not reread the summary page', async () => {
+  it('replaces a listed card with its new card and reads neither the record nor the summary page', async () => {
     const listed = summary('mv-listed', 'Old Name');
     await renderIndex([listed]);
     const summaryCalls = listMusicVideoProjectSummaries.mock.calls.length;
-    getMusicVideoProject.mockResolvedValueOnce({ ...listed, name: 'New Name' });
+    getMusicVideoProjectCard.mockResolvedValueOnce({ ...listed, name: 'New Name' });
     await pushSocket('music-video:project:changed', { id: 'mv-listed' });
     await waitFor(() => expect(projectGrid.get()).toHaveTextContent('New Name'));
     expect(projectGrid.get()).not.toHaveTextContent('Old Name');
-    expect(getMusicVideoProject).toHaveBeenCalledWith('mv-listed', { silent: true });
+    expect(getMusicVideoProjectCard).toHaveBeenCalledWith('mv-listed', { silent: true });
+    expect(getMusicVideoProject).not.toHaveBeenCalled();
     expect(listMusicVideoProjectSummaries).toHaveBeenCalledTimes(summaryCalls);
   });
 
@@ -499,7 +500,7 @@ describe('MusicVideo index follows projects changed elsewhere (#15724)', () => {
     });
     renderMV('/music-video');
     expect(await projectGrid.find()).toHaveTextContent('Going Away');
-    getMusicVideoProject.mockRejectedValueOnce(Object.assign(new Error('Not found'), { status: 404 }));
+    getMusicVideoProjectCard.mockRejectedValueOnce(Object.assign(new Error('Not found'), { status: 404 }));
     await pushSocket('music-video:project:changed', { id: 'mv-listed' });
     await waitFor(() => expect(projectGrid.get()).not.toHaveTextContent('Going Away'));
     expect(projectGrid.get()).toHaveTextContent('Stays');
@@ -511,22 +512,18 @@ describe('MusicVideo index follows projects changed elsewhere (#15724)', () => {
     const listed = summary('mv-listed', 'Untouched');
     await renderIndex([listed]);
     const summaryCalls = listMusicVideoProjectSummaries.mock.calls.length;
-    getMusicVideoProject.mockClear();
     await pushSocket('music-video:project:changed', { id: 'mv-new', origin: 'tab-socket' });
     await pushSocket('music-video:project:changed', { id: 'mv-listed', origin: 'tab-socket' });
     expect(listMusicVideoProjectSummaries).toHaveBeenCalledTimes(summaryCalls);
-    expect(getMusicVideoProject).not.toHaveBeenCalled();
+    expect(getMusicVideoProjectCard).not.toHaveBeenCalled();
     expect(projectGrid.get()).toHaveTextContent('Untouched');
     expect(projectGrid.get()).not.toHaveTextContent('mv-new');
   });
 
   it('updates a different project in the header picker while one project is open', async () => {
     const other = summary('mv-other', 'Other Project');
-    getMusicVideoProject.mockImplementation(async (id) => {
-      if (id === PROJECT_WITH_CLIP.id) return PROJECT_WITH_CLIP;
-      if (id === other.id) return { ...other, name: 'Renamed Other', status: 'complete' };
-      return null;
-    });
+    getMusicVideoProject.mockResolvedValue(PROJECT_WITH_CLIP);
+    getMusicVideoProjectCard.mockResolvedValue({ ...other, name: 'Renamed Other', status: 'complete' });
     listMusicVideoProjectSummaries.mockResolvedValue({
       items: [summary(PROJECT_WITH_CLIP.id, PROJECT_WITH_CLIP.name), other],
       total: 2,
@@ -542,7 +539,7 @@ describe('MusicVideo index follows projects changed elsewhere (#15724)', () => {
     await waitFor(() => expect(screen.getByRole('option', { name: 'Renamed Other (v1)' })).toBeInTheDocument());
     expect(screen.queryByRole('option', { name: 'Other Project (v1)' })).not.toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'Renamed Other (v1)' }).closest('optgroup')).toHaveAttribute('label', 'Completed');
-    expect(getMusicVideoProject).toHaveBeenCalledWith('mv-other', { silent: true });
+    expect(getMusicVideoProjectCard).toHaveBeenCalledWith('mv-other', { silent: true });
     expect(listMusicVideoProjectSummaries).toHaveBeenCalledTimes(summaryCalls);
   });
 });

@@ -53,11 +53,12 @@ describe('Film audio sources (#25167)', () => {
     fireEvent.change(view.getByLabelText('Voice direction'), { target: { value: 'Low alto' } });
     fireEvent.change(view.getByLabelText('Acting direction'), { target: { value: 'Sound relieved' } });
     fireEvent.click(view.getByRole('button', { name: 'Vary' }));
+    await waitFor(() => expect(speakButton(view)).toBeEnabled());
     readFilmLine.mockResolvedValueOnce({ filename: 'test voice.wav', label: 'Read', durationSec: 2, origin: 'generated' });
     fireEvent.click(speakButton(view));
     const link = await view.findByRole('link', { name: 'Animate from voice' });
     expect(readFilmLine).toHaveBeenCalledWith(expect.anything(), { text: 'My return.', engine: 'auk', seed: 43,
-      instructions: 'Low alto', direction: 'Sound relieved' }, { silent: true });
+      instructions: 'Low alto', direction: 'Sound relieved' }, { silent: true, signal: expect.any(AbortSignal) });
     const params = new URL(link.href).searchParams;
     expect(params.get('audioFilename')).toBe('test voice.wav');
     expect(params.get('mode')).toBe('a2v');

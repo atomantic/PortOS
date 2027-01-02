@@ -117,14 +117,17 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
   } });
   const stillJobs = useFilmShotJobs(workId, 'still', data.drafts, data.activeDraftVersionId);
   const clipJobs = useFilmShotJobs(workId, 'clip', data.drafts, data.activeDraftVersionId);
-  const sync = useFilmWorkSync({ work: data, onChange, draft, renaming: rename, onTextApplied: () => setScriptEditReset(value => value + 1) });
+  const sync = useFilmWorkSync({ work: data, onChange, draft, renaming: rename, onTextApplied: () => setScriptEditReset(value => value + 1),
+    onDiscardText: savedText => revertUnsavedSettings(savedText) });
   const { trackWrite, syncSlot, request } = sync;
   const plan = useMemo(() => filmScript(draft.body), [draft.body]);
   const soundtrack = useFilmSoundtrack({ work: data, plan, onChange: trackWrite, onConflict: () => syncSlot('soundtrack'),
     onCueConflict: id => { request('audioCue', id); request('soundtrack', id); } });
   const finishing = useFilmFinishing({ work: data, onChange: trackWrite, onConflict: () => syncSlot('finishing') });
-  const { editBody, replaceBody, dropDeletedTake, autosaving, lastEdit, nextEdit, announcement } = useFilmBodyEdits({ draft, activeDraftVersionId: data.activeDraftVersionId, setScriptEditReset, finishing });
   const previz = useFilmPreviz({ work: data, onChange: trackWrite, onConflict: () => { syncSlot('previz'); request('body'); } });
+  const { editBody, replaceBody, dropDeletedTake, revertUnsavedSettings, autosaving, lastEdit, nextEdit, announcement } = useFilmBodyEdits({
+    draft, activeDraftVersionId: data.activeDraftVersionId, setScriptEditReset, finishing, soundtrack, previz,
+  });
   const development = useFilmDevelopment({ workId });
   const developmentCount = development.count;
   const location = useLocation();
@@ -291,7 +294,7 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
         when={!busy}
         question="Discard your unsaved screenplay changes?"
         label="Discard screenplay changes"
-        onDiscard={draft.discardAndExit}
+        onDiscard={() => { revertUnsavedSettings(); draft.discardAndExit(); }}
       />
       <SectionErrorBoundary label="Film editor" resetKey={data.activeDraftVersionId}>
         <Suspense fallback={<div className="min-h-0 flex-1"><PageSkeleton header="none" label="Loading editor" sidebar={false} padded fullHeight /></div>}>

@@ -1,3 +1,4 @@
+// test-memo: never — live pg_dump/psql restore depends on Docker, the pulled image, and a host database.
 /**
  * Live restore of a real pg_dump (#15280). The pinned image dumps the shipped
  * base schema plus a second schema, a function and a trigger, using the

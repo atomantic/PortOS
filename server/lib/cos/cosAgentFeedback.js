@@ -28,7 +28,7 @@ export function isSystemAgent(agent) {
   return agent?.taskId?.startsWith('sys-') || agent?.id?.startsWith('sys-');
 }
 
-export function isManualUserAgent(agent) {
+function isManualUserAgent(agent) {
   return agent?.metadata?.taskType === 'user';
 }
 

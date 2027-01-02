@@ -21,6 +21,13 @@ const jobFlags = job => ({
   ...(isExtension(job) ? { extension: true } : {}),
 });
 const finishedAt = job => String(job.completedAt || job.queuedAt || '');
+// Motion text written for one clip is saved nowhere on the shot, so an ended clip hands it back, exactly as typed.
+const editRecipe = job => {
+  const { clipRecipe, motionOverride } = job.params.filmShot;
+  if (!clipRecipe || motionOverride === undefined) return {};
+  const { lane, model, startStill, houseRules } = clipRecipe;
+  return { recipe: { lane, model, startStill, motion: motionOverride, houseRules } };
+};
 
 /** Every `kind` job tagged with this work's `filmShot`, in any state the queue and its archive still hold. */
 export async function workFilmJobs(workId, kind) {
@@ -62,7 +69,8 @@ export async function collectableFilmShotJobs(jobs, matches) {
  * `failed`, the failed or canceled job of each shot that has no newer one, with a bounded error. That is the job a retry
  * takes: `collectable` marks an accepted render that is fetched for no new charge, else it is the shot's newest.
  * `retryCostUsd` is what the retry pays for it: 0 when it is collected, left out (canceled, or the shot changed) or runs on an
- * unmetered backend, null when the price is not known. The caller leaves out shots that have a picture or render again.
+ * unmetered backend, null when the price is not known. `recipe` refills the clip form of a clip queued with its own motion
+ * text. The caller leaves out shots that have a picture or render again.
  */
 export async function listFilmShotJobs(workId, kind, currentExpectation) {
   const [jobs, { canCheckAgain }] = await Promise.all([workFilmJobs(workId, kind), import('../mediaJobQueue/index.js')]);
@@ -83,6 +91,7 @@ export async function listFilmShotJobs(workId, kind, currentExpectation) {
         error: typeof job.error === 'string' && job.error ? job.error.slice(0, MAX_JOB_ERROR_CHARS) : null,
         ...(collectable.has(shotId) ? { collectable: true } : {}),
         ...jobFlags(job),
+        ...(kind === 'video' ? editRecipe(job) : {}),
         retryCostUsd: collectable.has(shotId) || !matches(job) ? 0 : priceOf(job),
       };
     }),

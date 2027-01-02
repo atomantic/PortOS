@@ -9,7 +9,7 @@
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { isAbsolute } from 'node:path';
 import {
-  describePermissionRequest, hashPermissionChannel, isLivePermissionRequest, permissionDenial,
+  describePermissionRequest, hashPermissionChannel, isLivePermissionRequest, permissionDenial, redactPermissionText,
   PERMISSION_LIVE_WINDOW_MS, PERMISSION_MAX_UNAPPROVED, PERMISSION_STALE_MS, UNRESOLVED_PERMISSION_STATUSES,
 } from '../../lib/agent/agentPermissionRequest.js';
 import { ServerError } from '../../lib/errorHandler.js';
@@ -37,6 +37,40 @@ const holdOptions = (status) => [
 
 const conflict = (message, code) => new ServerError(message, { status: 409, code });
 const changed = (taskId) => cosEvents.emit('permission-requests:changed', { taskId });
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-/i;
+
+function sanitizeLabel(text, maxLength = 160) {
+  if (typeof text !== 'string') return null;
+  const firstLine = text.split(/\r?\n/).map(line => line.trim()).find(Boolean);
+  if (!firstLine) return null;
+  // Scrub before truncating so a credential crossing the length boundary cannot leak a partial prefix.
+  const scrubbed = redactPermissionText(firstLine);
+  return scrubbed.length > maxLength ? `${scrubbed.slice(0, maxLength - 1)}…` : scrubbed;
+}
+
+function extractTaskTitle(taskOrText) {
+  const raw = typeof taskOrText === 'string'
+    ? taskOrText
+    : (taskOrText?.title || taskOrText?.description || '');
+  return sanitizeLabel(String(raw), 160);
+}
+
+function buildTaskLink(taskId) {
+  if (!taskId) return '/cos/tasks';
+  const params = new URLSearchParams({ task: taskId });
+  if (String(taskId).startsWith('sys-')) params.set('source', 'internal');
+  return `/cos/tasks?${params}`;
+}
+
+async function resolveAppName(appId, fallbackName = null) {
+  if (fallbackName && !UUID_RE.test(fallbackName)) return sanitizeLabel(String(fallbackName), 80);
+  if (!appId) return null;
+  const app = await import('../apps.js')
+    .then(({ getAppById }) => getAppById(appId))
+    .catch(() => null);
+  if (app?.name) return sanitizeLabel(String(app.name), 80);
+  return UUID_RE.test(appId) ? null : sanitizeLabel(String(appId), 80);
+}
 
 /**
  * Give one run its own channel. Only the hash is stored, so the agent record cannot be used to speak for the run.
@@ -170,14 +204,34 @@ async function recordPermissionRequest(id, agent, input) {
   if (planning) return declined(record, 'planning-choice');
   emitLog('info', `Agent ${record.agentId} is waiting for permission to use ${record.toolName}`, { agentId: record.agentId, taskId: record.taskId });
   changed(record.taskId);
-  const { addNotificationOnce } = await import('../notifications.js');
+  const [appName, taskRecord, { addNotificationOnce }] = await Promise.all([
+    resolveAppName(record.app, agent.metadata?.taskAppName || agent.metadata?.workspaceName || null),
+    record.taskId ? getTaskById(record.taskId).catch(() => null) : Promise.resolve(null),
+    import('../notifications.js'),
+  ]);
+  const taskTitle = extractTaskTitle(taskRecord) || extractTaskTitle(agent.metadata?.taskDescription);
+  const safeToolName = sanitizeLabel(String(record.toolName || ''), 80) || 'tool';
+  const safeApp = record.app ? sanitizeLabel(String(record.app), 80) : null;
+  const title = appName
+    ? `${appName}: Permission needed for ${safeToolName}`
+    : `Permission needed for ${safeToolName}`;
+  const description = taskTitle
+    ? `${taskTitle} — ${record.advice.recommendation}`
+    : record.advice.recommendation;
   await addNotificationOnce('permissionRequestId', record.id, {
     type: NOTIFICATION_TYPES.PERMISSION_REQUEST,
-    title: `An agent is asking for permission to use ${record.toolName}`,
-    description: record.advice.recommendation,
+    title,
+    description,
     priority: 'high',
-    link: '/cos/tasks',
-    metadata: { permissionRequestId: record.id, taskId: record.taskId, agentId: record.agentId, expiresAt: record.expiresAt },
+    link: buildTaskLink(record.taskId),
+    metadata: {
+      permissionRequestId: record.id,
+      taskId: record.taskId,
+      agentId: record.agentId,
+      app: safeApp,
+      appName,
+      expiresAt: record.expiresAt,
+    },
   }).catch(err => emitLog('warn', `Could not notify about permission request ${record.id}: ${err.message}`, { agentId: record.agentId }));
   return waitingReply(record);
 }
@@ -241,12 +295,30 @@ const toView = ({ invocationId: _invocation, operationHash: _operation, ...recor
 /** Requests an operator can answer now, plus the one behind each task still held for it. */
 export async function listPermissionRequests() {
   const views = (await listRecentPermissionRequests()).filter(row => row.kind === 'permission').map(toView);
-  const held = await Promise.all(views.map(async (view) => {
-    if (view.live || !UNRESOLVED_PERMISSION_STATUSES.includes(view.status) || !view.taskId) return false;
-    const task = await getTaskById(view.taskId);
+  const taskIds = [...new Set(views.map(view => view.taskId).filter(Boolean))];
+  const taskMap = new Map(await Promise.all(taskIds.map(async (taskId) => [
+    taskId,
+    await getTaskById(taskId).catch(() => null),
+  ])));
+  const visible = views.filter((view) => {
+    if (view.live) return true;
+    if (!UNRESOLVED_PERMISSION_STATUSES.includes(view.status) || !view.taskId) return false;
+    const task = taskMap.get(view.taskId);
     return task?.status === 'blocked' && task.metadata?.permissionRequestId === view.id;
-  }));
-  return views.filter((view, index) => view.live || held[index]);
+  });
+  const appIds = [...new Set(visible.map(view => view.app).filter(Boolean))];
+  const appNameMap = new Map(await Promise.all(appIds.map(async (appId) => [
+    appId,
+    await resolveAppName(appId),
+  ])));
+  return visible.map((view) => {
+    const task = view.taskId ? taskMap.get(view.taskId) : null;
+    return {
+      ...view,
+      taskTitle: extractTaskTitle(task),
+      appName: view.app ? (appNameMap.get(view.app) ?? null) : null,
+    };
+  });
 }
 
 /**

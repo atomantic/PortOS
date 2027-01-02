@@ -1,3 +1,4 @@
+// test-memo: never — real Windows Recycle Bin state and host SID are outside the key.
 // Opt-in real Recycle Bin check for the Windows CI job (issue #12325).
 // A developer's real bin stays untouched unless PORTOS_NATIVE_TRASH_SMOKE is set.
 import { afterEach, describe, expect, it, vi } from 'vitest';

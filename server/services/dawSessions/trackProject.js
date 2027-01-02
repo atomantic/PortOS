@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { DAW_CODE_SOURCE_MAX, DAW_SUPERCOLLIDER_SOURCE_MAX, DAW_SYNTH_SOURCE_MAX } from '../../lib/daw/dawLimits.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { newestCodeTake } from '../tracks/codeSongs.js';
-import { listDawTrackSummaries } from '../tracks/index.js';
+import { getTrack, listDawTrackSummaries } from '../tracks/index.js';
 import { requireTrack } from '../tracks/requireTrack.js';
 import { createDawSessionUnlessLive, patchDawSession, prepareDawSessionsBackend } from './index.js';
 import { buildTrackLanes } from './importTrack.js';
@@ -93,12 +93,30 @@ async function upgradeLegacyTrackProject(existing, trackId) {
   return existing;
 }
 
+// The named take, when no clip plays it and no code lane holds its source. A take without audio cannot be added as a lane.
+async function findPendingTake(project, trackId, renderId) {
+  const track = await getTrack(trackId);
+  const take = track?.renders.find((render) => render.id === renderId);
+  if (!take?.audioFilename) return null;
+  const source = take.codeProvenance?.source?.trim();
+  const held = project.lanes.some((lane) => (
+    lane.clips.some((clip) => clip.sourceRenderId === renderId || clip.audioFilename === take.audioFilename)
+    || Boolean(source && [lane.synthSource, lane.codeSource, lane.scSource].some((code) => code?.trim() === source))
+  ));
+  return held ? null : { trackId, renderId, title: track.title };
+}
+
 export async function openTrackProject(trackId, { renderId } = {}) {
   const store = await prepareDawSessionsBackend();
   const id = stableProjectId(trackId);
   // A deleted project reads as absent, so the track gets a fresh one at the same id.
   const existing = await store.get(id);
-  if (existing) return upgradeLegacyTrackProject(existing, trackId);
+  if (existing) {
+    // A project can hold hours of edits, so a named take it lacks is offered in the reply and never placed here.
+    const project = await upgradeLegacyTrackProject(existing, trackId);
+    const pendingTake = renderId ? await findPendingTake(project, trackId, renderId) : null;
+    return pendingTake ? { ...project, pendingTake } : project;
+  }
 
   const track = await requireTrack(trackId);
   const explicit = renderId ? track.renders.find((render) => render.id === renderId) : null;

@@ -1,3 +1,4 @@
+// test-memo: never — crash-recovery phases depend on external disposable fixtures and SIGKILL orchestration.
 /** Kills a disposable Music Video import at its PostgreSQL publication boundary. */
 import { existsSync, writeFileSync } from 'node:fs';
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';

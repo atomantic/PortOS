@@ -16,7 +16,7 @@ import useSseJobSlot from './useSseJobSlot.js';
 
 /**
  * One audio-import job slot (#1945) for a pasted YouTube or Suno song link (Suno imports title, lyrics and style): start/cancel + SSE progress + terminal-frame handling, a thin wrapper over `useSseJobSlot` (#2368). Call it once per UI surface that can independently kick off an import so each owns its own job and SSE subscription (a shared slot would let a second surface's kickoff orphan the first's in-flight job).
- * `onComplete(track, context)` fires once the import lands a Track; `context` is whatever was passed to `start(url, context)`, captured at kickoff so a slow job still attaches to the right target even if the caller's state changes meanwhile.
+ * `onComplete(track, context, renderId)` fires once the import lands a Track (`renderId` is its take); `context` is whatever was passed to `start(url, context)`, captured at kickoff so a slow job still attaches to the right target even if the caller's state changes meanwhile.
  * A failure is `error` until the next start: the surface shows it in place, so it is no toast. A slot that outlives its surface passes `onError(message)` to tell the user there too.
  */
 export default function useYoutubeTrackImport({ onComplete, onError } = {}) {
@@ -30,7 +30,7 @@ export default function useYoutubeTrackImport({ onComplete, onError } = {}) {
     eventsUrl: trackImportEventsUrl,
     cancelRequest: cancelTrackImport,
     trimStartArg: true,
-    onComplete: (frame, context) => onComplete?.(frame.track, context),
+    onComplete: (frame, context) => onComplete?.(frame.track, context, frame.renderId),
     successToast: (frame) => (frame.reused
       ? 'Already in your library'
       : `Imported "${frame.track.title}" from ${frame.source === 'suno' ? 'Suno' : 'YouTube'}`),

@@ -1,0 +1,54 @@
+// The setting fields an edit changed, so its Undo and Redo put back those fields and nothing else.
+//
+// `changes` is `{ [id]: { before: { field: value }, after: { field: value } } }`, where `id` names an entry of a settings
+// map (a shot's finishing, a soundtrack track). Both sides list the same fields; `undefined` means the field was absent.
+
+import { canonicalStringify } from '../../../../../server/lib/objects.js';
+
+const same = (a, b) => canonicalStringify(a) === canonicalStringify(b);
+const pick = (entry, fields) => Object.fromEntries(fields.map((field) => [field, entry[field]]));
+
+/** The fields that differ between two versions of a settings map. */
+export function fieldChanges(before, after) {
+  const changes = {};
+  for (const id of new Set([...Object.keys(before), ...Object.keys(after)])) {
+    if (before[id] === after[id]) continue;
+    const from = before[id] ?? {};
+    const to = after[id] ?? {};
+    const fields = [...new Set([...Object.keys(from), ...Object.keys(to)])].filter((field) => !same(from[field], to[field]));
+    if (fields.length) changes[id] = { before: pick(from, fields), after: pick(to, fields) };
+  }
+  return changes;
+}
+
+/** Two changes made one after the other, as one. */
+export function joinChanges(first = {}, second = {}) {
+  const joined = { ...first };
+  for (const [id, { before, after }] of Object.entries(second)) {
+    joined[id] = { before: { ...before, ...joined[id]?.before }, after: { ...joined[id]?.after, ...after } };
+  }
+  return joined;
+}
+
+/**
+ * `entries` with the fields of `changes` put back (`direction` 'undo') or made again ('redo'). A field whose value is no
+ * longer the one the edit left was changed since, so it is kept. An entry left with no field is dropped. Returns the
+ * same object when nothing changes.
+ */
+export function restoreChanges(entries, changes, direction) {
+  const [left, wanted] = direction === 'redo' ? ['before', 'after'] : ['after', 'before'];
+  let next = entries;
+  for (const [id, change] of Object.entries(changes)) {
+    const entry = { ...entries[id] };
+    const fields = Object.keys(change[wanted]).filter((field) => same(entry[field], change[left][field]) && !same(entry[field], change[wanted][field]));
+    if (!fields.length) continue;
+    for (const field of fields) {
+      if (change[wanted][field] === undefined) delete entry[field];
+      else entry[field] = change[wanted][field];
+    }
+    next = { ...next };
+    if (Object.keys(entry).length) next[id] = entry;
+    else delete next[id];
+  }
+  return next;
+}
