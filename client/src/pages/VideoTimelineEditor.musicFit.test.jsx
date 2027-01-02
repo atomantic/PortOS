@@ -147,6 +147,31 @@ describe('Fit music to cut', () => {
     expect(api.saved[1].audio.tracks).toEqual([other, bed]);
   });
 
+  it('says when a later trim leaves the fitted score past the picture, until a new fit or a trim by hand', async () => {
+    // Nothing attached to the picture, so trimming it asks no question.
+    api.project = { ...api.project, audio: { clipVolume: 1, tracks: [other, bed].map(({ attachment: _attachment, ...track }) => track) } };
+    await openFit();
+    fireEvent.click(await screen.findByRole('button', { name: 'Apply' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Fit music to cut' })).toBeInTheDocument());
+    expect(screen.queryByText(/the picture$/)).toBeNull();
+
+    press(/still · 24\.00s/);
+    setField('Hold (s)', 20.8);
+    press('Evening Theme · fitted');
+    expect(screen.getByText('Ends 3.2 s after the picture')).toBeInTheDocument();
+
+    const refitted = { ...made, filename: 'music-fit-Evening-Theme-20800-0123456789abcdef.wav', durationSec: 20.8 };
+    api.apply.mockImplementationOnce(async () => { api.music = [...api.music, { filename: refitted.filename }]; return refitted; });
+    press('Fit again');
+    fireEvent.click(await screen.findByRole('button', { name: 'Apply' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Fit music to cut' })).toBeInTheDocument());
+    expect(screen.queryByText(/the picture$/)).toBeNull();
+
+    setField('Duration (s)', 10);
+    expect(screen.queryByText(/the picture$/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Fit music to cut' })).toBeInTheDocument();
+  });
+
   it('leaves the cut alone and says why when the score cannot be fitted or written', async () => {
     api.plan.mockRejectedValueOnce(new Error('PortOS found no steady beat to join this score on.'));
     await openFit();

@@ -106,6 +106,7 @@ vi.mock('../services/apiImageVideo', () => ({
 }));
 
 const VideoTimelineEditor = (await import('./VideoTimelineEditor')).default;
+const { getWritersRoomWork } = await import('../services/apiWritersRoom.js');
 
 const CLIP_A = '11111111-1111-4111-8111-111111111111';
 
@@ -211,6 +212,20 @@ describe('edit-first Film adoption', () => {
     renderEditorRoute({ path: '/film/other-work/cut/p1' });
     expect(await screen.findByText('This cut does not belong to this Film.')).toBeVisible();
     expect(screen.queryByRole('textbox', { name: 'Project name' })).toBeNull();
+  });
+
+  it('offers Retry when the owner check fails, but not when the Film is gone', async () => {
+    api.project = project({ source: { kind: 'film', workId: 'example-work', adoptedTimeline: true, independent: true } });
+    vi.mocked(getWritersRoomWork).mockRejectedValueOnce(Object.assign(new Error('offline'), { status: 503 }));
+    const { unmount } = renderEditorRoute({ path: '/film/example-work/cut/p1' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Project name' })).toHaveValue('Example Project'));
+    unmount();
+
+    vi.mocked(getWritersRoomWork).mockRejectedValueOnce(Object.assign(new Error('Not found'), { status: 404 }));
+    renderEditorRoute({ path: '/film/example-work/cut/p1' });
+    expect(await screen.findByText('The Film owner is unavailable.')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
   });
 });
 
@@ -638,6 +653,35 @@ describe('Enter in a field', () => {
     expect(api.updateTimelineProject.mock.lastCall[1]).toEqual({ name: 'Example Project 2', expectedUpdatedAt: 'u2' });
   });
 
+  it('keeps a name that failed to save, apart from a later save, and asks before leaving', async () => {
+    api.project = project({ segments: [clipSegment] });
+    api.updateTimelineProject.mockRejectedValueOnce(new Error('offline'));
+    const view = renderEditorRoute();
+    await awaitPageLoaded('Loading timeline project');
+    const user = userEvent.setup();
+    const name = screen.getByRole('textbox', { name: 'Project name' });
+    await user.type(name, ' 2{Enter}');
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith('Rename failed: offline'));
+    expect(name).toHaveValue('Example Project 2');
+
+    await user.click(screen.getByRole('button', { name: /^A dramatic sunrise/ }));
+    const out = screen.getByRole('spinbutton', { name: 'Out (s)' });
+    await user.clear(out);
+    await user.type(out, '3{Enter}');
+    await waitFor(() => expect(api.updateTimelineProject).toHaveBeenCalledTimes(2), { timeout: 1500 });
+    expect(api.updateTimelineProject.mock.lastCall[1]).not.toHaveProperty('name');
+    expect(name).toHaveValue('Example Project 2');
+
+    await act(async () => { view.router.navigate('/media/timeline/p2'); });
+    expect(screen.getByRole('button', { name: /discard/i })).toBeInTheDocument();
+    expect(view.router.state.location.pathname).toBe('/media/timeline/p1');
+
+    api.updateTimelineProject.mockResolvedValueOnce({ name: 'Example Project 2', updatedAt: 'u3' });
+    await user.type(name, '{Enter}');
+    await waitFor(() => expect(view.router.state.location.pathname).toBe('/media/timeline/p2'));
+    expect(api.updateTimelineProject.mock.calls[2][1]).toMatchObject({ name: 'Example Project 2' });
+  });
+
   it('renders only after the new name is saved', async () => {
     api.project = project({ segments: [clipSegment] });
     const rename = deferred();
@@ -877,17 +921,32 @@ describe('what the preview leaves out', () => {
 describe('Film Look from a prepared Film cut', () => {
   const finishing = { filmLook: { version: 2, preset: 'custom', vignette: 0.5 }, scenes: [] };
 
-  it('shows the chip only for a timeline with a Film look, and Remove clears it with undo', async () => {
+  it('removes the look as an edit that Undo and Redo cover, with no message of its own', async () => {
     api.project = project({ segments: [stillSegment], finishing });
-    api.updateTimelineProject.mockResolvedValueOnce({ updatedAt: 'u2' }).mockResolvedValueOnce({ updatedAt: 'u3', finishing });
+    api.updateTimelineProject.mockResolvedValueOnce({ updatedAt: 'u2' }).mockResolvedValueOnce({ updatedAt: 'u3' }).mockResolvedValueOnce({ updatedAt: 'u4' });
     await renderEditor();
     expect(screen.getByText('Film Look from Film')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Remove Film Look from this timeline' }));
-    await waitFor(() => expect(screen.queryByText('Film Look from Film')).not.toBeInTheDocument());
-    expect(api.updateTimelineProject).toHaveBeenCalledWith('p1', { finishing: null, expectedUpdatedAt: 'u1' }, { silent: true });
-    await act(async () => undoToastState.onUndo());
-    expect(api.updateTimelineProject).toHaveBeenLastCalledWith('p1', { finishing, expectedUpdatedAt: 'u2' }, { silent: true });
-    expect(await screen.findByText('Film Look from Film')).toBeInTheDocument();
+    expect(screen.queryByText('Film Look from Film')).not.toBeInTheDocument();
+    expect(undoToastState.onUndo).toBeNull();
+    await waitFor(() => expect(api.updateTimelineProject).toHaveBeenCalledOnce(), { timeout: 1500 });
+    expect(api.updateTimelineProject.mock.lastCall[1]).toMatchObject({ finishing: null, expectedUpdatedAt: 'u1' });
+    fireEvent.click(screen.getByRole('button', { name: 'Undo removal of the Film Look' }));
+    expect(screen.getByText('Film Look from Film')).toBeInTheDocument();
+    await waitFor(() => expect(api.updateTimelineProject).toHaveBeenCalledTimes(2), { timeout: 1500 });
+    expect(api.updateTimelineProject.mock.lastCall[1]).toMatchObject({ finishing, expectedUpdatedAt: 'u2' });
+    fireEvent.click(screen.getByRole('button', { name: /^Redo/ }));
+    expect(screen.queryByText('Film Look from Film')).not.toBeInTheDocument();
+    await waitFor(() => expect(api.updateTimelineProject).toHaveBeenCalledTimes(3), { timeout: 1500 });
+    expect(api.updateTimelineProject.mock.lastCall[1]).toMatchObject({ finishing: null, expectedUpdatedAt: 'u3' });
+  });
+
+  it('does not send the look with an edit that leaves it alone', async () => {
+    api.project = project({ segments: [stillSegment, { ...stillSegment, placementId: 'end' }], finishing });
+    await renderEditor();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Remove plate.png from timeline' })[0]);
+    await waitFor(() => expect(api.updateTimelineProject).toHaveBeenCalledOnce(), { timeout: 1500 });
+    expect(api.updateTimelineProject.mock.lastCall[1]).not.toHaveProperty('finishing');
   });
 
   it('links a cut back to the film it was prepared from', async () => {
@@ -903,14 +962,14 @@ describe('Film Look from a prepared Film cut', () => {
     expect(screen.queryByText(/From film/)).not.toBeInTheDocument();
   });
 
-  it('keeps the chip when the removal fails', async () => {
+  it('keeps the removal through a conflict, and Keep my version sends it', async () => {
     api.project = project({ segments: [stillSegment], finishing });
-    api.updateTimelineProject.mockRejectedValueOnce(Object.assign(new Error('Project was modified by another writer'), { code: 'CONFLICT' }));
+    api.updateTimelineProject.mockRejectedValueOnce(Object.assign(new Error('Project was modified by another writer'), { code: 'CONFLICT', context: { current: 'u9' } }));
     await renderEditor();
     fireEvent.click(screen.getByRole('button', { name: 'Remove Film Look from this timeline' }));
-    await waitFor(() => expect(toastError).toHaveBeenCalledWith("Couldn't update the film look: Project was modified by another writer"));
-    expect(screen.getByText('Film Look from Film')).toBeInTheDocument();
-    expect(undoToastState.onUndo).toBeNull();
+    fireEvent.click(await screen.findByRole('button', { name: 'Keep my version' }, { timeout: 1500 }));
+    await waitFor(() => expect(api.updateTimelineProject).toHaveBeenCalledTimes(2));
+    expect(api.updateTimelineProject.mock.lastCall[1]).toMatchObject({ finishing: null, expectedUpdatedAt: 'u9' });
   });
 
   it('shows no chip for a timeline without one', async () => {
@@ -925,7 +984,12 @@ describe('the size and frame rate of a cut (#28368)', () => {
   const button = () => screen.getByRole('button', { name: /^Frame / });
   const field = (name) => screen.getByRole('combobox', { name });
   const choose = (name, value) => fireEvent.change(field(name), { target: { value } });
-  const sent = () => api.updateTimelineProject.mock.calls.map(([, { expectedUpdatedAt: _revision, ...patch }]) => patch);
+  // What the `count`th save sent.
+  const saves = async (count) => {
+    await waitFor(() => expect(api.updateTimelineProject).toHaveBeenCalledTimes(count), { timeout: 1500 });
+    await act(async () => {});
+    return api.updateTimelineProject.mock.lastCall[1];
+  };
   const preview = () => Number.parseFloat(document.querySelector('.always-dark').style.aspectRatio);
 
   // As the server answers: the whole saved project.
@@ -948,7 +1012,7 @@ describe('the size and frame rate of a cut (#28368)', () => {
     expect(playhead).toHaveAttribute('step', '0.02');
     fireEvent.change(playhead, { target: { value: '1' } });
     fireEvent.click(screen.getByRole('button', { name: 'End here' }));
-    await waitFor(() => expect(sent().at(-1).segments?.[0].outSec).toBeCloseTo(1.02, 6));
+    expect((await saves(1)).segments[0].outSec).toBeCloseTo(1.02, 6);
     fireEvent.click(screen.getByRole('button', { name: /^A dramatic sunrise/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Slip source' }));
     expect(screen.getByText(/^Frames of source footage at 50 fps/)).toBeInTheDocument();
@@ -961,14 +1025,13 @@ describe('the size and frame rate of a cut (#28368)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add to timeline' }));
     expect(button()).toHaveTextContent('1920×1080 · 24 fps');
     api.project = { ...api.project, ...WIDE };
-    await waitFor(() => expect(api.updateTimelineProject).toHaveBeenCalledOnce());
-    await act(async () => {});
+    await saves(1);
     // The stored size stays when the cut is empty again.
     fireEvent.click(screen.getByRole('button', { name: 'Remove A dramatic sunrise from timeline' }));
     expect(button()).toHaveTextContent('1920×1080 · 24 fps');
   });
 
-  it('saves one change at a time, takes each back from its notice, and starts a second change from the first', async () => {
+  it('changes them as edits that Undo and Redo cover', async () => {
     api.project = project({ segments: [clipSegment], ...WIDE });
     await renderEditor();
     expect(button()).toHaveAttribute('aria-expanded', 'false');
@@ -978,21 +1041,38 @@ describe('the size and frame rate of a cut (#28368)', () => {
     expect([...field('Frame rate').options].map((option) => option.text)).toEqual(['24 fps', '25 fps', '30 fps', '50 fps', '60 fps']);
 
     choose('Aspect', '9:16');
-    choose('Frame rate', '30');
-    await waitFor(() => expect(button()).toHaveTextContent('1080×1920 · 30 fps'));
-    await waitFor(() => expect(sent()).toEqual([{ canvas: { width: 1080, height: 1920 }, fps: 24 }, { canvas: { width: 1080, height: 1920 }, fps: 30 }]));
-    await waitFor(() => expect(preview()).toBeCloseTo(1080 / 1920));
-
-    api.updateTimelineProject.mockClear();
+    expect(button()).toHaveTextContent('1080×1920 · 24 fps');
+    expect(preview()).toBeCloseTo(1080 / 1920);
+    expect(await saves(1)).toMatchObject({ canvas: { width: 1080, height: 1920 }, fps: 24 });
     choose('Height', '1280');
-    await waitFor(() => expect(button()).toHaveTextContent('720×1280 · 30 fps'));
-    await waitFor(() => expect(undoToastState.message).toBe('Frame changed'));
-    await act(async () => undoToastState.onUndo());
-    expect(sent()).toEqual([{ canvas: { width: 720, height: 1280 }, fps: 30 }, { canvas: { width: 1080, height: 1920 }, fps: 30 }]);
-    await waitFor(() => expect(button()).toHaveTextContent('1080×1920 · 30 fps'));
+    choose('Frame rate', '30');
+    expect(await saves(2)).toMatchObject({ canvas: { width: 720, height: 1280 }, fps: 30 });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Undo frame change' }));
+    expect(button()).toHaveTextContent('720×1280 · 24 fps');
+    fireEvent.click(screen.getByRole('button', { name: 'Undo frame change' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Undo frame change' }));
+    expect(button()).toHaveTextContent('1920×1080 · 24 fps');
+    expect(await saves(3)).toMatchObject(WIDE);
+    fireEvent.click(screen.getByRole('button', { name: /^Redo/ }));
+    expect(await saves(4)).toMatchObject({ canvas: { width: 1080, height: 1920 }, fps: 24 });
+    // An edit that leaves them alone does not send them.
+    fireEvent.click(screen.getByRole('button', { name: 'Remove A dramatic sunrise from timeline' }));
+    expect(await saves(5)).not.toHaveProperty('canvas');
   });
 
-  it('keeps a size and rate that are not in the lists as a choice, and shows the saved ones again after a failed save', async () => {
+  it('lets the first clip give them again after Undo in a cut that stored none', async () => {
+    api.project = project();
+    await renderEditor();
+    fireEvent.click(button());
+    choose('Height', '1080');
+    expect(await saves(1)).toMatchObject({ canvas: { width: 1920, height: 1080 }, fps: 24 });
+    fireEvent.click(screen.getByRole('button', { name: 'Undo frame change' }));
+    expect(await saves(2)).toMatchObject({ canvas: null, fps: null });
+    expect(button()).toHaveTextContent('1280×720 · 24 fps');
+  });
+
+  it('keeps a size and rate that are not in the lists as a choice, and Keep my version sends the chosen ones again', async () => {
     api.project = project({ segments: [clipSegment], canvas: { width: 1504, height: 1040 }, fps: 30000 / 1001 });
     await renderEditor();
     expect(button()).toHaveTextContent('1504×1040 · 29.97 fps');
@@ -1000,12 +1080,13 @@ describe('the size and frame rate of a cut (#28368)', () => {
     expect(field('Aspect')).toHaveDisplayValue('Other (1.45:1)');
     expect(field('Height')).toHaveDisplayValue('1040p');
     expect(field('Frame rate')).toHaveDisplayValue('29.97 fps');
-    api.updateTimelineProject.mockRejectedValueOnce(new Error('offline'));
     choose('Height', '720');
-    await waitFor(() => expect(toastError).toHaveBeenCalledWith("Couldn't change the frame: offline"));
-    expect(sent()).toEqual([{ canvas: { width: 1042, height: 720 }, fps: 30000 / 1001 }]);
-    await waitFor(() => expect(button()).toHaveTextContent('1504×1040 · 29.97 fps'));
-    expect(undoToastState.onUndo).toBeNull();
+    const chosen = { canvas: { width: 1042, height: 720 }, fps: 30000 / 1001 };
+    expect(await saves(1)).toMatchObject(chosen);
+    api.updateTimelineProject.mockRejectedValueOnce(Object.assign(new Error('Project was modified by another writer'), { code: 'CONFLICT', context: { current: 'u9' } }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove A dramatic sunrise from timeline' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Keep my version' }, { timeout: 1500 }));
+    expect(await saves(3)).toMatchObject({ ...chosen, segments: [] });
   });
 
   it('only says where they come from while Film manages the cut, and Escape goes back to the button', async () => {

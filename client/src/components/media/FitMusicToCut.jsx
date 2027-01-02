@@ -6,7 +6,7 @@
  */
 
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { MUSIC_FIT_FADE, MUSIC_FIT_LATE_SEC, fitSchedule } from '../../../../server/lib/musicFitJoin.js';
+import { MUSIC_FIT_EARLY_SEC, MUSIC_FIT_FADE, MUSIC_FIT_LATE_SEC, fitSchedule, fittedScoreName } from '../../../../server/lib/musicFitJoin.js';
 import { TRACK_LABEL_MAX } from '../../../../server/lib/video/videoTimelineConstraints.js';
 import useSwapFocus from '../../hooks/useSwapFocus.js';
 import { formatTimecode, plural } from '../../lib/formatters';
@@ -21,6 +21,19 @@ import { NumberField } from './VideoTimelineInspector';
 const cutSignature = (total, tracks) => JSON.stringify([total, tracks.map(stripKey)]);
 const offBy = ({ offBySec }) => (Math.abs(offBySec) < 0.005 ? 'exact length' : `${Math.abs(offBySec).toFixed(2)} s ${offBySec < 0 ? 'shorter' : 'longer'} than asked`);
 const removed = ({ removedBeats, wholeBars }) => (wholeBars ? plural(removedBeats / 4, 'bar') : `${plural(removedBeats, 'beat')}, so the bar shifts`);
+
+/**
+ * What to say when a fitted score no longer ends with the picture, or null. "With the picture" is what a fit itself may
+ * land on, so a new fit never starts out with the note. Only a track that still plays its whole fitted file says it: one
+ * the user has trimmed by hand since ends where they chose.
+ */
+const offPicture = (bed, total) => {
+  const fitted = fittedScoreName(bed.assetFile);
+  if (!fitted || bed.offsetSec > 0.005 || Math.abs(bed.durationSec - fitted.durationSec) > 0.01) return null;
+  const lateSec = bed.startSec + bed.durationSec - total;
+  if (lateSec <= MUSIC_FIT_LATE_SEC && lateSec >= -MUSIC_FIT_EARLY_SEC) return null;
+  return `Ends ${Number(Math.abs(lateSec).toFixed(2))} s ${lateSec < 0 ? 'before' : 'after'} the picture`;
+};
 
 function Toggle({ label, options, value, onChange }) {
   return (
@@ -171,10 +184,14 @@ export default function FitMusicToCut({ projectId, bed, bedName, tracks, total, 
   const targetSec = settings.targetSec ?? plan?.targetSec ?? Math.max(0, total - bed.startSec);
 
   if (!open) {
+    const note = offPicture(bed, total);
     return (
-      <button ref={openRef} type="button" className="port-studio-btn w-full pointer-coarse:min-h-11" onClick={() => setOpen(true)}>
-        <Scissors className="w-3 h-3" aria-hidden="true" /> Fit music to cut
-      </button>
+      <>
+        {note && <p className="text-xs text-port-warning">{note}</p>}
+        <button ref={openRef} type="button" className="port-studio-btn w-full pointer-coarse:min-h-11" onClick={() => setOpen(true)}>
+          <Scissors className="w-3 h-3" aria-hidden="true" /> {note ? 'Fit again' : 'Fit music to cut'}
+        </button>
+      </>
     );
   }
   return (

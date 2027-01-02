@@ -9,10 +9,12 @@ The [Film page](../../pages/Film.jsx) hosts the script-driven Film suite.
 | `shell/FilmDraftActions.jsx`, `shell/FilmProjectMenu.jsx` | Header (Save while unsaved, script/rehearse, Project, layout menu); the Project popover (rename, status, links; Version, Share with bundle export, and Open; delete once archived). |
 | `shell/useFilmWorkSettings.js`, `undo/useFilmBodyEdits.js` | Poster and picture-style saves; labelled script edits, and the page's one undo list for them and for shot settings. |
 | `undo/settingChanges.js`, `undo/blockingSplits.js` | The setting fields an edit changed, which its undo entry puts back; a split's 3D blocking, made or taken back. |
+| `undo/cutChanges.js` | The same for an edit that moved a cut: a caption or glitch that changed since gets its times back, or keeps its film time. |
 | `undo/settingLabels.js`, `undo/FilmUndoButtons.jsx` | What a settings change is called on Undo; the Undo and Redo buttons of the shot editor and the Film look panel. |
 | `undo/useUnsavedSettings.js` | Settings of script edits that are not saved yet: taken back with a discarded script, moved to the new version by Keep both, and blocking held until the script is saved. |
 | `FilmScriptEditor.jsx`, `FilmChapters.jsx` | Screenplay and chapter editing and cut export. |
 | `FilmShotsPanel.jsx`, `FilmShotEditor.jsx`, `FilmShotPrompt.jsx`, `FilmStagePanel.jsx` | Shot list, takes, prompts and stage preview. |
+| `apply/FilmApplySettings.jsx`, `apply/shotSettingGroups.js`, `FilmShotFilter.jsx`, `shotSettingLines.js` | Copy one shot's settings to others, and the list of fields that can be copied: a new finishing field goes there. The shot filter it shares with the Shots panel, and shot settings in words, shared with director reviews. |
 | `versions/FilmVersionList.jsx`, `versions/FilmVersionChanges.jsx`, `versions/filmVersionText.js` | The version list, the Project menu's changes since the parent version, and the stretches Play changes runs. |
 | `compare/FilmCompareTransport.jsx` | Shared Film Compare clock, playback controls and timed clip panes. |
 | `refine/FilmClipRefinement.jsx`, `refine/FilmReferenceTake.jsx`, `refine/FilmReferenceFrames.jsx` | Edit clip: edit one take, or borrow its motion through Runway Creative and compare the result across the cut. |

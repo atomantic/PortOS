@@ -58,9 +58,11 @@ const dropNote = (frame, fps) => `The plan removes the cut at ${frameTimecode(fr
 const missingNote = (segment) => `${segment.startTc}–${segment.endTc} has no take (missing coverage): it needs new media, which Apply never requests.`;
 
 /**
- * Apply `plan` to a Film script `body`: `{ body, splits, clipStarts, edits, skipped }`. `splits` are
- * `{ fromId, toId, firstSec, lengthSec, video }` in the order made (for the finishing and blocking a split carries);
- * `clipStarts` maps shot ids to the clip start each now needs; `edits` and `skipped` describe the result.
+ * Apply `plan` to a Film script `body`: `{ body, rolledBody, splits, clipStarts, edits, skipped }`. `rolledBody` is the
+ * script with only the cuts moved, before any split: the later shots' content keeps its film time from `body` to it
+ * (film/retime/rolledCutPatch.js). `splits` are `{ fromId, toId, firstSec, lengthSec, video }` in the order made (for the
+ * finishing and blocking a split carries); `clipStarts` maps shot ids to the clip start each now needs, which outranks
+ * the one that keeps its film time; `edits` and `skipped` describe the result.
  */
 export function filmCoverageApply(body, plan, input, { clipStarts = {}, reserved = [] } = {}) {
   const { fps } = plan;
@@ -70,14 +72,17 @@ export function filmCoverageApply(body, plan, input, { clipStarts = {}, reserved
   const edits = [];
   const skipped = drops.map((frame) => dropNote(frame, fps));
   const splits = [];
+  const rolled = new Set();
   let text = body;
   for (const { from, to } of moves) {
     const at = covering(text, from);
     const next = at && at.start === from ? moveFilmShotCut(text, at.shot.sceneId, 'start', toSec(to, fps)) : null;
     if (next === null) { skipped.push(`Could not move the cut at ${frameTimecode(from, fps)}: both shots need explicit [[SHOT]] notes.`); continue; }
     text = next;
+    rolled.add(at.shot.sceneId);
     edits.push(`Move the cut at ${frameTimecode(from, fps)} to ${frameTimecode(to, fps)}`);
   }
+  const rolledBody = text;
   const segments = [...plan.segments].sort((a, b) => a.startFrame - b.startFrame);
   // A range edge inside a shot is a cut only when the plan plays a different take there.
   const edgeSplits = [[segments[0], segments[0].startFrame], [segments.at(-1), segments.at(-1).endFrame]].flatMap(([segment, frame], i) => {
@@ -116,12 +121,13 @@ export function filmCoverageApply(body, plan, input, { clipStarts = {}, reserved
     const start = toSec(segment.sourceInFrame, fps);
     const fresh = splits.some((item) => item.toId === sceneId);
     const moved = start !== (clipStarts[sceneId] ?? 0);
-    if (fresh || replaced || moved) {
+    // A moved cut moves the clip start of its later shot, so the plan's is listed even when it is the old one.
+    if (fresh || replaced || moved || rolled.has(sceneId)) {
       starts[sceneId] = start;
       if (!fresh && moved) edits.push(`Start ${sceneId}'s clip at ${segment.sourceInTc}`);
     }
   }
-  return { body: text, splits, clipStarts: starts, edits, skipped };
+  return { body: text, rolledBody, splits, clipStarts: starts, edits, skipped };
 }
 
 /**

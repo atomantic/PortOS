@@ -135,9 +135,19 @@ before the cut changes its clip start instead of sliding. A clip that starts at 
 has nothing earlier to show, so a cut moved earlier shows it from its first
 frame. Text or a glitch that ends before the new cut is hidden or removed. PortOS
 says so when a move cannot keep something in place. The drag saves itself, and
-**Undo** reverses it. **Keep film length** does the same. A sound cue placed at
-the later shot still starts with its shot, so it moves by the distance the cut
-moved.
+**Undo** reverses it. **Keep film length** does the same, and so does **Apply to
+timeline…** in Plan coverage, except that a shot the plan gives a clip starts
+that clip where the plan says.
+
+If you change the text, a glitch or a cue after the move, **Undo** moves the cut
+back and keeps your change at its time in the film. A glitch you changed gets its
+old times back when PortOS can tell which one it was: no other glitch in the shot
+has the same times. **Redo** gives back what you had before **Undo**.
+
+A sound cue placed at the later shot also keeps its time in the film. When the
+cut moves past the cue, the cue is then listed under the shot that now plays at
+that time. Moving, adding or removing a whole shot still moves the cue with its
+shot.
 
 To keep just the frames a shot plays, preview a saved clip, drag the highlighted
 source window and click **Trim to new take** beside the cut times. The new clip
@@ -284,6 +294,21 @@ looks current. In **Render & export → Timeline options**, choose **Prepare ful
 chapter's **Prepare cut**, then **Render MP4** beside the new cut. This leaves
 your existing Video Timeline edits in the original cut. Rendering the original
 cut again uses the same saved timeline.
+
+### Copy settings to other shots
+
+Choose **Apply settings to other shots…** in the shot editor or under **More
+shot actions** in **Shots**. Tick what to copy: the look, framing, speed, clip
+sound, way in, way out or text style. Then tick the shots, or choose **All** or
+**This scene**. It saves once, and one **Undo** takes it back on every shot.
+
+- A setting this shot does not have is removed from the others. A look that is
+  the same as the film's makes them follow the film.
+- A shot that cannot use a setting keeps its own, such as speed on a still or a
+  dissolve out of the last shot. The panel says which settings and how many shots.
+- At a cut between two ticked shots, the way out of the first one plays.
+- Clip start, timed effects, screen direction, words, prompts, references, end
+  frame and camera setup are never copied.
 
 ### Analog picture and signal loss
 
@@ -560,6 +585,10 @@ stretched or repeated.
   its source offset 0. The track keeps its start, volume and fades. One **Undo**
   brings the original back, and the new file stays in the library. The WAV's
   comment tag records the source, ranges and join it was made from.
+- A later trim or removal can leave the score ending away from the picture. The
+  selected track then says how far, such as "Ends 3.2 s before the picture", and
+  offers **Fit again**. It stays quiet within what a fit itself allows, and for
+  a fitted track you have since trimmed by hand.
 
 A fit ends up to half a second early and never more than one frame (1/24 s) late.
 The written file is within 0.01 s of its plan. A join that removes whole bars is
@@ -783,8 +812,8 @@ still or take. It only reads and calls no model.
   setting alone when something else changed it since, and steps over changes of
   shots that are no longer in the script.
 - In the Video Timeline, Undo and Redo go back and forth over 30 edits of the
-  cut, saved ones too. **Update cut** in Film, or a save from another tab, clears
-  both.
+  cut, saved ones too, including removal of the **Film Look**. **Update cut** in
+  Film, or a save from another tab, clears both.
 - **Suggest edits** can move, trim, split and remove clips, and change their
   volume and fades. It cannot add or replace a clip, or change overlays, audio
   tracks, looks and effects. One edit that breaks a rule, such as a trim past the

@@ -1,8 +1,7 @@
 /**
  * The picture size and frame rate a Video Timeline exports at: a header button that shows them, and the panel to change them.
  *
- * `onChange({ canvas, fps })` saves both and resolves once the answer is there. With `managedByFilm` the panel only says
- * where they come from.
+ * `onChange({ canvas, fps })` gets both with every choice. With `managedByFilm` the panel only says where they come from.
  */
 import { useId, useRef, useState } from 'react';
 import { filmSourceAspect, FRAME_ASPECTS, FRAME_HEIGHTS, frameSize, PORTRAIT_HEIGHTS } from '../../../../server/lib/film/filmFrame.js';
@@ -32,24 +31,16 @@ const atHeight = (canvas, aspect, height) => (aspect === 'other'
 const rateLabel = (fps) => `${Number(fps.toFixed(3))} fps`;
 const sizeLabel = ({ width, height }) => `${width}×${height}`;
 
-export default function TimelineFrameControl({ canvas: savedCanvas, fps: savedFps, managedByFilm = false, onChange }) {
+export default function TimelineFrameControl({ canvas, fps, managedByFilm = false, onChange }) {
   const id = useId();
   const buttonRef = useRef(null);
   const [open, setOpen] = useState(false);
-  // What was chosen, until its save is answered. A second choice made meanwhile starts from it.
-  const [draft, setDraft] = useState(null);
-  const { canvas, fps } = draft ?? { canvas: savedCanvas, fps: savedFps };
   const aspect = filmSourceAspect(canvas.width, canvas.height);
   const heights = withCurrent(heightsOf(canvas), canvas.height)
     .filter((height) => height === canvas.height || validTimelineCanvas(atHeight(canvas, aspect, height)));
   const summary = `${sizeLabel(canvas)} · ${rateLabel(fps)}`;
 
-  const change = async (patch) => {
-    const next = { canvas, fps, ...patch };
-    setDraft(next);
-    await onChange(next);
-    setDraft((current) => (current === next ? null : current));
-  };
+  const change = (patch) => onChange({ canvas, fps, ...patch });
 
   return (
     <>
