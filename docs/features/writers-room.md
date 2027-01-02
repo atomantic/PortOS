@@ -15,7 +15,7 @@ To continue a story that is in an imported ChatGPT conversation, open it from [B
 
 **Adapt** creates storyboard scenes and queues images for all scenes missing one. Check the renderer and expected cost before running it. Review results and replace an individual scene image from the storyboard. Images land in the work's media collection.
 
-Use the Creative Director bridge to preview a treatment and send it to a new Creative Director project. Use Pipeline promotion to create a comic series and its first issue. The work stays linked to each destination.
+Use the Creative Director bridge to preview a treatment and send it to a new Creative Director project. Use Pipeline promotion to create a comic series and its first issue. The work stays linked to each destination. Promotion leaves out a storyboard made from an older text than the active version; use **From prose** in the Pipeline Storyboards stage to make a new one.
 
 ## Live assistance and peer sync
 
