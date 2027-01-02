@@ -65,11 +65,13 @@ export default function useFilmBodyEdits({ draft, activeDraftVersionId, setScrip
   base.savedBody = savedBody;
   // The newest settings entry while the next step can still join it: `{ id, key, at }`.
   const joinable = useRef(null);
+  // A change of shots that all left the script shows nowhere, so its Undo would say it did something nobody can see.
+  const isOutOfFilm = ({ finishing: shots = {}, film }) => !film && !Object.keys(shots).some((id) => scenes.some(({ sceneId }) => sceneId === id));
   // Typing after an edit would be lost by restoring the text from before it, so an edit is undone only from the text it
   // left, and redone only from the text the undo left. A redo of an edit that waited for Save waits for it again.
   const bodyUndo = useUndoStack({ baseline: base.moves,
     applies: (value) => isSettingEdit(value) || bodyRef.current === value.after,
-    passes: (value) => isSettingEdit(value) && !finishing.canRestore(value.settings, value.redo ? 'redo' : 'undo'),
+    passes: (value) => isSettingEdit(value) && (isOutOfFilm(value.settings) || !finishing.canRestore(value.settings, value.redo ? 'redo' : 'undo')),
     survives: (value) => isSettingEdit(value) && value.draftId === activeDraftVersionId,
     capture: (value) => {
       if (isSettingEdit(value)) return { ...value, redo: true };
@@ -90,7 +92,7 @@ export default function useFilmBodyEdits({ draft, activeDraftVersionId, setScrip
       if (!waits) savesItself(before);
       replaceBodyRaw(before);
     } });
-  const { record, amend, undo, clear, drop } = bodyUndo;
+  const { record, amend, undo, newerThan, drop } = bodyUndo;
   /** Lists a change of saved settings made without the script: `{ finishing, film }` from useFilmFinishing. */
   const recordSettings = (settings) => {
     const key = settingsKey(settings);
@@ -112,17 +114,25 @@ export default function useFilmBodyEdits({ draft, activeDraftVersionId, setScrip
     const id = record(label, { before: bodyRef.current, after: next, saves, settings });
     if (announce) showBoardUndoToast(label, async () => {
       if (undo(id)) return true;
-      toast('That edit can no longer be undone.', { icon: 'ℹ️' });
+      // Undoing the newer changes brings this edit within reach again, unless the script was typed in since.
+      const newer = newerThan(id);
+      const script = newer?.findLast((value) => !isSettingEdit(value))?.after ?? next;
+      const waiting = newer?.length > 0 && bodyRef.current === script;
+      toast(waiting ? 'Undo your newer changes first.' : 'That edit can no longer be undone.', { icon: 'ℹ️' });
       return false;
     });
-  }, [record, undo, bodyRef, track]);
+  }, [record, undo, newerThan, bodyRef, track]);
   // Only typing passes no label. Stable, because the script editor's keystrokes go through it.
   const editBody = useCallback((next, label, { announce = true, settings } = {}) => {
     if (label) { recordEdit(next, label, announce, true, settings); savesItself(next); }
     setBody(next);
   }, [recordEdit, savesItself, setBody]);
-  // A deleted file leaves the script for good: an earlier text would list it again.
-  const dropDeletedTake = useCallback((next) => { clear(); savesItself(next); setBody(next); }, [clear, savesItself, setBody]);
+  // A deleted file leaves the film for good: an earlier text, or a setting that names the file, would list it again.
+  const dropDeletedTake = useCallback((next, filename) => {
+    drop((value) => !isSettingEdit(value) || JSON.stringify(value.settings).includes(JSON.stringify(filename)));
+    savesItself(next);
+    setBody(next);
+  }, [drop, savesItself, setBody]);
   const replaceBody = (next, label, { save = false, announce = true, settings } = {}) => {
     recordEdit(next, label || 'Edit script', !!label && announce, save, settings);
     if (save) savesItself(next);
@@ -130,7 +140,7 @@ export default function useFilmBodyEdits({ draft, activeDraftVersionId, setScrip
   };
   const undoEdit = () => { bodyUndo.undo(); };
   const redoEdit = () => { bodyUndo.redo(); };
-  useBoardUndoShortcut({ locked: switchingDraft || (saving && !autosaving), boardUndo: bodyUndo, undoing: false, onUndo: undoEdit, onRedo: redoEdit });
+  useBoardUndoShortcut({ locked: switchingDraft || (saving && !autosaving), boardUndo: bodyUndo, undoing: false, onUndo: undoEdit, onRedo: redoEdit, fromChoices: true });
   const lastEdit = bodyUndo.top ? { label: bodyUndo.top.label, undo: undoEdit } : null;
   const nextEdit = bodyUndo.redoTop ? { label: bodyUndo.redoTop.label, redo: redoEdit } : null;
   return { editBody, replaceBody, dropDeletedTake, recordSettings, dropSettingEdits, revertUnsavedSettings, autosaving, lastEdit, nextEdit, announcement: bodyUndo.announcement };

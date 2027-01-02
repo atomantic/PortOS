@@ -216,6 +216,24 @@ describe('useFilmFinishing camera setups (#25113)', () => {
     expect(onRecord).toHaveBeenCalledOnce();
   });
 
+  it('leaves a shot’s camera alone when another page changed the setups after the removal (#28323)', async () => {
+    vi.mocked(saveWritersRoomFinishing).mockReset().mockResolvedValue({ revision: 3 });
+    const workAt = (finishing) => ({ id: 'example', activeDraftVersionId: 'a', drafts: [{ id: 'a', contentHash: 'h', finishing }] });
+    const before = { shots: { door: { camera: { setupId: 'cam-observer' }, mirror: true } }, cameras };
+    const removed = removeCameraSetup(before, 'cam-observer');
+    const elsewhere = { ...removed.cameras, setups: [...removed.cameras.setups, { id: 'cam-roof', name: 'Roof' }] };
+    const work = workAt({ revision: 2, shots: { door: { mirror: false } }, cameras: elsewhere });
+    const { result } = renderHook(() => useFilmFinishing({ work, onChange: vi.fn() }));
+    const camera = { before: { camera: { setupId: 'cam-observer' } }, after: { camera: undefined } };
+    const film = { before: { cameras }, after: { cameras: removed.cameras } };
+    expect(result.current.canRestore({ finishing: { door: camera }, film }, 'undo')).toBe(false);
+    const both = { before: { ...camera.before, mirror: true }, after: { ...camera.after, mirror: false } };
+    act(() => { result.current.restoreFields({ door: both }, 'undo', film); });
+    expect(result.current).toMatchObject({ shots: { door: { mirror: true } }, cameras: elsewhere });
+    expect(result.current.shots.door).not.toHaveProperty('camera');
+    await waitFor(() => expect(saveWritersRoomFinishing).toHaveBeenCalledOnce());
+  });
+
   it('records one step for holding several shots, and none for an edit that changes nothing or belongs to a script edit (#28323)', async () => {
     vi.mocked(saveWritersRoomFinishing).mockReset().mockResolvedValue({ revision: 2 });
     const work = { id: 'example', activeDraftVersionId: 'a', drafts: [{ id: 'a', contentHash: 'h', finishing: { revision: 1, shots: { door: { mirror: true } } } }] };

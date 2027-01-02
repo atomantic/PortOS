@@ -14,6 +14,7 @@ vi.mock('../components/musicVideo/shot/ShotTimeline', () => ({ default: (props) 
 const SCRIPT = draft.activeDraftBody.replace('[[TAKE pier.png | Frame]]\n', '');
 const WITHOUT_PIER = SCRIPT.slice(0, SCRIPT.indexOf('[[SHOT pier')) + SCRIPT.slice(SCRIPT.indexOf('INT. CABIN'));
 const look = (values) => ({ ...filmLookPreset('kodak-vision3-500t'), ...values, preset: 'custom' });
+const TEXT = { text: 'THE PIER', startSec: 0.5 };
 let stored;
 let revision;
 
@@ -22,7 +23,7 @@ function serve(shots = {}) {
   revision = 0;
   stored = { body: SCRIPT, hash: 'h0', finishing: { revision: 'f0', filmLook: null, shots } };
   getWritersRoomWork.mockImplementation(async () => structuredClone({ ...draft, activeDraftBody: stored.body, activeDraftVersionId: 'one',
-    drafts: [{ id: 'one', label: 'First', contentHash: stored.hash, finishing: stored.finishing }, { id: 'two', label: 'Second', contentHash: 'h-two' }] }));
+    drafts: [{ id: 'one', label: 'First', contentHash: stored.hash, finishing: stored.finishing }, { id: 'two', label: 'Second', contentHash: 'h-two', finishing: stored.second }] }));
   saveWritersRoomDraft.mockImplementation(async (id, body) => {
     Object.assign(stored, { body, hash: `h${++revision}` });
     return getWritersRoomWork(id);
@@ -141,6 +142,20 @@ describe('Film undo of shot settings (#28323)', () => {
     expect(pier()).toEqual({ speedFps: 1 });
   });
 
+  it('keeps changes of different settings or shots within a second as their own steps', async () => {
+    await openShot();
+    for (const [id, patch] of [['pier', { mirror: true }], ['pier', { speedFps: 6 }], ['cabin', { speedFps: 6 }]]) {
+      await act(async () => { timeline.props.onEditShot(id, patch); });
+      await settled();
+    }
+    await undo();
+    expect(stored.finishing.shots).toEqual({ pier: { mirror: true, speedFps: 6 } });
+    await undo();
+    expect(stored.finishing.shots).toEqual({ pier: { mirror: true } });
+    await undo();
+    expect(stored.finishing.shots).toEqual({});
+  });
+
   it('keeps the order of a setting and a script edit, and the setting’s Undo after Save script', async () => {
     serve();
     await openFilm(undefined, '/film/example/script/pier');
@@ -171,13 +186,56 @@ describe('Film undo of shot settings (#28323)', () => {
     expect(stored.body).toContain('A boat sails.');
   });
 
-  it('leaves Cmd+Z in a text field to the field', async () => {
+  it('takes back a change made after a split, then the split, and makes both again', async () => {
+    await openShot({ pier: { mirror: true } });
+    await act(async () => { timeline.props.onSplitShot('pier', 2); });
+    await waitFor(() => expect(stored.body).toContain('pier-2'));
+    await settled();
+    const split = structuredClone({ body: stored.body, shots: stored.finishing.shots });
+    await edit({ transitionOut: 'fade' }, 'pier-2');
+    const changed = structuredClone(stored.finishing.shots);
+    expect(changed['pier-2']).toMatchObject({ mirror: true, transitionOut: 'fade' });
+
+    await undo();
+    expect(stored.body).toBe(split.body);
+    expect(stored.finishing.shots).toEqual(split.shots);
+    await undo();
+    await waitFor(() => expect(stored.body).toBe(SCRIPT));
+    expect(stored.finishing.shots).toEqual({ pier: { mirror: true } });
+    await redo();
+    await waitFor(() => expect(stored.body).toBe(split.body));
+    expect(stored.finishing.shots).toEqual(split.shots);
+    await redo();
+    expect(stored.finishing.shots).toEqual(changed);
+  });
+
+  it('takes back a change of the text over a shot, then the text, and makes them again', async () => {
+    await openShot({ pier: { mirror: true } });
+    await edit({ textEffect: TEXT });
+    const added = structuredClone(pier());
+    expect(added.textEffect).toMatchObject(TEXT);
+    await edit({ textEffect: { ...TEXT, text: 'The end' } });
+    const changed = structuredClone(pier());
+    expect(changed.textEffect.text).toBe('The end');
+    await undo();
+    expect(pier()).toEqual(added);
+    expect(announced()).toHaveTextContent('Undid Change text of shot pier');
+    await undo();
+    expect(pier()).toEqual({ mirror: true });
+    await redo();
+    await redo();
+    expect(pier()).toEqual(changed);
+  });
+
+  it('leaves Cmd+Z in a text field to the field, and undoes outside it', async () => {
     serve();
     await openFilm(undefined, '/film/example/script/pier');
     await edit({ speedFps: 6 });
     await key({}, editShot());
     await settled();
     expect(pier()).toEqual({ speedFps: 6 });
+    await undo();
+    expect(pier()).toBeUndefined();
   });
 
   it('does not overwrite later changes from elsewhere, and steps over an entry they replaced', async () => {
@@ -192,15 +250,19 @@ describe('Film undo of shot settings (#28323)', () => {
     expect(pier()).toEqual({ speedFps: 20, transitionOut: 'fade' });
   });
 
-  it('does not touch another shot when the changed shot has left the script', async () => {
+  it('steps over the change of a shot that has left the script, to the one before it', async () => {
     await openShot({ cabin: { speedFps: 3 } });
+    await edit({ speedFps: 5 }, 'cabin');
     await edit({ speedFps: 12 });
     stored.body = WITHOUT_PIER;
     stored.hash = 'elsewhere';
     await pushWorkChanged({ draftId: 'one', part: 'body' });
     await settled();
     await undo();
-    expect(stored.finishing.shots).toEqual({ cabin: { speedFps: 3 } });
+    expect(stored.finishing.shots).toEqual({ cabin: { speedFps: 3 }, pier: { speedFps: 12 } });
+    expect(announced()).toHaveTextContent('Undid Change speed of shot cabin');
+    await undo();
+    expect(stored.finishing.shots).toEqual({ cabin: { speedFps: 3 }, pier: { speedFps: 12 } });
     expect(stored.body).not.toContain('pier');
   });
 
@@ -260,9 +322,10 @@ describe('Film undo of shot settings (#28323)', () => {
     expect(pier()).toEqual({ mirror: true, speedFps: 20 });
   });
 
-  it('forgets the settings changes of a version when another one is opened', async () => {
+  it('forgets the settings changes of a version when another one with the same settings is opened', async () => {
     await openShot();
     await edit({ mirror: true });
+    stored.second = { revision: 's0', filmLook: null, shots: { pier: { mirror: true } } };
     const saves = saveWritersRoomFinishing.mock.calls.length;
     setWritersRoomActiveDraft.mockImplementationOnce(async (id) => ({ ...await getWritersRoomWork(id), activeDraftVersionId: 'two' }));
     switchVersion('Second');

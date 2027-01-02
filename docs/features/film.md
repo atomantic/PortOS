@@ -661,13 +661,16 @@ still or take. It only reads and calls no model.
   look, crop, speed, transition, effect, text, camera or the project frame. Redo
   makes undone ones again until you make another edit. The buttons are in the shot
   editor and the Film look panel, and their tooltip names the edit. The keys are
-  Cmd/Ctrl+Z and Cmd/Ctrl+Shift+Z (also Ctrl+Y outside macOS).
+  Cmd/Ctrl+Z and Cmd/Ctrl+Shift+Z (also Ctrl+Y outside macOS). They also work
+  while a list or checkbox has the focus, and always undo the newest step.
 - One drag of a slider is one step, and so are quick clicks on the same setting.
-  Saved prompts, motion text, references and the soundtrack are not steps.
-- Saving the script clears its edits from Undo, and typing blocks them. Changes of
-  settings stay until you open another version or another page changes the
-  settings while yours are saving. Undo leaves a setting alone when something else
-  changed it since.
+  Saved prompts, motion text, references, 3D blocking and the soundtrack are not
+  steps.
+- Saving the script or deleting a take's file clears the script's edits from Undo,
+  and typing blocks them. Changes of settings stay until you open another version
+  or another page changes the settings while yours are saving. Undo leaves a
+  setting alone when something else changed it since, and steps over changes of
+  shots that are no longer in the script.
 - In the Video Timeline, Undo and Redo go back and forth over 30 edits of the
   cut, saved ones too. **Update cut** in Film, or a save from another tab, clears
   both.

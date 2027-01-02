@@ -74,11 +74,18 @@ export default function useUndoStack({ baseline, restore, applies = () => true, 
     const top = done[at];
     if (!top || (id !== undefined && top.id !== id) || !latest.current.applies(top.value)) return false;
     const { capture: forwardOf } = latest.current;
-    replace(done.slice(0, at),forwardOf ? [...undone, { ...top, forward: forwardOf(top.value) }] : undone);
+    replace(done.slice(0, at), forwardOf ? [...undone, { ...top, forward: forwardOf(top.value) }] : undone);
     latest.current.restore(top.value, top.label);
     announce(top.label ? `Undid ${top.label}` : 'Undid last change');
     return true;
   }, [replace, announce]);
+
+  /** The values of the edits that must be undone before the entry `id`, oldest first; null when `id` is not in the list. */
+  const newerThan = useCallback((id) => {
+    const { done } = stacks.current;
+    const at = done.findIndex((entry) => entry.id === id);
+    return at < 0 ? null : done.slice(at + 1).map(({ value }) => value).filter((value) => !latest.current.passes(value));
+  }, []);
 
   /** Make the last undone edit again. Returns whether anything was redone. */
   const redo = useCallback(() => {
@@ -98,6 +105,6 @@ export default function useUndoStack({ baseline, restore, applies = () => true, 
   return {
     count: shown.done.length, label: newest?.label, top: newest && applies(newest.value) ? newest : null,
     redoCount: shown.undone.length, redoLabel: again?.label, redoTop: again && applies(again.forward) ? again : null,
-    record, amend, undo, redo, clear, drop, forgetRedo, announcement,
+    record, amend, undo, redo, newerThan, clear, drop, forgetRedo, announcement,
   };
 }
