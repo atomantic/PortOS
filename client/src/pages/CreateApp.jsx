@@ -5,12 +5,16 @@ import { CheckCircle, Circle, Loader, AlertCircle, Play, Wrench } from '../compo
 import toast from '../components/ui/Toast';
 import { getActiveProvider } from '../services/apiDefaultModel.js';
 import { getDirectories } from '../services/apiScaffold.js';
-import { createApp } from '../services/apiApps.js';
+import { createApp, setupAppProject } from '../services/apiApps.js';
+import ProviderModelSelector from '../components/ProviderModelSelector';
+import useRunWithPicker from '../hooks/useRunWithPicker.js';
+import { queuedTaskPath } from '../components/cos/crossLinks.js';
 import ListLoadError from '../components/ui/ListLoadError';
 import IconPicker from '../components/IconPicker';
 import FolderPicker from '../components/FolderPicker';
 import Banner from '../components/ui/Banner';
 import FormAlert from '../components/ui/FormAlert';
+import LimitedTextarea, { isTextOverLimit } from '../components/ui/LimitedTextarea';
 import PageHeader from '../components/PageHeader';
 import { isNonPm2Type, isStandardizable, getAppTypeLabel } from '../components/apps/constants';
 import { pluralize } from '../lib/textUtils';
@@ -107,6 +111,14 @@ export default function CreateApp() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState(null);
   const [detected, setDetected] = useState(false);
+
+  // Opt-in agent project setup after saving
+  const [runProjectSetup, setRunProjectSetup] = useState(false);
+  const [setupNotes, setSetupNotes] = useState('');
+  const [startAfterSetup, setStartAfterSetup] = useState(true);
+  const setupNotesOverLimit = runProjectSetup && isTextOverLimit(setupNotes, 1000);
+  const setupPicker = useRunWithPicker({ preselectDefaults: false, enabled: runProjectSetup });
+  const { effort: _setupEffort, onEffortChange: _onSetupEffortChange, ...setupSelectorProps } = setupPicker.selectorProps;
 
   // Standardization state
   const [standardizing, setStandardizing] = useState(false);
@@ -312,11 +324,36 @@ export default function CreateApp() {
       return null;
     });
 
-    setSubmitting(false);
-    if (result) {
-      toast.success(`Added ${result.name || name}`);
-      navigate(result.id ? `/apps/${result.id}` : '/apps');
+    if (!result) {
+      setSubmitting(false);
+      return;
     }
+
+    if (runProjectSetup && result.id) {
+      const trimmedNotes = setupNotes.trim();
+      const setupPayload = {
+        ...(trimmedNotes ? { notes: trimmedNotes } : {}),
+        ...(setupPicker.pin.provider ? { providerId: setupPicker.pin.provider } : {}),
+        ...(setupPicker.pin.model ? { model: setupPicker.pin.model } : {}),
+        startAfterSetup: !isNonPm2 && startAfterSetup,
+      };
+      const setupResult = await setupAppProject(result.id, setupPayload, { silent: true }).catch(err => {
+        toast.error(`Saved ${result.name || name}, but failed to queue project setup: ${err.message}. You can retry from the Overview tab.`);
+        return null;
+      });
+      setSubmitting(false);
+      if (setupResult?.task?.id) {
+        toast.success(`Added ${result.name || name} and queued project setup`);
+        navigate(queuedTaskPath(setupResult.task.id));
+      } else {
+        navigate(`/apps/${result.id}`);
+      }
+      return;
+    }
+
+    setSubmitting(false);
+    toast.success(`Added ${result.name || name}`);
+    navigate(result.id ? `/apps/${result.id}` : '/apps');
   };
 
   const reset = () => {
@@ -340,6 +377,9 @@ export default function CreateApp() {
     setIcon('package');
     setAppIconPath(null);
     setError(null);
+    setRunProjectSetup(false);
+    setSetupNotes('');
+    setStartAfterSetup(true);
     clearStandardize();
   };
 
@@ -559,6 +599,67 @@ export default function CreateApp() {
                     </p>
                   </div>
                 )}
+
+                {/* Opt-in agent project setup after saving */}
+                <div className="border-t border-port-border pt-4 space-y-3">
+                  <label htmlFor="run-project-setup" className="flex items-start gap-2 cursor-pointer select-none">
+                    <input
+                      id="run-project-setup"
+                      type="checkbox"
+                      checked={runProjectSetup}
+                      disabled={submitting || standardizing}
+                      onChange={(e) => setRunProjectSetup(e.target.checked)}
+                      className="mt-0.5 w-4 h-4 rounded border-port-border bg-port-bg text-port-accent focus:ring-port-accent focus:ring-offset-0"
+                    />
+                    <span>
+                      <span className="block text-sm font-medium text-port-text">
+                        Run agent project setup after saving
+                      </span>
+                      <span className="block text-xs text-port-text-muted mt-0.5">
+                        Queues an agent to install dependencies, provision local backing services (Docker DB if needed), and write gitignored local config without external API keys.
+                      </span>
+                    </span>
+                  </label>
+
+                  {runProjectSetup && (
+                    <div className="pl-6 space-y-3">
+                      <ProviderModelSelector
+                        {...setupSelectorProps}
+                        disabled={submitting || standardizing}
+                      />
+                      <div>
+                        <label htmlFor="setup-notes" className="block text-sm text-port-text-muted mb-1">
+                          Setup notes (optional)
+                        </label>
+                        <LimitedTextarea
+                          id="setup-notes"
+                          value={setupNotes}
+                          onChange={(e) => setSetupNotes(e.target.value)}
+                          limit={1000}
+                          rows={3}
+                          disabled={submitting || standardizing}
+                          placeholder="Optional instructions, e.g. 'no external API keys, use Docker MariaDB'."
+                          className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-port-text text-sm focus:border-port-accent focus:outline-hidden"
+                        />
+                      </div>
+                      {!isNonPm2 && (
+                        <label htmlFor="start-after-setup" className="flex items-start gap-2 cursor-pointer select-none">
+                          <input
+                            id="start-after-setup"
+                            type="checkbox"
+                            checked={startAfterSetup}
+                            disabled={submitting || standardizing}
+                            onChange={(e) => setStartAfterSetup(e.target.checked)}
+                            className="mt-0.5 w-4 h-4 rounded border-port-border bg-port-bg text-port-accent focus:ring-port-accent focus:ring-offset-0"
+                          />
+                          <span className="text-sm text-port-text">
+                            Start and verify after setup
+                          </span>
+                        </label>
+                      )}
+                    </div>
+                  )}
+                </div>
               </div>
             )}
           </div>
@@ -736,7 +837,7 @@ export default function CreateApp() {
             </button>
             <button
               type="submit"
-              disabled={!name || submitting || standardizing}
+              disabled={!name || submitting || standardizing || setupNotesOverLimit}
               className="px-6 py-3 bg-port-success hover:bg-port-success/80 text-port-on-accent rounded-lg transition-colors disabled:opacity-50"
             >
               {submitting ? 'Saving...' : 'Save App'}

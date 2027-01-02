@@ -403,3 +403,11 @@ export const appOnboardingConfigureSchema = z.object({
 export const appOnboardingPrSchema = z.object({
   destination: z.enum(['origin', 'upstream']),
 }).strict();
+
+// POST /api/apps/:id/setup — opt-in agent-driven local project setup.
+export const appProjectSetupSchema = z.object({
+  notes: z.preprocess(emptyToUndefined, z.string().trim().max(1000).optional()),
+  providerId: z.preprocess(emptyToUndefined, presetProviderIdSchema.optional()),
+  model: z.preprocess(emptyToUndefined, z.string().trim().max(200).optional()),
+  startAfterSetup: z.boolean().optional().default(true),
+});
