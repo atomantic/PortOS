@@ -1,4 +1,4 @@
-// A suggested change of a Film shot's settings in the page's words: each setting with its old and new value.
+// A Film shot's settings in the page's words: each setting with its value, and the old one for a suggested change.
 import { SHOT_TEXT_DEFAULTS } from '../../../../server/lib/film/shotText.js';
 import { BEAT_TOGGLE_RATE_LABELS } from '../../../../server/lib/musicVideo/musicVideoCutEffects.js';
 import { FILM_LOOK_CONTROLS, FILM_LOOK_PRESETS, filmLookPreset, isFilmLookNeutral, normalizeFilmLook } from '../../lib/filmLook.js';

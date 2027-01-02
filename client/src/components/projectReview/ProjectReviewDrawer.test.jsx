@@ -23,7 +23,7 @@ import { MemoryRouter } from '../../lib/router/index.js';
 import { filmLookPreset } from '../../lib/filmLook.js';
 import { SHOT_SETTING_FIELDS } from '../../../../server/lib/projectReview/shotSettingFields.js';
 import ProjectReviewDrawer from './ProjectReviewDrawer';
-import { shotSettingLines } from './shotSettingLines.js';
+import { shotSettingLines } from '../film/shotSettingLines.js';
 
 const reported = {
   id: 'prv-1', mode: 'review', status: 'reported', createdAt: '2026-12-22T10:00:00.000Z', providerId: 'claude', model: 'opus', effort: 'high',

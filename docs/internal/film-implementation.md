@@ -45,7 +45,7 @@ Maintainer map for the Film editor. The user-facing behavior is in [features/fil
 ## Suggestions to accept
 
 - Director reviews hold them (`server/services/projectReview/`), on the work as `directorReviews`. An agent run reports to `.../:reviewId/report`; `POST /api/project-reviews/:kind/:targetId/suggestions` keeps the findings of a session outside any run as a finished review with `origin: 'session'`.
-- A `shot-settings` edit is checked when it is filed, with the schemas of the finishing PATCH, and stored as `{ shotId, set, before }` (`server/lib/projectReview/shotSettingsEdit.js`). Accepting goes through `updateDraftShotFinishing` on the version that is active then, and is refused with `DIRECTOR_REVIEW_EDIT_STALE` when a named field no longer equals `before` or the shot left the script. `SHOT_SETTING_FIELDS` (`shotSettingFields.js`) lists what may be suggested; a new finishing field that changes the cut goes there too, and its words in `client/src/components/projectReview/shotSettingLines.js`.
+- A `shot-settings` edit is checked when it is filed, with the schemas of the finishing PATCH, and stored as `{ shotId, set, before }` (`server/lib/projectReview/shotSettingsEdit.js`). Accepting goes through `updateDraftShotFinishing` on the version that is active then, and is refused with `DIRECTOR_REVIEW_EDIT_STALE` when a named field no longer equals `before` or the shot left the script. `SHOT_SETTING_FIELDS` (`shotSettingFields.js`) lists what may be suggested; a new finishing field that changes the cut goes there too, and its words in `client/src/components/film/shotSettingLines.js`.
 - An open Film page gets the accepted settings from `work-changed`, so they are not on its Undo list.
 
 ## Cut handoff to the Video Timeline

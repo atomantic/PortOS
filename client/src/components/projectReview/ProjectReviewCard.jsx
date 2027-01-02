@@ -8,7 +8,7 @@ import { copyToClipboard } from '../../lib/clipboard.js';
 import { formatDateTime } from '../../lib/formatters.js';
 import { isShotCodePath } from '../../../../server/lib/musicVideo/musicVideoShotCode.js';
 import { Bot, Copy, ExternalLink } from '../icons';
-import { shotSettingLines } from './shotSettingLines.js';
+import { shotSettingLines } from '../film/shotSettingLines.js';
 
 const CODE_WHERE_RE = /^([^\s:]+?)(?::(\d+)(?:[-:]\d+)?)?$/;
 

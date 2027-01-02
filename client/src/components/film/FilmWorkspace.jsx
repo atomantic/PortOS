@@ -58,6 +58,7 @@ import { useFilmTakeFacts } from './useFilmTakeShortfalls.js';
 import useClipTravelAdvice from '../../hooks/useClipTravelAdvice.js';
 import { FilmTakesPromptPanel, filmTakeTravelEntries } from './FilmShotPrompt.jsx';
 import { FilmShotsPanel } from './FilmShotsPanel.jsx';
+import FilmApplySettings from './apply/FilmApplySettings.jsx';
 import FilmShotInspector from './FilmShotInspector.jsx';
 import { isFilmInspectorSection } from './filmDockLayout.js';
 import { filmShotActions } from './filmShotActions.js';
@@ -177,6 +178,8 @@ export default function FilmWorkspace({
   const [refining, setRefining] = useState(null);
   // The still the shot editor was opened to edit, if any.
   const [editingStill, setEditingStill] = useState(null);
+  // The id of the shot whose settings are being copied to others.
+  const [settingsSourceId, setSettingsSourceId] = useState(null);
   // The default clip's own length, read from the stage player once its metadata loads; null until then (or when it reports none).
   const [loadedClip, setLoadedClip] = useState(null);
   const reportClipLength = useCallback((src, sec) => {
@@ -953,6 +956,8 @@ export default function FilmWorkspace({
   const openEffects = useCallback(() => showPanel('effects'), [showPanel]);
   const openTextAction = useCallback(() => showPanel('text'), [showPanel]);
   const openText = finishing.available ? openTextAction : null;
+  const applySettingsFrom = finishing.available && filmProject.scenes.length > 1 ? setSettingsSourceId : null;
+  const settingsSource = applySettingsFrom && filmProject.scenes.find((item) => item.sceneId === settingsSourceId);
   const openCreditsEditor = useCallback(() => setCreditEditor({}), []);
   const openShotEffects = useCallback((item) => reviewShot(item, 'effects'), [reviewShot]);
   const onKeepStart = useCallback((targetShotId, keptStart) => finishing.patchShot(targetShotId, { keptStart }), [finishing.patchShot]);
@@ -1345,6 +1350,7 @@ export default function FilmWorkspace({
           onRemove={disabled ? null : removeShot}
           textEffect={finishing.shots[shot.sceneId]?.textEffect}
           onText={openText}
+          onApplySettings={applySettingsFrom}
           onOpenEditor={reviewShot}
           onOpenEffects={finishing.available ? openShotEffects : null}
           onStudy={development.library && studyShots.length ? startStudy : null}
@@ -1606,6 +1612,7 @@ export default function FilmWorkspace({
           onPatchFinishing={finishing.available ? finishing.patchShot : null}
           onPreviewFinishing={finishing.available ? finishing.previewShot : null}
           onSettleFinishing={finishing.settleShot}
+          onApplySettings={applySettingsFrom}
           onTrimTake={disabled || !stableIds.has(shot.sceneId) ? null : trimTake}
           shotLength={shotLength}
           onStoryboardTake={disabled || !stableIds.has(shot.sceneId) ? null : addGalleryTake}
@@ -1621,6 +1628,10 @@ export default function FilmWorkspace({
           inlineRender={inlineRender}
           onPromoteShot={canPromote && shot.estimated ? promoteShot : null}
           onOpenScript={openShotInScript} />
+      )}
+      {settingsSource && (
+        <FilmApplySettings key={`${activeDraftId}:${settingsSourceId}`} source={settingsSource} scenes={filmProject.scenes} shots={finishing.shots}
+          filmLook={finishing.filmLook} onApply={finishing.applyToShots} onClose={() => setSettingsSourceId(null)} />
       )}
       {refining && workId && (
         <Suspense fallback={null}>

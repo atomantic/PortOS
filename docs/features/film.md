@@ -285,6 +285,21 @@ chapter's **Prepare cut**, then **Render MP4** beside the new cut. This leaves
 your existing Video Timeline edits in the original cut. Rendering the original
 cut again uses the same saved timeline.
 
+### Copy settings to other shots
+
+Choose **Apply settings to other shots…** in the shot editor or under **More
+shot actions** in **Shots**. Tick what to copy: the look, framing, speed, clip
+sound, way in, way out or text style. Then tick the shots, or choose **All** or
+**This scene**. It saves once, and one **Undo** takes it back on every shot.
+
+- A setting this shot does not have is removed from the others. A look that is
+  the same as the film's makes them follow the film.
+- A shot that cannot use a setting keeps its own, such as speed on a still or a
+  dissolve out of the last shot. The panel says which settings and how many shots.
+- At a cut between two ticked shots, the way out of the first one plays.
+- Clip start, timed effects, screen direction, words, prompts, references, end
+  frame and camera setup are never copied.
+
 ### Analog picture and signal loss
 
 Film and Music Video share the same controls. In **Film Look**, choose a CRT
