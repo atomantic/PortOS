@@ -27,8 +27,9 @@ const CUT_EDITS = [
 // The frame keys of Film's stepper, and the arrows. Each value counts steps.
 const FRAME_KEYS = { ArrowLeft: -1, ArrowRight: 1, ',': -1, '.': 1 };
 const CUT_KEYS = { ArrowUp: -1, ArrowDown: 1 };
-// Controls that hold their own keys. The shared guard leaves a range input and a slider the letters.
-const KEY_OWNERS = 'input, [role="slider"], [role="menu"], [role="listbox"]';
+// A range input or slider holds the arrows (and , .) but no letters. Text and number fields never reach the page: the shared guard drops them.
+const ARROW_OWNERS = 'input, [role="slider"]';
+const KEY_OWNERS = '[role="menu"], [role="listbox"]';
 
 function evaluateCut(edit, segment, within, segmentCount, metaFor, fps) {
   if (!segment) return { reason: 'Add a clip first.' };
@@ -201,6 +202,7 @@ export default function VideoTimelineWorkspace({
     if (!frames && !cutStep && !cut) return false;
     if (shiftKey && !frames) return false;
     if (target.closest?.(KEY_OWNERS) || document.querySelector('[role="menu"]')) return false;
+    if (!cut && target.closest?.(ARROW_OWNERS)) return false;
     // A clip picked up with Space moves with the arrows.
     if (target.closest?.('[aria-roledescription="sortable"][aria-pressed="true"]')) return false;
     // A menu button opens with Up and Down.
