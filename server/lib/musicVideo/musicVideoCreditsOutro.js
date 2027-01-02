@@ -13,8 +13,10 @@
  *
  * `drawCreditsOutro` is the one painter for the animatic and the final render
  * (inlined into the render page by toString with its font registry).
- * Every frame is a pure function of the scene's own time. Browser-safe, no imports.
+ * Every frame is a pure function of the scene's own time. Browser-safe; it imports only pure leaves.
  */
+
+import { singleLineTo as cleanText } from '../textUtils.js';
 
 export const CREDITS_OUTRO_LIMITS = Object.freeze({ durationMin: 4, durationMax: 30, textMax: 80, blockTextMax: 320, linesMax: 24, socialsMax: 6, handleMax: 60 });
 /** `roll`: held when it fits, rolled up when taller than the frame. `grid`: everything on one fixed frame. */
@@ -44,7 +46,6 @@ export const CREDITS_OUTRO_ROLES = Object.freeze([
   'Starring', 'Executive producer', 'Mixed by', 'Mastered by', 'From the album', 'Special thanks',
 ]);
 
-const cleanText = (value, max) => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : '');
 const cleanBlock = (value, max) => typeof value === 'string'
   ? value.slice(0, max).split(/\r\n?|\n/).map((line) => cleanText(line, max)).filter(Boolean).join('\n')
   : '';

@@ -61,15 +61,18 @@ const tabs = createDraftTabs({
 });
 const { drafts } = tabs;
 
-// Fills that failed after the platform kept the upload, by project and target. In memory only:
-// it guards the retry button in this session, and the Private draft itself is in the platform.
-const uploadedFills = new Map();
+// Partial fills, by project and target: false = draft may exist without an upload;
+// true = upload may have begun. The guard survives retries within this session.
+const partialFills = new Map();
 const fillKey = (projectId, target) => `${projectId}:${target}`;
-export const partialReleaseFills = id => [...uploadedFills.keys()].filter(key => key.startsWith(`${id}:`)).map(key => key.slice(id.length + 1));
-export const clearPartialReleaseFill = (id, target) => uploadedFills.delete(fillKey(id, target));
-const uploadedRefusal = (target) => new ServerError(`${target === 'substack' ? SUBSTACK_DRAFT_WARNING : PRIVATE_DRAFT_WARNING} Upload again anyway only if you want a second copy.`, {
-  status: 409, code: 'PUBLISH_PARTIAL_FILL', context: { target, uploaded: true, retry: true },
-});
+export const partialReleaseFills = id => [...partialFills.keys()].filter(key => key.startsWith(`${id}:`)).map(key => key.slice(id.length + 1));
+export const clearPartialReleaseFill = (id, target) => partialFills.delete(fillKey(id, target));
+const partialFillRefusal = (target, uploaded) => new ServerError(
+  uploaded
+    ? `${target === 'substack' ? `${SUBSTACK_DRAFT_WARNING} A video upload may already have started.` : PRIVATE_DRAFT_WARNING} Upload again anyway only if you want a second copy.`
+    : `${SUBSTACK_DRAFT_WARNING} No video upload was started. Create another draft anyway only if you want a new one.`,
+  { status: 409, code: 'PUBLISH_PARTIAL_FILL', context: { target, uploaded, retry: true } },
+);
 
 /**
  * Record the post the director just made by hand in a filled tab, and let the
@@ -238,7 +241,7 @@ async function withAudio(target, payload, project, deps) {
  * Resolves `{ draftId, target, summary, screenshot }` (a data: URL).
  */
 const preparingReleases = new Map();
-export const hasOpenReleaseDrafts = id => preparingReleases.has(id) || [...drafts.values()].some(draft => draft.projectId === id) || [...uploadedFills.keys()].some(key => key.startsWith(`${id}:`));
+export const hasOpenReleaseDrafts = id => preparingReleases.has(id) || [...drafts.values()].some(draft => draft.projectId === id) || [...partialFills.keys()].some(key => key.startsWith(`${id}:`));
 
 export async function preparePublishDraft(projectId, target, options = {}, deps = {}) {
   preparingReleases.set(projectId, (preparingReleases.get(projectId) ?? 0) + 1);
@@ -269,7 +272,8 @@ async function preparePublishDraftNow(projectId, target, options = {}, deps = {}
   // A fill that failed after the platform kept the upload (a YouTube Private draft) is not repeated
   // until the director says so: each retry would add another video to the channel.
   const assertUploadAllowed = () => {
-    if (uploadedFills.has(fillKey(projectId, target)) && options.uploadAgain !== true) throw uploadedRefusal(target);
+    const key = fillKey(projectId, target);
+    if (partialFills.has(key) && options.uploadAgain !== true) throw partialFillRefusal(target, partialFills.get(key));
   };
   assertUploadAllowed();
   const effective = project.filmVersion ? { releaseRenderId: project.publishKit?.postOptions?.[target]?.releaseRenderId, ...options } : options;
@@ -299,10 +303,21 @@ async function preparePublishDraftNow(projectId, target, options = {}, deps = {}
       if (current.renderHistoryId !== project.renderHistoryId || (payload.nativeRender && !nativeRenderCurrent(current, payload.nativeRender))) throw new ServerError('The release render changed. Review it before filling.', { status: 409, code: 'FILM_RELEASE_NOT_CURRENT' });
     }
     const summary = await adapter.prepare(page, payload).catch((err) => {
-      if (err?.code === 'PUBLISH_PARTIAL_FILL') uploadedFills.set(fillKey(projectId, target), true);
+      if (err?.code === 'PUBLISH_PARTIAL_FILL') {
+        const key = fillKey(projectId, target);
+        const previousUpload = partialFills.get(key) === true;
+        // Only an explicit false proves this attempt never began uploading.
+        // An earlier ambiguous upload is not erased by another failed retry.
+        partialFills.set(key, previousUpload || err.context?.uploaded !== false);
+        if (previousUpload && err.context?.uploaded === false) {
+          throw new ServerError(`${err.message} An earlier attempt may already have started an upload.`, {
+            status: 409, code: err.code, context: { ...err.context, uploaded: true },
+          });
+        }
+      }
       throw err;
     });
-    uploadedFills.delete(fillKey(projectId, target));
+    partialFills.delete(fillKey(projectId, target));
     // A dedicated account for this content must be the one signed in (where the adapter can tell).
     assertAccount(platforms, target, summary?.account);
     return { projectId, target, payload, summary, renderHistoryId: project.renderHistoryId };
@@ -376,7 +391,7 @@ export async function recordPublishPost(projectId, target, input = {}, deps = {}
     }
   }
   // Recording the post means the director finished that upload by hand.
-  if (input.url) uploadedFills.delete(fillKey(projectId, target));
+  if (input.url) partialFills.delete(fillKey(projectId, target));
   const { project } = await mutateProjectRecord(projectId, (current) => {
     if (input.expectedRenderHistoryId && current.renderHistoryId !== input.expectedRenderHistoryId) throw new ServerError('This draft belongs to an earlier render. Its link cannot be recorded against this release version.', { status: 409, code: 'FILM_RELEASE_NOT_CURRENT' });
     const kit = current.publishKit && typeof current.publishKit === 'object' ? current.publishKit : {};

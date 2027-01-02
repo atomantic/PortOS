@@ -36,6 +36,11 @@ export const trimTo = (value, max) => (
   typeof value === 'string' ? value.trim().slice(0, max) : ''
 );
 
+/** `trimTo` for a one-line field: every run of whitespace, newlines included, becomes one space first. */
+export const singleLineTo = (value, max) => (
+  typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : ''
+);
+
 // Smallest share of the budget a sentence-boundary cut may keep (below it, gutting the record costs more than the ragged edge). Low because a single-sentence field often has one terminator, early.
 const SENTENCE_CUT_FLOOR = 0.3;
 

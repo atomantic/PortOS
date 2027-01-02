@@ -178,6 +178,21 @@ describe('music-video publishing project boundary', () => {
     expect(await within(row('YouTube')).findByRole('link', { name: 'Open the tab' })).toHaveAttribute('href', '/browser/live/TAB1');
   });
 
+  it('offers a new draft rather than claiming a reserved Substack draft uploaded a video', async () => {
+    api.getMusicVideoPublishPlatforms.mockResolvedValueOnce({ platforms: { substack: { enabled: true, account: 'example' } } });
+    api.prepareMusicVideoPublishDraft.mockRejectedValueOnce(Object.assign(new Error('No video upload was started. Check the draft.'), {
+      code: 'PUBLISH_PARTIAL_FILL', context: { uploaded: false },
+    }));
+    render(<MemoryRouter><Posting id="project-a" /></MemoryRouter>);
+    await screen.findByText(rowLabel('Substack'));
+    fireEvent.click(within(row('Substack')).getByRole('button', { name: 'Fill draft' }));
+    const retry = await within(row('Substack')).findByRole('button', { name: 'Create another draft anyway' });
+    expect(within(row('Substack')).queryByRole('button', { name: 'Upload again anyway' })).toBeNull();
+    api.prepareMusicVideoPublishDraft.mockResolvedValueOnce({ draftId: 'draft-retry', summary: { title: 'Synthetic' } });
+    await act(async () => { fireEvent.click(retry); });
+    expect(api.prepareMusicVideoPublishDraft).toHaveBeenLastCalledWith('project-a', 'substack', expect.objectContaining({ uploadAgain: true }), { silent: true });
+  });
+
   it('ignores an old-project sign-in error after switching away and back', async () => {
     const first = deferred();
     api.prepareMusicVideoPublishDraft.mockReturnValueOnce(first.promise);
