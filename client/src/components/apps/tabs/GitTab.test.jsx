@@ -98,12 +98,14 @@ describe('GitTab branch updates', () => {
     ['skipped-dirty', 'neutral'],
     ['skipped-worktree', 'neutral'],
     ['skipped-gone', 'neutral'],
+    ['skipped-diverged', 'neutral'],
     ['updated', 'success'],
   ])('reports %s branch outcomes with the appropriate toast', async (outcome, kind) => {
     updateBranches.mockResolvedValue({ currentBranch: 'main', main: 'updated', feature: outcome });
     render(<GitTab appId="app-example" appName="Example App" repoPath="/repo" />);
     fireEvent.click(await screen.findByRole('button', { name: 'Fetch branches' }));
-    const message = `Branch update results — main: updated, feature: ${outcome}`;
+    const detail = outcome === 'skipped-diverged' ? 'diverged (local and remote both have commits; resolve before updating)' : outcome;
+    const message = `Branch update results — main: updated, feature: ${detail}`;
     await waitFor(() => expect(kind === 'neutral' ? toast : toast[kind]).toHaveBeenCalledWith(message));
     if (kind !== 'success') expect(toast.success).not.toHaveBeenCalled();
   });

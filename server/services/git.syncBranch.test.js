@@ -96,7 +96,7 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('branch Sync', () => {
     expect(await readFile(join(repo, 'untracked.txt'), 'utf8')).toBe('another agent work\n');
   });
 
-  it('reports locked and non-fast-forward branches as failed while retaining up-to-date branches', async () => {
+  it('reports locked branches as failed and skips diverged branches without touching them', async () => {
     sandbox = await makeGitSandbox({ origin: true });
     const { repo, origin, scratch } = sandbox;
     await execGit(['checkout', '-b', 'feature'], repo);
@@ -119,7 +119,7 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('branch Sync', () => {
     const locked = await execGit(['fetch', 'origin', 'feature:feature'], repo, { ignoreExitCode: true });
     expect(locked.exitCode).not.toBe(0);
     expect(locked.stderr).not.toMatch(/fatal|rejected/);
-    expect(await updateBranches(repo)).toMatchObject({ currentBranch: 'main', main: 'up to date', feature: 'failed', diverged: 'failed' });
+    expect(await updateBranches(repo)).toMatchObject({ currentBranch: 'main', main: 'up to date', feature: 'failed', diverged: 'skipped-diverged' });
   });
 
   describe('checked-out branch states', () => {
@@ -162,7 +162,7 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('branch Sync', () => {
       expect(await head(repo)).toBe(await head(origin));
     });
 
-    it('reports a diverged clean checked-out branch as failed and leaves its HEAD alone', async () => {
+    it('skips a diverged clean checked-out branch without attempting a merge', async () => {
       sandbox = await makeGitSandbox({ origin: true });
       const { repo, origin, scratch } = sandbox;
       const other = await cloneOther(origin, scratch);
@@ -170,7 +170,9 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('branch Sync', () => {
       await execGit(['push', 'origin', 'main'], other);
       await commitFile(repo, 'local.txt', 'local change\n');
       const before = await head(repo);
-      expect(await updateBranches(repo)).toMatchObject({ currentBranch: 'main', main: 'failed' });
+      observation.commands = [];
+      expect(await updateBranches(repo)).toMatchObject({ currentBranch: 'main', main: 'skipped-diverged' });
+      expect(observation.commands.some(args => args[0] === 'merge')).toBe(false);
       expect(await head(repo)).toBe(before);
     });
   });
