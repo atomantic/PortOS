@@ -33,3 +33,10 @@ it('tells two cuts of the same name and day apart by their time', () => {
   expect(screen.getByText(/10:41/)).toBeInTheDocument();
   expect(screen.getByText(/10:07/)).toBeInTheDocument();
 });
+
+it('never dates a teaser against later film changes (#28339)', () => {
+  renderChapters(revisionAfter({ contentHash: 'hash-2' }), [{ ...cut, name: 'Film teaser', independent: true, copy: true, shotIds: ['a'] }]);
+  fireEvent.click(screen.getByRole('button', { name: 'Other cuts (1)' }));
+  expect(screen.getByText('Film teaser')).toBeInTheDocument();
+  expect(screen.queryByText(/Earlier edit/)).toBeNull();
+});

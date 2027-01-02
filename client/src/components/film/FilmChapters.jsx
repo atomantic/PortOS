@@ -250,7 +250,8 @@ export default function FilmChapters({ visible = true, workId, workTitle, body, 
   }
 
   function cutItem(item) {
-    const changes = filmCutChanges(item, revision);
+    // A teaser (a cut of chosen shots) is an edit of its own, so later film changes do not date it.
+    const changes = item.shotIds ? [] : filmCutChanges(item, revision);
     const stale = changes.length > 0;
     const differentFrame = filmCutFrameDiffers(item, frame);
     // The saved revision still matches while a framing change is pending or waiting for Retry.

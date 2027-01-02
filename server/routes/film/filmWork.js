@@ -6,7 +6,7 @@
  */
 
 import { Router } from '../../lib/http/index.js';
-import { asyncHandler } from '../../lib/errorHandler.js';
+import { asyncHandler, ServerError } from '../../lib/errorHandler.js';
 import { abortSignalFromResponse } from '../../lib/requestAbort.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import { emptyQuerySchema } from '../../lib/queryValidation.js';
@@ -16,7 +16,7 @@ import { writersRoomSoundtrackSchema, writersRoomFinishingSchema, filmVoiceLines
 import { elevenLabsReadSchema } from '../../lib/film/soundtrack/elevenLabsValidation.js';
 import { filmCuePreviewSchema, filmCueActionSchema, filmVoiceReadSchema } from '../../lib/film/soundtrack/cueGenerationValidation.js';
 import { filmCreditsShotSchema } from '../../lib/film/filmCreditsValidation.js';
-import { filmChapterCutSchema, filmCopyQuerySchema, filmCutUpdateSchema } from '../../lib/film/filmChapterValidation.js';
+import { filmChapterCutSchema, filmCopyQuerySchema, filmCutUpdateSchema, filmEditableCutSchema } from '../../lib/film/filmChapterValidation.js';
 import { writersRoomPrevizSchema } from '../../lib/film/filmPrevizValidation.js';
 import { takeRepairCheckSchema, takeRepairCompareSchema, takeRepairPinWriteSchema } from '../../lib/film/takeRepair/takeRepairPinValidation.js';
 import { compareTakeRepairPin, readTakeRepairPins, recordTakeRepairCheck, writeTakeRepairPin } from '../../services/musicVideo/shots/takeRepairPins.js';
@@ -77,7 +77,11 @@ router.post('/works/:id/film-render', asyncHandler(async (req, res) => {
 
 router.post('/works/:id/film-chapter-cut', asyncHandler(async (req, res) => {
   const { independent } = validateRequest(filmCopyQuerySchema, req.query);
-  const input = validateRequest(filmChapterCutSchema, req.body);
+  const input = validateRequest(filmEditableCutSchema, req.body);
+  // A teaser is never the film's own cut, so the caller says it is making a separate one.
+  if (input.target === 'shots' && independent !== 'true') {
+    throw new ServerError('A cut of chosen shots is a separate timeline: add ?independent=true to the request.', { status: 400, code: 'VALIDATION_ERROR' });
+  }
   const { createFilmChapterCut } = await import('../../services/writersRoom/filmChapterCut.js');
   res.status(201).json(await createFilmChapterCut(req.params.id, input, { independent: independent === 'true' }));
 }));

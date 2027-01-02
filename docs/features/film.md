@@ -51,7 +51,11 @@ I used to count the carriages.
    the file against the saved Film. An MP4 from before January 2027 can play a
    dissolve as a hard cut, so a film with a dissolve then renders once more.
    **Timeline options → Prepare full-film cut** makes an independent editing
-   copy. Choose **Render chapter** for a named chapter.
+   copy. Choose **Render chapter** for a named chapter. An agent can also cut a
+   teaser from chosen shots in any order, where each shot keeps its own way in
+   and out (a dissolve or wipe out of it now leads into whichever shot follows,
+   and the last shot has none to dissolve into) and the film's sound is left out
+   while each clip keeps its own level.
 8. **Check the export.** See [Review an exported cut](#review-an-exported-cut).
 
 In the 3D Stage, a character linked from Cast uses its attached Mixamo or CC3
