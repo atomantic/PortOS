@@ -141,7 +141,7 @@ export async function startAutofixerUi(stagedFixes, port = process.env.PORT || P
   // read answers 503 rather than an empty array, so the dashboard doesn't
   // render "no processes" when PM2 was simply unreachable; the client handles
   // this status without breaking on `.forEach`.
-  app.get('/api/status', async (req, res) => {
+  app.get('/api/status', auth.requireHostControl, async (req, res) => {
     const processes = await listProcessesStrict();
 
     if (processes === null) {
