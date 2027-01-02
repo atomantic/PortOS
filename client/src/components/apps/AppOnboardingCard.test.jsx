@@ -54,6 +54,9 @@ describe('standard onboarding UI', () => {
     const details = screen.getByText('Technical details & isolation caveats').closest('details');
     expect(details).toBeInTheDocument();
     expect(details).not.toHaveAttribute('open');
+    const credentialWarning = screen.getByText(/Do not sign into PortOS using that IP/i);
+    expect(credentialWarning).toBeVisible();
+    expect(details.contains(credentialWarning)).toBe(false);
     fireEvent.click(screen.getByRole('checkbox'));
     fireEvent.click(configure);
     await waitFor(() => expect(configureAppOnboarding).toHaveBeenCalledWith(app.id, plan.token, { silent: true }));
@@ -62,8 +65,10 @@ describe('standard onboarding UI', () => {
     expect(screen.queryByRole('link', { name: 'Open verified private endpoint' })).not.toBeInTheDocument();
     rerenderCard({ ...props, app: { ...app, privateLaunchHost: plan.host, uiPort: 5701 } });
     expect(await screen.findByRole('link', { name: 'Open verified private endpoint' })).toHaveAttribute('href', plan.url);
+    expect(screen.getByText(/Do not sign into PortOS using that IP/i)).toBeVisible();
     rerenderCard({ ...props, app: { ...app, privateLaunchHost: null, uiPort: 5701 } });
     expect(screen.queryByRole('link', { name: 'Open verified private endpoint' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Do not sign into PortOS using that IP/i)).not.toBeInTheDocument();
     expect(refresh).toHaveBeenCalledTimes(2);
   });
 

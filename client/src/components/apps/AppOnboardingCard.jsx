@@ -127,12 +127,13 @@ export default function AppOnboardingCard({ app, onRefresh, onStandardize, isOpe
                 <div className="space-y-2">
                   <p>Proposed private endpoint: <code className="break-all">{plan.url}</code></p>
                   <p className="text-port-text-muted">
-                    Enabling private launch exposes this app to permitted tailnet peers on a separate IP. Inspection checks startup syntax only, not application code safety.
+                    Enabling private launch exposes this app to permitted tailnet peers on a separate IP.{' '}
+                    <strong className="text-port-text">Do not sign into PortOS using that IP.</strong>
                   </p>
                   <details className="rounded border border-port-border px-3 py-2 text-xs text-port-text-muted">
                     <summary className="cursor-pointer font-medium text-port-text select-none">Technical details &amp; isolation caveats</summary>
                     <ul className="mt-2 list-disc space-y-1 pl-4">
-                      <li>The IP is separate from PortOS’s browser hostname because cookies are not isolated by port. Do not sign into PortOS using that IP.</li>
+                      <li>The IP is separate from PortOS’s browser hostname because cookies are not isolated by port.</li>
                       <li>Watch and automatic restart are disabled for the private runtime, so changes require a fresh PortOS start.</li>
                       <li>Startup inspection checks compatible launch syntax and does not audit arbitrary application code.</li>
                     </ul>
@@ -157,18 +158,25 @@ export default function AppOnboardingCard({ app, onRefresh, onStandardize, isOpe
               {plan.status === 'configured' && separateHost && (
                 <div className="space-y-2">
                   <p className="text-port-text-muted">Restart or start the app from its normal controls, then verify the exact private listener.</p>
-                  <button
-                    type="button"
-                    disabled={locked}
-                    aria-busy={busy === 'verify'}
-                    onClick={verify}
-                    className="port-btn port-btn-primary"
-                  >
-                    {busy === 'verify' ? (
-                      <><Loader2 size={14} className="animate-spin" aria-hidden="true" /> Verifying private launch…</>
-                    ) : 'Verify private launch'}
-                  </button>
-                  {authoritativeLink && <a href={plan.url} target="_blank" rel="noopener noreferrer" className="port-btn port-btn-secondary">Open verified private endpoint</a>}
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      disabled={locked}
+                      aria-busy={busy === 'verify'}
+                      onClick={verify}
+                      className="port-btn port-btn-primary"
+                    >
+                      {busy === 'verify' ? (
+                        <><Loader2 size={14} className="animate-spin" aria-hidden="true" /> Verifying private launch…</>
+                      ) : 'Verify private launch'}
+                    </button>
+                    {authoritativeLink && <a href={plan.url} target="_blank" rel="noopener noreferrer" className="port-btn port-btn-secondary">Open verified private endpoint</a>}
+                  </div>
+                  {authoritativeLink && (
+                    <p className="text-xs text-port-text-muted">
+                      <strong className="text-port-text">Do not sign into PortOS using that IP.</strong>
+                    </p>
+                  )}
                 </div>
               )}
               <div className="flex flex-wrap gap-2">
