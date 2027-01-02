@@ -1,6 +1,7 @@
 import { makeTask, installPromptBuilderHooks } from './agentPromptBuilder.test.fixture.js';
 import { MANDATORY_DISPATCH_HINT_GUIDANCE } from '../../lib/dispatchLabels.js';
 import { MANAGED_WORKTREE_CLEANUP_CONTRACT } from '../../lib/mergeGateContract.js';
+import { DECLINE_FILE_EDIT_EXCEPTION } from '../../lib/agent/agentDeclineException.js';
 import { buildMergeAdmissionSection } from '../promptSections/completion.js';
 import { buildCliReviewerOutcomeInstructions, REVIEW_VERDICT_RUN_ID_TOKEN } from '../promptSections/reviewerOutcome.js';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -413,6 +414,7 @@ describe('buildLightContextPrompt', () => {
       const withoutFixedGuidance = prompt.replace(MANDATORY_DISPATCH_HINT_GUIDANCE, '')
         .replace(MANAGED_WORKTREE_CLEANUP_CONTRACT, '')
         .replace(mergeGuidance, '')
+        .replace(DECLINE_FILE_EDIT_EXCEPTION, '')
         .replaceAll(PATHS.root, '');
       expect(withoutFixedGuidance.length).toBeLessThan(33_000);
     });

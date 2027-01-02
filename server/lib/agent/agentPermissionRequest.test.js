@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { describePermissionRequest } from './agentPermissionRequest.js';
+import { describePermissionRequest, permissionDenial } from './agentPermissionRequest.js';
+import { DECLINE_FILE_EDIT_EXCEPTION } from './agentDeclineException.js';
+import { TOOL_PERMISSION_NUDGE_TEXT } from '../tuiSignalGates.js';
 
 const describeRequest = (overrides) => describePermissionRequest({
   toolName: 'Bash', toolInput: { command: 'ls' }, inputHash: 'a'.repeat(64), cwd: '/work/example', worktreePath: '/work/example', sessionId: 's', promptId: 'p', ...overrides,
@@ -38,5 +40,21 @@ describe('describePermissionRequest', () => {
     const [first, second] = [describeRequest(), describeRequest({ promptId: 'later' })];
     expect(second.operationHash).toBe(first.operationHash);
     expect(second.fingerprint).not.toBe(first.fingerprint);
+  });
+});
+
+describe('the file-edit exception in decline texts', () => {
+  it('rides in the declines that are not the operator\'s own answer', () => {
+    expect(TOOL_PERMISSION_NUDGE_TEXT).toContain(DECLINE_FILE_EDIT_EXCEPTION);
+    for (const reason of ['expired', 'lapsed', 'applied', 'limit']) {
+      expect(permissionDenial(reason).message).toContain(DECLINE_FILE_EDIT_EXCEPTION);
+    }
+  });
+
+  it('is never offered after an operator deny, or on a repeat that may follow one', () => {
+    for (const reason of ['denied', 'repeated']) {
+      expect(permissionDenial(reason).message).not.toContain(DECLINE_FILE_EDIT_EXCEPTION);
+      expect(permissionDenial(reason).message).toContain('Do not retry it');
+    }
   });
 });

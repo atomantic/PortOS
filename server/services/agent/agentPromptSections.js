@@ -21,6 +21,9 @@ import {
   portosMergesBranchOnExit,
 } from '../promptSections/completion.js';
 import { isMergeHandoffEnabled } from '../../lib/mergeGateContract.js';
+import { DECLINE_FILE_EDIT_EXCEPTION } from '../../lib/agent/agentDeclineException.js';
+import { isClaudeCommand } from '../../lib/provider/providerModels.js';
+import { inferTuiCommand } from '../../lib/provider/providerVendors.js';
 
 const AGENTS_DIR = PATHS.cosAgents;
 
@@ -176,10 +179,14 @@ export const UNATTENDED_RUN_RULE = `## ⚠️ Unattended Run (no human is presen
 PortOS launched you autonomously. Nobody is watching this session and nothing can answer you — if you present an interactive choice (a multiple-choice question, an approval gate, a "which option?" selector, a confirmation), the session can wait indefinitely and **your work may never complete**.
 - **Resolve ordinary task choices yourself.** State the assumption in your summary and proceed within the authority already granted to this run.
 - **Use non-interactive workflow options only for already-authorized routine actions.** For example, a scheduled issue-filing task can use a workflow's \`--yes\` option for its routine issue-draft confirmation. Never use an option to bypass the harness's tool permission gate, a credential or security policy, or a genuine operator decision.
-- **Tool permission declined:** PortOS may automatically decline an unattended Claude Code permission dialog; its UI may describe that as a user decline even though no person made that decision. Do not assume that the task's goal was rejected, but do not repeat the refused operation or use another tool, provider, or execution path to carry it out. Continue independent authorized steps. If essential permission remains missing, preserve your work and report the exact necessary operation, risk, and decision in the completion sentinel; do not wait for an interactive response.
+- **Tool permission declined:** PortOS may automatically decline an unattended Claude Code permission dialog; its UI may describe that as a user decline even though no person made that decision. Do not assume that the task's goal was rejected, but do not repeat the refused operation or use another tool, provider, or execution path to carry it out. ${DECLINE_FILE_EDIT_EXCEPTION} Continue independent authorized steps. If essential permission remains missing, preserve your work and report the exact necessary operation, risk, and decision in the completion sentinel; do not wait for an interactive response.
 - **Ambiguous task?** Pick the most reasonable reading, do the work, and note the alternatives you rejected in your completion summary.
 - **Never end a turn with the task unfinished.** Naming your next step is not doing it — if you write "Next: open the PR", open it in that same turn. Nothing will type "continue" for you, and a turn that ends early strands the run.
 - **Genuinely blocked** (missing credential, contradictory requirements)? Write why to the completion sentinel and stop. Do NOT wait for a reply.`;
+
+// Added to the rule above for Claude Code only: its dialog is the one that refuses a whole command
+// over an `rm` it cannot read, and it names `"${VAR:?}"` as the accepted form.
+export const CLAUDE_SHELL_COMMAND_RULE = `- **Keep shell commands easy to check:** Claude Code refuses a whole command, harmless steps included, when it cannot rule out a dangerous deletion. Create and change files with the Write and Edit tools, not with heredocs or inline scripts. Delete scratch files with a separate \`rm\` that names literal absolute paths (or \`"\${VAR:?}"/name\`), or leave them in the scratch folder. Keep one purpose per command.`;
 
 // The app's "Use auto-merge" setting rides on the task metadata so every
 // merge-owning section reads one value; an explicit per-task choice wins.
@@ -309,7 +316,9 @@ export function buildLightBriefingSections({
   // First contract section, and unconditional: the light path is the one that
   // actually stalled on an approval gate, and "no human will answer you" is not
   // something the agent can infer from AGENTS.md or its cwd.
-  contractSections.push(UNATTENDED_RUN_RULE);
+  // A blank command is whatever the spawner infers from the provider id.
+  const runsClaudeCode = isClaudeCommand(providerCommand || inferTuiCommand(providerId));
+  contractSections.push(runsClaudeCode ? `${UNATTENDED_RUN_RULE}\n${CLAUDE_SHELL_COMMAND_RULE}` : UNATTENDED_RUN_RULE);
   const dispatchInvestigation = buildUnnecessaryDispatchSection(task);
   if (dispatchInvestigation) contractSections.push(dispatchInvestigation);
   if (task.metadata?.prCompletion === PR_COMPLETIONS.DRAFT) contractSections.push(DRAFT_PR_RULE);
