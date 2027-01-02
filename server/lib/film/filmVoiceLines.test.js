@@ -37,10 +37,8 @@ describe('filmVoiceSource', () => {
     expect(source(script().replace('Dust falls.', 'Smoke rises.').replace('First', 'Second'))).toBe(base);
   });
 
-  it('changes with the length of the film, not with a shot id or a cut that leaves the lines where they are (#28660)', () => {
-    const base = source(script());
-    expect(source(script().replace('[[SHOT A2 6.5s]]', '[[SHOT A2 7.5s]]'))).not.toBe(base);
-    expect(source(script().replace('SHOT A1', 'SHOT hall'))).toBe(base);
+  it('does not change with a shot id or a cut that leaves the lines where they are (#28660)', () => {
+    expect(source(script().replace('SHOT A1', 'SHOT hall'))).toBe(source(script()));
     const withTail = `${script()}\n[[SHOT A3 3s]]\nThe credits roll.\n`;
     expect(source(withTail.replace('A2 6.5s', 'A2 5.5s').replace('A3 3s', 'A3 4s'))).toBe(source(withTail));
   });
@@ -53,6 +51,27 @@ describe('filmVoiceSource', () => {
     expect(status({ source: current })).toBe('current');
     expect(status({ source: current }, script('Goodbye.'))).toBe('stale');
     expect(status({ source: current }, script(), null)).toBe('unknown');
+  });
+
+  describe('when the film gets longer or shorter at its end (#28660)', () => {
+    const film = (tailSec) => `${script()}\n[[SHOT A3 ${tailSec}s]]\nThe credits roll.\n`;
+    // `script()` runs 10.5 s and its last line starts at 4 s; the film these stems were rendered for runs 13.5 s.
+    const stem = (lineSec, extra) => ({ source: source(film(3)), durationSec: 13.5, lines: [{ startSec: 0, durationSec: 1 }, { startSec: 4, durationSec: lineSec }], ...extra });
+    const status = (track, body) => filmVoiceLinesStatus(track, filmScript(body).scenes, voices);
+
+    it('keeps lines that were heard to their end current', () => {
+      for (const lineSec of [2, 9.5, 9.54]) {
+        for (const body of [film(3), film(1), film(20), script(), `${film(3)}\n[[SHOT A4 5s]]\nBlack.\n`]) expect(status(stem(lineSec), body)).toBe('current');
+      }
+    });
+
+    it('is out of date once the film is longer than a stem that cut its last line off, and not before', () => {
+      const cut = stem(9.8);
+      for (const body of [film(3), film(1), script()]) expect(status(cut, body)).toBe('current');
+      for (const body of [film(3.1), film(20), `${film(3)}\n[[SHOT A4 5s]]\nBlack.\n`]) expect(status(cut, body)).toBe('stale');
+      // Without a stored length nothing says where the stem ends.
+      expect(status(stem(9.8, { durationSec: undefined }), film(20))).toBe('current');
+    });
   });
 
   it('keeps a track from before line starts current until a line moves, gets a start or changes (#28660)', () => {

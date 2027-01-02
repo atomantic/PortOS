@@ -15,7 +15,7 @@ import { runFfmpegProcess } from '../../lib/ffmpeg.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { filmScript, filmSpokenLines } from '../../lib/film/filmScript.js';
 import { removeTrackTake, selectTrackTake, takeLimitReason } from '../../lib/film/soundtrack/takes.js';
-import { FILM_DIALOGUE_LINES_MAX, filmCastVoices, filmVoicedLines, filmVoiceLinesStatus, filmVoiceMap, filmVoiceSource, filmVoiceTakes } from '../../lib/film/filmVoiceLines.js';
+import { FILM_DIALOGUE_LINES_MAX, FILM_LINE_OVER_SEC, filmCastVoices, filmVoicedLines, filmVoiceLinesStatus, filmVoiceMap, filmVoiceSource, filmVoiceTakes } from '../../lib/film/filmVoiceLines.js';
 import { FILM_DIALOGUE_FILE_PREFIX } from '../../lib/musicFilename.js';
 import { ffmpegMissingError } from '../../lib/ffmpeg/missing.js';
 
@@ -181,7 +181,7 @@ async function renderLines(workId, draftId, { contentHash, baseRevision, respeak
     cursor += rendered[index].durationSec;
     overBy.set(shot.sceneId, Math.max(overBy.get(shot.sceneId) ?? 0, cursor - shot.endSec));
   }
-  const overruns = [...overBy].filter(([, over]) => over > 0.05).map(([sceneId, over]) => ({ sceneId, overSec: Math.ceil(over * 10) / 10 }));
+  const overruns = [...overBy].filter(([, over]) => over > FILM_LINE_OVER_SEC).map(([sceneId, over]) => ({ sceneId, overSec: Math.ceil(over * 10) / 10 }));
 
   const samples = Math.round(plan.duration * SAMPLE_RATE);
   const audible = placed.filter(line => line.offsetSec < plan.duration);
