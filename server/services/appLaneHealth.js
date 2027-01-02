@@ -15,6 +15,8 @@ const DAY_MS = 86_400_000;
 // is read in pages walked back by creation time. The page cap bounds a runaway
 // read; past it the report covers the window it actually reached.
 const ISSUE_PAGE_LIMIT = 1000;
+// GitLab answers at most 100 rows whatever a page asks for, so a larger limit reads a cut-off list as a whole one.
+const GLAB_PAGE_LIMIT = 100;
 const MAX_ISSUE_PAGES = 10;
 // Revert commits name few PRs; a lookup past these caps is a runaway revert storm, not a health signal.
 const MAX_PR_NUMBER_LOOKUPS = 10;
@@ -83,12 +85,12 @@ function parseRows(cli, result) {
 /**
  * Issues created since `since` (epoch ms), newest first; `updatedSince` bounds a delta and
  * `labels` to any of several (a GitHub OR search; glab has no OR, so it reads unfiltered).
- * On GitHub a full page continues with a search bounded by the oldest creation time seen.
+ * On GitHub a full page continues with a search bounded by the oldest creation time seen; GitLab takes a page number.
  */
-async function listForgeIssuesSince({ cli, cwd, env, repoSpec, since, updatedSince = null, labels = null, membershipOnly = false, limit = ISSUE_PAGE_LIMIT, maxPages = MAX_ISSUE_PAGES, exec = runForgeCli } = {}) {
+async function listForgeIssuesSince({ cli, cwd, env, repoSpec, since, updatedSince = null, labels = null, membershipOnly = false, limit = cli === 'glab' ? GLAB_PAGE_LIMIT : ISSUE_PAGE_LIMIT, maxPages = MAX_ISSUE_PAGES, exec = runForgeCli } = {}) {
   if (!cwd || (cli !== 'gh' && cli !== 'glab')) return { ok: false, issues: [], truncated: false };
-  const pageArgs = (until) => (cli === 'glab'
-    ? ['issue', 'list', '--all', '-P', String(limit), ...(updatedSince ? ['--updated-after', updatedSince] : [])]
+  const pageArgs = (until, page) => (cli === 'glab'
+    ? ['issue', 'list', '--all', '-P', String(limit), ...(page ? ['-p', String(page + 1)] : []), ...(updatedSince ? ['--updated-after', updatedSince] : [])]
     : [
         'issue', 'list', '--state', 'all', '--limit', String(limit),
         '--search', `created:${until ? `${dateOnly(since)}..${until}` : `>=${dateOnly(since)}`}${updatedSince ? ' updated:>=' + updatedSince.replace(/\.\d{3}Z$/, 'Z') : ''} sort:created-desc${labels?.length ? ` ${searchLabelTerm(labels)}` : ''}`,
@@ -97,7 +99,7 @@ async function listForgeIssuesSince({ cli, cwd, env, repoSpec, since, updatedSin
   const byNumber = new Map();
   let until = null;
   for (let page = 0; page < maxPages; page += 1) {
-    const parsed = parseRows(cli, await exec(cli, [...pageArgs(until), ...(cli === 'gh' && repoSpec ? ['--repo', repoSpec] : [])], { cwd, env }));
+    const parsed = parseRows(cli, await exec(cli, [...pageArgs(until, page), ...(cli === 'gh' && repoSpec ? ['--repo', repoSpec] : [])], { cwd, env }));
     if (!parsed.ok) return { ok: false, issues: [], truncated: false, error: parsed.error };
     const before = byNumber.size;
     for (const item of parsed.rows) {
@@ -109,9 +111,9 @@ async function listForgeIssuesSince({ cli, cwd, env, repoSpec, since, updatedSin
     const full = parsed.rows.length >= limit;
     // The next page's range ends at (and repeats) the oldest issue seen; a full page
     // that adds nothing new cannot advance, so the read stops there.
-    const oldest = Math.min(...parsed.rows.map((item) => Date.parse(item.createdAt)).filter(Number.isFinite));
+    const oldest = Math.min(...parsed.rows.map((item) => Date.parse(item.createdAt ?? item.created_at)).filter(Number.isFinite));
     if (!full || oldest <= since) return { ok: true, issues: [...byNumber.values()], truncated: false };
-    if (cli === 'glab' || byNumber.size === before || !Number.isFinite(oldest)) break;
+    if (byNumber.size === before || !Number.isFinite(oldest)) break;
     until = new Date(oldest).toISOString().replace('.000Z', 'Z');
   }
   return { ok: true, issues: [...byNumber.values()], truncated: true };
@@ -251,30 +253,39 @@ function asPage({ ok, ...result }) {
   return { available: ok, ...result };
 }
 
+// Failed renewals of this process by snapshot file, `{ at, reason }`; the next success clears one.
+const failures = new Map();
+// A failure is announced and the page then reads again, which must not start the same renewal at once.
+const RETRY_AFTER_FAILURE_MS = 60_000;
+
 /**
- * The app's tracker snapshot as `{ ok, snapshot, refreshing }` or `{ ok: false, reason }`. `background`
- * answers with a usable saved one while an old one is renewed; `after` (epoch ms) makes one saved
- * earlier old; `saved` answers from disk alone, so it cannot serve an upstream app.
+ * The app's tracker snapshot as `{ ok, snapshot, refreshing, failed }` or `{ ok: false, reason }`. `background`
+ * answers with a usable saved one while an old one is renewed; `atOnce` does so even with nothing saved;
+ * `after` (epoch ms) makes one saved earlier old; `saved` answers from disk alone, so it cannot serve
+ * an upstream app.
  */
 async function readLaneSnapshot(app, options) {
-  const { now = Date.now(), deps = {}, refresh, background, after = -Infinity, saved = false } = options;
+  const { now = Date.now(), deps = {}, refresh, background, atOnce = false, after = -Infinity, saved = false } = options;
   if (!app?.repoPath) return { ok: false, reason: 'forge-unavailable' };
   if (saved && app.contributionMode === 'upstream') return { ok: false, reason: 'not-read-yet' };
-  const resolveForge = () => Object.hasOwn(options, 'forge') ? options.forge : resolveForgeContext(app, {
+  const resolveForge = async () => Object.hasOwn(options, 'forge') ? options.forge : resolveForgeContext(app, {
     resolveTracker: resolveAppWorkTracker, resolveTokenEnv: resolveForgeTokenEnv, environment: process.env, ...deps,
-  }).catch(() => null);
+  });
   // Upstream snapshots must bind to the freshly verified repository identity,
   // never the fork's old cache or a different upstream with reused issue numbers.
-  const upstreamForge = app.contributionMode === 'upstream' ? await resolveForge() : null;
+  const upstreamForge = app.contributionMode === 'upstream' ? await resolveForge().catch(() => null) : null;
   if (app.contributionMode === 'upstream' && (!upstreamForge?.repoSpec || upstreamForge.contributionTarget?.upstreamRepo !== upstreamForge.repoSpec)) return { ok: false, reason: 'forge-unavailable' };
   const file = laneHealthFile(app, upstreamForge?.contributionTarget);
   const hit = await loadLaneHealth(file);
   const fetchedMs = Date.parse(hit?.fetchedAt);
   const age = now - fetchedMs;
   const usable = age >= 0 && age < LANE_HEALTH_WINDOW_DAYS * DAY_MS;
-  if (saved) return usable ? { ok: true, snapshot: hit } : { ok: false, reason: 'not-read-yet' };
+  const failed = failures.get(file);
+  const answer = { ...(usable ? { ok: true, snapshot: hit } : { ok: false, reason: 'not-read-yet' }), ...(failed && { failed }) };
+  if (saved) return answer;
   let pending = inflight.get(file);
-  if (usable && age < CACHE_TTL_MS && fetchedMs >= after && !refresh && !pending) return { ok: true, snapshot: hit };
+  const young = usable && age < CACHE_TTL_MS && fetchedMs >= after;
+  if (!refresh && !pending && (young || (atOnce && now - failed?.at < RETRY_AFTER_FAILURE_MS))) return answer;
   if (!pending) {
     const run = async () => {
       const forge = upstreamForge || await resolveForge();
@@ -289,12 +300,16 @@ async function readLaneSnapshot(app, options) {
     };
     pending = run().catch(() => ({ ok: false, reason: 'issues', error: 'Lane health could not be refreshed.' }))
       .then(result => {
-        if (usable) emitToOperators('app:lane-health', { appId: app.id, data: asPage(result.ok ? report(result.snapshot, now) : result) });
+        if (result.ok) failures.delete(file);
+        else failures.set(file, { at: now, reason: result.reason });
+        // The page reads again on this event, so the renewal must no longer count as running.
+        inflight.delete(file);
+        emitToOperators('app:lane-health', { appId: app.id, data: asPage(result.ok ? report(result.snapshot, now) : result) });
         return result;
-      }).finally(() => { if (inflight.get(file) === pending) inflight.delete(file); });
+      });
     inflight.set(file, pending);
   }
-  return usable && background ? { ok: true, snapshot: hit, refreshing: true } : pending;
+  return atOnce || (usable && background) ? { ...answer, refreshing: true } : pending;
 }
 
 export async function collectLaneHealth(app, options = {}) {
@@ -306,12 +321,17 @@ export async function collectLaneHealth(app, options = {}) {
 }
 
 /**
- * The lane issues a quality score follows: the saved read at once, renewed behind it when old or read
- * before `after`. A list of apps passes `saved` and so never starts one forge read per app.
+ * The lane issues a quality score follows: what is saved, at once, renewed behind it when old or read
+ * before `after`. A list of apps passes `saved` and so never starts one forge read per app. `fresh`
+ * waits for a new read, and answers `ok: false` when it fails. `failedAt` is when the last renewal
+ * failed; an app that has no tracker to read has not failed.
  */
-export async function readLaneIssues(app, { after, saved, now, ...deps } = {}) {
-  const read = await readLaneSnapshot(app, { after, saved, now, deps, background: true });
-  return read.ok ? { ok: true, ...read.snapshot } : { ok: false, reason: read.reason };
+export async function readLaneIssues(app, { after, saved, fresh = false, now = Date.now(), ...deps } = {}) {
+  const read = await readLaneSnapshot(app, { after, saved, now, deps, refresh: fresh, atOnce: !fresh });
+  const failed = read.failed ?? (read.ok || read.reason === 'not-read-yet' ? null : { at: now, reason: read.reason });
+  const noTracker = failed?.reason === 'forge-unavailable' && app.contributionMode !== 'upstream';
+  return { ok: read.ok, ...(read.ok ? read.snapshot : { reason: read.reason }), refreshing: read.refreshing === true,
+    failedAt: failed && !noTracker ? new Date(failed.at).toISOString() : null };
 }
 
 export async function getAppLaneHealth(app, { refresh = false, ...deps } = {}) {
