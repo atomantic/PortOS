@@ -145,6 +145,10 @@ export default function useFilmWorkSync({ work, onChange, draft, renaming, onTex
       if (!writing()) flush();
       return;
     }
+    // Every read says which files of its version are not here. Without this one, the last answer stays.
+    if (fresh.missingFiles) {
+      latest.current.onChange((previous) => (previous.activeDraftVersionId === fresh.activeDraftVersionId ? { ...previous, missingFiles: fresh.missingFiles } : previous));
+    }
     requests.forEach((item) => apply(fresh, item));
     flush();
   }, [mounted]);
@@ -210,8 +214,12 @@ export default function useFilmWorkSync({ work, onChange, draft, renaming, onTex
     latest.current.onChange(updater);
   }, []);
 
-  /** Shows the work that a save of the script, or a switch of the version, returned. */
-  const adopt = useCallback((updated) => trackWrite((previous) => {
+  /**
+   * Shows the work that a save of the script, or a switch of the version, returned. The reply of a save does not look for
+   * files, so the last list stays: it goes by file, and a newly chosen take is not in it.
+   */
+  const adopt = useCallback((reply) => trackWrite((previous) => {
+    const updated = { missingFiles: previous.missingFiles, ...reply };
     const shown = previous.drafts?.find((item) => item.id === updated.activeDraftVersionId);
     if (!shown || shown.id !== previous.activeDraftVersionId) return updated;
     // The slots of the version on screen save beside the script, so this reply can hold older ones than the page shows.
@@ -234,7 +242,7 @@ export default function useFilmWorkSync({ work, onChange, draft, renaming, onTex
     const { draft: editor, onChange: change, onTextApplied: textApplied, onDiscardText: discardText } = latest.current;
     discardText?.(fresh);
     editor.setBody(editor.savedBodyRef.current);
-    change(fresh);
+    change((previous) => ({ missingFiles: previous.missingFiles, ...fresh }));
     setElsewhere(false);
     textApplied?.();
   };

@@ -16,12 +16,14 @@ vi.mock('../../services/catalog/catalogExtraction.js', () => ({ scanProseForIngr
 // The fixtures of the video takes are not videos. Each is five seconds long.
 vi.mock('../../lib/ffmpeg.js', async importOriginal => {
   const actual = await importOriginal();
-  return { ...actual, probeVideoDuration: async (path, ...options) => (path.endsWith('.mp4') ? 5 : actual.probeVideoDuration(path, ...options)) };
+  // No test here gets as far as a render, so none needs the real program.
+  return { ...actual, findFfmpeg: async () => 'ffmpeg', probeVideoDuration: async (path, ...options) => (path.endsWith('.mp4') ? 5 : actual.probeVideoDuration(path, ...options)) };
 });
 
 const { default: router } = await import('../writersRoom.js');
 const { default: timelineRouter } = await import('../videoTimeline.js');
 const { filmLookPreset } = await import('../../lib/film/filmLook.js');
+const { filmCutChanges } = await import('../../lib/film/filmCutStatus.js');
 const { selectTrackTake } = await import('../../lib/film/soundtrack/takes.js');
 const { getProject, loadProjects, resolveTimeline } = await import('../../services/videoTimeline/local.js');
 const { saveHistory } = await import('../../services/videoGen/history.js');
@@ -199,7 +201,18 @@ it('refuses a cut or OTIO export from a finishing revision that has since been s
   const listed = (await request(app).get(`${base}/film-cuts`)).body;
   expect(listed.find(item => item.projectId === cut.body.id)).toMatchObject({ soundtrackRevision: null, finishingRevision: fresh });
   expect(listed.find(item => item.projectId === legacy.body.id)).not.toHaveProperty('finishingRevision');
+  expect(listed.find(item => item.projectId === legacy.body.id)).not.toHaveProperty('finishingFingerprint');
   expect(listed.find(item => item.projectId === legacy.body.id)).toHaveProperty('soundtrackRevision', null);
+
+  // A change dates the cut, and the same settings saved again do not (#28730).
+  const changesAfter = async filmLook => {
+    await request(app).put(`${base}/versions/${revision.id}/finishing`).send({ baseRevision: await finishingRevision(), filmLook });
+    const draft = (await request(app).get(base)).body.drafts.find(item => item.id === revision.id);
+    expect(draft.finishing.revision).not.toBe(fresh);
+    return filmCutChanges(listed.find(item => item.projectId === cut.body.id), draft);
+  };
+  expect(await changesAfter(filmLookPreset('polaroid'))).toEqual(['finishing settings']);
+  expect(await changesAfter(filmLookPreset('kodak-double-x'))).toEqual([]);
 });
 
 it('keeps a prepared cut and its MP4 sizes distinct across changes of project frame', async () => {
@@ -776,4 +789,79 @@ it('cuts a teaser from chosen shots as its own timeline and leaves the film as i
   const lanes = filmChapterCutPlan(manifest, clipBody, { target: 'shots', shotIds: ['b', 'a'], draftId: version.id, contentHash: version.contentHash, soundtrackRevision: null },
     [{ id: 'clip-b', filename: 'b.mp4' }]);
   expect(lanes.segments).toMatchObject([{ type: 'clip', clipId: 'clip-b', inSec: 1, speedFps: 12, volume: 0.5 }, { type: 'still', assetFile: 'a.png' }]);
+});
+
+it('names the shot, the take or the sound track whose file is not here, and lists those files with the work until they are back (#28729)', async () => {
+  const work = (await request(app).post('/api/writers-room/works').send({ title: 'Example files', kind: 'screenplay' })).body;
+  const base = `/api/writers-room/works/${work.id}`;
+  const ids = ['door', 'hands', 'face', 'road', 'sea'];
+  const body = `INT. ROOM\n${ids.map(id => `[[SHOT ${id} 2s]]\n[[TAKE files-${id}.mp4 | Take of ${id}]]\n[[TAKE unused-${id}.mp4]]\nWait.`).join('\n')}`;
+  const saved = (await request(app).put(`${base}/draft`).send({ body })).body;
+  const draft = saved.drafts.find(item => item.id === saved.activeDraftVersionId);
+  const at = (area, name) => join(ROOT(), area, name);
+  const lose = (area, name) => rename(at(area, name), `${at(area, name)}.held`);
+  const bringBack = (area, name) => rename(`${at(area, name)}.held`, at(area, name));
+  for (const area of ['videos', 'music']) await mkdir(join(ROOT(), area), { recursive: true });
+  for (const id of ids) await writeFile(at('videos', `files-${id}.mp4`), 'fixture');
+  for (const name of ['files-voice.wav', 'files-score.wav', 'files-never.wav']) await writeFile(at('music', name), 'fixture');
+  await saveHistory(ids.map(id => ({ id: `clip-${id}`, filename: `files-${id}.mp4` })));
+  const sound = (await request(app).put(`${base}/versions/${draft.id}/soundtrack`).send({ baseRevision: null, tracks: [
+    { role: 'voiceover', id: 'voice', filename: 'files-voice.wav' }, { role: 'score', filename: 'files-score.wav' },
+    { role: 'effects', id: 'off', filename: 'files-never.wav', muted: true },
+  ] })).body;
+  const input = { draftId: draft.id, contentHash: draft.contentHash, soundtrackRevision: sound.revision, target: 'film' };
+  const cut = () => request(app).post(`${base}/film-chapter-cut`).send(input);
+  const files = async () => (await request(app).get(`${base}?slotsFor=active`)).body.missingFiles;
+
+  // A take that the film does not play and a muted track are not looked for.
+  await lose('music', 'files-never.wav');
+  expect(await files()).toEqual([]);
+  expect((await request(app).get(base)).body).not.toHaveProperty('missingFiles');
+  const made = await cut();
+  expect(made.status, JSON.stringify(made.body)).toBe(201);
+  const render = () => request(app).post(`/api/video-timeline/projects/${made.body.id}/render`).send({});
+
+  await lose('videos', 'files-hands.mp4');
+  const oneClip = { error: 'Shot 2 (hands): the clip "Take of hands" is missing. Choose another take or bring the file back.',
+    code: 'MISSING_CLIPS', context: { missingShotIds: ['hands'], missingClipIds: ['clip-hands'] } };
+  for (const refused of [await cut(), await render()]) {
+    expect(refused.status).toBe(404);
+    expect(refused.body).toMatchObject(oneClip);
+  }
+  expect(await files()).toEqual([{ kind: 'video', filename: 'files-hands.mp4' }]);
+
+  // The same clip on another machine of the owner is not lost. This machine still cannot render it.
+  const { dropHostedEntry, hostFileOn } = await import('../../services/peer/peerHostedMedia.js');
+  await hostFileOn('video', 'files-hands.mp4', 'example-peer');
+  expect((await cut()).body).toMatchObject({
+    error: 'Shot 2 (hands): the clip "Take of hands" is only on another machine. Copy the file to this machine or choose another take.',
+    context: { missingShotIds: ['hands'] },
+  });
+  expect(await files()).toEqual([{ kind: 'video', filename: 'files-hands.mp4', elsewhere: true }]);
+  await dropHostedEntry('video', 'files-hands.mp4');
+
+  for (const id of ['door', 'face', 'sea']) await lose('videos', `files-${id}.mp4`);
+  const four = (await cut()).body;
+  expect(four.error).toBe('Shot 1 (door): the clip "Take of door" is missing. Shot 2 (hands): the clip "Take of hands" is missing. '
+    + 'Shot 3 (face): the clip "Take of face" is missing. 1 more shot has the same problem. Choose another take or bring the files back.');
+  expect(four.context.missingShotIds).toEqual(['door', 'hands', 'face', 'sea']);
+  for (const id of ['door', 'hands', 'face', 'sea']) await bringBack('videos', `files-${id}.mp4`);
+
+  // A delete in Media History takes the clip's row with the file.
+  await saveHistory(ids.filter(id => id !== 'road').map(id => ({ id: `clip-${id}`, filename: `files-${id}.mp4` })));
+  expect((await cut()).body).toMatchObject({ context: { missingShotIds: ['road'] },
+    error: 'Shot 4 (road): the clip "Take of road" is missing from Media History. Choose another take or add the clip again.' });
+  await saveHistory(ids.map(id => ({ id: `clip-${id}`, filename: `files-${id}.mp4` })));
+
+  await lose('music', 'files-voice.wav');
+  for (const refused of [await cut(), await render()]) {
+    expect(refused.status).toBe(404);
+    expect(refused.body).toMatchObject({ context: { missingShotIds: [], missingAssets: ['music/files-voice.wav'] },
+      error: 'Voiceover: the sound file "files-voice.wav" is missing. Bring the file back or choose another sound in Soundtrack.' });
+  }
+  expect(await files()).toEqual([{ kind: 'music', filename: 'files-voice.wav' }]);
+  await bringBack('music', 'files-voice.wav');
+
+  expect(await files()).toEqual([]);
+  expect((await cut()).status).toBe(201);
 });

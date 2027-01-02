@@ -70,12 +70,16 @@ function StageTransport({ shot, scenes, duration, position, read, preview, onSel
 export function FilmStagePanel({
   shot, take, src, nextShot, nextTake, nextStartSec, scenes, duration, takeSeconds = null, position, read, onOpenEditor,
   activeLook, lookEnabled, onToggleLook, textEffect, frameAspect,
-  preview, onSelectShot, videoRef, stillRef, stageMediaRef, sync, error, setError, onTryFiles, previz3d, clipVolume = 0, clipStartSec = 0, speedFps = 0, reversed = false, mirrored = false, onClipLength = null,
+  preview, onSelectShot, videoRef, stillRef, stageMediaRef, sync, error, setError, onTryFiles, previz3d, clipVolume = 0, clipStartSec = 0, speedFps = 0, reversed = false, mirrored = false, onClipLength = null, fileState = null, onChooseTake,
 }) {
   const figureRef = useRef(null);
   const clock = useMemo(() => ({ read, playing: position.playing }), [read, position.playing]);
   const frameAt = useCallback(() => read().t * FILM_FPS, [read]);
   const edges = useMemo(() => shotEdgePosters(scenes, shot, take, src, takeSeconds), [scenes, shot, take, src, takeSeconds]);
+  // `fileState` explains a picture that did not open. One on another machine plays from there, so by itself it is no error.
+  const missingText = fileState && (fileState === 'elsewhere'
+    ? `The file of take "${take.name}" is only on another machine and could not be opened from there.`
+    : `The file of take "${take.name}" is missing.`);
   const hasAnyLook = Boolean(activeLook);
   const ratio = frameRatio(frameAspect);
   const transport = <StageTransport shot={shot} scenes={scenes} duration={duration} position={position} read={read} preview={preview} onSelectShot={onSelectShot} />;
@@ -188,7 +192,8 @@ export function FilmStagePanel({
       )}
       {error && (
         <p role="alert" className="shrink-0 border-t border-port-error/40 bg-port-error/10 px-3 py-1 text-xs text-port-error">
-          {error}
+          {missingText ?? error}
+          {missingText && <button type="button" className="port-studio-btn ml-2" onClick={onChooseTake}>Choose another take</button>}
         </p>
       )}
     </div>

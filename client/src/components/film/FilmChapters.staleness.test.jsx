@@ -27,6 +27,18 @@ describe('FilmChapters cut staleness (#25005)', () => {
   });
 });
 
+describe('FilmChapters: a cut without an MP4 (#28730)', () => {
+  it('says it is prepared, and calls it the current cut only once it has an MP4', () => {
+    const { unmount } = renderChapters(revisionAfter(), [{ ...cut, managed: true }]);
+    expect(screen.getByText(/Prepared, not rendered yet/)).toBeInTheDocument();
+    expect(screen.queryByText(/Current cut/)).toBeNull();
+    unmount();
+    renderChapters(revisionAfter(), [{ ...cut, managed: true, lastRender: { historyId: 'r1', at: '2026-12-02T00:00:00.000Z', filename: 'film.mp4' } }]);
+    expect(screen.getByText(/Current cut/)).toBeInTheDocument();
+    expect(screen.queryByText(/Prepared, not rendered yet/)).toBeNull();
+  });
+});
+
 it('tells two cuts of the same name and day apart by their time', () => {
   renderChapters(revisionAfter(), [{ ...cut, createdAt: '2026-12-01T10:41:00' }, { ...cut, projectId: 'cut-2', createdAt: '2026-12-01T10:07:00' }]);
   fireEvent.click(screen.getByRole('button', { name: 'Other cuts (1)' }));

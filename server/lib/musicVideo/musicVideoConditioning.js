@@ -19,6 +19,7 @@ import { musicVideoCameoReferences } from './musicVideoCameos.js';
 import { GEMINI_WEB_CLIP_REFERENCE_LIMIT } from '../geminiWebVideo.js';
 import { GROK_CLIP_REFERENCE_LIMIT } from '../grokVideoClip.js';
 import { isMusicVideoSetOmitted, musicVideoGreyboxReferences } from './musicVideoGreybox.js';
+import { fnv1a64 } from '../primitives/fnv1a64.js';
 
 /**
  * Browser-safe reference selection shared by the board and production lanes.
@@ -170,15 +171,7 @@ export function isLegacyCatalogReference(project, ref) {
     || (stage.overflowFaceReferences || []).some((saved) => saved.imageId && saved.imageId === ref?.imageId);
 }
 
-// Browser-safe FNV-1a 64-bit identity. Hash the full tuple, never a truncated filename or its position.
-function fnv1a64(text) {
-  let hash = 0xcbf29ce484222325n;
-  for (const character of text) {
-    hash = BigInt.asUintN(64, (hash ^ BigInt(character.codePointAt(0))) * 0x100000001b3n);
-  }
-  return hash.toString(16).padStart(16, '0');
-}
-
+// Each id hashes the full tuple, never a truncated filename or its position.
 /** A catalog check-in image's reference id: one per subject and file. */
 export const musicVideoCatalogReferenceId = (subjectId, filename) => `mvr-catalog-${fnv1a64(JSON.stringify([subjectId, filename]))}`;
 const catalogReferenceId = musicVideoCatalogReferenceId;

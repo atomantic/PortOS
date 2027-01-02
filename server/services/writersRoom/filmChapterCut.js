@@ -1,10 +1,11 @@
 /** Prepare a Video Timeline from a saved screenplay or one of its chapters. */
 import { createHash, randomUUID } from 'node:crypto';
 import { ServerError } from '../../lib/errorHandler.js';
+import { filmFinishingFingerprint } from '../../lib/film/filmCutStatus.js';
 import { filmDefaultTake, filmScript, isRejectedFilmTake } from '../../lib/film/filmScript.js';
 import { isFilmLookNeutral, normalizeFilmLook } from '../../lib/film/filmLook.js';
 import { filmShotRange } from '../../lib/film/soundtrack/cuePicture.js';
-import { resolveSoundtrackCues, cueWindow } from '../../lib/film/soundtrack/cues.js';
+import { resolveSoundtrackCues, cueWindow, soundtrackTrackName } from '../../lib/film/soundtrack/cues.js';
 import { trackFilenames } from '../../lib/film/soundtrack/takes.js';
 import { cleanShotFinishing } from '../../lib/film/shotFinishing.js';
 import { shotTextForCut } from '../../lib/film/shotText.js';
@@ -18,6 +19,7 @@ import { historySourceDuration } from '../../lib/video/videoTimelineSourceSpans.
 import { filmCutName, filmTeaserName } from '../../lib/video/filmCutNames.js';
 import { lastRenderOf, latestTimelineRenders } from '../../lib/video/timelineRenders.js';
 import { validateSegments, validateAudio, segmentDuration, MAX_HOLD_SEC } from '../videoTimeline/segments.js';
+import { missingFilesRefusal, unlistedClipsRefusal } from './film/missingFiles.js';
 import { isFilmPlacedTrack, keepFilmCutAttachments, withShotPlacements } from './filmCutAttachments.js';
 
 const invalid = (message, status = 422, context) => new ServerError(message, { status, code: 'FILM_CHAPTER_CUT', ...(context ? { context } : {}) });
@@ -131,6 +133,9 @@ export function filmChapterCutPlan(work, body, input, history, soundtrack = null
   const shorts = [];
   // Segment indexes that hold their last frame, so the probe pass below can hold instead of refusing.
   const held = [];
+  // What each segment shows, for a refusal that names a take, and those of them that Media History does not have.
+  const shown = shots.map(shot => ({ sceneId: shot.sceneId, number: shot.number, take: filmDefaultTake(shot) }));
+  const unlisted = [];
   const segments = shots.map((shot, shotIndex) => {
     const take = filmDefaultTake(shot);
     if (!take && !shot.takes.some(isRejectedFilmTake)) throw invalid(`Shot ${shot.sceneId} has no saved take.`);
@@ -141,7 +146,10 @@ export function filmChapterCutPlan(work, body, input, history, soundtrack = null
     const durationSec = rounded(shot.endSec - shot.startSec);
     if (!take.video) return { type: 'still', assetKind: 'images', assetFile: filename, durationSec, ...finish };
     const entry = byFilename.get(filename);
-    if (!entry) throw invalid(`Shot ${shot.sceneId} needs its first video take in Media History.`);
+    if (!entry) {
+      unlisted.push(shown[shotIndex]);
+      return null;
+    }
     const { clipStartSec: inSec = 0, clipVolume: volume = 0, holdLastFrame = false, speedFps = 0, reverse = false } = settings;
     const rate = clipSpeedRate({ speedFps });
     const sourceNeed = durationSec * rate;
@@ -167,6 +175,7 @@ export function filmChapterCutPlan(work, body, input, history, soundtrack = null
     }
     return { ...clip, ...finish };
   });
+  if (unlisted.length) throw unlistedClipsRefusal(unlisted);
   if (shorts.length) throw shortClipRefusal(shorts);
   const start = shots[0].startSec;
   const end = shots.at(-1).endSec;
@@ -176,7 +185,7 @@ export function filmChapterCutPlan(work, body, input, history, soundtrack = null
     const window = cueWindow(track, start, end);
     return window ? [{ track, window }] : [];
   });
-  const audioNames = placed.map(({ track }) => (track.role ? `${track.role[0].toUpperCase()}${track.role.slice(1)}` : track.label || 'Music'));
+  const audioNames = placed.map(({ track }) => soundtrackTrackName(track));
   const tracks = placed.map(({ track, window }, index) => ({
     assetKind: 'music', assetFile: track.filename, label: audioNames[index], offsetSec: rounded(window.mediaOffsetSec),
     startSec: rounded(window.startSec - start), durationSec: rounded(window.durationSec), volume: track.gain,
@@ -192,7 +201,7 @@ export function filmChapterCutPlan(work, body, input, history, soundtrack = null
   return {
     markers,
     // The shot id behind each segment (refusals name shots, never segment indexes) and the segments that hold their last frame.
-    shotIds: shots.map(shot => shot.sceneId), held,
+    shotIds: shots.map(shot => shot.sceneId), held, shown,
     // One name per soundtrack track that made the cut, in lane order.
     bakeAudioGain: placed.map(({ track }) => !!track.runwayCue || track.role === 'voiceover' || track.role === 'dialogue'),
     audioNames,
@@ -222,21 +231,17 @@ export async function resolveFilmCut(workId, input, { pictureInputOptions, proje
   const render = projectId ? latestTimelineRenders(history).get(projectId) : undefined;
   // Older callers may omit the revision. Record the actual crop so a later change to Fit is visible.
   const finishingRevision = hasFilmCrop(active.finishing) ? active.finishing.revision : input.finishingRevision;
-  return { ...cut, history, render, finishingRevision };
+  const madeWith = finishingRevision === undefined ? {} : { finishingRevision, finishingFingerprint: filmFinishingFingerprint(active.finishing) };
+  return { ...cut, history, render, madeWith };
 }
 
-/** Find the files behind a planned cut and check the takes' real lengths. `pictureOnly` leaves the sound out and names the shots whose files are missing. */
+/** Find the files behind a planned cut and check the takes' real lengths. `pictureOnly` leaves the sound out. A missing file is named by its shot and take, or by its sound track. */
 export async function resolvePlannedCut(planned, { pictureOnly = false, pictureInputOptions } = {}) {
   const { resolveTimeline } = await import('../videoTimeline/local.js');
-  const { markers, audioNames, bakeAudioGain, shotIds, held, unversionedName, ...lanes } = planned;
-  const resolved = pictureOnly ? await resolveTimeline(lanes, { pictureOnly: true }).catch(error => {
-    if (error.code !== 'MISSING_CLIPS') throw error;
-    const missing = lanes.segments.flatMap((segment, index) => (
-      error.context?.missingClipIds?.includes(segment.clipId)
-      || error.context?.missingAssets?.includes(`${segment.assetKind}/${segment.assetFile}`) ? [shotIds[index]] : []
-    ));
-    throw invalid(`Missing picture media for shot${missing.length === 1 ? '' : 's'} ${missing.join(', ')}. Restore the take or choose another one.`, 404, error.context);
-  }) : await resolveTimeline(lanes);
+  const { markers, audioNames, bakeAudioGain, shotIds, shown, held, unversionedName, ...lanes } = planned;
+  const resolved = await resolveTimeline(lanes, { pictureOnly }).catch(async error => {
+    throw error.code === 'MISSING_CLIPS' ? await missingFilesRefusal(error, { segments: lanes.segments, shots: shown, tracks: lanes.audio.tracks }) : error;
+  });
   const sources = [...new Set(resolved.segments.filter(segment => segment.type === 'clip').map(segment => segment.videoPath))];
   const durations = new Map(await mapWithConcurrency(sources, 4, async path => [path, await (pictureInputOptions ? probeVideoDuration(path, { inputOptions: pictureInputOptions(path) }) : probeVideoDuration(path))]));
   const shorts = [];
@@ -263,23 +268,23 @@ export async function resolvePlannedCut(planned, { pictureOnly = false, pictureI
   return { lanes, resolved, durations, markers, audioNames, bakeAudioGain, shotIds, unversionedName };
 }
 
-// `filmTracks` are the tracks Film places, with their placement ids.
-const filmCutSource = (workId, input, filmTracks, finishingRevision) => ({
+// `filmTracks` are the tracks Film places, with their placement ids, and `madeWith` identifies the finishing (`resolveFilmCut`).
+const filmCutSource = (workId, input, filmTracks, madeWith) => ({
   kind: 'film', workId, draftId: input.draftId, contentHash: input.contentHash, chapterId: input.target === 'chapter' ? input.chapterId : null,
   soundtrackRevision: input.soundtrackRevision,
   // A teaser is an edit of its own: a copy, so no Film render or update writes over it.
   ...(input.shotIds && { shotIds: input.shotIds, copy: true }),
-  ...(finishingRevision !== undefined ? { finishingRevision } : {}),
+  ...madeWith,
   audioFiles: [...new Set(filmTracks.map(track => track.assetFile))],
   audioPlacements: filmTracks.map(track => track.placementId),
 });
 
 export async function createFilmChapterCut(workId, input, { managed = false, independent = false, nativeReleaseId, canvas } = {}) {
-  const [{ lanes, shotIds, finishingRevision, unversionedName }, { createProject }] = await Promise.all([resolveFilmCut(workId, input), import('../videoTimeline/local.js')]);
+  const [{ lanes, shotIds, madeWith, unversionedName }, { createProject }] = await Promise.all([resolveFilmCut(workId, input), import('../videoTimeline/local.js')]);
   const tracks = lanes.audio.tracks.map(track => ({ ...track, placementId: randomUUID() }));
   const project = await createProject(managed ? unversionedName : lanes.name, {
     ...lanes, ...(canvas && { canvas }), segments: withShotPlacements(lanes.segments, shotIds), audio: { ...lanes.audio, tracks },
-    source: { ...filmCutSource(workId, input, tracks, finishingRevision), ...(managed && { managed }), ...(independent && { independent }), ...(nativeReleaseId && { nativeReleaseId }) },
+    source: { ...filmCutSource(workId, input, tracks, madeWith), ...(managed && { managed }), ...(independent && { independent }), ...(nativeReleaseId && { nativeReleaseId }) },
   });
   // Said in the answer, not saved: a caller that sees no sound tracks knows why.
   return input.shotIds
@@ -316,7 +321,7 @@ export async function updateFilmChapterCut(workId, projectId, { expectedUpdatedA
   if (source.copy) throw invalid('This cut is a copy to edit by hand. Edit it in its timeline.', 409);
   if (existing.updatedAt !== expectedUpdatedAt) throw invalid(STALE_WRITE, 409);
   const input = { ...snapshot, target: source.chapterId ? 'chapter' : 'film', ...(source.chapterId ? { chapterId: source.chapterId } : {}) };
-  const { lanes, shotIds, history, unversionedName, render, finishingRevision } = await resolveFilmCut(workId, input, { projectId });
+  const { lanes, shotIds, history, unversionedName, render, madeWith } = await resolveFilmCut(workId, input, { projectId });
   const placedBefore = source.audioFiles ?? await unrecordedFilmAudio(workId, source, existing.audio.tracks);
   const owned = new Set([...lanes.audio.tracks.map(track => track.assetFile), ...placedBefore]);
   const namedByFilm = source.namedByFilm ?? existing.name === unversionedName;
@@ -331,7 +336,7 @@ export async function updateFilmChapterCut(workId, projectId, { expectedUpdatedA
     segments: kept.segments, audio: kept.audio, supportsAttachments: true,
     ...(existing.overlays.some(overlay => overlay.attachment) ? { overlays: kept.overlays } : {}),
     finishing: lanes.finishing ?? null, canvas: lanes.canvas, fps: lanes.fps,
-    source: { ...filmCutSource(workId, input, kept.audio.tracks.slice(0, lanes.audio.tracks.length), finishingRevision), namedByFilm, ...((source.managed || manage) && { managed: true }), ...(source.independent && { independent: true }) },
+    source: { ...filmCutSource(workId, input, kept.audio.tracks.slice(0, lanes.audio.tracks.length), madeWith), namedByFilm, ...((source.managed || manage) && { managed: true }), ...(source.independent && { independent: true }) },
     ...(namedByFilm ? { name: (source.managed || manage) ? unversionedName : lanes.name } : {}),
   };
   const project = await updateProject(projectId, patch, expectedUpdatedAt).catch(error => {
@@ -378,6 +383,7 @@ export async function listFilmCuts(workId) {
     draftId: project.source.draftId, contentHash: project.source.contentHash,
     ...(project.source.soundtrackRevision !== undefined ? { soundtrackRevision: project.source.soundtrackRevision } : {}),
     ...(project.source.finishingRevision !== undefined ? { finishingRevision: project.source.finishingRevision } : {}),
+    ...(project.source.finishingFingerprint && { finishingFingerprint: project.source.finishingFingerprint }),
     createdAt: project.createdAt, updatedAt: project.updatedAt,
     ...(validTimelineCanvas(project.canvas) ? { canvas: project.canvas } : {}),
     ...(project.keptRenders?.length && { keptMasters: history.flatMap(entry => entry.timelineProjectId === project.id

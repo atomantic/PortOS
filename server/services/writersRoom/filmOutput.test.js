@@ -255,7 +255,7 @@ it.for([
     body += '\n[[TAKE alternate.png | Alternate]]';
     work.drafts[0].contentHash = sha256Text(body);
   }],
-  ['the finishing settings are saved', () => { work.drafts[0].finishing.revision = 'v2'; }],
+  ['the finishing settings are saved', () => { work.drafts[0].finishing = { ...work.drafts[0].finishing, shots: { a: { mirror: true } }, revision: 'v2' }; }],
 ])('publishes an earlier edit and retires nothing when %s during the encode', async ([label, change], { skip }) => {
   if (!await findFfmpeg() || !await findFfprobe()) skip();
   await newSource();

@@ -29,6 +29,7 @@ const cutRow = project => ({
   draftId: project.source?.draftId, contentHash: project.source?.contentHash,
   ...(project.source?.soundtrackRevision !== undefined ? { soundtrackRevision: project.source.soundtrackRevision } : {}),
   ...(project.source?.finishingRevision !== undefined ? { finishingRevision: project.source.finishingRevision } : {}),
+  finishingFingerprint: project.source?.finishingFingerprint,
   createdAt: project.createdAt, updatedAt: project.updatedAt, canvas: project.canvas,
 });
 
@@ -50,7 +51,7 @@ export default function FilmChapters({ visible = true, workId, workTitle, body, 
   const formId = useId();
   const mounted = useMounted();
   const targetSize = formatFilmSize(frameSize(frame));
-  // `shortShotIds` are the shots a refusal named; `retry` is the cut to run again once Hold last frame has saved.
+  // `shortShotIds` and `missingShotIds` are the shots a refusal named; `retry` is the cut to run again once Hold last frame has saved.
   const [cut, setCut] = useState({ pending: false });
   const [retry, setRetry] = useState(null);
   const [startingRender, setStartingRender] = useState(false);
@@ -85,6 +86,11 @@ export default function FilmChapters({ visible = true, workId, workTitle, body, 
     soundtrackRevision: revision.soundtrack?.revision ?? null,
     finishingRevision: revision.finishing?.revision ?? null,
   });
+  function showRefusal(error, fallback, again) {
+    if (!mounted.current) return;
+    const { shortShotIds, missingShotIds } = error.context ?? {};
+    setCut({ error: error.message || fallback, missingShotIds, ...(again && { shortShotIds, again }) });
+  }
   async function prepareCut(chapter, { retrying = false, render = false } = {}) {
     if (cutBlocked && !retrying) return;
     setCut({ pending: true });
@@ -105,7 +111,7 @@ export default function FilmChapters({ visible = true, workId, workTitle, body, 
         if (chapter || !render) setShowHistory(true);
       }
     } catch (error) {
-      if (mounted.current) setCut({ error: error.message || 'Could not prepare this cut.', shortShotIds: error.context?.shortShotIds, again: { action: 'prepare', chapter, render } });
+      showRefusal(error, 'Could not prepare this cut.', { action: 'prepare', chapter, render });
     }
   }
   async function updateCut(item) {
@@ -129,7 +135,7 @@ export default function FilmChapters({ visible = true, workId, workTitle, body, 
       else if (notes) toast.info(notes);
       else toast.success('Cut updated');
     } catch (error) {
-      if (mounted.current) setCut({ error: error.message || 'Could not update this cut.' });
+      showRefusal(error, 'Could not update this cut.');
     }
   }
   async function stopKeepingRender(projectId, id) {
@@ -162,7 +168,7 @@ export default function FilmChapters({ visible = true, workId, workTitle, body, 
       });
       if (mounted.current) setStarted({ ...item, workId, activeRenderJobId: jobId });
     } catch (error) {
-      if (mounted.current) setCut({ error: error.message || 'Could not render this cut.' });
+      showRefusal(error, 'Could not render this cut.');
     } finally {
       if (mounted.current) setStartingRender(false);
     }
@@ -175,7 +181,7 @@ export default function FilmChapters({ visible = true, workId, workTitle, body, 
       downloadBlob(zip, `${workTitle} - ${chapter ? chapter.title : 'Full film'} timeline.zip`, 'application/zip');
       if (mounted.current) setCut({});
     } catch (error) {
-      if (mounted.current) setCut({ error: error.message || 'Could not export this timeline.', shortShotIds: error.context?.shortShotIds, again: { action: 'export', chapter } });
+      showRefusal(error, 'Could not export this timeline.', { action: 'export', chapter });
     }
   }
   function retryAction(again) {
@@ -199,6 +205,9 @@ export default function FilmChapters({ visible = true, workId, workTitle, body, 
     retryAction(retry);
   // exportTimeline/prepareCut are recreated every render and read only state this effect already tracks.
   }, [retry, cutDisabled, revision?.finishing?.revision]);
+
+  // The refusal is about the saved script, so a shot can be gone from the text on screen.
+  const missingShots = plan.scenes.filter(({ sceneId }) => cut.missingShotIds?.includes(sceneId));
 
   // The times come from the saved-or-edited script's plan, so a script with timing issues has none to copy.
   const chapterCopy = plan.issues.length ? { text: '', reason: 'Fix the timing notes in the script first.' } : filmChapterText(plan.chapters);
@@ -257,10 +266,11 @@ export default function FilmChapters({ visible = true, workId, workTitle, body, 
     // The saved revision still matches while a framing change is pending or waiting for Retry.
     const previous = stale || differentFrame || cutDisabled || auditioning;
     const older = item.lastRender?.olderCut || previous;
+    const currentLabel = item === current && !previous && (item.lastRender ? 'Current cut · ' : 'Prepared, not rendered yet · ');
     return (
       <li key={item.projectId} className="min-w-0 space-y-1 text-xs">
         <span className="block min-w-0 break-words">
-          <strong>{item === current ? revision.label || item.name : item.name}</strong> <span className="block text-port-text-muted">{item === current && !previous && 'Current cut · '}{formatDateTime(item.lastRender?.at ?? item.updatedAt ?? item.createdAt, undefined, { timeZone })}</span>
+          <strong>{item === current ? revision.label || item.name : item.name}</strong> <span className="block text-port-text-muted">{currentLabel}{formatDateTime(item.lastRender?.at ?? item.updatedAt ?? item.createdAt, undefined, { timeZone })}</span>
           {stale && <span className="block text-port-text-muted">Earlier edit · {changes.join(', ')}</span>}
           {item !== current && <span className="block text-port-text-muted">Cut · {formatFilmSize(item.canvas)}</span>}
           {item.lastRender && (
@@ -335,6 +345,13 @@ export default function FilmChapters({ visible = true, workId, workTitle, body, 
           <button type="button" className="port-studio-btn" onClick={holdAndRetry}>
             Hold the last frame on {cut.shortShotIds.length === 1 ? 'this shot' : `these ${plural(cut.shortShotIds.length, 'shot')}`}
           </button>
+        )}
+        {missingShots.length > 0 && (
+          <div role="group" aria-label="Shots with a missing file" className="flex max-h-32 flex-wrap gap-1 overflow-y-auto">
+            {missingShots.map(({ sceneId, number }) => (
+              <button key={sceneId} type="button" className="port-studio-btn" onClick={() => onJump(sceneId)}>Go to shot {number}</button>
+            ))}
+          </div>
         )}
         {/* A cut that records its finishing revision was made after wipes rendered. */}
         {cuts?.some(item => !item.finishingRevision) && plan.scenes.some(({ sceneId }) => {

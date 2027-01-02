@@ -328,6 +328,7 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
             previz={previz}
             development={development}
             cuts={cuts}
+            missingFiles={data.missingFiles}
             drafts={data.drafts || []}
             directorReviews={data.directorReviews}
             activeDraftId={data.activeDraftVersionId || null}

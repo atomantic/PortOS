@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { filmFinishingFingerprint } from '../../../server/lib/film/filmCutStatus.js';
 import { filmChecklist, filmCutIsStale } from './filmChecklist.js';
 
 const still = { src: '/data/images/a.png', filename: 'a.png', video: false, review: null };
@@ -6,7 +7,8 @@ const clip = { src: '/data/videos/a.mp4', filename: 'a.mp4', video: true, review
 const shot = (sceneId, number, takes, extra = {}) => ({ sceneId, number, startSec: (number - 1) * 4, endSec: number * 4, estimated: false, takes, ...extra });
 const open = (items) => items.filter((item) => !item.done).map((item) => item.id);
 const revision = { id: 'd1', contentHash: 'h1', soundtrack: { revision: 's1' }, finishing: { revision: 'f1' } };
-const cut = (extra = {}) => ({ projectId: 'p', draftId: 'd1', contentHash: 'h1', soundtrackRevision: 's1', finishingRevision: 'f1', chapterId: null, ...extra });
+const cut = (extra = {}) => ({ projectId: 'p', draftId: 'd1', contentHash: 'h1', soundtrackRevision: 's1', finishingRevision: 'f1', chapterId: null,
+  lastRender: { historyId: 'r1', filename: 'film.mp4' }, ...extra });
 
 describe('filmChecklist', () => {
   it('requires a finishing revision to trust a legacy cut at the same size when a crop is requested', () => {
@@ -65,6 +67,57 @@ describe('filmChecklist', () => {
 
   it('ignores a cut list that is not an array', () => {
     expect(filmChecklist({ scenes: [shot('a', 1, [still])] }, { cuts: { id: 'work' }, revision }).some((i) => i.id === 'cut')).toBe(false);
+  });
+
+  it('asks for the MP4 itself: a cut alone, or one with an older MP4, leaves the item open (#28730)', () => {
+    const scenes = [shot('a', 1, [still])];
+    const cutItem = (extra) => filmChecklist({ scenes }, { cuts: [cut(extra)], revision }).find((item) => item.id === 'cut');
+    expect(cutItem({ managed: true })).toMatchObject({ label: 'The finished MP4 is current', done: true });
+    const stopped = { done: false, detail: 'The last render did not finish. Use Render & export.' };
+    expect(cutItem({ managed: true, lastRender: undefined })).toMatchObject(stopped);
+    expect(cutItem({ managed: true, lastRender: { historyId: 'r0', olderCut: true } })).toMatchObject(stopped);
+    expect(cutItem({ managed: true, lastRender: undefined, activeRenderJobId: 'job' })).toMatchObject({ done: false, detail: 'The MP4 is rendering now.' });
+    // A cut prepared by hand was never sent to a render.
+    expect(cutItem({ lastRender: undefined })).toMatchObject({ done: false, detail: 'The saved cut has no current MP4 yet. Use Render & export.' });
+  });
+
+  it('is open after a setting changed, and done again without a render when it is put back (#28730)', () => {
+    const scenes = [shot('a', 1, [still])];
+    const finishing = { revision: 'f1', shots: { a: { mirror: true } }, cameras: [] };
+    const rendered = cut({ finishingFingerprint: filmFinishingFingerprint(finishing) });
+    const openAfter = (change) => open(filmChecklist({ scenes }, { cuts: [rendered], revision: { ...revision, finishing: { ...finishing, revision: 'f2', ...change } } }));
+    expect(openAfter({ shots: { a: { mirror: true, speedFps: 12 } } })).toEqual(['cut']);
+    expect(openAfter({})).toEqual([]);
+    expect(openAfter({ cameras: [{ id: 'cam', name: 'Wide' }], shots: { a: { mirror: true, camera: { setupId: 'cam' } } } })).toEqual([]);
+  });
+
+  describe('files that are not here (#28729)', () => {
+    const named = (filename, name = filename) => ({ ...clip, filename, name });
+    const scenes = ['door', 'hands', 'face', 'sea'].map((id, index) => shot(id, index + 1, [named(`${id}.mp4`, `Take of ${id}`), named('unused.mp4')]));
+    const filesItem = (missingFiles, tracks) => filmChecklist({ scenes }, { missingFiles, tracks }).find(({ id }) => id === 'files');
+
+    it('names each shot whose take is missing, and says so when only another machine has it', () => {
+      expect(filesItem([{ kind: 'video', filename: 'hands.mp4' }])).toMatchObject({
+        done: false, shots: [{ sceneId: 'hands', label: 'Shot 2', text: 'The clip "Take of hands" is missing' }],
+      });
+      expect(filesItem([{ kind: 'video', filename: 'hands.mp4', elsewhere: true }]).shots[0].text).toBe('The clip "Take of hands" is only on another machine');
+      expect(filesItem(scenes.map(({ sceneId }) => ({ kind: 'video', filename: `${sceneId}.mp4` }))).shots.map(({ sceneId }) => sceneId))
+        .toEqual(['door', 'hands', 'face', 'sea']);
+    });
+
+    it('names a missing sound by its track and opens Soundtrack', () => {
+      const tracks = [{ role: 'voiceover', id: 'v1', filename: 'voice.wav' }, { role: 'score', filename: 'score.wav' }];
+      expect(filesItem([{ kind: 'music', filename: 'voice.wav' }], tracks)).toMatchObject({
+        done: false, shots: [], action: { anchor: 'soundtrack' },
+        detail: 'Voiceover: the sound file "voice.wav" is missing. Bring the file back or choose another sound in Soundtrack.',
+      });
+    });
+
+    it('is done when nothing is missing, or only a file the film no longer plays, and absent while no one looked', () => {
+      expect(filesItem([])).toMatchObject({ done: true });
+      expect(filesItem([{ kind: 'video', filename: 'unused.mp4' }, { kind: 'music', filename: 'old.wav' }], [])).toMatchObject({ done: true });
+      expect(filesItem(undefined)).toBeUndefined();
+    });
   });
 
   it('treats a stale or chapter-only cut list as no current cut', () => {
