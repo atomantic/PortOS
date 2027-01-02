@@ -38,7 +38,7 @@ import {
 
 /** A turn is a network round trip against a frontier model — not a local read. */
 const TURN_TIMEOUT_MS = 300_000;
-/** What the one retry of a thread's start gets, for a host too busy to answer in time. */
+/** The deadline for the whole of the one retry of a thread's start, for a host too busy to answer in time. */
 const RETRY_OPEN_TIMEOUT_MS = 60_000;
 
 /**
@@ -153,7 +153,10 @@ const turnCancelledError = () =>
 const interruptCodexTurn = (owner, threadId, turnId) => {
   if (!turnId || !owner || owner.closed) return null;
   return sendRequest(owner, CODEX_TURN_RPC.turnInterrupt, { threadId, turnId })
-    .catch((err) => console.error(`❌ Codex turn interrupt failed: ${err.message}`));
+    .catch((err) => {
+      // A closed child took its turn with it, so there was nothing left to interrupt.
+      if (!owner.closed) console.error(`❌ Codex turn interrupt failed: ${err.message}`);
+    });
 };
 
 /**
@@ -216,18 +219,19 @@ const releaseLease = (lease, interrupt = null) => {
  * until this returns, so running it a second time spends nothing.
  */
 const openThread = async (lease, { retry, signal, cwd, model, requestedTier, speed }) => {
-  const open = lease.isPrivate ? connectPrivate : connect;
-  const owner = await (retry ? open(RETRY_OPEN_TIMEOUT_MS) : open());
+  const deadline = Date.now() + RETRY_OPEN_TIMEOUT_MS;
+  const left = () => Math.max(1, deadline - Date.now());
+  const limit = retry ? left() : undefined;
+  // A private child is on the lease from its spawn, so that a Stop during its
+  // handshake closes it when the lease is released.
+  const owner = await (lease.isPrivate
+    ? connectPrivate(limit, (target) => { lease.owner = target; })
+    : connect(limit));
   lease.owner = owner;
   // `connect()` can spawn and handshake a whole app-server child. Re-read the
-  // signal before going further for a caller that has already abandoned this;
-  // its lease may be gone, so a private child is closed here.
-  if (lease.released || signal?.aborted) {
-    if (lease.isPrivate) closePrivate(owner);
-    throw turnCancelledError();
-  }
-  const timeoutMs = retry ? RETRY_OPEN_TIMEOUT_MS : REQUEST_TIMEOUT_MS;
-  const request = (method, params = {}) => sendRequest(owner, method, params, timeoutMs);
+  // signal before going further for a caller that has already abandoned this.
+  if (lease.released || signal?.aborted) throw turnCancelledError();
+  const request = (method, params = {}) => sendRequest(owner, method, params, retry ? left() : REQUEST_TIMEOUT_MS);
   let speedCatalog;
   if (requestedTier) {
     const [account, requirements, catalogModels, configuration] = await Promise.all([
@@ -260,7 +264,7 @@ const openThread = async (lease, { retry, signal, cwd, model, requestedTier, spe
 };
 
 /**
- * `openThread`, retried once with a longer limit when the app-server did not
+ * `openThread`, retried once under a longer deadline when the app-server did not
  * answer in time. The retry closes the silent connection unless something else
  * is using it, in which case it runs on a private child instead.
  *
@@ -284,7 +288,7 @@ const openThreadWithRetry = async (options) => {
     return await attempt(first, false);
   } catch (err) {
     if (err.code !== CODEX_ERROR_CODES.timeout || signal?.aborted) throw err;
-    console.log(`🔁 Retrying the Codex thread start with a ${RETRY_OPEN_TIMEOUT_MS / 1000}s limit: ${err.message}`);
+    console.log(`🔁 Retrying the Codex thread start with ${RETRY_OPEN_TIMEOUT_MS / 1000}s to finish: ${err.message}`);
     const stale = first.owner;
     // No owner means the handshake itself timed out, and that child is already gone.
     const inUse = Boolean(stale) && (isCodexLoginPending() || [...leases].some((lease) => lease.owner === stale));
