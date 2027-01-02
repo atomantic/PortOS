@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import PublishCopyCard from './PublishCopyCard.jsx';
 
 const { getSettings, getActiveProvider } = vi.hoisted(() => ({
@@ -105,13 +105,13 @@ describe('PublishCopyCard', () => {
     fireEvent.change(screen.getByLabelText('Shared copy'), { target: { value: 'a'.repeat(300) } });
     expect(publishKit.saveCopy).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Fill empty fields' }));
-    expect(await screen.findByText(/X main post shortened to 280 characters/)).toBeVisible();
+    expect(await screen.findByText('Filled 4 fields. Left 1 that already had text.')).toBeVisible();
     expect(publishKit.saveCopy).toHaveBeenCalledWith({
-      youtube: { description: 'a'.repeat(300) }, reddit: { title: 'Test Song', body: 'a'.repeat(300) }, x: { hook: 'a'.repeat(280) },
+      youtube: { description: 'a'.repeat(300) }, reddit: { title: 'Test Song', body: 'a'.repeat(300) }, x: { hook: 'a'.repeat(300) },
     });
   });
 
-  it('copies the notes into empty posts only, with a clearly shortened X main post and no model call', async () => {
+  it('copies the notes into empty posts only, including the complete long X main post with no model call', async () => {
     const notes = 'x'.repeat(300);
     const project = { id: 'mv-1', name: 'Test Song', publishKit: { notes, copy: { facebook: { post: 'mine' } } } };
     const publishKit = { drafting: false, saving: false, draftCopy: vi.fn(), saveCopy: vi.fn(async () => true) };
@@ -119,9 +119,9 @@ describe('PublishCopyCard', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Release copy/ }));
     fireEvent.click(await screen.findByRole('button', { name: 'Use my notes as the posts' }));
     await waitFor(() => expect(publishKit.saveCopy).toHaveBeenCalledTimes(1));
-    expect(publishKit.saveCopy).toHaveBeenCalledWith({ youtube: { description: notes }, x: { hook: notes.slice(0, 280) }, tiktok: { caption: notes } });
+    expect(publishKit.saveCopy).toHaveBeenCalledWith({ youtube: { description: notes }, x: { hook: notes }, tiktok: { caption: notes } });
     expect(publishKit.draftCopy).not.toHaveBeenCalled();
-    expect(screen.getByText('Filled 3 posts. Left 1 that already had text. X main post shortened to 280 characters (limit 280). Full notes kept; review the excerpt before posting.')).toBeInTheDocument();
+    expect(screen.getByText('Filled 3 posts. Left 1 that already had text.')).toBeInTheDocument();
   });
   it('shows and updates live release title defaults without writing them, preserves explicit and posted titles, and allows shared overrides', async () => {
     const original = { id: 'mp-release', name: 'Example Film', source: { timelineId: 'cut' }, publishKit: {
@@ -163,12 +163,41 @@ describe('PublishCopyCard', () => {
     const patch = publishKit.saveCopy.mock.calls[0][0];
     expect(Object.keys(patch)).toEqual(['x']);
     expect(Object.keys(patch.x)).toEqual(['hook']);
-    expect(patch.x.hook.length).toBeLessThanOrEqual(280);
-    expect(notes.startsWith(patch.x.hook)).toBe(true);
+    expect(patch.x.hook).toBe(notes);
     expect(screen.getByLabelText(/Making-of notes/)).toHaveValue(notes);
     expect(screen.getByLabelText('Story reply')).toHaveValue('An existing reply');
-    expect(screen.getByText(/Full notes kept/)).toBeVisible();
     expect(screen.getByText(/Turn off Follow-up to see it/)).toBeVisible();
+  });
+
+  it('accepts and persists the full long main post and reply independently with informational eligibility notices', async () => {
+    const hook = 'Main post. '.repeat(80).trim();
+    const story = 'Reply. '.repeat(80).trim();
+    const project = { ...PROJECT, publishKit: { copy: { x: { hook, story } } } };
+    const publishKit = { saveCopy: vi.fn(async () => true) };
+    render(<PublishCopyCard project={project} publishKit={publishKit} enabledTargets={['x']} />);
+    const main = screen.getByLabelText('Hook post (no links)');
+    const reply = screen.getByLabelText('Story reply');
+    expect(main).toHaveValue(hook);
+    expect(reply).toHaveValue(story);
+    expect(screen.getAllByText(/Longer-post support may be required/)).toHaveLength(2);
+    const edited = hook + '\n\nNew paragraph.';
+    fireEvent.change(main, { target: { value: edited } });
+    fireEvent.blur(main);
+    await waitFor(() => expect(publishKit.saveCopy).toHaveBeenCalledExactlyOnceWith({ x: { hook: edited } }));
+    expect(reply).toHaveValue(story);
+  });
+
+  it('keeps a previously edited or shortened X hook and explains how to replace it with the full notes', async () => {
+    const notes = 'Original director’s notes. '.repeat(30).trim();
+    const project = { ...PROJECT, publishKit: { notes, copy: { x: { hook: 'Existing X post', story: 'Existing reply' } } } };
+    const publishKit = { saveCopy: vi.fn(async () => true) };
+    render(<PublishCopyCard project={project} publishKit={publishKit} enabledTargets={['x']} />);
+    fireEvent.click(screen.getByRole('button', { name: /Release copy/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Use my notes as the posts' }));
+    await act(async () => {});
+    expect(screen.getByText(/Existing X main post kept. Clear it and fill again/)).toBeVisible();
+    expect(screen.getByLabelText('Hook post (no links)')).toHaveValue('Existing X post');
+    expect(publishKit.saveCopy).not.toHaveBeenCalled();
   });
 
   // Catches a typed post or note dropped on a stage switch, and a blur-then-unmount saving twice.

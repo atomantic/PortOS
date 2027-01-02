@@ -6,6 +6,7 @@
 import { beforeAll, beforeEach, afterAll, describe, expect, it, vi } from 'vitest';
 import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
+import { PUBLISH_X_POST_MAX } from '../lib/musicVideo/publishCopyLimits.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { makePathsProxy, lazyTempDataRoot, cleanupTempDataRoots } from '../lib/mockPathsDataRoot.js';
 
@@ -133,7 +134,10 @@ describe('post records and cross-link toggle', () => {
     expect((await preview(answers)).status).toBe(200);
     expect(sinks.previewPublishPost).toHaveBeenCalledWith(projectId, 'x', answers);
     expect((await preview({ xAspect: 'square' })).status).toBe(400);
-    expect((await preview({ xFollowupText: 'x'.repeat(281) })).status).toBe(400);
+    const longFollowup = 'x'.repeat(PUBLISH_X_POST_MAX);
+    expect((await preview({ xFollowupText: longFollowup })).status).toBe(200);
+    expect(sinks.previewPublishPost).toHaveBeenLastCalledWith(projectId, 'x', { xFollowupText: longFollowup });
+    expect((await preview({ xFollowupText: 'x'.repeat(PUBLISH_X_POST_MAX + 1) })).status).toBe(400);
   });
 
   it('previews a post read-only and refuses a bad target or option', async () => {

@@ -315,7 +315,7 @@ describe('PublishPostingPanel (#9282)', () => {
   it('switches to a single schedulable X video and keeps thread options for later', () => {
     const publishing = hook({ enabledTargets: ['x'] });
     render(<PublishPostingPanel project={project({ postOptions: { x: { prompt: 'A reply' } } })} publishing={publishing} />);
-    const single = screen.getByLabelText('Single video post for X scheduling');
+    const single = screen.getByLabelText('Single video post (no replies)');
     fireEvent.click(single);
     expect(screen.queryByDisplayValue('A reply')).toBeNull();
     const when = screen.getByLabelText(/Schedule in X/);
@@ -326,6 +326,29 @@ describe('PublishPostingPanel (#9282)', () => {
     expect(publishing.prepare).toHaveBeenCalledWith('x', { singlePost: true, prompt: 'A reply', xScheduleAt: new Date(2099, 0, 1, 9, 30).toISOString() });
     fireEvent.click(single);
     expect(screen.getByDisplayValue('A reply')).toBeVisible();
+  });
+
+  it('allows a long single post manually and requires explicitly clearing an unsupported schedule', () => {
+    const publishing = hook({ enabledTargets: ['x'] });
+    const longHook = 'Long main post. '.repeat(50).trim();
+    render(<PublishPostingPanel project={project({ copy: { x: { hook: longHook, story: 'Keep this reply' } },
+      postOptions: { x: { singlePost: true, xScheduleAt: '2099-01-01T09:30:00Z' } } })} publishing={publishing} />);
+    const fill = screen.getByRole('button', { name: 'Fill draft' });
+    expect(fill).toBeDisabled();
+    expect(screen.getByText(/X does not currently schedule longer posts/)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear schedule for manual posting' }));
+    expect(fill).toBeEnabled();
+    fireEvent.click(fill);
+    expect(publishing.prepare).toHaveBeenCalledWith('x', { singlePost: true });
+    expect(publishing.recordPost).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByLabelText('Single video post (no replies)'));
+    fireEvent.click(screen.getByLabelText('Prepare a separate X follow-up'));
+    const followup = 'An independent long follow-up. '.repeat(30).trim();
+    fireEvent.change(screen.getByLabelText('Follow-up caption'), { target: { value: followup } });
+    expect(screen.getByLabelText('Follow-up caption')).toHaveValue(followup);
+    expect(screen.getByText(/Longer-post support may be required/)).toBeVisible();
+    fireEvent.click(fill);
+    expect(publishing.prepare).toHaveBeenLastCalledWith('x', { singlePost: true, xFollowup: true, xFollowupText: followup });
   });
 
   it('picks the X story image from thumbnails, with No image as the default', () => {
