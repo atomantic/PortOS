@@ -448,6 +448,59 @@ describe('World Project workspace', () => {
       expect(api.saveWorldPlacements).toHaveBeenLastCalledWith(ID, [mine, lamp], 'rev-2', { silent: true });
       await waitFor(() => expect(openButton()).toBeEnabled());
     });
+
+    it('saves the other moves when a moved model has left the scene', async () => {
+      for (const name of [/^Desk/, /^Lamp/]) {
+        act(() => onMap(name).focus());
+        await userEvent.keyboard('{ArrowLeft}');
+      }
+      const without = (scene) => ({ ...scene, assets: scene.assets.filter(({ slug }) => slug !== 'lamp'), findings: [] });
+      api.getWorldScene.mockResolvedValue(without(read('rev-2')));
+      await changed();
+      await userEvent.click(await screen.findByRole('button', { name: 'Keep my changes' }));
+      const mine = { ...desk, position: [-0.05, 1, 0] };
+      api.saveWorldPlacements.mockResolvedValueOnce({ saved: true, findings: [], scene: without(read('rev-3', { desk: mine })) });
+      await save();
+      expect(api.saveWorldPlacements).toHaveBeenCalledWith(ID, [mine], 'rev-2', { silent: true });
+    });
+  });
+
+  it.each([
+    ['the whole of a place of 20 by 10 m', 20, 10, (20 + 2.4) / (10 + 2.4)], ['what is around the things on a place of 60 by 40 m', 60, 40, 1],
+  ])('puts a model back where it stood before it was taken out, on a map that holds still while things move and shows %s', async (_shows, widthM, depthM, shape) => {
+    const thing = (slug, name, placement, extra) => ({ slug, catalogId: slug, name, type: 'object', sizeMeters: { x: 1, y: 1, z: 1 }, copied: true, placement, ...extra });
+    const last = { slug: 'boat', position: [3, -2, 0], rotationDeg: 45 };
+    api.getWorldProject.mockResolvedValue(project({ concepts: [], conceptItems: [], runs: [], scene: { filmId: 'film-9', createdAt: '2026-01-01T00:00:00.000Z' } }));
+    api.getWorldScene.mockResolvedValue({
+      filmId: 'film-9', dataValid: true, revision: 'rev-1', renders: [], beats: [], anchors: [], findings: [],
+      room: { widthM, depthM, heightM: 4, cameraHeightM: 1.2, fovDeg: 60, shell: 'shore', outdoors: true },
+      assets: [{ ...thing('shore', 'Shore', { slug: 'shore', position: [0, 0, 0], rotationDeg: 0 }), type: 'place', sizeMeters: { x: widthM, y: depthM, z: 4 } },
+        thing('fish', 'Fish', { slug: 'fish', position: [0, 0, 0], rotationDeg: 0 }), thing('boat', 'Boat', null, { lastPlacement: last })],
+    });
+    renderAt(`/world-builder/${ID}/scene`);
+    await userEvent.click(await screen.findByRole('button', { name: 'Move things by hand' }));
+    const map = screen.getByRole('group', { name: 'The scene from above' });
+    const fish = within(map).getByRole('button', { name: /^Fish/ });
+    const view = map.getAttribute('viewBox');
+    const [, , width, height] = view.split(' ').map(Number);
+    expect(width / height).toBeCloseTo(shape, 3);
+    const at = fish.getAttribute('transform');
+    act(() => fish.focus());
+    await userEvent.keyboard('{Shift>}{ArrowRight}{/Shift}');
+    expect(map.getAttribute('viewBox')).toBe(view);
+    expect(fish.getAttribute('transform')).not.toBe(at);
+
+    await userEvent.click(within(screen.getByRole('group', { name: 'Boat' })).getByRole('checkbox', { name: 'Not placed' }));
+    expect(within(map).getByRole('button', { name: 'Boat: 3 m right, 2 m front' })).toBeInTheDocument();
+    // Past the edge the map widens, and stays so when it comes back.
+    const back = within(screen.getByRole('group', { name: 'Fish' })).getByRole('spinbutton', { name: 'Back (m)' });
+    const move = async (to) => { await userEvent.clear(back); await userEvent.type(back, `${to}{Enter}`); return map.getAttribute('viewBox'); };
+    const wider = await move(12);
+    expect(wider).not.toBe(view);
+    expect(await move(0)).toBe(wider);
+    api.saveWorldPlacements.mockResolvedValueOnce({ saved: false, findings: [], scene: await api.getWorldScene() });
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(api.saveWorldPlacements.mock.calls[0][1]).toContainEqual(last);
   });
 
   it('changes the times of what happens or removes a part by hand, onto the scene the person read', async () => {

@@ -11,11 +11,11 @@ import { useSceneEdit } from './useSceneEdit.js';
 
 const storedPlaces = (scene) => (scene?.assets ?? []).flatMap((asset) => asset.placement ?? []);
 const placeIn = (places, slug) => places.find((place) => place.slug === slug) ?? null;
-/** Every place as the unsaved `moves` (slug → place, or null for one that is taken out) leave it. */
-const placesOut = ({ from, moves }) => [
+/** Every place as the unsaved `moves` (slug → place, or null for one that is taken out) leave it, of what is still in the scene. */
+const placesOut = ({ from, moves }, { assets }) => [
   ...from.flatMap((place) => (place.slug in moves ? moves[place.slug] ?? [] : place)),
   ...Object.values(moves).filter((place) => place && !placeIn(from, place.slug)),
-];
+].filter((place) => assets.some(({ slug }) => slug === place.slug));
 /** Whether the unsaved `draft` of where things stand differs from what it started from. */
 export const placesEdited = (draft) => draft !== null
   && Object.entries(draft.moves).some(([slug, place]) => JSON.stringify(place) !== JSON.stringify(placeIn(draft.from, slug)));
@@ -44,7 +44,7 @@ export default function WorldPlacements({ project, scene, arranged, updateData, 
   const [selected, setSelected] = useState(null);
   const editing = useSceneEdit({
     project, scene, updateData, draft, setDraft, stored: storedPlaces, errorMessage: 'Could not save where things stand',
-    send: (edited, revision) => saveWorldPlacements(project.id, placesOut(edited), revision, { silent: true }),
+    send: (edited, revision, onto) => saveWorldPlacements(project.id, placesOut(edited, onto), revision, { silent: true }),
   });
   const swapped = useSwapFocus(draft !== null);
   const room = scene?.room;
@@ -68,7 +68,7 @@ export default function WorldPlacements({ project, scene, arranged, updateData, 
     );
   }
 
-  const places = placesOut(draft);
+  const places = placesOut(draft, scene);
   const problems = checkPlaces({ room, assets: scene.assets, placements: places });
   const items = assets.map((asset, i) => {
     const wrong = problems.filter((f) => isAbout(f, asset.slug));
@@ -77,10 +77,10 @@ export default function WorldPlacements({ project, scene, arranged, updateData, 
       severity: wrong.find((f) => f.severity === 'error')?.severity ?? wrong[0]?.severity,
     };
   });
-  const setPlace = (slug, change) => editing.change((current) => ({ ...current, moves: { ...current.moves, [slug]: change(placeIn(placesOut(current), slug)) } }));
+  const setPlace = (slug, change) => editing.change((current) => ({ ...current, moves: { ...current.moves, [slug]: change(placeIn(placesOut(current, scene), slug)) } }));
   const setPosition = (slug, axis, value) => setPlace(slug, (place) => ({ ...place, position: place.position.map((n, i) => (i === axis ? value : n)) }));
-  // Back in the scene, something stands where it stood, or in the middle when it had no place.
-  const putBack = (slug) => placeIn(draft.from, slug) ?? { slug, position: [0, 0, 0], rotationDeg: 0 };
+  // Back in the scene, something stands where it stood last, or in the middle when nobody knows.
+  const putBack = ({ slug, lastPlacement }) => placeIn(draft.from, slug) ?? lastPlacement ?? { slug, position: [0, 0, 0], rotationDeg: 0 };
   const shell = scene.assets.find((asset) => asset.slug === room.shell);
   return (
     <fieldset ref={swapped} aria-label="Move things by hand" disabled={locked} className="@container min-w-0 space-y-3">
@@ -90,14 +90,14 @@ export default function WorldPlacements({ project, scene, arranged, updateData, 
       </p>
       <WorldPlacementsMap room={room} items={items.filter(({ place }) => place)} selected={selected} disabled={locked} describedBy={help} onSelect={setSelected}
         onMove={(slug, position) => setPlace(slug, (place) => ({ ...place, position }))} />
-      <ol className="space-y-2" aria-label="Places">{items.map(({ asset: { slug, name }, number, place, wrong }) => (
+      <ol className="space-y-2" aria-label="Places">{items.map(({ asset, asset: { slug, name }, number, place, wrong }) => (
         <li key={slug} onFocus={() => setSelected(slug)}>
           <div role="group" aria-label={name}
             className={`grid grid-cols-2 items-end gap-2 rounded border p-2 text-sm @[34rem]:grid-cols-[minmax(0,1fr)_repeat(4,5rem)] ${slug === selected ? 'border-port-accent' : 'border-port-border'}`}>
             <div className="col-span-full min-w-0 space-y-1 @[34rem]:col-span-1 @[34rem]:self-center">
               <p className="break-words text-port-text"><span className="mr-2 tabular-nums text-port-text-muted">{number}</span>{name}</p>
               <label className="flex w-fit items-center gap-2 text-xs text-port-text-muted pointer-coarse:min-h-11">
-                <input type="checkbox" className="accent-port-accent" checked={!place} onChange={(event) => setPlace(slug, () => (event.target.checked ? null : putBack(slug)))} /> Not placed
+                <input type="checkbox" className="accent-port-accent" checked={!place} onChange={(event) => setPlace(slug, () => (event.target.checked ? null : putBack(asset)))} /> Not placed
               </label>
             </div>
             {place && AXES.map(([label, axis]) => (
