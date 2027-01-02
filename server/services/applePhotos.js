@@ -176,7 +176,9 @@ export async function isPhotosSandboxExhausted({ signal } = {}) {
       'show', '--last', '10s', '--style', 'compact',
       '--predicate', 'process == "Photos" AND eventMessage CONTAINS "sandbox_extension_consume failed: 12"',
     ], { timeoutMs: 5_000, signal });
-    return code === 0 && stdout.includes('sandbox_extension_consume failed: 12');
+    return code === 0 && stdout.split('\n').some(
+      (line) => /^\d{4}-\d{2}-\d{2}\s/.test(line) && line.includes('sandbox_extension_consume failed: 12'),
+    );
   } catch {
     return false;
   }
