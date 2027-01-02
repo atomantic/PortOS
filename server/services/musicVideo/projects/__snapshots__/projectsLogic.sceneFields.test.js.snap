@@ -124,7 +124,13 @@ exports[`shot field survival (#21614 characterisation) > re-plan of a cold-open 
       "grain": 0,
     },
     "transitionIn": "vhs-glitch",
+    "transitionInPlacement": {
+      "y": -25,
+    },
     "transitionOut": "vhs-glitch",
+    "transitionOutPlacement": {
+      "x": 30,
+    },
     "videoHistoryId": "vh-1",
     "visualIntent": null,
     "visualLayer": "still",
@@ -247,7 +253,13 @@ exports[`shot field survival (#21614 characterisation) > re-plan of a fully set 
       "grain": 0,
     },
     "transitionIn": "vhs-glitch",
+    "transitionInPlacement": {
+      "y": -25,
+    },
     "transitionOut": "vhs-glitch",
+    "transitionOutPlacement": {
+      "x": 30,
+    },
     "videoHistoryId": "vh-1",
     "visualIntent": null,
     "visualLayer": "footage",
@@ -382,7 +394,13 @@ exports[`shot field survival (#21614 characterisation) > re-plan of a fully set 
       "grain": 0,
     },
     "transitionIn": "vhs-glitch",
+    "transitionInPlacement": {
+      "y": -25,
+    },
     "transitionOut": "vhs-glitch",
+    "transitionOutPlacement": {
+      "x": 30,
+    },
     "videoHistoryId": "vh-1",
     "visualIntent": null,
     "visualLayer": "still",
@@ -505,7 +523,13 @@ exports[`shot field survival (#21614 characterisation) > re-plan of a still with
       "grain": 0,
     },
     "transitionIn": "vhs-glitch",
+    "transitionInPlacement": {
+      "y": -25,
+    },
     "transitionOut": "vhs-glitch",
+    "transitionOutPlacement": {
+      "x": 30,
+    },
     "videoHistoryId": "vh-1",
     "visualIntent": null,
     "visualLayer": "still",
@@ -753,6 +777,9 @@ exports[`shot field survival (#21614 characterisation) > split of a fully set fo
     },
     "textZone": "upper-left",
     "transitionIn": "vhs-glitch",
+    "transitionInPlacement": {
+      "y": -25,
+    },
     "videoHistoryId": "vh-1",
     "visualIntent": "calm",
     "visualLayer": "footage",
@@ -923,6 +950,9 @@ exports[`shot field survival (#21614 characterisation) > split of a fully set fo
     ],
     "textZone": "upper-left",
     "transitionOut": "vhs-glitch",
+    "transitionOutPlacement": {
+      "x": 30,
+    },
     "videoHistoryId": null,
     "visualIntent": "calm",
     "visualLayer": "footage",
@@ -1165,6 +1195,9 @@ exports[`shot field survival (#21614 characterisation) > split of a fully set st
     },
     "textZone": "upper-left",
     "transitionIn": "vhs-glitch",
+    "transitionInPlacement": {
+      "y": -25,
+    },
     "videoHistoryId": "vh-1",
     "visualIntent": "calm",
     "visualLayer": "still",
@@ -1357,6 +1390,9 @@ exports[`shot field survival (#21614 characterisation) > split of a fully set st
     ],
     "textZone": "upper-left",
     "transitionOut": "vhs-glitch",
+    "transitionOutPlacement": {
+      "x": 30,
+    },
     "videoHistoryId": null,
     "visualIntent": "calm",
     "visualLayer": "still",

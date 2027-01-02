@@ -55,12 +55,16 @@ Send only what was asked with `PATCH .../works/:id/versions/:draftId/finishing`.
 | "warmer", "grainier" | `filmLook` | `{"grain":0.3,"warmth":0.2}` | Each control has its own range. Replaces the film's look on this shot. A `preset` name alone gives that preset's look |
 | "glitch into the shot" | `transitionIn` | `"film-burn"` | A transition style name |
 | "glitch out of the shot" | `transitionOut` | `"vhs-glitch"` | A transition style name |
+| "glitch at the top on entry" | `transitionInPlacement` | `{"y":-25,"height":50}` | Set with `transitionIn`. Percent offsets `x`, `y` range from -50 to 50. Negative moves left or up. |
+| "glitch on the right on exit" | `transitionOutPlacement` | `{"x":25,"width":50}` | Set with `transitionOut`. Percent `width`, `height` range from 10 to 100. |
 | "wipe in" | `wipeIn` | `{"style":"iris","lengthSec":0.25}` | `lengthSec` 0.04 to 2 |
 | "wipe out" | `wipeOut` | `{"style":"push-left"}` | `lengthSec` 0.04 to 2 |
 | "a flash halfway through" | `glitches` | `[{"atSec":1.5,"style":"camera-flash"}]` | Up to 8. `atSec` from the shot's start, `lengthSec` above 0 to 4, `strength` 0 to 1, `count` 1 to 64, `everySec` 0.125 to 30 |
 | "dissolve into the next shot" | `cutEffect` | `{"style":"dissolve","enabled":true,"overlapSec":0.5}` | `overlapSec` 0.25 to 4 |
 | "fade to black" | `cutEffect` | `{"style":"fade-black","enabled":true,"overlapSec":1}` | `overlapSec` 0.25 to 4 |
 | "put a title on it" | `textEffect` | `{"text":"One year later","position":"lower-left"}` | `text` 1 to 120 characters, `size` 50 to 400, `startSec` and `endSec` in seconds from the shot's start (no `endSec`: until the cut). An `endSec` that is not after `startSec` (0 when absent) is refused |
+
+For in-shot effects, use the same percentages inside each glitch's `placement` object. Omitted offsets are zero and omitted dimensions are 100. Omit placement for the full picture. A `horizontal-slit` wipe accepts `slit` with `height` (1 to 100), `opacity` (0 to 100) and optional `offsetY` (-50 to 50).
 
 Style names change often, so they are not listed here. A wrong name is refused with the full list.
 

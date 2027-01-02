@@ -16,11 +16,22 @@ vi.mock('node:fs/promises', async (importOriginal) => {
   return {
     ...actual,
     readdir: async (path, ...args) => {
+      const entries = await actual.readdir(path, ...args);
       mocks.onReaddir?.(path);
-      return actual.readdir(path, ...args);
+      return entries;
     },
   };
 });
+
+async function waitForRealTickCondition(predicate, timeoutMs = 5_000) {
+  const deadline = performance.now() + timeoutMs;
+  while (!predicate()) {
+    if (performance.now() >= deadline) {
+      throw new Error('Timed out waiting for async condition under fake timers');
+    }
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+}
 vi.mock('../lib/fileUtils.js', async (importOriginal) => {
   const actual = await importOriginal();
   return makePathsProxy(actual, { dataRoot: testDataRoot });
@@ -233,10 +244,12 @@ describe('shared directory-sizing semaphore across scanners', () => {
         return val;
       });
 
-      // Independent countFiles walks finish while all 4 dirSize permits remain held.
+      // Wait for both countFiles walks to finish and clear their abort timers,
+      // then wait until both dirSize calls have finished stat() and enqueued
+      // their semaphore waiter timers before advancing fake time.
       await Promise.all([strictCountWalked.promise, lenientCountWalked.promise]);
-      // Let dirSize's own stat() resolve and enqueue its waiter on the semaphore.
       await new Promise((resolve) => setImmediate(resolve));
+      await waitForRealTickCondition(() => vi.getTimerCount() === 2);
       expect(strictSettled).toBe(false);
       expect(lenientSettled).toBe(false);
 
@@ -300,6 +313,7 @@ describe('shared directory-sizing semaphore across scanners', () => {
       const scanPromise = getDirSizeAndCount(targetDir, { strict: true });
       await countWalkStarted.promise;
       await new Promise((resolve) => setImmediate(resolve));
+      await waitForRealTickCondition(() => vi.getTimerCount() === 1);
       await vi.advanceTimersByTimeAsync(10_000);
 
       releaseBlockers[0]();
