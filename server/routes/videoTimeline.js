@@ -45,8 +45,16 @@ router.get('/releases', asyncHandler(async (req, res) => {
 router.get('/releases/:id', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query);
   const { reconcileInterruptedImageRenders } = await import('../services/musicVideo/interruptedImageRenders.js');
-  const { readRelease } = await import('../services/mediaPublish/releases.js');
-  const project = await readRelease(req.params.id);
+  const { readRelease, retiredFilmReleaseOwner } = await import('../services/mediaPublish/releases.js');
+  let project;
+  try { project = await readRelease(req.params.id); }
+  catch (error) {
+    if (error.code !== 'RELEASE_NOT_FOUND') throw error;
+    const redirectReleaseId = await retiredFilmReleaseOwner(req.params.id);
+    if (!redirectReleaseId) throw error;
+    res.json({ redirectReleaseId });
+    return;
+  }
   const release = project.filmVersion && !project.filmVersion.canPublish ? project : await reconcileInterruptedImageRenders(project);
   const { getActivePublishKitBuild } = await import('../services/musicVideo/publishKit.js');
   const { activeDcp } = await import('../services/musicVideo/dcp.js');

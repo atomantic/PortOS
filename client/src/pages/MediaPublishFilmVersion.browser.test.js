@@ -40,8 +40,9 @@ describe.skipIf(!executablePath)('Film release version browser flow', () => {
               "import { createRoot } from 'react-dom/client';",
               "import { createMemoryRouter, RouterProvider } from '/src/lib/router/index.js';",
               "import MediaPublish from '/src/pages/MediaPublish.jsx';",
+              "import RenderDownloads from '/src/components/media/RenderDownloads.jsx';",
               "import '/src/index.css';",
-              "const router=createMemoryRouter([{path:'/media/publish/:releaseId',element:React.createElement(MediaPublish)}],{initialEntries:['/media/publish/mp-synthetic']});",
+              "const router=createMemoryRouter([{path:'/film/example',element:React.createElement(RenderDownloads,{name:'Example Film',lastRender:{historyId:'current',filename:'new.mp4'}})},{path:'/media/publish/:releaseId',element:React.createElement(MediaPublish)}],{initialEntries:['/film/example']});",
               "createRoot(document.getElementById('root')).render(React.createElement(RouterProvider,{router}));",
             ].join('\n');
           },
@@ -52,6 +53,7 @@ describe.skipIf(!executablePath)('Film release version browser flow', () => {
                 res.setHeader('Content-Type', 'application/json');
                 if (path === '/api/settings') return res.end(JSON.stringify({ timezone: 'America/Los_Angeles' }));
                 if (path.endsWith('/update-film-render')) { updates++; current = updated; return res.end(JSON.stringify({ id: current.id })); }
+                if (path.endsWith('/releases/mp-current')) return res.end(JSON.stringify({ ...updated, id: 'mp-current', filmVersion: { state: 'current', canPublish: false, canonicalId: project.id, currentRenders: project.filmVersion.currentRenders } }));
                 if (path.endsWith('/releases/mp-synthetic')) return res.end(JSON.stringify(current));
                 if (path.endsWith('/publish/platforms')) return res.end(JSON.stringify({ platforms: { youtube: { enabled: true } }, history: {} }));
                 if (path.endsWith('/publish/drafts')) return res.end(JSON.stringify({ drafts: [] }));
@@ -76,19 +78,20 @@ describe.skipIf(!executablePath)('Film release version browser flow', () => {
     const page = await fixture.browser.newPage({ viewport: { width: 390, height: 844 }, locale: 'en-US', timezoneId: 'UTC' });
     try {
       await page.goto(fixture.origin);
-      await page.getByText('Current Film render required').waitFor();
-      await page.getByText('Rendered Jun 30, 2026, 11:30 PM', { exact: false }).waitFor();
-      await page.getByText('Latest export: new.mp4 · Dec 31, 2025, 11:30 PM').waitFor();
-      expect(await page.getByLabel('Release master').getAttribute('src')).toBe('/data/videos/old.mp4');
+      await page.getByRole('link', { name: 'Publish Example Film' }).click();
+      await page.getByText('Latest Film render is ready', { exact: true }).waitFor();
+      await page.getByText(/Latest export: new.mp4.*Dec 31, 2025, 11:30 PM/).waitFor();
+      expect(await page.getByLabel('Current Film candidate').getAttribute('src')).toBe('/data/videos/new.mp4');
+      expect(await page.getByRole('link', { name: 'Open timeline' }).count()).toBe(0);
+      expect(await page.getByText(/Earlier Film release · read only/).count()).toBe(0);
       expect(await page.getByLabel('Include YouTube').count()).toBe(0);
       await page.getByText('This render’s saved draft and receipts').click();
       expect(await page.getByRole('link', { name: 'Posted link' }).getAttribute('href')).toBe('https://example.org/old');
       await page.getByText('Saved draft copy and files').click();
       expect(await page.getByText('Earlier draft', { exact: false }).count()).toBe(1);
       expect(await page.getByRole('link', { name: 'Download Cover art' }).getAttribute('href')).toBe('/data/video-thumbnails/cover.png');
-      await page.getByRole('button', { name: 'Use latest Film render' }).click();
       expect(updates).toBe(0);
-      await page.getByRole('button', { name: 'Confirm current render' }).click();
+      await page.getByRole('button', { name: 'Use latest render' }).click();
       await page.getByText('Current Film version').waitFor();
       await page.getByText('Rendered Dec 31, 2025, 11:30 PM', { exact: false }).waitFor();
       expect(updates).toBe(1);
