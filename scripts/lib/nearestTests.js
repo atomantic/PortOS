@@ -8,7 +8,7 @@
 
 import { spawnSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, posix } from 'node:path';
 import { EXCLUSIVE_TESTS } from '../vitestCiPool.js';
 import { BROWSER_SUITES, isClientBrowserSuite } from './browserSuites.js';
 import { isGateToolingTest, runnerForTest, TOOLING_OWNER_RE, TOOLING_TESTS } from './ciPlanRules.js';
@@ -201,13 +201,14 @@ async function referrersOf(targets, files, readText, prefilter) {
 /**
  * Which of `files` spell each changed non-module file as a quoted string literal, which is how a
  * test reads it (`readFileSync(join(ROOT, 'package.json'))`) without importing it. A test that
- * spells the full repo-relative path matches. A bare base name matches only when it cannot be
+ * spells the full repo-relative path matches, and so does one whose relative path leads to the
+ * file from the test's own folder. A bare base name matches only when it cannot be
  * confused with another file: always for a repo-root file (its base name is its path), otherwise
  * only while at most RELATED_SUITE_CAP suites spell it, so a nested `server/package.json`
- * edit is not answered by every suite that mentions `'package.json'`. Tests that spell the
- * full path or more of the changed files come first when the cap bites.
+ * edit is not answered by every suite that mentions `'package.json'`. Tests that spell more
+ * of the changed files come first when the cap bites.
  *
- * @returns {Map<string, string[]>} changed file -> ranked, de-duplicated readers
+ * @returns {Map<string, {byPath: string[], byName: string[]}>} changed file -> ranked, de-duplicated readers
  */
 async function textReaders(changed, files, readText, prefilter) {
   const quoted = name => new RegExp(`['"\`](?:\\.{0,2}/)?${RegExp.escape(name)}['"\`]`);
@@ -218,8 +219,9 @@ async function textReaders(changed, files, readText, prefilter) {
     spells.set(path, { byPath, byName, root: !path.includes('/'), full: new Set(), name: new Set() });
   }
   await scanTexts(prefilter ? prefilter(changed, files) : files, readText, (file, text) => {
-    for (const entry of spells.values()) {
-      if (entry.byPath.test(text)) entry.full.add(file);
+    const reached = new Set([...text.matchAll(RELATIVE_PATH_RE)].map(([, , path]) => posix.join(posix.dirname(file), path)));
+    for (const [path, entry] of spells) {
+      if (reached.has(path) || entry.byPath.test(text)) entry.full.add(file);
       else if (entry.byName.test(text)) entry.name.add(file);
     }
   });
@@ -228,7 +230,7 @@ async function textReaders(changed, files, readText, prefilter) {
   const order = (a, b) => (weight.get(b) - weight.get(a)) || (a < b ? -1 : a > b ? 1 : 0);
   return new Map([...spells].map(([path, { root, full, name }]) => {
     const byName = root || name.size <= RELATED_SUITE_CAP ? [...name] : [];
-    return [path, [...[...full].sort(order), ...byName.sort(order)]];
+    return [path, { byPath: [...full].sort(order), byName: byName.sort(order) }];
   }));
 }
 
@@ -369,6 +371,13 @@ export async function nearestTests(trackedFiles, changedFiles, readText, {
   if (changes.length) {
     addCapped('removed wording', await testsStatingRemovedWording(changes, visit => scanTexts(candidateTests(), readWithTestMemo, visit)), 'text');
   }
+  // Text selector: tests that read a changed non-module file leave no import edge, so they are found by the file's
+  // spelled path or name instead (#16866). A path means this file, so those tests go ahead of the import hops (#28680);
+  // a bare name is only a hint and goes after them. Planner fixtures can name changed paths without reading them.
+  const dataReaders = changedData.length
+    ? await textReaders(changedData, candidateTests().filter(test => !isGateToolingTest(test)), readWithTestMemo, textPrefilter)
+    : new Map();
+  for (const [source, { byPath }] of dataReaders) addCapped(source, byPath, 'text');
   const pageSources = changedSources.filter(isClientSource);
   const reachedPages = pageSources.length
     ? await pagesReaching(pageSources, trackedFiles.filter(isClientSource), readText)
@@ -419,15 +428,7 @@ export async function nearestTests(trackedFiles, changedFiles, readText, {
       addCapped(source, await rankByBreakage(source, byPath, importKeys.get(source), suiteOf, test => ranked.get(test)), 2, budgets);
     }
   }
-  // Text selector: tests that read a changed non-module file leave no import edge, so they are
-  // found by the file's spelled path or name instead (#16866). Runs after the import hops, so a
-  // suite selected for an import never counts against it. Planner fixtures
-  // can name changed paths without reading them.
-  if (changedData.length) {
-    const candidates = candidateTests().filter(test => !isGateToolingTest(test));
-    const found = await textReaders(changedData, candidates, readWithTestMemo, textPrefilter);
-    for (const [source, tests] of found) addCapped(source, tests, 'text');
-  }
+  for (const [source, { byName }] of dataReaders) addCapped(source, byName, 'text');
   const unrun = [...capDropped].filter(test => !focused.has(test));
   if (unrun.length <= OVERFLOW_RUN_LIMIT) {
     unrun.forEach(test => { focused.add(test); });
