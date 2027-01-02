@@ -35,6 +35,7 @@ import FilmCameraPanel from './camera/FilmCameraPanel.jsx';
 import FilmTextPanel from './text/FilmTextPanel.jsx';
 import { shotCrop } from '../../../../server/lib/film/filmFrame.js';
 import { shotTextWindow } from '../../../../server/lib/film/shotText.js';
+import { MUSIC_VIDEO_SHOT_GLITCH_LIMIT } from '../../../../server/lib/musicVideo/signalTuning.js';
 import { filmCameraMarkers, filmCameraRows } from '../../../../server/lib/film/camera/filmCameraCuts.js';
 import { filmShotCamera } from '../../../../server/lib/film/camera/filmCameraSetups.js';
 import FilmScriptEditor from './FilmScriptEditor';
@@ -860,10 +861,14 @@ export default function FilmWorkspace({
     const index = scenes.findIndex((item) => item.sceneId === sceneId);
     const [firstSec, secondSec] = scenes.slice(side === 'next' ? index : index - 1).map((item) => item.endSec - item.startSec);
     const { finishing: liveFinishing } = recoveryLiveRef.current;
-    const settings = liveFinishing.available
-      ? { finishing: liveFinishing.mergeShot({ keptId: sceneId, removedId: merged.removedId, side, firstSec, secondSec }) } : undefined;
-    onReplaceBody(merged.body, side === 'next' ? 'Merge with next shot' : 'Merge with previous shot', { save: true, settings });
-    toast.success(`Shot ${merged.removedId} merged into ${sceneId}.`);
+    const result = liveFinishing.available ? liveFinishing.mergeShot({
+      keptId: sceneId, removedId: merged.removedId, side, firstSec, secondSec, video: Boolean(filmDefaultTake(scenes[index])?.video),
+    }) : null;
+    onReplaceBody(merged.body, side === 'next' ? 'Merge with next shot' : 'Merge with previous shot', { save: true, settings: result ? { finishing: result.changes } : undefined });
+    // A forward clip lacks footage before its start, so it plays early; a reversed one then plays late.
+    const held = result?.heldSec ? ` Its clip has no more footage, so it now plays ${result.heldSec} s ${liveFinishing.shots?.[sceneId]?.reverse ? 'later' : 'earlier'}.` : '';
+    const dropped = result?.droppedGlitches ? ` Glitches left out: ${result.droppedGlitches}, because a shot holds ${MUSIC_VIDEO_SHOT_GLITCH_LIMIT}.` : '';
+    toast.success(`Shot ${merged.removedId} merged into ${sceneId}.${held}${dropped}`);
   }, [onReplaceBody]);
   // Removing deletes the shot's note, takes and text (the files stay in the gallery); later shots move up. Undoable.
   const removeShot = useCallback((sceneId) => {

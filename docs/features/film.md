@@ -77,13 +77,17 @@ A merged shot takes its settings from both sides, whichever shot you keep:
 - The earlier shot gives the way in (its transition and wipe in).
 - The later shot gives the way out (its fade, transition or wipe out and the
   effect on the cut) and the end frame.
-- Timed glitches of both stay at their place in the picture. A shot holds eight,
-  so the earliest eight stay. A whole-shot glitch stays only from the kept shot.
-- Text is the kept shot's, at its old place in the picture. A kept shot with no
+- Timed glitches of both stay at their place in the film. A shot holds eight:
+  switched-off ones go first, then the latest, and the message after the merge
+  says how many went. A whole-shot glitch stays only from the kept shot.
+- Text is the kept shot's, at its old place in the film. A kept shot with no
   text takes the other shot's.
+- Text that the earlier shot held past its own end is left out, and its glitches
+  there stay at the cut.
 - Look, framing, mirror, sound, speed and reverse are the kept shot's. Its clip
-  start moves so that its picture plays at the same film time, as far as the
-  clip has footage before that point.
+  start moves so that its picture plays at the same film time. Where the clip
+  has no more footage for that, the start stays at 0 and the message says how
+  far the picture moved.
 
 Splitting a shot and merging the halves gives back its effects and clip start.
 **Undo** restores the kept shot's settings.

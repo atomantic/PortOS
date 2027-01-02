@@ -155,20 +155,30 @@ export function splitShotEffects(effects, firstSec) {
 /**
  * The effects of two shots joined into one, the opposite of `splitShotEffects`. `second` starts `firstSec` into the
  * joined shot, and `keepSecond` says whose shot stays. The way in comes from the first and the way out from the second.
- * Timed glitches of both stay at their place in the picture, up to the limit; a whole-shot one is the kept shot's only.
- * The kept shot's text wins; the other's is taken when it has none.
+ * Timed glitches of both stay at their place in the film; a whole-shot one is the kept shot's only. The kept shot's
+ * text wins; the other's is taken when it has none. What the first shot held past its end stays out of the second part:
+ * its late text is left out and its late glitches stay at the cut. Over the glitch limit, switched-off ones go first,
+ * then the latest, and `droppedGlitches` counts them.
  */
 export function mergeShotEffects(first, second, firstSec, { keepSecond = false } = {}) {
   const own = (effects, kept) => (Array.isArray(effects.glitches) ? effects.glitches : []).filter((glitch) => kept || !isWholeShotSignal(glitch));
-  let glitches = [...own(first, !keepSecond),
+  const beforeCut = (glitch) => (isWholeShotSignal(glitch) || !(glitch.atSec >= firstSec) ? glitch : { ...glitch, atSec: shiftSec(firstSec, -0.001) });
+  let glitches = [...own(first, !keepSecond).map(beforeCut),
     ...own(second, keepSecond).map((glitch) => isWholeShotSignal(glitch) ? glitch : { ...glitch, atSec: shiftSec(glitch.atSec, firstSec) })];
-  if (glitches.length > MUSIC_VIDEO_SHOT_GLITCH_LIMIT) {
+  const over = glitches.length - MUSIC_VIDEO_SHOT_GLITCH_LIMIT;
+  if (over > 0) {
     const startOf = (glitch) => (isWholeShotSignal(glitch) ? 0 : glitch.atSec);
-    glitches = glitches.sort((a, b) => startOf(a) - startOf(b)).slice(0, MUSIC_VIDEO_SHOT_GLITCH_LIMIT);
+    const off = (glitch) => Number(glitch.strength === 0);
+    glitches = glitches.sort((a, b) => off(a) - off(b) || startOf(a) - startOf(b))
+      .slice(0, MUSIC_VIDEO_SHOT_GLITCH_LIMIT).sort((a, b) => startOf(a) - startOf(b));
   }
+  const firstText = (first.textEffect?.startSec ?? 0) >= firstSec ? undefined : first.textEffect;
   const laterText = shiftShotText(second.textEffect, firstSec);
-  const textEffect = keepSecond ? laterText ?? first.textEffect : first.textEffect ?? laterText;
+  const textEffect = keepSecond ? laterText ?? firstText : firstText ?? laterText;
   const { transitionIn, wipeIn } = first;
   const { transitionOut, wipeOut, cutEffect } = second;
-  return { transitionIn, transitionOut, wipeIn, wipeOut, cutEffect, glitches: glitches.length ? glitches : undefined, textEffect };
+  return {
+    transitionIn, transitionOut, wipeIn, wipeOut, cutEffect, glitches: glitches.length ? glitches : undefined, textEffect,
+    droppedGlitches: over > 0 ? over : undefined,
+  };
 }
