@@ -13,6 +13,11 @@ vi.mock('../../lib/collectionStore.js', () => ({ createCollectionStore: ({ type 
   loadAll: async () => [...records].filter(([key]) => key.startsWith(`${type}:`)).map(([, record]) => record),
   saveOne: async (id, record) => { records.set(`${type}:${id}`, record); }, saveOneNow: async (id, record) => { records.set(`${type}:${id}`, record); },
 }) }));
+// The catalog as a host that can run every local model sees it, whatever machine runs the test.
+vi.mock('../../lib/mediaModels.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, getImageModels: (options) => actual.getImageModels(options).map((model) => ({ ...model, hardwareCompatibility: { state: 'available' } })) };
+});
 vi.mock('../sharing/recordEvents.js', () => ({
   emitRecordUpdated: vi.fn(), emitRecordDeleted: vi.fn(), emitRecordInvalidated: vi.fn(), autoSubscribeRecordToAllPeers: vi.fn(async () => {}),
 }));
@@ -245,6 +250,15 @@ describe('a sketch set', () => {
     expect(await make('google', '9:16')).toMatchObject({ status: 'completed' });
     expect(await make('grok', '1:1')).toMatchObject({ status: 'completed' });
     expect(f.video).toHaveBeenLastCalledWith(expect.objectContaining({ backend: 'grok', width: 512, height: 512 }), {});
+  });
+
+  it.each(['flux3-klein-q4', 'moss-image-sft-bf16'])('fits the commission frame to the size limit of %s', async (modelId) => {
+    f.settings = { imageGen: { mode: 'local', local: { modelId } } };
+    f.reply = items('image');
+    expect((await runSet({ image: 1 }, { imageMode: 'local' })).outcome).toMatchObject({ status: 'completed' });
+    const { params } = f.enqueue.mock.calls[0][0];
+    expect(params.modelId).toBe(modelId);
+    expect([params.width, params.height]).toEqual([1024, 592]);
   });
 
   it('spends no text call when a renderer cannot run', async () => {
