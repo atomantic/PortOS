@@ -4,7 +4,7 @@
  * thrown text (`lib/provider/providerCooldown.js`), which stays as it is.
  */
 const TIMEOUT_RE = /timed out after +([0-9]+) *ms/i;
-const UNAVAILABLE_RE = /^Provider (.+?) is unavailable \(.*\) and fallback is disabled$/;
+const UNAVAILABLE_RE = /^Provider (.+?) is unavailable \((.*)\) and fallback is disabled$/;
 
 const duration = (ms) => {
   const [count, unit] = ms < 60_000 ? [Math.max(1, Math.round(ms / 1000)), 'second'] : [Math.round(ms / 60_000), 'minute'];
@@ -15,6 +15,7 @@ export function runErrorWords(text) {
   const timeout = text.match(TIMEOUT_RE);
   if (timeout) return `It took longer than ${duration(Number(timeout[1]))} and was stopped.`;
   const unavailable = text.match(UNAVAILABLE_RE);
-  if (unavailable) return `${unavailable[1]} is not available right now. Choose another one or try again later.`;
+  // The reason stays: a used-up limit and a lost sign-in need different answers.
+  if (unavailable) return `${unavailable[1]} is not available right now (${unavailable[2].replaceAll('-', ' ')}). Choose another one or try again later.`;
   return text;
 }
