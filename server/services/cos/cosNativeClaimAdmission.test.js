@@ -39,6 +39,9 @@ describe('native claim lane', () => {
   it.each([
     ['a native claim', { app: 'ios', claimFlow: true }, 'darwin', true],
     ['its last allowed run', { app: 'ios', claimFlow: true, totalSpawnCount: MAX_TOTAL_SPAWNS - 1 }, 'darwin', false],
+    ['a claim that leaves its PR as a draft', { app: 'ios', claimFlow: true, prCompletion: 'draft' }, 'darwin', false],
+    ['a claim whose wait has expired', { app: 'ios', claimFlow: true, githubCiWait: { expiresAt: '2026-12-02T22:30:00.000Z' } }, 'darwin', false],
+    ['a claim whose wait has time left', { app: 'ios', claimFlow: true, githubCiWait: { expiresAt: '2999-01-01T00:00:00.000Z' } }, 'darwin', true],
     ['a web claim', { app: 'web', claimFlow: true }, 'darwin', false],
     ['a native release', { app: 'ios', analysisType: 'do-release' }, 'darwin', false],
     ['a machine without the lane', { app: 'ios', claimFlow: true }, 'linux', false],

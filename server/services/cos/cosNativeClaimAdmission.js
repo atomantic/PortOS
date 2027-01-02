@@ -7,6 +7,7 @@ import { normalizeResourceGuard } from '../../lib/cos/resourceGuardConfig.js';
 import { isScheduledClaimTask } from '../../lib/cos/scheduledClaimCpuAdmission.js';
 import { hasClaimFlowContract } from '../../lib/claimFlowTaskTypes.js';
 import { isTruthyMeta } from '../../lib/metadataFlags.js';
+import { PR_COMPLETIONS } from '../../lib/prDisposition.js';
 
 const NATIVE_APP_TYPES = new Set(['ios-native', 'macos-native', 'xcode']);
 const NATIVE_CLAIM_REGISTRY_HOLD = 'Managed app types unavailable; waiting for the native claim admission check';
@@ -43,9 +44,12 @@ export const resumesAfterGithubWait = task => Boolean(task?.metadata?.githubCiWa
 export const waitsForNativeLane = task => isScheduledClaimTask(task) || resumesAfterGithubWait(task);
 
 /** Ending this run to wait for GitHub frees a slot that other claims need. The
- * last run of the spawn budget has no successor, so it must finish by itself. */
+ * last run of the spawn budget has no successor, so it must finish by itself.
+ * The wait never ends for a draft PR, and has no time left for a task whose
+ * window has passed, so those runs watch CI themselves too. */
 export async function canYieldNativeLane(task, config, options) {
-  if (!hasClaimFlowContract(task)) return false;
+  if (!hasClaimFlowContract(task) || task.metadata.prCompletion === PR_COMPLETIONS.DRAFT
+    || Date.parse(task.metadata.githubCiWait?.expiresAt) <= Date.now()) return false;
   const { MAX_TOTAL_SPAWNS } = await import('../../lib/cos/cosTaskMetadata.js');
   if ((Number(task.metadata?.totalSpawnCount) || 0) + 1 >= MAX_TOTAL_SPAWNS) return false;
   const lane = await loadNativeClaimLane(config, options);
