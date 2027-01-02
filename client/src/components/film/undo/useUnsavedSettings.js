@@ -187,7 +187,6 @@ export default function useUnsavedSettings({ draft, workId, activeDraftVersionId
       savedScript.current = text;
       land(savedCount(text));
       unsaved.current = [];
-      // Begun first, as it takes along a setting of that version whose save failed.
       clean(older, olderExtra);
       editOpening(opening, (entries, slot) => takeBack(entries, extra, slot, own[slot]));
     },
