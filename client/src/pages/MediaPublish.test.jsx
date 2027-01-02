@@ -235,7 +235,7 @@ describe('Media Publish', () => {
   });
 
   it('fills X main post from notes and shows the publish title on an unedited destination on the real release page', async () => {
-    const notes = 'This is the director’s own account of making the film.';
+    const notes = 'This is the director’s own account of making the film. '.repeat(12).trim();
     let current = { ...project, publishKit: { ...project.publishKit, notes, copy: { x: { story: 'Existing reply' } } } };
     api.getMediaRelease.mockImplementation(async () => current);
     api.getMusicVideoPublishPlatforms.mockResolvedValueOnce({ platforms: { youtube: { enabled: true }, x: { enabled: true }, stackerNews: { enabled: true } } });
@@ -253,6 +253,7 @@ describe('Media Publish', () => {
     await waitFor(() => expect(api.updateMusicVideoPublishCopy).toHaveBeenCalledWith(project.id, { youtube: { description: notes }, x: { hook: notes }, stackerNews: { body: notes } }));
     fireEvent.change(screen.getByLabelText('Jump to destination'), { target: { value: 'x' } });
     expect(screen.getByLabelText('Hook post (no links)')).toHaveValue(notes);
+    expect(screen.getByText(/Longer-post support may be required/)).toBeVisible();
     expect(screen.getByLabelText('Story reply')).toHaveValue('Existing reply');
     expect(current.publishKit.copy.stackerNews.title).toBeUndefined();
   });

@@ -167,6 +167,26 @@ describe('publishing a Film or Timeline render', () => {
     expect((await request(app).get(`${releases}/mp-original`)).body.publishKit.skippedTargets).toBeUndefined();
   });
 
+  it('saves long X copy on the canonical release and previews the complete main and reply text', async () => {
+    const hook = 'Director notes. '.repeat(100).trim();
+    const story = 'Independent reply. '.repeat(50).trim();
+    const followup = 'Separate follow-up. '.repeat(50).trim();
+    const patch = { notes: hook, x: { hook, story }, postOptions: { x: { xFollowupText: followup } } };
+    const saved = await request(app).patch(copy).set('x-portos-release-render', 'original').send(patch);
+    expect(saved.status).toBe(200);
+    expect(saved.body.project.publishKit).toMatchObject({ notes: hook, copy: { x: { hook, story } }, postOptions: { x: { xFollowupText: followup } } });
+    state.platforms.x = { enabled: true };
+    const preview = await request(app).post('/api/music-video/mp-original/publish/x/preview').set('x-portos-release-render', 'original').send({ releaseRenderId: 'original' });
+    expect(preview.status).toBe(200);
+    expect(preview.body.ready).toBe(true);
+    expect(preview.body.parts.map(part => part.text)).toEqual(expect.arrayContaining([hook, story]));
+    const later = await request(app).post('/api/music-video/mp-original/publish/x/preview').set('x-portos-release-render', 'original').send({ releaseRenderId: 'original', xFollowup: true, xFollowupText: followup });
+    expect(later.body.ready).toBe(true);
+    expect(later.body.parts.map(part => part.text)).toContain(followup);
+    expect(state.records.get('mp-original').publishKit.posts).toBeUndefined();
+    expect(state.records.get('mp-original').publishKit.copy.x).toEqual({ hook, story });
+  });
+
   it('renames only the exact release, preserving saved copy, receipts and source identity', async () => {
     const source = { timelineId: 'cut', filename: 'full.mp4' };
     const endpoint = `${releases}/mp-original/name`;
