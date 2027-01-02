@@ -48,8 +48,10 @@ I used to count the carriages.
 7. **Render.** Open **Render & export** in Film and choose **Render MP4**.
    Watch progress, cancel or play the finished movie here. Film reuses one
    working cut per film and one per chapter. **Check or rebuild MP4** verifies
-   the file against the saved Film. **Timeline options → Prepare full-film cut**
-   makes an independent editing copy. Choose **Render chapter** for a named chapter.
+   the file against the saved Film. An MP4 from before January 2027 can play a
+   dissolve as a hard cut, so a film with a dissolve then renders once more.
+   **Timeline options → Prepare full-film cut** makes an independent editing
+   copy. Choose **Render chapter** for a named chapter.
 8. **Check the export.** See [Review an exported cut](#review-an-exported-cut).
 
 In the 3D Stage, a character linked from Cast uses its attached Mixamo or CC3

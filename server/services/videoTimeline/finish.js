@@ -25,6 +25,12 @@ const NONE = Object.freeze({ filters: [], dissolves: [], notes: [] });
 const effectKeys = ['cutEffect', 'transitionIn', 'transitionOut', 'wipeIn', 'wipeOut', 'glitches'];
 const hasEffects = (segment) => effectKeys.some((key) => segment[key]);
 
+/** Whether some cut between `segments` is a dissolve. */
+export const hasDissolve = (segments) => segments.slice(0, -1).some((segment) => {
+  const effect = sceneCutEffect(segment);
+  return effect?.enabled === true && effect.style === 'dissolve';
+});
+
 // Only a clip at its own speed and direction can play on past its trim.
 const playsOn = (segment) => segment.type === 'clip' && !segment.speedFps && !segment.reverse;
 

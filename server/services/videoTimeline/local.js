@@ -62,7 +62,7 @@ import {
   segmentEffects,
 } from './segments.js';
 import { AUDIO_NORM, buildAudioBedMix, fmtSec } from './audioBedMix.js';
-import { dissolveHalfFilters, planTimelineFinish } from './finish.js';
+import { dissolveHalfFilters, hasDissolve, planTimelineFinish } from './finish.js';
 import { verifiedFilmExport } from './filmRenderVerification.js';
 import { nativeRenderCurrent } from '../../lib/musicVideo/releaseVariants.js';
 import { removeTimelineProposals } from './proposalStore.js';
@@ -916,12 +916,14 @@ export function cancelRender(jobId) {
 async function filmInputStamp(timeline) {
   const files = new Set([...timeline.segments, ...timeline.overlays, ...timeline.audioTracks]
     .map(item => item.videoPath ?? item.assetPath).filter(Boolean));
-  // Bump the rendering version when an encoder change invalidates identical source edits.
+  // Bump the rendering version when an encoder change invalidates identical source edits. A change to some cuts only
+  // marks those, so the other films keep their MP4: exports before #28324 played most dissolves as hard cuts.
+  const changed = hasDissolve(timeline.segments) ? ['dissolve-held'] : [];
   const stamps = await mapWithConcurrency([...files], 8, async path => {
     const { size, mtimeMs } = await stat(path);
     return [path, size, mtimeMs];
   });
-  return sha256Text(JSON.stringify([1, stamps]));
+  return sha256Text(JSON.stringify([1, stamps, ...changed]));
 }
 
 const usableFilmExport = async last => Boolean(await verifiedFilmExport(last));
