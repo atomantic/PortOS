@@ -121,7 +121,7 @@ export function normalizeSceneCardProps({ position, composition, media, takes, a
     onMoveTake: pick(actions, 'onMoveTake', null),
     onDeleteTake: pick(actions, 'onDeleteTake', null),
     onCheckTake: pick(actions, 'onCheckTake', null),
-    onPoolMarked: pick(actions, 'onPoolMarked', null),
+    poolTakes: pick(actions, 'poolTakes', null),
     onImportTake: pick(actions, 'onImportTake'),
     onImportClipTake: pick(actions, 'onImportClipTake'),
     onPlacePoolItem: pick(actions, 'onPlacePoolItem'),
