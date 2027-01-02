@@ -5,7 +5,7 @@ import { act, cleanup, waitFor } from '@testing-library/react';
 import { draft, openFilm, pushWorkChanged, slotsSaved, settleFilm } from '../test/filmPageMocks.jsx';
 import { getWritersRoomWork, saveWritersRoomDraft } from '../services/apiWritersRoom.js';
 import { buildFilmFollowShots, saveWritersRoomFinishing, saveWritersRoomPreviz, saveWritersRoomSoundtrack } from '../services/apiFilm.js';
-import { filmScript, splitFilmShot, stableFilmShotIds } from '../lib/filmScript.js';
+import { filmScript, followShotsLayout, splitFilmShot, stableFilmShotIds } from '../lib/filmScript.js';
 import toast from '../components/ui/Toast';
 
 const timeline = vi.hoisted(() => ({ props: null }));
@@ -292,10 +292,48 @@ describe('Film merge, Undo and what changed since (#28487)', () => {
     await scriptHas('[[SHOT pier 10s');
     await settled();
     expect(stored.soundtrack.tracks[0].followShots.pieces).toEqual([followShots.pieces[0]]);
-    expect(toast.success).toHaveBeenCalledWith(expect.stringContaining('followed sound could not be joined'));
+    // "One shot's": with no take of its own, the silent sound can be the kept shot's.
+    expect(toast.success).toHaveBeenCalledWith(expect.stringContaining('One shot\'s followed sound could not be joined and is silent in the merged shot.'));
     await undo();
     await waitFor(() => expect(stored.body).toBe(SCRIPT));
     await settled();
     expect(stored.soundtrack.tracks[0].followShots).toEqual(followShots);
+  });
+
+  it('plays the same sound at the same film time when shots merge after a cut moved', async () => {
+    const body = SCRIPT.replace('[[SHOT cabin', '[[SHOT mid 4s]]\n[[TAKE mid.mp4]]\nWaves.\n\n[[SHOT cabin');
+    const piece = (shotId, inSec, durationSec, take) => ({ shotId, inSec, durationSec, clipStartSec: 0, take });
+    await open({ body, tracks: [following('effects', 'sea.wav', [piece('pier', 0, 4, 'test.mp4'), piece('mid', 4, 4, 'mid.mp4'), piece('cabin', 8, 6, 'cabin.mp4')])] });
+    const heard = () => followShotsLayout(filmScript(stored.body), stored.finishing, stored.soundtrack.tracks[0].followShots).parts;
+    // The cut into `mid` moves 2 s later, so its clip starts 2 s in.
+    await act(async () => { timeline.props.onMoveCut('pier', 'end', 6); });
+    await scriptHas('[[SHOT pier 6s');
+    await settled();
+    const before = heard();
+    await select('cabin');
+    await merge('previous');
+    await scriptHas('[[SHOT cabin 8s');
+    await settled();
+    expect(heard()).toEqual(before);
+  });
+
+  it('does not add the other shot twice on Redo when the merged blocking was edited', async () => {
+    await open({ previz: blockedFilm({ pier: blocked(0), cabin: blocked(20) }) });
+    await merge('next');
+    await scriptHas('[[SHOT pier 10s');
+    await settled();
+    const joined = stored.previz.shots.pier;
+    const mark = { at: 0.2, position: [7, 2, 9], target: [0, 1, 0], focalLengthMm: 50 };
+    const marked = { ...joined, camera: [...joined.camera, mark].sort((a, b) => a.at - b.at) };
+    stored.previz = { ...stored.previz, revision: 'by-hand', shots: { ...stored.previz.shots, pier: marked } };
+    await pushWorkChanged({ draftId: 'one', part: 'previz' });
+    await settled();
+    await undo();
+    await waitFor(() => expect(stored.body).toBe(SCRIPT));
+    await settled();
+    await redo();
+    await scriptHas('[[SHOT pier 10s');
+    await settled();
+    expect(stored.previz.shots.pier.camera).toEqual(marked.camera);
   });
 });
