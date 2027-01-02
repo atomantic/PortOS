@@ -25,7 +25,7 @@ import '../dashboard/cosDashboard.css';
 export default function DashboardTab({ cos }) {
   const {
     status, statusReadFailed, agentState, insights, insightsFailed, tasks, tasksError, agents, agentsLoaded, agentsError,
-    livePermissionRequests, permissionNow, pendingPermissionByAgent, refreshPermissionRequests,
+    livePermissionRequests, permissionRequestsLoaded, permissionRequestsError, permissionNow, pendingPermissionByAgent, refreshPermissionRequests,
     providers, providersLoaded, apps, learningDurations: durations,
     fetchData, fetchQueue, handleTaskUnblocked, handleTaskDeleted, queueIdentity,
   } = cos;
@@ -64,8 +64,11 @@ export default function DashboardTab({ cos }) {
             onTaskUnblocked={handleTaskUnblocked}
             onRefresh={fetchData}
             permissionRequests={livePermissionRequests}
+            permissionRequestsLoaded={permissionRequestsLoaded}
+            permissionRequestsError={permissionRequestsError}
             permissionNow={permissionNow}
             onPermissionSettled={refreshPermissionRequests}
+            onRetryPermissions={refreshPermissionRequests}
           />
         </div>
         <div className="cos-dashboard__col" data-col="work">

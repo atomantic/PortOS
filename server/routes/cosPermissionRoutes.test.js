@@ -35,6 +35,7 @@ const { updatePermissionRequest } = await import('../services/cos/cosPermissionR
 const { activeAgents } = await import('../services/agent/agentState.js');
 const { buildImprovementDedupSets } = await import('../services/cos/cosImprovementTasks.js');
 const { clearedRetryHoldMetadata } = await import('../lib/taskRetryHold.js');
+const { buildNotificationMessage } = await import('../lib/telegramMessage.js');
 
 const HOOK = join(import.meta.dirname, '../lib/agentPermissionHook/claude/permissionRequest.mjs');
 const git = (...args) => execFileSync('git', ['-C', repo, '-c', 'user.name=Example', '-c', 'user.email=example@example.com', ...args], { encoding: 'utf8' }).trim();
@@ -228,6 +229,46 @@ describe('permission decisions', () => {
       title: 'Example App: Permission needed for Bash',
       link: '/cos/tasks',
     }));
+  });
+
+  it('scrubs credential-shaped values from task titles and app names before truncation and Telegram forwarding', async () => {
+    notify.add.mockClear();
+    const run = await startRun();
+    const syntheticGhToken = ['ghp', 'abcdefghijklmnopqrstuvwx'].join('_');
+    const syntheticApiKey = ['sk', 'abcdefghijklmnopqrstuvwx'].join('-');
+    // Place the token across the 160-character truncation boundary so truncation-before-scrubbing would leak a prefix.
+    const prefix = 'Deploy release '.padEnd(152, 'x');
+    tasks.set(run.taskId, {
+      id: run.taskId,
+      status: 'in_progress',
+      description: `${prefix} ${syntheticGhToken} and password=supersecretvalue\nSecond line ignored`,
+    });
+    agents.get(run.agentId).metadata.taskAppName = `Billing ${syntheticApiKey}`;
+
+    const { body: opened } = await call('', envelope(run));
+    expect(notify.add).toHaveBeenCalledTimes(1);
+    const notification = notify.add.mock.calls[0][2];
+    const telegram = buildNotificationMessage(notification);
+
+    expect(notification.title).toContain('[REDACTED]');
+    expect(notification.title).not.toContain(syntheticApiKey);
+    expect(notification.description).not.toContain(syntheticGhToken);
+    expect(notification.description).not.toContain('ghp_');
+    expect(notification.description).not.toContain('supersecretvalue');
+    expect(JSON.stringify(notification.metadata)).not.toContain(syntheticApiKey);
+    expect(JSON.stringify(notification.metadata)).not.toContain(syntheticGhToken);
+    expect(telegram.text).not.toContain(syntheticGhToken);
+    expect(telegram.text).not.toContain('ghp_');
+    expect(telegram.text).not.toContain(syntheticApiKey);
+    expect(telegram.text).not.toContain('supersecretvalue');
+
+    const liveView = await listed(run);
+    expect(liveView.taskTitle).not.toContain(syntheticGhToken);
+    expect(liveView.taskTitle).not.toContain('ghp_');
+    expect(liveView.taskTitle).not.toContain('supersecretvalue');
+    expect(liveView.taskTitle.length).toBeLessThanOrEqual(160);
+    // Exact request authority remains intact.
+    expect((await call(`/${opened.id}/decision`, { decision: 'allow-once', fingerprint: liveView.fingerprint })).status).toBe(200);
   });
 });
 

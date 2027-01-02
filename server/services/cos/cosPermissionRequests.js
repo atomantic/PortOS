@@ -9,7 +9,7 @@
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { isAbsolute } from 'node:path';
 import {
-  describePermissionRequest, hashPermissionChannel, isLivePermissionRequest, permissionDenial,
+  describePermissionRequest, hashPermissionChannel, isLivePermissionRequest, permissionDenial, redactPermissionText,
   PERMISSION_LIVE_WINDOW_MS, PERMISSION_MAX_UNAPPROVED, PERMISSION_STALE_MS, UNRESOLVED_PERMISSION_STATUSES,
 } from '../../lib/agent/agentPermissionRequest.js';
 import { ServerError } from '../../lib/errorHandler.js';
@@ -39,13 +39,20 @@ const conflict = (message, code) => new ServerError(message, { status: 409, code
 const changed = (taskId) => cosEvents.emit('permission-requests:changed', { taskId });
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-/i;
 
+function sanitizeLabel(text, maxLength = 160) {
+  if (typeof text !== 'string') return null;
+  const firstLine = text.split(/\r?\n/).map(line => line.trim()).find(Boolean);
+  if (!firstLine) return null;
+  // Scrub before truncating so a credential crossing the length boundary cannot leak a partial prefix.
+  const scrubbed = redactPermissionText(firstLine);
+  return scrubbed.length > maxLength ? `${scrubbed.slice(0, maxLength - 1)}…` : scrubbed;
+}
+
 function extractTaskTitle(taskOrText) {
   const raw = typeof taskOrText === 'string'
     ? taskOrText
     : (taskOrText?.title || taskOrText?.description || '');
-  const firstLine = String(raw).split(/\r?\n/).map(line => line.trim()).find(Boolean);
-  if (!firstLine) return null;
-  return firstLine.length > 160 ? `${firstLine.slice(0, 157)}…` : firstLine;
+  return sanitizeLabel(String(raw), 160);
 }
 
 function buildTaskLink(taskId) {
@@ -56,13 +63,13 @@ function buildTaskLink(taskId) {
 }
 
 async function resolveAppName(appId, fallbackName = null) {
-  if (fallbackName && !UUID_RE.test(fallbackName)) return fallbackName;
+  if (fallbackName && !UUID_RE.test(fallbackName)) return sanitizeLabel(String(fallbackName), 80);
   if (!appId) return null;
   const app = await import('../apps.js')
     .then(({ getAppById }) => getAppById(appId))
     .catch(() => null);
-  if (app?.name) return app.name;
-  return UUID_RE.test(appId) ? null : appId;
+  if (app?.name) return sanitizeLabel(String(app.name), 80);
+  return UUID_RE.test(appId) ? null : sanitizeLabel(String(appId), 80);
 }
 
 /**
@@ -203,9 +210,11 @@ async function recordPermissionRequest(id, agent, input) {
     import('../notifications.js'),
   ]);
   const taskTitle = extractTaskTitle(taskRecord) || extractTaskTitle(agent.metadata?.taskDescription);
+  const safeToolName = sanitizeLabel(String(record.toolName || ''), 80) || 'tool';
+  const safeApp = record.app ? sanitizeLabel(String(record.app), 80) : null;
   const title = appName
-    ? `${appName}: Permission needed for ${record.toolName}`
-    : `Permission needed for ${record.toolName}`;
+    ? `${appName}: Permission needed for ${safeToolName}`
+    : `Permission needed for ${safeToolName}`;
   const description = taskTitle
     ? `${taskTitle} — ${record.advice.recommendation}`
     : record.advice.recommendation;
@@ -219,7 +228,7 @@ async function recordPermissionRequest(id, agent, input) {
       permissionRequestId: record.id,
       taskId: record.taskId,
       agentId: record.agentId,
-      app: record.app,
+      app: safeApp,
       appName,
       expiresAt: record.expiresAt,
     },

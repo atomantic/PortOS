@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from '../../../lib/router/index.js';
 import DecisionsPanel from './DecisionsPanel';
@@ -84,13 +84,78 @@ describe('DecisionsPanel permission requests', () => {
     expect(permHeading.compareDocumentPosition(insightHeading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it('shows the empty state when no insights or live permission requests are open', () => {
+  it('shows the empty state only after both insights and permission requests succeed', () => {
     render(
       <MemoryRouter>
-        <DecisionsPanel insights={[]} permissionRequests={[]} />
+        <DecisionsPanel insights={[]} permissionRequests={[]} permissionRequestsLoaded />
       </MemoryRouter>
     );
 
     expect(screen.getByText('Nothing is waiting on you.')).toBeTruthy();
+    expect(screen.getByText('0 open')).toBeTruthy();
+  });
+
+  it('shows checking state instead of empty when permission requests have not loaded yet', () => {
+    render(
+      <MemoryRouter>
+        <DecisionsPanel insights={[]} permissionRequests={[]} permissionRequestsLoaded={false} />
+      </MemoryRouter>
+    );
+
+    expect(screen.getByText('Checking what needs you…')).toBeTruthy();
+    expect(screen.queryByText('Nothing is waiting on you.')).toBeNull();
+    expect(screen.queryByText('0 open')).toBeNull();
+  });
+
+  it('shows an error with a separate retry action when permission requests fail to load', () => {
+    const onRetryPermissions = vi.fn();
+    const onRetryInsights = vi.fn();
+    render(
+      <MemoryRouter>
+        <DecisionsPanel
+          insights={[]}
+          permissionRequests={[]}
+          permissionRequestsLoaded={false}
+          permissionRequestsError={new Error('Network down')}
+          onRetryPermissions={onRetryPermissions}
+          onRetryInsights={onRetryInsights}
+        />
+      </MemoryRouter>
+    );
+
+    expect(screen.queryByText('Nothing is waiting on you.')).toBeNull();
+    expect(screen.queryByText('0 open')).toBeNull();
+    expect(screen.getByRole('alert').textContent).toContain('Could not load permission requests — Network down');
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(onRetryPermissions).toHaveBeenCalledTimes(1);
+    expect(onRetryInsights).not.toHaveBeenCalled();
+  });
+
+  it('renders separate retryable errors when both insights and permission requests fail', () => {
+    const onRetryPermissions = vi.fn();
+    const onRetryInsights = vi.fn();
+    render(
+      <MemoryRouter>
+        <DecisionsPanel
+          insights={null}
+          insightsFailed
+          permissionRequests={[]}
+          permissionRequestsLoaded={false}
+          permissionRequestsError={new Error('Permissions unavailable')}
+          onRetryPermissions={onRetryPermissions}
+          onRetryInsights={onRetryInsights}
+        />
+      </MemoryRouter>
+    );
+
+    const alerts = screen.getAllByRole('alert');
+    expect(alerts).toHaveLength(2);
+    expect(alerts[0].textContent).toContain('Could not load permission requests');
+    expect(alerts[1].textContent).toContain('Could not load decisions');
+    const retries = screen.getAllByRole('button', { name: 'Retry' });
+    fireEvent.click(retries[0]);
+    fireEvent.click(retries[1]);
+    expect(onRetryPermissions).toHaveBeenCalledTimes(1);
+    expect(onRetryInsights).toHaveBeenCalledTimes(1);
   });
 });

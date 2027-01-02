@@ -32,8 +32,11 @@ export default function DecisionsPanel({
   onTaskUnblocked,
   onRefresh,
   permissionRequests = [],
+  permissionRequestsLoaded = false,
+  permissionRequestsError = null,
   permissionNow,
   onPermissionSettled,
+  onRetryPermissions,
 }) {
   const navigate = useNavigate();
   const [expanded, setExpanded] = useState({});
@@ -43,6 +46,15 @@ export default function DecisionsPanel({
     ? permissionRequests.filter(request => request.live && Date.parse(request.expiresAt) > now)
     : [];
   const decisions = Array.isArray(insights) ? insights.filter(insight => !QUEUE_ECHO_TYPES.has(insight.type)) : null;
+  const permissionsLoaded = Boolean(permissionRequestsLoaded);
+  const permissionsFailed = Boolean(permissionRequestsError);
+  const permissionError = typeof permissionRequestsError === 'string'
+    ? { message: permissionRequestsError }
+    : permissionRequestsError;
+  const insightsLoading = decisions === null && !insightsFailed;
+  const insightsErrored = decisions === null && Boolean(insightsFailed);
+  const permissionsLoading = !permissionsLoaded && !permissionsFailed;
+  const bothSucceeded = decisions !== null && !insightsFailed && permissionsLoaded && !permissionsFailed;
   const openCount = (decisions?.length ?? 0) + livePermissions.length;
   const urgent = livePermissions.length > 0 || decisions?.some(insight => insight.priority === 'critical' || insight.priority === 'high');
 
@@ -51,13 +63,13 @@ export default function DecisionsPanel({
       id="decisions"
       title="Decisions"
       icon={Scale}
-      meta={decisions !== null || livePermissions.length > 0 ? `${openCount} open` : undefined}
+      meta={bothSucceeded || openCount > 0 ? `${openCount} open` : undefined}
       state={urgent ? 'warn' : 'idle'}
       tone={urgent ? 'warning' : 'accent'}
       bodyClassName="p-2"
     >
       {livePermissions.length > 0 && (
-        <div className={decisions?.length > 0 ? 'mb-2' : undefined}>
+        <div className={decisions?.length > 0 || permissionsFailed || insightsErrored ? 'mb-2' : undefined}>
           <PermissionRequests
             requests={livePermissions}
             now={now}
@@ -67,10 +79,21 @@ export default function DecisionsPanel({
           />
         </div>
       )}
-      {decisions === null && livePermissions.length === 0 && (insightsFailed
-        ? <ListLoadError what="decisions" onRetry={onRetryInsights} className="m-1" />
-        : <PanelEmpty>Checking what needs you…</PanelEmpty>)}
-      {decisions?.length === 0 && livePermissions.length === 0 && (
+      {permissionsFailed && (
+        <ListLoadError
+          what="permission requests"
+          error={permissionError}
+          onRetry={onRetryPermissions || onPermissionSettled || onRefresh}
+          className="m-1"
+        />
+      )}
+      {insightsErrored && (
+        <ListLoadError what="decisions" onRetry={onRetryInsights} className="m-1" />
+      )}
+      {livePermissions.length === 0 && !permissionsFailed && !insightsErrored && (insightsLoading || (decisions?.length === 0 && permissionsLoading)) && (
+        <PanelEmpty>Checking what needs you…</PanelEmpty>
+      )}
+      {bothSucceeded && decisions.length === 0 && livePermissions.length === 0 && (
         <div className="flex items-center justify-between gap-3 px-3 py-4">
           <p className="text-sm text-port-text-muted">Nothing is waiting on you.</p>
           {(onRefresh || onRetryInsights) && (
