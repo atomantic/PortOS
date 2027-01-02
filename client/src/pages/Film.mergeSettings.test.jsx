@@ -375,7 +375,7 @@ describe('Film merge, Undo and what changed since (#28487)', () => {
     // The read-through lists it at its own second, and a line without a start under its shot's span.
     openPanel('shots');
     fireEvent.click(panel('shots').getByRole('button', { name: 'Voice cues' }));
-    expect(downloadBlob).toHaveBeenLastCalledWith(expect.stringMatching(/0:00 – 0:04 {3}ME[^\n]*\n[^]*0:03\.5 {3}CAPTAIN\nCome in\./), 'Read-through.txt', 'text/plain');
+    expect(downloadBlob).toHaveBeenLastCalledWith(expect.stringMatching(/0:00 – 0:04 {3}ME\b.*0:03\.5 {3}CAPTAIN\nCome in\./s), 'Read-through.txt', 'text/plain');
     openPanel('soundtrack');
     await undo();
     await waitFor(() => expect(stored.body).toBe(SCRIPT));
