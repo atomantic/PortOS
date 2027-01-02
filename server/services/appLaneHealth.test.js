@@ -257,6 +257,7 @@ describe('appLaneHealth', () => {
 
   it('keeps the saved rows when a renewal fails, says when it failed, and does not repeat it for each page read', async () => {
     const APP = { id: 'app-failed', repoPath: '/repo' };
+    vi.spyOn(Date, 'now').mockReturnValue(NOW);
     const deps = readDeps([hole]);
     await readLaneIssues(APP, { ...deps, fresh: true });
     emitToOperators.mockClear();
@@ -276,6 +277,28 @@ describe('appLaneHealth', () => {
     expect(await readLaneIssues(APP, deps)).toMatchObject({ refreshing: true, failedAt: iso(-1) });
     await announced(APP.id);
     expect(await readLaneIssues(APP, deps)).toMatchObject({ refreshing: false, failedAt: null });
+  });
+
+  it('pauses after a read that took longer to fail than the pause itself', async () => {
+    const APP = { id: 'app-slow', repoPath: '/repo' };
+    let clock = NOW;
+    vi.spyOn(Date, 'now').mockImplementation(() => clock);
+    const exec = vi.fn(async () => { clock += 75_000; return { code: -1, stdout: '', stderr: 'gh: HTTP 504' }; });
+    const deps = { ...readDeps([]), now: undefined, exec };
+    expect(await readLaneIssues(APP, deps)).toMatchObject({ ok: false, refreshing: true, failedAt: null });
+    await announced(APP.id);
+    // The page reads again on the event, and again whenever it is opened.
+    const failed = { ok: false, refreshing: false, failedAt: new Date(NOW + 75_000).toISOString() };
+    expect(await readLaneIssues(APP, deps)).toMatchObject(failed);
+    clock += 59_000;
+    expect(await readLaneIssues(APP, deps)).toMatchObject(failed);
+    expect(exec).toHaveBeenCalledTimes(1);
+
+    clock += 2_000;
+    emitToOperators.mockClear();
+    expect(await readLaneIssues(APP, deps)).toMatchObject({ refreshing: true });
+    await announced(APP.id);
+    expect(exec).toHaveBeenCalledTimes(2);
   });
 
   it('skips the pull request forge read entirely when no revert commit is in the window', async () => {
