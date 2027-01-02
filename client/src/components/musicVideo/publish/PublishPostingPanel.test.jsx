@@ -45,6 +45,25 @@ describe('PublishPostingPanel (#9282)', () => {
     expect(publishing.savePostOptions).toHaveBeenCalledWith('mp-master', 'shorts', { releaseRenderId: 'portrait' });
   });
 
+  it('requires a new-format receipt action and does not remove the old linkless mark', async () => {
+    const master = { renderHistoryId: 'master', kind: 'master', source: { timelineId: 'h', filename: 'master.mp4' }, width: 1920, height: 1080, durationSec: 100 };
+    const portrait = { renderHistoryId: 'portrait', kind: 'native', source: { timelineId: 'v', filename: 'portrait.mp4' }, width: 1080, height: 1920, durationSec: 100 };
+    const publishing = hook({ enabledTargets: ['x'], recordPost: vi.fn(async () => ({ postedAt: '2026-02-01' })), removePost: vi.fn() });
+    const current = { ...project({ posts: { x: { postedAt: '2026-01-01', preparedRender: master } } }), id: 'mp-master', renderHistoryId: 'master',
+      source: master.source, renderMedia: master, nativeRenders: [portrait], filmVersion: { canPublish: true,
+        currentRenders: [master, portrait].map(render => ({ ...render, filename: render.source.filename, timelineId: render.source.timelineId })) } };
+    render(<PublishPostingPanel project={current} publishing={publishing} />);
+    expandAll();
+    const x = within(row('X thread'));
+    fireEvent.change(x.getByLabelText('Video format and render'), { target: { value: 'portrait' } });
+    expect(x.getByText(/receipt is for another render/)).toBeInTheDocument();
+    expect(x.queryByRole('button', { name: 'Mark X thread done' })).toBeNull();
+    fireEvent.click(x.getByRole('button', { name: 'Record new format…' }));
+    await act(async () => fireEvent.click(x.getByRole('button', { name: 'Mark X thread done' })));
+    expect(publishing.recordPost).toHaveBeenCalledWith('x', { posted: true, releaseRenderId: 'portrait' });
+    expect(publishing.removePost).not.toHaveBeenCalled();
+  });
+
   it('stays hidden until the publishing kit is built', () => {
     const { container } = render(<PublishPostingPanel project={{ id: 'mv-1', publishKit: {} }} publishing={hook()} />);
     expandAll();

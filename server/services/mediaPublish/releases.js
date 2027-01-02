@@ -20,7 +20,7 @@ import { resolveRenderVideoFile } from '../musicVideo/render/finalRenderFile.js'
 import { filmReleaseVersion } from './filmReleaseVersion.js';
 import { assertCurrentFilmRelease, filmCanonicalOwner, filmReleaseError, filmReleaseRows, hasActiveFilmReleaseRequest, isFilmRelease, resolveFilmOwner } from './filmCanonical.js';
 import { createNativeEdit, nativeCandidates, nativeDrafts, resolveNativeBinding } from './variants.js';
-import { nativeOrientation, releaseNativeRenders, nativeRenderForTarget, nativeTargetUsesVideo } from '../../lib/musicVideo/releaseVariants.js';
+import { nativeOrientation, releaseNativeRenders, nativeRenderForTarget, nativeTargetUsesVideo, nativeTargetAcceptsRender, NATIVE_VIDEO_TARGETS } from '../../lib/musicVideo/releaseVariants.js';
 import { getProject, listProjects } from '../videoTimeline/local.js';
 
 const unavailable = () => new ServerError('This timeline render is unavailable. Open the cut and render a new MP4.', { status: 404, code: 'RELEASE_NOT_FOUND' });
@@ -156,10 +156,10 @@ export async function selectFilmRelease(id) {
   });
 }
 
-export async function adoptCurrentFilmRender(id, expectedRenderHistoryId, latestReleaseId) {
+export async function adoptCurrentFilmRender(id, expectedRenderHistoryId, latestReleaseId, expected) {
   const project = await readRelease(id);
   if (!isFilmRelease(project.source) || project.filmVersion?.canonicalId !== id || project.filmVersion.conflict) throw filmReleaseError('Choose the single active Film release.');
-  if (project.renderHistoryId === latestReleaseId.slice(3) || project.renderHistoryId !== expectedRenderHistoryId || !project.filmVersion.currentRenders?.some(render => render.releaseId === latestReleaseId)) throw filmReleaseError('The source changed. Reload before updating the release.');
+  if (project.filmVersion.canPublish || project.renderHistoryId === latestReleaseId.slice(3) || project.renderHistoryId !== expectedRenderHistoryId || !project.filmVersion.currentRenders?.some(render => render.releaseId === latestReleaseId)) throw filmReleaseError('The source changed. Reload before updating the release.');
   const locks = [...new Set([id, latestReleaseId])].sort();
   const locked = action => withReleaseWrite(locks[0], () => locks.length === 2 ? withReleaseWrite(locks[1], action) : action());
   const result = await locked(() => withTransaction(async client => {
@@ -169,7 +169,7 @@ export async function adoptCurrentFilmRender(id, expectedRenderHistoryId, latest
     if (!old || old.renderHistoryId !== expectedRenderHistoryId) throw filmReleaseError('The release changed. Reload before updating it.');
     const version = await filmReleaseVersion(old.source, old.renderHistoryId, id);
     const ownership = await resolveFilmOwner({ ...old, id }, version, client);
-    if (ownership.canonicalId !== id || ownership.conflict || !version.currentRenders?.some(render => render.releaseId === latestReleaseId)) throw filmReleaseError('The current Film export changed. Reload and try again.');
+    if (ownership.canonicalId !== id || ownership.conflict || ownership.canPublish || !version.currentRenders?.some(render => render.releaseId === latestReleaseId)) throw filmReleaseError('The current Film export changed. Reload and try again.');
     const { rows: destination } = await client.query('SELECT data FROM media_releases WHERE id = $1 FOR UPDATE', [latestReleaseId]);
     const retained = id === latestReleaseId ? null : destination[0]?.data;
     const [{ getActivePublishKitBuild }, { activeDcp }, { hasOpenReleaseDrafts }] = await Promise.all([
@@ -179,24 +179,47 @@ export async function adoptCurrentFilmRender(id, expectedRenderHistoryId, latest
         || old.publishKit?.youtubeThumbnail?.pending || old.publishKit?.coverArt?.pending) throw filmReleaseError('Finish or discard the active publishing drafts and builds before updating this release.');
     const render = await renderFor(latestReleaseId);
     const source = sourceOf(render.timeline, render.entry);
+    const candidate = version.currentRenders.find(item => item.releaseId === latestReleaseId);
+    const evidence = { timelineId: source.timelineId, filename: source.filename, renderedAt: source.renderedAt, timelineCutHash: source.timelineCutHash, width: render.entry.width, height: render.entry.height };
+    if (Object.keys(evidence).some(key => evidence[key] !== candidate?.[key] || evidence[key] !== expected?.[key])) throw filmReleaseError('The latest render changed since preview. Reload and review its exact file.');
+
     if (source.workId !== old.source.workId || source.chapterId != null) throw filmReleaseError('The render does not match the full Film.');
     if (retained && (!savedFor(retained.source, render.entry) || retained.renderHistoryId !== render.entry.id)) throw filmReleaseError('The existing latest release points to another file.');
     if (retained && (hasOpenReleaseDrafts(latestReleaseId) || hasActiveFilmReleaseRequest(latestReleaseId) || getActivePublishKitBuild(latestReleaseId) || activeDcp(latestReleaseId))) throw filmReleaseError('Resolve pending work on the historical latest release before adopting it.');
     const { versionHistory = [], ...previous } = old;
+    const oldEntry = await getHistoryItem(old.renderHistoryId);
+    const priorOptions = old.publishKit?.postOptions || {};
+    const previousSelections = Object.fromEntries(NATIVE_VIDEO_TARGETS.flatMap(target => {
+      const options = priorOptions[target] || {};
+      // An explicit destination assignment survives as a stale exact selection.
+      // When the anchor was the old implicit compatible choice, pin that choice
+      // too. A new render never retargets a previously assigned destination.
+      const selected = options.releaseRenderId || (oldEntry && nativeTargetUsesVideo(target, options) && nativeTargetAcceptsRender(target, renderMediaOf(oldEntry)) ? old.renderHistoryId : null);
+      return selected ? [[target, { releaseRenderId: selected }]] : [];
+    }));
+
+    const nativeRenders = (old.nativeRenders || []).filter(binding => version.currentRenders?.some(candidate => candidate.renderHistoryId === binding.renderHistoryId
+      && candidate.filename === binding.source.filename && candidate.timelineId === binding.source.timelineId && candidate.timelineCutHash === binding.source.timelineCutHash)
+      && nativeOrientation(binding) !== nativeOrientation(render.entry));
+    const unchangedIds = new Set([render.entry.id, ...nativeRenders.map(binding => binding.renderHistoryId)]);
+    const unchangedPosts = Object.fromEntries(Object.entries(old.publishKit?.posts || {}).filter(([, receipt]) =>
+      receipt.preparedRender && unchangedIds.has(receipt.preparedRender.renderHistoryId)
+      && version.currentRenders.some(candidate => candidate.renderHistoryId === receipt.preparedRender.renderHistoryId && candidate.filename === receipt.preparedRender.source?.filename
+        && candidate.timelineCutHash === receipt.preparedRender.source?.timelineCutHash)));
+    const unchangedCopy = Object.fromEntries(Object.entries(old.publishKit?.copy || {}).filter(([target]) => unchangedPosts[target]));
     // Append the whole prior record, including exact rendered file, prepared text/artwork and posted links.
     // New kit is empty. No prior post or timing-specific file is carried into this release version.
     const data = { name: old.name, source, renderHistoryId: render.entry.id,
       trackId: old.trackId, songTitle: old.songTitle, archivedAt: old.archivedAt, filmCanonical: true,
       versionHistory: [...versionHistory, previous],
-      nativeRenders: (old.nativeRenders || []).filter(binding => version.currentRenders?.some(render => render.renderHistoryId === binding.renderHistoryId) && nativeOrientation(binding) !== nativeOrientation(render.entry)),
+      nativeRenders,
       // An existing legacy row stays intact. Its receipts belong to the same
       // exact current render and must prevent accidental duplicate posts.
       ...(retained && { inheritedReceiptFrom: latestReleaseId }),
       publishKit: { skippedTargets: retained?.publishKit?.skippedTargets ?? old.publishKit?.skippedTargets ?? defaults().publishKit.skippedTargets,
-        ...(retained?.publishKit?.posts && { posts: retained.publishKit.posts }),
-        ...(retained?.publishKit?.copy && { copy: retained.publishKit.copy }),
-        postOptions: retained?.publishKit?.postOptions ?? Object.fromEntries(Object.entries(old.publishKit?.postOptions || {})
-          .filter(([, options]) => options.releaseRenderId).map(([target, options]) => [target, { releaseRenderId: options.releaseRenderId }])) },
+        ...(Object.keys(unchangedPosts).length || retained?.publishKit?.posts ? { posts: { ...unchangedPosts, ...retained?.publishKit?.posts } } : {}),
+        ...(Object.keys(unchangedCopy).length || retained?.publishKit?.copy ? { copy: { ...unchangedCopy, ...retained?.publishKit?.copy } } : {}),
+        postOptions: { ...previousSelections, ...(retained?.publishKit?.postOptions || {}) } },
       updatedAt: new Date().toISOString() };
     await client.query(`INSERT INTO media_releases (id, data) VALUES ($1, $2::jsonb)
       ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = NOW()`, [id, toPgJson(data)]);
@@ -223,13 +246,13 @@ export async function createReleaseNativeEdit(id, orientation, expectedRenderHis
   });
 }
 
-export async function attachReleaseNativeRender(id, renderHistoryId, expectedRenderHistoryId) {
+export async function attachReleaseNativeRender(id, renderHistoryId, expectedRenderHistoryId, expected) {
   const lockIds = [id, `mp-${renderHistoryId}`].sort();
   if (lockIds[0] === lockIds[1]) throw filmReleaseError('This is already the release anchor.');
   const result = await withReleaseWrite(lockIds[0], () => withReleaseWrite(lockIds[1], () => saveRelease(id, async current => {
     if (current.renderHistoryId !== expectedRenderHistoryId) throw filmReleaseError('The Film release changed. Reload first.');
     if (releaseNativeRenders(current).some(render => render.renderHistoryId === renderHistoryId)) return { project: current, skipPersist: true };
-    const binding = await resolveNativeBinding(current, renderHistoryId);
+    const binding = await resolveNativeBinding(current, renderHistoryId, expected);
     const orientation = nativeOrientation(binding);
     if (nativeOrientation(current.renderMedia) === orientation) throw filmReleaseError('This format already has a current release anchor. Choose another format.');
     const previous = (current.nativeRenders || []).find(render => nativeOrientation(render) === orientation);

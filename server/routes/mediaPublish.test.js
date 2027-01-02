@@ -5,6 +5,9 @@ import { errorMiddleware } from '../lib/errorHandler.js';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 import { timelineCutHash } from '../lib/video/timelineRenders.js';
 
+// The browser adapter handoff uses synthetic local bytes, not a real media
+// upload; the independent location-sanitizer suite covers decoding metadata.
+vi.mock('../lib/sharing/withoutLocation.js', async original => ({ ...await original(), withoutLocation: vi.fn(async source => source) }));
 vi.mock('../lib/paths.js', async original => makePathsProxy(await original(), { dataRoot: () => lazyTempDataRoot('media-publish-') }));
 const state = vi.hoisted(() => ({ records: new Map(), history: [], currentHistory: null, timelines: [], platforms: {}, corruptSettings: false, revision: null, emit: vi.fn() }));
 vi.mock('../lib/db.js', async original => {
@@ -72,6 +75,10 @@ const copy = '/api/music-video/mp-original/publish-kit/copy';
 const cut = { id: 'cut', name: 'Full cut', source: { kind: 'film', workId: 'film', draftId: 'active', contentHash: 'current', soundtrackRevision: null, finishingRevision: null, chapterId: null }, segments: [], overlays: [], audio: { tracks: [], clipVolume: 1 } };
 const master = { id: 'original', timelineProjectId: 'cut', filename: 'full.mp4', createdAt: '2026-01-01T00:00:00Z',
   timelineCutHash: timelineCutHash(cut), width: 1280, height: 720, numFrames: 2400, fps: 24 };
+const evidenceFor = id => {
+  const item = state.history.find(entry => entry.id === id);
+  return { timelineId: item.timelineProjectId, filename: item.filename, renderedAt: item.createdAt, timelineCutHash: item.timelineCutHash, width: item.width, height: item.height };
+};
 beforeEach(async () => {
   state.records.clear();
   state.revision = { id: 'active', contentHash: 'current', finishing: { frame: { aspect: '16:9', height: 720 } } };
@@ -546,7 +553,7 @@ describe('publishing a Film or Timeline render', () => {
     expect(list.body.items).toMatchObject([{ id: 'mp-original', filmVersion: { state: 'earlier', latestReleaseId: 'mp-later' } }]);
     expect((await request(app).patch('/api/music-video/mp-later/publish-kit/copy').send({ x: { hook: 'Duplicate' } })).status).toBe(409);
     expect(state.records.get('mp-original')).toEqual(snapshot);
-    const update = await request(app).post(`${releases}/mp-original/update-film-render`).send({ expectedRenderHistoryId: 'original', latestReleaseId: 'mp-later' });
+    const update = await request(app).post(`${releases}/mp-original/update-film-render`).send({ expectedRenderHistoryId: 'original', latestReleaseId: 'mp-later', expected: evidenceFor('later') });
     expect(update.status).toBe(200);
     const current = (await request(app).get(`${releases}/mp-original`)).body;
     expect(current).toMatchObject({ id: 'mp-original', renderHistoryId: 'later', source: { filename: 'latest.mp4' },
@@ -576,7 +583,7 @@ describe('publishing a Film or Timeline render', () => {
     const next = (await request(app).get(`${releases}/mp-later`)).body;
     const retained = { name: 'Latest', source: next.source, renderHistoryId: 'later', publishKit: { posts: { youtube: { postedAt: '2026-01-02', url: 'https://example.org/latest' } }, copy: { x: { hook: 'Latest copy' } } } };
     state.records.set('mp-later', retained);
-    expect((await request(app).post(`${releases}/mp-original/update-film-render`).send({ expectedRenderHistoryId: 'original', latestReleaseId: 'mp-later' })).status).toBe(200);
+    expect((await request(app).post(`${releases}/mp-original/update-film-render`).send({ expectedRenderHistoryId: 'original', latestReleaseId: 'mp-later', expected: evidenceFor('later') })).status).toBe(200);
     expect(state.records.get('mp-original')).toMatchObject({ renderHistoryId: 'later', inheritedReceiptFrom: 'mp-later', publishKit: retained.publishKit, versionHistory: [old] });
     expect(state.records.get('mp-later')).toEqual(retained);
     expect((await request(app).get(`${releases}/mp-later`)).body.filmVersion).toMatchObject({ canPublish: false, canonicalId: 'mp-original' });
@@ -593,7 +600,9 @@ describe('publishing a Film or Timeline render', () => {
     const tallEntry = { ...master, id: 'portrait', timelineProjectId: tall.id, filename: 'portrait.mp4', numFrames: 240, width: 1080, height: 1920, timelineCutHash: timelineCutHash(tall) };
     state.history.push(tallEntry);
     await writeFile(join(PATHS.videos, 'portrait.mp4'), 'synthetic portrait export');
-    const native = await request(app).post(`${releases}/mp-original/native-renders`).set('x-portos-release-render', 'original').send({ renderHistoryId: 'portrait' });
+    const expected = { timelineId: tallEntry.timelineProjectId, filename: tallEntry.filename, renderedAt: tallEntry.createdAt, timelineCutHash: tallEntry.timelineCutHash, width: tallEntry.width, height: tallEntry.height };
+    expect((await request(app).post(`${releases}/mp-original/native-renders`).set('x-portos-release-render', 'original').send({ renderHistoryId: 'portrait', expected: { ...expected, filename: 'other.mp4' } })).status).toBe(422);
+    const native = await request(app).post(`${releases}/mp-original/native-renders`).set('x-portos-release-render', 'original').send({ renderHistoryId: 'portrait', expected });
     expect(native.status).toBe(200);
     expect(native.body.nativeRenders).toMatchObject([{ renderHistoryId: 'portrait', width: 1080, height: 1920 }]);
     expect(buildPublishPayload('youtube', native.body, { releaseRenderId: 'original' }).video.name).toBe('full.mp4');
@@ -604,11 +613,38 @@ describe('publishing a Film or Timeline render', () => {
     expect(await readFile(handoff.video.path, 'utf8')).toBe('synthetic portrait export');
     const landscape = resolvePublishFiles(buildPublishPayload('youtube', native.body, { releaseRenderId: 'original' }));
     expect(landscape.video.path).toBe(join(PATHS.videos, 'full.mp4'));
+    const { preparePublishDraft, discardPublishDraft } = await import('../services/musicVideo/publish/index.js');
+    const page = { isClosed: () => false, bringToFront: async () => {}, screenshot: async () => Buffer.from('fixture'), once: () => {}, close: async () => {} };
+    const connect = vi.fn(async () => ({ browser: { close: async () => {} }, context: {
+      newPage: async () => page, newCDPSession: async () => ({ send: async () => ({ targetInfo: { targetId: 'synthetic-page' } }), detach: async () => {} }),
+    } }));
+    const prepare = vi.fn(async () => ({}));
+    const deps = { connect, adapters: { shorts: { label: 'Shorts', prepare }, youtube: { label: 'YouTube', prepare } }, platforms: { shorts: { enabled: true }, youtube: { enabled: true } } };
+    for (const [target, id, filename] of [['shorts', 'portrait', 'portrait.mp4'], ['youtube', 'original', 'full.mp4']]) {
+      const draft = await preparePublishDraft('mp-original', target, { releaseRenderId: id }, deps);
+      expect(prepare).toHaveBeenLastCalledWith(page, expect.objectContaining({ video: expect.objectContaining({ path: join(PATHS.videos, filename) }) }));
+      await discardPublishDraft('mp-original', draft.draftId, deps);
+    }
+
 
     expect(() => buildPublishPayload('youtube', native.body, { releaseRenderId: 'portrait' })).toThrow(/current native Film render/);
     expect(() => buildPublishPayload('shorts', native.body, { releaseRenderId: 'original' })).toThrow(/current native Film render/);
+    const { nativeRenderCurrent } = await import('../lib/musicVideo/releaseVariants.js');
+    expect(nativeRenderCurrent({ ...native.body, nativeRenders: [] }, native.body.nativeRenders[0])).toBe(false);
+
+    await request(app).patch(copy).set('x-portos-release-render', 'original').send({ postOptions: { shorts: { releaseRenderId: 'portrait' } } });
     const receipt = await request(app).put('/api/music-video/mp-original/publish/posts/shorts').set('x-portos-release-render', 'original').send({ url: 'https://example.org/old', releaseRenderId: 'portrait' });
     expect(receipt.body.post.preparedRender.renderHistoryId).toBe('portrait');
+    const manual = body => request(app).put('/api/music-video/mp-original/publish/posts/x').set('x-portos-release-render', 'original').send(body);
+    const firstMark = await manual({ posted: true, releaseRenderId: 'original', reception: 'good', notes: 'Earlier rating' });
+    expect(firstMark.body.post.preparedRender.renderHistoryId).toBe('original');
+    const secondMark = await manual({ posted: true, releaseRenderId: 'portrait' });
+    expect(secondMark.body.post.preparedRender.renderHistoryId).toBe('portrait');
+    expect(secondMark.body.project.publishKit.postHistory).toMatchObject([{ target: 'x', receipt: { reception: 'good', notes: 'Earlier rating', preparedRender: { renderHistoryId: 'original' } } }]);
+    expect(secondMark.body.post.reception).toBeUndefined();
+    await manual({ url: 'https://example.org/portrait', releaseRenderId: 'portrait' });
+    expect((await manual({ url: 'https://example.org/portrait', releaseRenderId: 'original' })).status).toBe(409);
+
     state.revision = { ...state.revision, id: 'new', soundtrack: { revision: 'new-score' } };
     for (const target of ['youtube', 'shorts']) {
       expect((await request(app).post(`/api/music-video/mp-original/publish/${target}/preview`).set('x-portos-release-render', 'original').send({})).status).toBe(409);
@@ -617,13 +653,21 @@ describe('publishing a Film or Timeline render', () => {
     state.timelines.push(tall2);
     state.history.push({ ...tallEntry, id: 'portrait-new', timelineProjectId: tall2.id, filename: 'portrait-new.mp4', timelineCutHash: timelineCutHash(tall2), createdAt: '2026-01-03T00:00:00Z' });
     await writeFile(join(PATHS.videos, 'portrait-new.mp4'), 'synthetic portrait revision');
-    expect((await request(app).post(`${releases}/mp-original/update-film-render`).send({ expectedRenderHistoryId: 'original', latestReleaseId: 'mp-portrait-new' })).status).toBe(200);
+    expect((await request(app).post(`${releases}/mp-original/update-film-render`).send({ expectedRenderHistoryId: 'original', latestReleaseId: 'mp-portrait-new', expected: evidenceFor('portrait-new') })).status).toBe(200);
     const detail = (await request(app).get(`${releases}/mp-original`)).body;
     expect(detail.filmVersion.canPublish).toBe(true);
     expect(detail.nativeRenders).toEqual([]);
+    expect(detail.publishKit.postOptions.shorts.releaseRenderId).toBe('portrait');
+    expect(detail.publishKit.postOptions.youtube.releaseRenderId).toBe('original');
+
     expect(detail.versionHistory[0].publishKit.posts.shorts.url).toBe('https://example.org/old');
     await request(app).patch(copy).set('x-portos-release-render', 'portrait-new').send({ youtube: { title: 'Film' }, shorts: { title: 'New' } });
     const fresh = (await request(app).get(`${releases}/mp-original`)).body;
+    const stalePreview = await request(app).post('/api/music-video/mp-original/publish/shorts/preview').set('x-portos-release-render', 'portrait-new').send({});
+    expect(stalePreview.body.ready).toBe(false);
+    const chosenPreview = await request(app).post('/api/music-video/mp-original/publish/shorts/preview').set('x-portos-release-render', 'portrait-new').send({ releaseRenderId: 'portrait-new' });
+    expect(chosenPreview.body.ready).toBe(true);
+
     expect(buildPublishPayload('shorts', fresh).video.name).toBe('portrait-new.mp4');
     expect(() => buildPublishPayload('youtube', fresh)).toThrow(/current native Film render/);
     expect((await request(app).get(releases)).body.items).toHaveLength(1);

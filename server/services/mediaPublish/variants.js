@@ -19,8 +19,9 @@ export function nativeBinding(timeline, entry) {
   };
 }
 
-export async function resolveNativeBinding(project, id) {
-  if (!project.filmVersion?.currentRenders?.some(render => render.renderHistoryId === id)) throw invalid('Choose a current full-film render, then review its framing.');
+export async function resolveNativeBinding(project, id, expected = null) {
+  const candidate = project.filmVersion?.currentRenders?.find(render => render.renderHistoryId === id);
+  if (!candidate) throw invalid('Choose a current full-film render, then review its framing.');
   const resolved = await resolveRenderVideoFile(id);
   if (!resolved?.entry?.timelineProjectId || resolved.entry.id !== id || resolved.entry.pendingDelete) throw invalid('That render is unavailable.');
   const timeline = await getProject(resolved.entry.timelineProjectId);
@@ -28,6 +29,9 @@ export async function resolveNativeBinding(project, id) {
     || !resolved.entry.timelineCutHash || resolved.entry.timelineCutHash !== timelineCutHash(timeline)
     || filmTimelineRevisionKey(timeline.source) !== project.filmVersion.revisionKey) throw invalid('The current Film edit changed. Render again.');
   const binding = nativeBinding(timeline, resolved.entry);
+  const exact = { timelineId: binding.source.timelineId, filename: binding.source.filename, renderedAt: binding.source.renderedAt, timelineCutHash: binding.source.timelineCutHash, width: binding.width, height: binding.height };
+  if (Object.keys(exact).some(key => exact[key] !== candidate[key] || (expected && exact[key] !== expected[key]))) throw invalid('The selected render changed since preview. Reload and review it again.');
+
   if (!nativeOrientation(binding) || !(binding.durationSec > 0)) throw invalid('Choose a video with known dimensions and duration.');
   return binding;
 }

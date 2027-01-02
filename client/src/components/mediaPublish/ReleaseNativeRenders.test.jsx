@@ -6,7 +6,7 @@ import ReleaseNativeRenders from './ReleaseNativeRenders.jsx';
 const api = vi.hoisted(() => ({ listReleaseNativeRenders: vi.fn(), attachReleaseNativeRender: vi.fn(), createReleaseNativeEdit: vi.fn() }));
 vi.mock('../../services/apiImageVideo.js', () => api);
 
-const project = { filmVersion: { canPublish: true }, id: 'mp-example', renderHistoryId: 'master', source: { timelineId: 'horizontal', filename: 'master.mp4' }, renderMedia: { width: 1920, height: 1080, durationSec: 100 } };
+const project = { filmVersion: { canPublish: true, currentRenders: [{ renderHistoryId: 'master', filename: 'master.mp4', timelineId: 'horizontal', width: 1920, height: 1080 }] }, id: 'mp-example', renderHistoryId: 'master', source: { timelineId: 'horizontal', filename: 'master.mp4' }, renderMedia: { width: 1920, height: 1080, durationSec: 100 } };
 const portrait = { name: 'Portrait edit', kind: 'native', renderHistoryId: 'portrait', source: { timelineId: 'vertical', filename: 'portrait.mp4', renderedAt: '2026-01-01T00:00:00Z' }, width: 1080, height: 1920, durationSec: 80 };
 
 describe('Release native renders', () => {
@@ -37,6 +37,6 @@ describe('Release native renders', () => {
     expect(api.attachReleaseNativeRender).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Attach this exact render' }));
     await waitFor(() => expect(replaceProject).toHaveBeenCalledWith({ ...project, nativeRenders: [portrait] }));
-    expect(api.attachReleaseNativeRender).toHaveBeenCalledExactlyOnceWith('mp-example', 'portrait', { headers: { 'x-portos-release-render': 'master' } });
+    expect(api.attachReleaseNativeRender).toHaveBeenCalledExactlyOnceWith('mp-example', portrait, { headers: { 'x-portos-release-render': 'master' } });
   });
 });

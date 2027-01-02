@@ -379,8 +379,8 @@ export async function recordPublishPost(projectId, target, input = {}, deps = {}
     const kit = current.publishKit && typeof current.publishKit === 'object' ? current.publishKit : {};
     let posts = { ...(kit.posts || {}) };
     const before = posts[target];
-    const receiptChanged = Boolean(input.url || input.posted === true) && (!hasPublishReceipt(before) || Boolean(input.url && input.url !== before?.url));
-    if (current.filmVersion && receiptChanged && !input.nativeRender) {
+    const recording = Boolean(input.url || input.posted === true);
+    if (current.filmVersion && recording && !input.nativeRender) {
       const options = { ...kit.postOptions?.[target], ...(input.releaseRenderId && { releaseRenderId: input.releaseRenderId }) };
       if (nativeTargetUsesVideo(target, options)) {
         const selected = nativeRenderForTarget(current, target, options);
@@ -388,7 +388,14 @@ export async function recordPublishPost(projectId, target, input = {}, deps = {}
         input = { ...input, nativeRender: selected };
       }
     }
-    const replaced = !!before?.url && typeof input.url === 'string' && input.url.trim() !== before.url;
+    const hasBefore = hasPublishReceipt(before);
+    const beforeRenderId = before?.preparedRender?.renderHistoryId ?? current.renderHistoryId;
+    const otherRender = Boolean(current.filmVersion && recording && input.nativeRender && hasBefore && input.nativeRender.renderHistoryId !== beforeRenderId);
+    if (otherRender && input.url && before.url === input.url) {
+      throw new ServerError('That link is already recorded for the earlier render. Record the new post’s own link or mark it done separately.', { status: 409, code: 'FILM_RELEASE_NOT_CURRENT' });
+    }
+    const replaced = otherRender || (!!before?.url && typeof input.url === 'string' && input.url.trim() !== before.url);
+    const receiptChanged = recording && (!hasBefore || replaced || Boolean(input.url && !before.url));
     // A replacement post starts over: only the links its own draft carried.
     if (replaced) input = { ...input, links: mergeCarriedLinks([], input.links) };
     else if (Array.isArray(input.links) && before) input = { ...input, links: mergeCarriedLinks(carriedLinks(kit, target), input.links) };

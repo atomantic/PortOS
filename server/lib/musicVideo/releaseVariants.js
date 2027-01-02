@@ -30,7 +30,10 @@ export function nativeTargetUsesVideo(target, options = {}) {
 
 export function nativeRenderCurrent(project, render) {
   if (!project.filmVersion) return true;
-  return !!project.filmVersion.canPublish && (project.filmVersion.currentRenders || []).some(item =>
+  const attached = releaseNativeRenders(project).some(item => item.renderHistoryId === render.renderHistoryId
+    && item.source?.timelineId === render.source?.timelineId && item.source?.filename === render.source?.filename
+    && item.source?.timelineCutHash === render.source?.timelineCutHash && item.width === render.width && item.height === render.height);
+  return attached && !!project.filmVersion.canPublish && (project.filmVersion.currentRenders || []).some(item =>
     item.renderHistoryId === render.renderHistoryId && item.filename === render.source?.filename && item.timelineId === render.source?.timelineId
     && item.width === render.width && item.height === render.height
     && (!render.source?.timelineCutHash || item.timelineCutHash === render.source.timelineCutHash)

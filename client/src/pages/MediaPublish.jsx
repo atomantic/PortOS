@@ -259,6 +259,7 @@ function FilmReleaseStatus({ project, reload, publishing, timeZone }) {
     finally { setBusy(false); }
   };
   const isActive = version.canonicalId === project.id;
+  const selectedCandidate = version.currentRenders?.find(render => render.releaseId === (candidateId || version.latestReleaseId));
   return (
     <section className="rounded-lg border border-port-border bg-port-card p-3 space-y-2 text-sm" aria-label="Film release version">
       <p className={version.canPublish ? 'text-port-success font-medium' : 'text-port-warning font-medium'}>{version.canPublish ? 'Current Film version' : version.conflict ? 'Choose the single active Film release' : !isActive ? 'Historical Film release · read only' : 'Current Film render required'}</p>
@@ -289,9 +290,10 @@ function FilmReleaseStatus({ project, reload, publishing, timeZone }) {
               {version.currentRenders.map(render => <option key={render.releaseId} value={render.releaseId}>{render.width} × {render.height} · {render.filename}</option>)}
             </select>
           </label>}
+          {selectedCandidate && <video controls playsInline preload="metadata" aria-label="Current Film candidate" className="max-h-52 w-full max-w-md object-contain rounded bg-port-bg" src={`/data/videos/${encodeURIComponent(selectedCandidate.filename)}`} />}
           {confirm ? <div className="space-y-2">
             <p>Keep all prior drafts, artwork and posted receipts in version history, then start a new kit for the exact current render?</p>
-            <button type="button" className="port-btn port-btn-primary" disabled={busy} onClick={() => perform(() => updateFilmReleaseRender(project.id, { expectedRenderHistoryId: project.renderHistoryId, latestReleaseId: candidateId || version.latestReleaseId }))}>Confirm current render</button>
+            <button type="button" className="port-btn port-btn-primary" disabled={busy || !selectedCandidate} onClick={() => perform(() => { const { timelineId, filename, renderedAt, timelineCutHash, width, height } = selectedCandidate; return updateFilmReleaseRender(project.id, { expectedRenderHistoryId: project.renderHistoryId, latestReleaseId: selectedCandidate.releaseId, expected: { timelineId, filename, renderedAt, timelineCutHash, width, height } }); })}>Confirm current render</button>
             <button type="button" className="port-btn port-btn-secondary" disabled={busy} onClick={() => setConfirm(false)}>Cancel</button>
           </div> : <button type="button" className="port-btn port-btn-primary" disabled={busy} onClick={() => setConfirm(true)}>Use latest Film render</button>}
         </div>

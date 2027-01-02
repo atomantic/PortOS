@@ -68,7 +68,9 @@ describe('Media Publish', () => {
   });
 
   it('keeps the exact stale master visible and blocks new publishing until deliberate source adoption', async () => {
-    const old = { ...project, filmVersion: { state: 'earlier', canPublish: false, canonicalId: project.id, latestReleaseId: 'mp-latest', latestFilename: 'new-film.mp4' } };
+    const evidence = { timelineId: 'cut', filename: 'new-film.mp4', renderedAt: '2026-01-02', timelineCutHash: 'a'.repeat(64), width: 1920, height: 1080 };
+    const old = { ...project, filmVersion: { state: 'earlier', canPublish: false, canonicalId: project.id, latestReleaseId: 'mp-latest', latestFilename: 'new-film.mp4',
+      currentRenders: [{ releaseId: 'mp-latest', renderHistoryId: 'latest', ...evidence }] } };
     const current = { ...project, renderHistoryId: 'latest', source: { ...project.source, filename: 'new-film.mp4' },
       filmVersion: { state: 'current', canPublish: true, canonicalId: project.id }, versionHistory: [{ ...project, publishKit: { posts: { youtube: { url: 'https://example.org/old' } } } }] };
     api.getMediaRelease.mockResolvedValue(old);
@@ -81,7 +83,7 @@ describe('Media Publish', () => {
     expect(api.updateFilmReleaseRender).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Confirm current render' }));
     await screen.findByText('Current Film version');
-    expect(api.updateFilmReleaseRender).toHaveBeenCalledExactlyOnceWith(project.id, { expectedRenderHistoryId: 'final', latestReleaseId: 'mp-latest' });
+    expect(api.updateFilmReleaseRender).toHaveBeenCalledExactlyOnceWith(project.id, { expectedRenderHistoryId: 'final', latestReleaseId: 'mp-latest', expected: evidence });
     expect(screen.getByLabelText('Release master')).toHaveAttribute('src', '/data/videos/new-film.mp4');
     expect(await screen.findByLabelText('Include YouTube')).toBeVisible();
     fireEvent.click(screen.getByText('Earlier releases and receipts'));

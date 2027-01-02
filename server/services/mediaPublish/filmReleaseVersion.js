@@ -29,7 +29,7 @@ export async function filmReleaseVersion(source, renderHistoryId, ownerId) {
     && current.soundtrackRevision === (active.soundtrack?.revision ?? null) && current.finishingRevision === (active.finishing?.revision ?? null)
     && current.lastRender && !current.lastRender.olderCut) {
     const entry = (await resolveRenderVideoFile(current.lastRender.historyId))?.entry;
-    if (entry?.timelineProjectId === current.id && entry.filename === current.lastRender.filename && entry.timelineCutHash
+    if (entry && !entry.pendingDelete && entry.timelineProjectId === current.id && entry.filename === current.lastRender.filename && entry.timelineCutHash
       && entry.timelineCutHash === timelineCutHash(timelines.find(timeline => timeline.id === current.id))) candidates.push(entry);
   }
   for (const timeline of cuts.filter(cut => cut.source.nativeReleaseId && (!ownerId || cut.source.nativeReleaseId === ownerId))) {

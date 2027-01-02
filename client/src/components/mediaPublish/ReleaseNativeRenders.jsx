@@ -33,7 +33,7 @@ export default function ReleaseNativeRenders({ project, replaceProject }) {
     setBusy(true);
     setError(null);
     try {
-      replaceProject(await attachReleaseNativeRender(project.id, selected.renderHistoryId, binding));
+      replaceProject(await attachReleaseNativeRender(project.id, selected, binding));
       setCandidates(null);
       setSelectedId('');
     } catch (err) { setError(err.message); }
@@ -45,7 +45,7 @@ export default function ReleaseNativeRenders({ project, replaceProject }) {
       <div className="grid gap-3 @sm:grid-cols-2">
         {renders.map(render => (
           <div key={render.renderHistoryId} className="space-y-1 rounded border border-port-border p-2">
-            <video controls playsInline preload="metadata" aria-label={nativeRenderLabel(render)} className="max-h-56 w-full rounded object-contain bg-port-bg" src={`/data/videos/${encodeURIComponent(render.source.filename)}`} />
+            {nativeRenderCurrent(project, render) && <video controls playsInline preload="metadata" aria-label={nativeRenderLabel(render)} className="max-h-56 w-full rounded object-contain bg-port-bg" src={`/data/videos/${encodeURIComponent(render.source.filename)}`} />}
             <p className="font-medium">{nativeRenderLabel(render)} · {nativeRenderCurrent(project, render) ? "Current" : "Earlier render"}</p>
             <p className="text-xs break-all text-port-text-muted">{formatDurationSec(render.durationSec)} · {render.source.filename}</p>
             <Link className="text-xs text-port-accent" to={`/media/timeline/${encodeURIComponent(render.source.timelineId)}`}>Open source timeline</Link>

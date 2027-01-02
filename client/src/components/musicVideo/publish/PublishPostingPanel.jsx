@@ -731,6 +731,7 @@ function TargetRow({ verticalRows, project, kit, entry, publishing, excerpts, so
   }, [target, !!publishing.platforms?.distrokid]);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [confirmAgain, setConfirmAgain] = useState(false);
+  const [confirmNewReceipt, setConfirmNewReceipt] = useState(false);
   const draft = publishing.drafts[target];
   // A Suno share link the draft followed: show the song page it opened instead.
   const draftSongUrl = draft?.songUrl;
@@ -850,8 +851,13 @@ function TargetRow({ verticalRows, project, kit, entry, publishing, excerpts, so
 
           {posted.preparedRender && <p className="text-xs text-port-text-muted">Prepared video: {nativeRenderLabel(posted.preparedRender)} · {posted.preparedRender.source.filename}</p>}
           <PostFeedback key={`feedback-${posted.url || 'post'}`} idFor={idFor} label={label} post={posted} onSave={record} />
-          <ManualLink key={`link-${posted.url || 'empty'}`} posted={posted} target={target} idFor={idFor} label={label} placeholder={linkPlaceholder} onSave={record} />
-          <UndoDone label={label} onUndo={() => publishing.removePost?.(target)} />
+          {previousReceipt ? (!missingNative && (confirmNewReceipt
+            ? <><p className="text-xs">Record a new receipt for the selected format. The earlier record stays in history.</p>
+              <ManualLink key={`new-${selectedNative?.renderHistoryId}`} target={target} idFor={idFor} label={label} placeholder={linkPlaceholder} onSave={body => record(body).then(result => { if (result) setConfirmNewReceipt(false); return result; })} />
+              <button type="button" className="port-btn port-btn-secondary" onClick={() => setConfirmNewReceipt(false)}>Cancel</button></>
+            : <button type="button" className="port-btn port-btn-secondary" onClick={() => setConfirmNewReceipt(true)}>Record new format…</button>))
+            : <><ManualLink key={`link-${posted.url || 'empty'}`} posted={posted} target={target} idFor={idFor} label={label} placeholder={linkPlaceholder} onSave={record} />
+              <UndoDone label={label} onUndo={() => publishing.removePost?.(target)} /></>}
         </>
       )}
       {project.filmVersion && (kit.postHistory || []).filter(item => item.target === target).map(({ receipt }, index) => (

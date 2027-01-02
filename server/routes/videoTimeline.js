@@ -83,9 +83,9 @@ router.post('/releases/:id/acknowledge-partial-fill', asyncHandler(async (req, r
 }));
 
 router.post('/releases/:id/update-film-render', asyncHandler(async (req, res) => {
-  const { expectedRenderHistoryId, latestReleaseId } = validateRequest(releaseCurrentFilmSchema, req.body);
+  const { expectedRenderHistoryId, latestReleaseId, expected } = validateRequest(releaseCurrentFilmSchema, req.body);
   const { adoptCurrentFilmRender } = await import('../services/mediaPublish/releases.js');
-  res.json(await adoptCurrentFilmRender(req.params.id, expectedRenderHistoryId, latestReleaseId));
+  res.json(await adoptCurrentFilmRender(req.params.id, expectedRenderHistoryId, latestReleaseId, expected));
 }));
 
 router.patch('/releases/:id/name', asyncHandler(async (req, res) => {
@@ -108,9 +108,9 @@ router.post('/releases/:id/native-edit', asyncHandler(async (req, res) => {
 }));
 
 router.post('/releases/:id/native-renders', asyncHandler(async (req, res) => {
-  const { renderHistoryId } = validateRequest(releaseNativeRenderSchema, req.body);
+  const { renderHistoryId, expected } = validateRequest(releaseNativeRenderSchema, req.body);
   const { attachReleaseNativeRender } = await import('../services/mediaPublish/releases.js');
-  res.json(await attachReleaseNativeRender(req.params.id, renderHistoryId, req.get('x-portos-release-render')));
+  res.json(await attachReleaseNativeRender(req.params.id, renderHistoryId, req.get('x-portos-release-render'), expected));
 }));
 
 router.patch('/releases/:id/song', asyncHandler(async (req, res) => {
