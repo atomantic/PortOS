@@ -14,9 +14,11 @@ import { parsePullRequestUrl } from '../lib/gitForge.js';
 import { getOriginInfo } from '../lib/gitRemote.js';
 import { safeJSONParse } from '../lib/jsonIo.js';
 import { expandHome } from '../lib/paths.js';
+import { neutralizePromptTags } from '../lib/promptFencing.js';
 import { awaitsRequiredHumanReview, checkName, classifyChecks } from '../lib/pullRequestReadiness.js';
 import { TASK_BLOCKED_WAIT_CATEGORY } from '../lib/taskBlockCategories.js';
 import { clearedRetryHoldMetadata } from '../lib/taskRetryHold.js';
+import { singleLineTo } from '../lib/textUtils.js';
 import { githubRepoSpec } from '../lib/workTracker.js';
 import { getAgentRecord } from './cos/cosAgentRecord.js';
 import { updateTask } from './cos/cosTaskStore.js';
@@ -31,6 +33,8 @@ const MAX_WAIT_MS = 6 * 60 * 60_000;
 // each retrigger step this long to start a run before trying the next one.
 const MISSING_RUN_GRACE_MS = 15 * 60_000;
 const RETRIGGER_SETTLE_MS = 15 * 60_000;
+const MAX_NAMED_CHECKS = 5;
+const MAX_CHECK_NAME_CHARS = 80;
 const iso = time => new Date(time).toISOString();
 
 function belongsToRepo(target, repoSpec) {
@@ -165,6 +169,18 @@ async function inspectMissingRuns({ number, head }, opts, { prior, waitStartedAt
   return { state: 'waiting', reason, retrigger: { head, step, request } };
 }
 
+/**
+ * Workflow files and status reporters choose these names, and the reason that
+ * holds them goes into the prompt of the resumed run: keep each one short, on
+ * one line and in quotes.
+ */
+function quotedCheckNames(checks) {
+  const names = checks.slice(0, MAX_NAMED_CHECKS).map(check => JSON.stringify(
+    neutralizePromptTags(singleLineTo(String(checkName(check)).replace(/\p{C}+/gu, ' '), MAX_CHECK_NAME_CHARS))));
+  const more = checks.length - names.length;
+  return names.join(', ') + (more > 0 ? ` and ${more} more` : '');
+}
+
 /** A result only wakes delivery; the normal claim merge and cleanup gates still apply. */
 async function observeDelivery({ prUrl, head, branch }, { repoPath, repoSpec, forgeAccount }, prior, missing) {
   const opts = { repoPath, repoSpec, forgeAccount, timeoutMs: 8000 };
@@ -181,7 +197,9 @@ async function observeDelivery({ prUrl, head, branch }, { repoPath, repoSpec, fo
   const rollup = Array.isArray(view.statusCheckRollup) ? view.statusCheckRollup : [];
   const observed = rollup.map(check => ['STARTUP_FAILURE', 'STALE'].includes(check?.conclusion) ? { ...check, conclusion: 'PENDING' } : check);
   const checks = classifyChecks(observed);
-  const clean = view.mergeStateStatus === 'CLEAN';
+  // UNSTABLE: nothing required blocks the merge, but an optional check failed or
+  // still runs.
+  const clean = ['CLEAN', 'UNSTABLE'].includes(view.mergeStateStatus);
   // The base requires up-to-date branches and has moved: no CI run ends this.
   const behind = view.mergeStateStatus === 'BEHIND';
   // An advisory run can finish before required CI attaches. Require a
@@ -194,15 +212,16 @@ async function observeDelivery({ prUrl, head, branch }, { repoPath, repoSpec, fo
   const required = await readRequiredCheckNames(view.number, head, opts).catch(() => null);
   // A missing required check makes the merge state BLOCKED. When a required check
   // had time to attach and nothing blocks the merge, the repository requires
-  // none, so every check counts.
-  const requiresNone = required?.size === 0 && ['CLEAN', 'UNSTABLE'].includes(view.mergeStateStatus)
-    && missing?.now - missing?.waitStartedAt >= MISSING_RUN_GRACE_MS;
+  // none, so every check counts and has to finish.
+  const requiresNone = required?.size === 0 && clean
+    && missing?.now - missing?.waitStartedAt >= MISSING_RUN_GRACE_MS
+    && observed.every(check => classifyChecks([check]) !== 'pending');
   if (!required?.size && !requiresNone) return { state: 'waiting' };
   const decidingChecks = requiresNone ? observed : observed.filter(check => required.has(checkName(check)));
   const verdict = classifyChecks(decidingChecks);
   if (verdict === 'failed') {
     const failedChecks = decidingChecks.filter(check => classifyChecks([check]) === 'failed');
-    const reason = `GitHub CI failed on PR #${view.number}: ${failedChecks.map(checkName).join(', ')}`.slice(0, 500);
+    const reason = `GitHub CI failed on PR #${view.number}: ${quotedCheckNames(failedChecks)}`;
     const observation = await inspectCapacityFailure(failedChecks, { branch, head }, opts, prior).catch(() => ({ state: 'actionable' }));
     return { ...(observation.state === 'actionable' && { reason }), ...observation };
   }
