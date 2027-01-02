@@ -21,6 +21,9 @@ import { buildApiCatalog } from '../lib/apiCatalog.js';
 import { buildAsyncApiSpec } from '../lib/asyncApiSpec.js';
 import { buildInternalOpenApiSpec, buildOpenApiSpec } from '../lib/openapiSpec.js';
 import { buildToolResource } from '../lib/apiToolResource.js';
+import { subsetOpenApiSpec } from '../lib/openapiSubset.js';
+import { openapiSubsetQuerySchema } from '../lib/openapiSubsetValidation.js';
+import { validateRequest } from '../lib/validateRequest.js';
 import { buildSocketEventCatalog } from '../lib/socketEventCatalog.js';
 
 const router = Router();
@@ -40,10 +43,14 @@ router.get('/openapi.json', asyncHandler(async (req, res) => {
   res.json(buildOpenApiSpec(settings, { baseUrl: baseUrlFromReq(req), version: getRunningVersion() }));
 }));
 
-// GET /api/api-docs/internal/openapi.json — every mounted HTTP operation.
+// GET /api/api-docs/internal/openapi.json — every mounted HTTP operation, or the
+// ones `path`, `prefix`, `tag` and `method` select.
 router.get('/internal/openapi.json', asyncHandler(async (req, res) => {
+  const filters = validateRequest(openapiSubsetQuerySchema, req.query);
   const settings = await getSettings();
-  res.json(await buildInternalOpenApiSpec(settings, { baseUrl: baseUrlFromReq(req), version: getRunningVersion() }));
+  const spec = await buildInternalOpenApiSpec(settings, { baseUrl: baseUrlFromReq(req), version: getRunningVersion() });
+  const narrowed = Object.values(filters).some((value) => value !== undefined);
+  res.json(narrowed ? subsetOpenApiSpec(spec, filters) : spec);
 }));
 
 // GET /api/api-docs/catalog.json — compact searchable metadata for the UI.

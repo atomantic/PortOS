@@ -13,7 +13,7 @@ When a TLS cert is provisioned (`npm run setup:cert`), `:5555` serves HTTPS inst
 Open **Dev Tools → API Explorer** on your PortOS instance to browse the live route inventory. These links use the default local HTTP origin. Use your instance's origin if you configured HTTPS or a different address.
 
 - [API Explorer](http://localhost:5555/api-reference/catalog)
-- [Internal OpenAPI](http://localhost:5555/api/api-docs/internal/openapi.json) for every mounted HTTP operation
+- [Internal OpenAPI](http://localhost:5555/api/api-docs/internal/openapi.json) for every mounted HTTP operation. Narrow it with `?path=`, `?prefix=` or `?tag=` and an optional `method=`, or run `node scripts/portos-api.js describe <method> <path>` for one call
 - [Exposed OpenAPI](http://localhost:5555/api/api-docs/openapi.json) for APIs enabled in Settings
 
 See [API and MCP tools](./API_TOOL_CONTRACT.md) for semantic tool discovery,

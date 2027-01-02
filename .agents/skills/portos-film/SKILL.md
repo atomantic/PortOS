@@ -164,7 +164,7 @@ Stills, clips and Image/Video Gen handoffs add the facts in effect for the shot 
 
 ## Other endpoints and refusals
 
-Paths are under `/api/writers-room/works/:id` unless written in full. `GET /api/api-docs/internal/openapi.json` lists every route.
+Paths are under `/api/writers-room/works/:id` unless written in full. `node scripts/portos-api.js describe <method> <path>` shows what one call accepts (full path, parameters as `:id`). Do not download the whole API description.
 
 - **Library.** `GET /api/writers-room/works?status=` takes `active` (neither complete nor archived) or a comma list of work statuses. `GET /api/mood-boards/:id/usages` lists the films and other records linking a board.
 - **Add or edit credits.** `PUT .../works/:id/film/credits-shot` takes
