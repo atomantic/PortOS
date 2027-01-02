@@ -43,7 +43,7 @@ function RenderProgress({ jobId, run }) {
   );
 }
 
-function VariantRow({ projectId, variant, destinations, blocker, busy, run, onRemove }) {
+function VariantRow({ projectId, variant, destinations, blocker, disclosureReady, busy, run, onRemove }) {
   const { draft, setDraft, save: saveDraft } = useBaselineDraft(variant.lines);
   const [jobId, setJobId] = useState(null);
   const [again, setAgain] = useState(null);
@@ -85,7 +85,7 @@ function VariantRow({ projectId, variant, destinations, blocker, busy, run, onRe
             <a href={publication.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 underline break-all">{publication.url} <ExternalLink size={12} aria-hidden="true" /></a>
             <button type="button" className={buttonClass} onClick={() => copyToClipboard(publication.url)}>Copy link</button>
           </>}
-          <button type="button" className={buttonClass} disabled={busy || variant.renderState !== 'current' || dirty}
+          <button type="button" className={buttonClass} disabled={busy || variant.renderState !== 'current' || dirty || (id === 'youtube-unlisted' && !disclosureReady)}
             data-voice-guard="exclude"
             onClick={() => (publication.state === 'current' && again !== id ? setAgain(id) : publish(id))}>
             {publication.state === 'current' ? (again === id ? `Confirm publish again to ${label}` : 'Publish again') : `Publish to ${label}`}
@@ -138,16 +138,18 @@ function FestivalVariantsBody({ project }) {
     return result;
   });
   const variants = data?.variants || [];
+  const disclosureReady = ['yes', 'no'].includes(project.publishKit?.postOptions?.youtube?.youtubeAiDisclosure);
 
   return <>
     <p>Make a copy of the film for each festival, with the festival&apos;s name on the opening title card and in the credits. Each renders from the approved edit and never replaces the final. Publishing to YouTube uploads it as Unlisted: only people with the link can watch it. It uses this project’s YouTube AI disclosure setting.</p>
+    {!disclosureReady && <p role="status" className="text-port-warning">Choose the release’s truthful YouTube AI disclosure under Posting before automatic Unlisted publishing. The rendered file is still available for manual upload.</p>}
     {error && <p role="alert" className="text-port-error">{error}</p>}
     {data?.blocker && <p role="status" className="text-port-warning">{data.blocker}</p>}
     {!data ? <p>Loading festival variants…</p> : <>
       <div tabIndex={-1} className="space-y-2">
         {variants.map((variant) => <CollapsibleListItem key={variant.id} removing={removing?.id === variant.id}
           onExited={() => { setData(removing.result); setRemoving(null); }}>
-          <VariantRow projectId={project.id} variant={variant} destinations={data.destinations} blocker={data.blocker} busy={busy || !!removing} run={run}
+          <VariantRow projectId={project.id} variant={variant} destinations={data.destinations} blocker={data.blocker} disclosureReady={disclosureReady} busy={busy || !!removing} run={run}
             onRemove={() => run(async () => {
               // The row collapses once the server confirms; the list without it applies when the collapse ends.
               const result = await deleteMusicVideoFestivalVariant(project.id, variant.id, { silent: true });

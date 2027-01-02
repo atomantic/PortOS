@@ -137,12 +137,16 @@ const truncate = (text, max) => (text.length <= max ? text : `${text.slice(0, ma
 
 /** Upload through YouTube Studio in the PortOS Browser and save it Unlisted. */
 async function publishYoutubeUnlisted({ project, variant, videoPath }, deps) {
+  const disclosure = project.publishKit?.postOptions?.youtube?.youtubeAiDisclosure;
+  if (disclosure !== 'yes' && disclosure !== 'no') {
+    throw blocked('Choose the release’s truthful YouTube AI disclosure under Posting before automatic Unlisted publishing.');
+  }
   const [{ buildPublishPayload }, { resolvePublishFiles, withoutFilmingLocations }, { youtubeAdapter }, browser] = await Promise.all([
     import('./publish/payloads.js'), import('./publish/files.js'), import('./publish/youtube.js'), import('./publish/browser.js'),
   ]);
   // The kit's copy, thumbnail and captions; the festival's own render as the video.
   const { video: _master, ...kit } = buildPublishPayload('youtube', project, {
-    youtubeAiDisclosure: project.publishKit?.postOptions?.youtube?.youtubeAiDisclosure,
+    youtubeAiDisclosure: disclosure,
   });
   const { payload, mediaDir } = await withoutFilmingLocations({
     ...resolvePublishFiles(kit),
@@ -158,6 +162,7 @@ async function publishYoutubeUnlisted({ project, variant, videoPath }, deps) {
       page = await context.newPage();
       await page.bringToFront();
       const summary = await adapter.prepare(page, payload);
+      if (summary?.aiDisclosureNeedsReview) throw blocked('YouTube’s AI disclosure needs your review. Check the open Studio draft before publishing; do not start another upload.');
       if (summary?.visibility !== 'unlisted') throw new ServerError('YouTube did not confirm Unlisted visibility; nothing was saved', { status: 502, code: 'FESTIVAL_PUBLISH_FAILED' });
       const { url } = await adapter.submit(page, payload);
       const link = url || summary.link;

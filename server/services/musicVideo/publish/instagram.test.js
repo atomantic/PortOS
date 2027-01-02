@@ -33,6 +33,10 @@ function fakePage({ url = 'https://www.instagram.com/', passwordField = false, a
     locator: (sel) => element(sel),
     evaluate: async (fn, arg) => {
       const src = fn.toString();
+      if (Array.isArray(arg) && arg[0] === 'Add AI label') {
+        log.push(['toggle', arg[0]]);
+        return aiToggle ? true : null;
+      }
       if (Array.isArray(arg)) {
         // clickVisibleText(page, text, { selector })
         log.push(['clickText', arg[1]]);
@@ -86,15 +90,20 @@ describe('Instagram adapter', () => {
 
   it('turns on the AI label under Advanced settings and reports it', async () => {
     const page = fakePage();
-    const summary = await instagramAdapter.prepare(page, payload);
+    const summary = await instagramAdapter.prepare(page, { ...payload, aiLabel: true });
     expect(page.log).toContainEqual(['toggle', 'Add AI label']);
-    expect(summary).toEqual({ caption: 'A new song', aiLabel: true });
+    expect(summary).toEqual({ caption: 'A new song', aiLabel: 'On' });
     const kinds = page.log.map(([kind]) => kind);
     expect(kinds.indexOf('toggle')).toBeGreaterThan(kinds.indexOf('advanced'));
   });
 
-  it('reports the AI label as off when the toggle is not found', async () => {
-    expect((await instagramAdapter.prepare(fakePage({ aiToggle: false }), payload)).aiLabel).toBe(false);
+  it('reports an unconfirmed label without claiming the platform switch is off', async () => {
+    expect((await instagramAdapter.prepare(fakePage({ aiToggle: false }), { ...payload, aiLabel: true })).aiLabel).toMatch(/Not confirmed/);
+  });
+  it.each([{}, { aiLabel: false }])('never opens the label settings without explicit opt-in (%j)', async (options) => {
+    const page = fakePage();
+    expect((await instagramAdapter.prepare(page, { ...payload, ...options })).aiLabel).toMatch(/Left unchanged/);
+    expect(page.log.some(([kind]) => ['advanced', 'toggle'].includes(kind))).toBe(false);
   });
 
   it('names the step when Next cannot be pressed', async () => {

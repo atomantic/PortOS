@@ -220,7 +220,7 @@ export const musicVideoPublishPrepareSchema = z.object({
   linksComment: z.boolean(),
   includeChapters: z.boolean(),
   youtubeAiDisclosure: z.enum(['studio', 'yes', 'no']),
-  // Facebook: turn on the post's AI label (default on).
+  // Creator label for native Facebook video, TikTok and Instagram. Only explicit true applies it; false/omitted leaves the platform unchanged.
   aiLabel: z.boolean(),
   territory: z.string().max(40),
   // Substack: the publication (name.substack.com or a custom domain); defaults to the account under Where you post.

@@ -91,6 +91,10 @@ describe('festival variant routes', () => {
 
     await mkdir(PATHS.videos, { recursive: true });
     await writeFile(join(PATHS.videos, 'variant.mp4'), 'video');
+    await projects.updateProject(id, { publishKit: { postOptions: { youtube: { youtubeAiDisclosure: 'studio' } } } });
+    await expect(call('post', '/:id/festival-variants/:variantId/publish/:destination', { ...params, destination: 'youtube-unlisted' })).rejects.toThrow(/Choose the release’s truthful YouTube AI disclosure/);
+    expect(youtubeAdapter.prepare).not.toHaveBeenCalled();
+    await projects.updateProject(id, { publishKit: { postOptions: { youtube: { youtubeAiDisclosure: 'yes' } } } });
     listed = await call('post', '/:id/festival-variants/:variantId/publish/:destination', { ...params, destination: 'youtube-unlisted' });
     expect(youtubeAdapter.prepare).toHaveBeenCalledWith(h.pages[0], expect.objectContaining({
       visibility: 'unlisted', youtubeAiDisclosure: 'yes', title: 'Example Song (Example AI Film Festival)', video: { path: expect.stringMatching(/portos-share-.*variant\.mp4$/) },
@@ -110,6 +114,23 @@ describe('festival variant routes', () => {
 
     listed = await call('delete', '/:id/festival-variants/:variantId', params);
     expect(listed.variants).toEqual([]);
+  });
+
+  it('does not submit even an Unlisted upload if Studio did not confirm the AI disclosure', async () => {
+    const { id } = await projects.createProject({ name: 'Synthetic festival release' });
+    await projects.updateProject(id, { ...READY, publishKit: { postOptions: { youtube: { youtubeAiDisclosure: 'no' } } } });
+    const created = await call('post', '/:id/festival-variants', { id }, { festival: 'Synthetic Festival' });
+    const variantId = created.variants[0].id;
+    const params = { id, variantId, destination: 'youtube-unlisted' };
+    await call('post', '/:id/festival-variants/:variantId/render', params);
+    await projects.mutateProjectRecord(id, current => ({ project: { ...current, ...h.variant.record(current, { jobId: 'job-variant-1', filename: 'disclosure-variant.mp4', renderedAt: '2026-11-29T00:00:00.000Z' }) } }));
+    await mkdir(PATHS.videos, { recursive: true });
+    await writeFile(join(PATHS.videos, 'disclosure-variant.mp4'), 'video');
+    youtubeAdapter.prepare.mockResolvedValueOnce({ visibility: 'unlisted', aiDisclosureNeedsReview: true });
+    const before = youtubeAdapter.submit.mock.calls.length;
+    await expect(call('post', '/:id/festival-variants/:variantId/publish/:destination', params)).rejects.toThrow(/AI disclosure needs your review/);
+    expect(youtubeAdapter.submit).toHaveBeenCalledTimes(before);
+    expect((await call('get', '/:id/festival-variants', { id })).variants[0].publications['youtube-unlisted']).toMatchObject({ state: 'none' });
   });
 
   it('refuses a variant with no festival name', async () => {

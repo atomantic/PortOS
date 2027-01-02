@@ -38,7 +38,7 @@ const variant = (overrides = {}) => ({
   publications: { 'youtube-unlisted': { state: 'none' } }, ...overrides,
 });
 const listing = (variants, blocker = null) => ({ variants, blocker, destinations: DESTINATIONS });
-const project = { id: 'mv-example', renderHistoryId: 'master-1', status: 'complete' };
+const project = { id: 'mv-example', renderHistoryId: 'master-1', status: 'complete', publishKit: { postOptions: { youtube: { youtubeAiDisclosure: 'yes' } } } };
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -82,6 +82,16 @@ describe('Festival variants panel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Publish again' }));
     fireEvent.click(screen.getByRole('button', { name: 'Confirm publish again to YouTube (Unlisted)' }));
     await waitFor(() => expect(api.publishMusicVideoFestivalVariant).toHaveBeenLastCalledWith('mv-example', 'fv-example-1', 'youtube-unlisted', { again: true }, { silent: true }));
+  });
+
+  it('does not automatically publish Unlisted while Studio disclosure is undecided', async () => {
+    api.getMusicVideoFestivalVariants.mockResolvedValue(listing([variant()]));
+    render(<FestivalVariantsPanel project={{ ...project, publishKit: { postOptions: { youtube: { youtubeAiDisclosure: 'studio' } } } }} />);
+    const publish = await screen.findByRole('button', { name: 'Publish to YouTube (Unlisted)' });
+    expect(publish).toBeDisabled();
+    expect(screen.getByText(/Choose the release’s truthful YouTube AI disclosure/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Download file' })).toBeInTheDocument();
+    expect(api.publishMusicVideoFestivalVariant).not.toHaveBeenCalled();
   });
 
   it('names what blocks rendering and keeps unsaved lines from rendering or publishing', async () => {

@@ -94,12 +94,16 @@ describe('buildPublishPayload (#9282)', () => {
     const posted = project({ copy: { facebook: { post: 'I made a music video.' } }, posts: { x: { url: 'https://x.com/example/status/42' }, facebook: { url: 'https://www.facebook.com/reel/1' } } });
     const p = buildPublishPayload('facebook', posted, { socialFormat: 'native' });
     expect(p).toEqual({
-      video: { dir: 'videos', name: 'x.mp4' }, text: 'I made a music video.', aiLabel: true,
+      video: { dir: 'videos', name: 'x.mp4' }, text: 'I made a music video.',
       firstComment: 'Full video: https://youtu.be/abc\nThe song: https://suno.com/song/12345678-abcd-4abc-8abc-123456789abc\nX: https://x.com/example/status/42',
       crossLinks: ['youtube', 'suno', 'x'],
     });
-    expect(publishPreviewParts('facebook', posted, p).map((r) => r.label)).toEqual(['Video', 'Post', 'AI label', 'First comment (you press Enter)']);
-    expect(buildPublishPayload('facebook', posted, { socialFormat: 'native', linksComment: false, aiLabel: false })).toMatchObject({ firstComment: null, crossLinks: [], aiLabel: false });
+    expect(publishPreviewParts('facebook', posted, p).map((r) => r.label)).toEqual(['Video', 'Post', 'AI disclosure', 'First comment (you press Enter)']);
+    const untouched = buildPublishPayload('facebook', posted, { socialFormat: 'native', linksComment: false, aiLabel: false });
+    expect(untouched).toMatchObject({ firstComment: null, crossLinks: [] });
+    expect(untouched).not.toHaveProperty('aiLabel');
+    expect(publishPreviewParts('facebook', posted, untouched)).toContainEqual({ label: 'AI disclosure', text: 'Leave unchanged; review on platform before posting' });
+    expect(buildPublishPayload('facebook', posted, { socialFormat: 'native', aiLabel: true })).toMatchObject({ aiLabel: true });
     expect(() => buildPublishPayload('facebook', project())).toThrow(/Facebook post/);
   });
 
@@ -152,6 +156,15 @@ describe('buildPublishPayload (#9282)', () => {
       existingUrls: ['https://www.tiktok.com/@me/video/111111'],
     });
     expect(buildPublishPayload('instagram', project({}, excerpts)).caption).toBe('made with portos and suno');
+    for (const target of ['tiktok', 'instagram']) {
+      const release = project({}, excerpts);
+      for (const options of [{}, { aiLabel: false }]) {
+        const payload = buildPublishPayload(target, release, options);
+        expect(payload).not.toHaveProperty('aiLabel');
+        expect(publishPreviewParts(target, release, payload)).toContainEqual({ label: 'AI disclosure', text: 'Leave unchanged; review on platform before posting' });
+      }
+      expect(buildPublishPayload(target, release, { aiLabel: true })).toMatchObject({ aiLabel: true });
+    }
     expect(() => buildPublishPayload('tiktok', project({}, []))).toThrow(/9:16 social cut in the Final render step/);
   });
 
