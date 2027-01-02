@@ -834,19 +834,20 @@ describe('a clip too short for controls on it', () => {
 });
 
 describe('what the preview leaves out', () => {
-  it('names a dissolve that stays a cut, and every effect only the render shows once the player draws none', async () => {
+  it('names a beat toggle that stays a cut, and every effect only the render shows once the player draws none', async () => {
     api.project = project({
-      segments: [{ ...clipSegment, cutEffect: { enabled: true, style: 'dissolve' } }, { ...stillSegment, transitionIn: 'vhs-glitch' }],
+      segments: [{ ...clipSegment, cutEffect: { enabled: true, style: 'beat-toggle' } },
+        { ...stillSegment, transitionIn: 'vhs-glitch', cutEffect: { enabled: true, style: 'dissolve' } }, { ...stillSegment, placementId: 'end plate' }],
       finishing: { filmLook: { version: 2, preset: 'custom', vignette: 0.5 } },
     });
     await renderEditor();
-    expect(screen.getByText(/^Clip 1: the dissolve into the next clip needs spare footage/)).toBeInTheDocument();
+    expect(screen.getByText('Clip 1: the beat toggle into the next clip needs a beat grid, so it plays as a cut.')).toBeInTheDocument();
     expect(screen.queryByText(/Only the render shows/)).toBeNull();
 
     const effects = screen.getByRole('checkbox', { name: 'Effects' });
     fireEvent.click(effects);
     expect(screen.getByText('Only the render shows the transitions, glitches, and film look.')).toBeInTheDocument();
-    expect(screen.queryByText(/needs spare footage/)).toBeNull();
+    expect(screen.queryByText(/plays as a cut/)).toBeNull();
     fireEvent.click(effects);
   });
 

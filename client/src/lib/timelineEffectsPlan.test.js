@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { sceneWipeCuts } from '../../../server/lib/musicVideo/musicVideoTransitions.js';
 import fixture from '../../../server/lib/video/fixtures/timelineEffects.json' with { type: 'json' };
-import { effectsSecAt, finishingWindowAt, plainCutNotes, timelineEffectsPlan } from './timelineEffectsPlan.js';
+import { effectsSecAt, finishingWindowAt, plainCutNote, timelineEffectsPlan } from './timelineEffectsPlan.js';
 import { historySourceDuration, resolvePlaybackLanes, timelineFps } from './videoTimelineModel.js';
 
-// The player half of the effects parity fixture. server/services/videoTimeline/local.effects.test.js plans the same cut for the export.
+// The player half of the effects parity fixture. server/services/videoTimeline/local.effects.test.js plans the same cut for the
+// export, and client/src/pages/VideoTimelineWorkspace.effects.test.jsx looks at the frames the player draws.
 it('plans the effects of a cut on the frames the export puts them', () => {
   const metaFor = (id) => ({ id, filename: `${id}.mp4`, fps: fixture.fps, numFrames: fixture.takes[id] });
   const { segments } = resolvePlaybackLanes({ segments: fixture.segments }, { sourceDurationFor: (id) => historySourceDuration(metaFor(id)), bedDurationFor: () => null });
@@ -13,7 +14,6 @@ it('plans the effects of a cut on the frames the export puts them', () => {
   const inFrames = ({ startSec, endSec, ...entry }) => ({ ...entry, frames: [Math.round(startSec * fps), Math.round(endSec * fps)] });
   expect(plan.scenes.map(inFrames)).toEqual(fixture.scenes);
   expect(plan.plainCuts).toEqual(fixture.plainCuts);
-  expect(plan.dissolves).toEqual(fixture.dissolves);
   expect(plan.looks).toEqual({
     filmLook: fixture.finishing.filmLook, scenes: fixture.windows.map(({ frames: [from, to], ...window }) => ({ ...window, startSec: from / fps, endSec: to / fps })),
   });
@@ -21,26 +21,43 @@ it('plans the effects of a cut on the frames the export puts them', () => {
   expect(sceneWipeCuts(plan.scenes, fps, { endSec: plan.bounds.at(-1) / fps })).toMatchObject(fixture.wipes);
 });
 
-const DISSOLVE = { style: 'dissolve', enabled: true, overlapSec: 1 };
 const clip = (clipId, extra = {}) => ({ type: 'clip', clipId, inSec: 2, outSec: 3.9, ...extra });
 const metaFor = (id) => ({ filename: `${id}.mp4`, numFrames: 144, fps: 24 });
 const look = { version: 2, preset: 'custom', vignette: 0.5 };
 
 describe('timelineEffectsPlan', () => {
-  it('waits for the record of a clip before it says that its dissolve has no spare footage', () => {
-    const segments = [clip('a', { cutEffect: DISSOLVE }), clip('b')];
-    const plan = (records) => timelineEffectsPlan(segments, { metaFor: (id) => (records.includes(id) ? metaFor(id) : undefined), fps: 24 });
-    expect(plan([])).toMatchObject({ dissolves: [], plainCuts: [] });
-    expect(plan(['a', 'b'])).toMatchObject({ dissolves: [{ fromSceneId: '0', cutFrame: 46 }], plainCuts: [] });
+  it.each([
+    ['a clip', clip('a'), 'a.at-20', 'a.at-38'],
+    ['a file name that needs escaping', clip('take #1'), 'take%20%231.at-20', 'take%20%231.at-38'],
+    ['a clip that plays from the start of its file', clip('a', { inSec: 0 }), 'a.at-0', 'a.at-38'],
+    ['a reversed clip', clip('a', { reverse: true }), 'a.at-38', 'a.at-20'],
+    ['a clip at double speed', clip('a', { speedFps: 24 }), 'a.at-20', 'a.at-38'],
+    ['a held last frame', clip('a', { holdSec: 1 }), 'a.at-20', 'a.at-38'],
+  ])('asks for the pictures that %s shows at its two cuts', (_, segment, first, last) => {
+    const plan = timelineEffectsPlan([{ ...segment, transitionIn: 'vhs-tear' }], { metaFor, fps: 24 });
+    const poster = (name) => `/data/video-poster-thumbnails/${name}.webp`;
+    expect([plan.firstPictures.get('0'), plan.lastPictures.get('0')]).toEqual([poster(first), poster(last)]);
   });
 
-  it('asks for the last picture each segment shows, in a file name that needs escaping too', () => {
-    const segments = [clip('take #1', { glitches: [{ atSec: 0, style: 'shutter' }] }), clip('b', { reverse: true }),
-      { type: 'still', assetKind: 'images', assetFile: 'plate.png', durationSec: 1 }];
-    const { posters } = timelineEffectsPlan(segments, { metaFor, fps: 24 });
-    expect([...posters.values()]).toEqual([
-      '/data/video-poster-thumbnails/take%20%231.at-38.webp', '/data/video-poster-thumbnails/b.at-20.webp', '/data/images/plate.png',
-    ]);
+  it('takes a still’s own picture, black where a clip fades, and the stored picture of a file no frame can be cut from', () => {
+    const segments = [
+      { type: 'still', assetKind: 'images', assetFile: 'plate.png', durationSec: 1, transitionIn: 'vhs-tear' },
+      clip('a', { fadeInSec: 0.5 }), clip('b', { fadeOutSec: 0.5 }), clip('webm'), clip('no record'),
+    ];
+    const records = { a: metaFor('a'), b: metaFor('b'), webm: { filename: 'upload.webm', thumbnail: 'upload-1.jpg', numFrames: 144, fps: 24 } };
+    const { firstPictures, lastPictures } = timelineEffectsPlan(segments, { metaFor: (id) => records[id], fps: 24 });
+    const black = expect.stringMatching(/^data:image/);
+    expect([...firstPictures.values()]).toEqual([
+      '/data/images/plate.png', black, '/data/video-poster-thumbnails/b.at-20.webp', '/data/video-thumbnails/upload-1.jpg', null]);
+    expect([...lastPictures.values()]).toEqual([
+      '/data/images/plate.png', '/data/video-poster-thumbnails/a.at-38.webp', black, '/data/video-thumbnails/upload-1.jpg', null]);
+  });
+
+  it('draws every cut effect but a beat toggle, which the render plays as a cut', () => {
+    const styles = ['dissolve', 'beat-toggle', 'fade-black'];
+    const plan = timelineEffectsPlan(styles.map((style) => clip('a', { cutEffect: { style, enabled: true, overlapSec: 1 } })), { metaFor, fps: 24 });
+    expect(plan.cutScenes.map(({ cutEffect }) => cutEffect?.style)).toEqual(['dissolve', undefined, 'fade-black']);
+    expect(plan.plainCuts).toEqual([1]);
   });
 
   it('starts an effect with its picture at a cut that falls between two frames', () => {
@@ -60,10 +77,8 @@ describe('timelineEffectsPlan', () => {
   });
 });
 
-it('groups the cuts that stay cuts by their reason', () => {
-  expect(plainCutNotes([])).toEqual([]);
-  expect(plainCutNotes([{ index: 0, style: 'dissolve' }, { index: 1, style: 'beat-toggle' }, { index: 2, style: 'dissolve' }])).toEqual([
-    'Clips 1 and 3: the dissolve into the next clip needs spare footage past both clips’ trims, so it plays as a cut.',
-    'Clip 2: the beat toggle into the next clip needs a beat grid, so it plays as a cut.',
-  ]);
+it('names the clips whose beat toggle stays a cut', () => {
+  expect(plainCutNote([])).toBeNull();
+  expect(plainCutNote([1])).toBe('Clip 2: the beat toggle into the next clip needs a beat grid, so it plays as a cut.');
+  expect(plainCutNote([0, 2])).toBe('Clips 1 and 3: the beat toggle into the next clip needs a beat grid, so it plays as a cut.');
 });

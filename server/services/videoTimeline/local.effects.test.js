@@ -29,8 +29,9 @@ it('plans the effects of a cut on the frames the player draws them', async () =>
   const bounds = timelineFrameBoundaries(segments.map(({ duration }) => duration), fps);
   const inFrames = ({ startSec, endSec, ...entry }) => ({ ...entry, frames: [Math.round(startSec * fps), Math.round(endSec * fps)] });
 
-  const { scenes, plainCuts } = planTimelineScenes(segments, { bounds, fps });
+  const { scenes, dissolves, plainCuts } = planTimelineScenes(segments, { bounds, fps });
   expect(scenes.map(inFrames)).toEqual(fixture.scenes);
+  expect(dissolves).toEqual(fixture.dissolves);
   expect(plainCuts).toEqual(fixture.plainCuts);
   expect(timelineFinishing(project, segments, bounds.map((frame) => frame / fps))).toEqual({
     filmLook: fixture.finishing.filmLook, scenes: fixture.windows.map(({ frames: [from, to], ...window }) => ({ ...window, startSec: from / fps, endSec: to / fps })),
@@ -40,6 +41,11 @@ it('plans the effects of a cut on the frames the player draws them', async () =>
   const finish = planTimelineFinish(segments, { bounds, fps, width: canonW, height: canonH });
   expect(finish.dissolves).toMatchObject(fixture.dissolves.map(({ cutFrame, beforeFrames, afterFrames }) => (
     { cutFrame, before: { frames: beforeFrames }, after: { frames: afterFrames } })));
+  // A side without footage to spare holds its picture at the cut, and is still a dissolve.
+  expect(finish.dissolves.map(({ before, after }) => [before.hold === true, after.hold === true])).toEqual([[false, false], [false, true], [true, true]]);
+  expect(finish.filters.filter((filter) => filter.startsWith('fade='))).toEqual(fixture.fades.flatMap(({ cutFrame, outFrames, inFrames }) => [
+    expect.stringContaining(`fade=t=out:s=${cutFrame - outFrames}:n=${outFrames}:`), expect.stringContaining(`fade=t=in:s=${cutFrame}:n=${inFrames}:`),
+  ]));
   expect(finish.wipes).toMatchObject(fixture.wipes);
-  expect(finish.notes).toEqual([expect.stringMatching(/^Clip 5: the dissolve/)]);
+  expect(finish.notes).toEqual([]);
 });

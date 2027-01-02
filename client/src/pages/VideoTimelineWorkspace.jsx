@@ -7,7 +7,7 @@ import WaveformToggle from '../components/media/waveform/WaveformToggle.jsx';
 import VideoTimelineTracks from '../components/media/VideoTimelineTracks';
 import toast from '../components/ui/Toast';
 import { clamp, formatTimecode } from '../lib/formatters';
-import { plainCutNotes, timelineEffectsPlan } from '../lib/timelineEffectsPlan.js';
+import { plainCutNote, timelineEffectsPlan } from '../lib/timelineEffectsPlan.js';
 import {
   assetUrl, bedAssetId, clampOverlayPlace, cutClip, fadeMultiplier, findSegmentAt, historySourceDuration, overlayOpacityAt, renderOnlyEffects, segmentDuration, segmentStarts, timelineFps,
 } from '../lib/videoTimelineModel';
@@ -229,7 +229,7 @@ export default function VideoTimelineWorkspace({
 
   // What the picture above leaves out: every effect while they are off, else the cuts that the render plays plain too.
   const renderOnly = effects ? [] : renderOnlyEffects(segments, finishing);
-  const leftOut = effects ? plainCutNotes(effects.plainCuts).join(' ')
+  const leftOut = effects ? plainCutNote(effects.plainCuts)
     : renderOnly.length > 0 && `Only the render shows the ${new Intl.ListFormat('en').format(renderOnly)}.`;
 
   const cuts = CUT_EDITS.map((entry) => ({

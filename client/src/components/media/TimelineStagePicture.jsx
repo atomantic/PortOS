@@ -43,7 +43,7 @@ function pictureOf(segment, index, metaFor) {
 /**
  * `videoRef` holds the active clip's element, and null while a still or nothing is active. `onActiveMetadata` gets an
  * active clip that loads late. `onMediaError` and `onMediaLoad` hear every file, the hidden one too.
- * The active element has `data-ready` once its picture is on the screen, and the waiting one has `data-next`.
+ * The active element has `data-ready` once its picture is on the screen.
  */
 export default function TimelineStagePicture({
   segments, activeIndex, nextSegment, metaFor, videoRef, playing, onActiveMetadata, testId, onMediaError, onMediaLoad,
@@ -111,7 +111,6 @@ export default function TimelineStagePicture({
       className: `absolute inset-0 h-full w-full object-contain ${visible ? '' : 'invisible'}`,
       'aria-hidden': !active || undefined,
       'data-ready': ready ? 'true' : undefined,
-      'data-next': picture === next ? 'true' : undefined,
       onError: failed,
     };
     if (!picture.video) {

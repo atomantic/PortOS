@@ -654,12 +654,12 @@ control; the choice is remembered in this browser and is not saved with the cut.
 The Video Timeline player draws the looks, dissolves, fades through black,
 wipes, glitches and shot texts of the cut while you scrub and play. Each one
 starts on the same frame as in the render, in the same order. The line under the
-player names a cut that plays plain in the render too, such as a dissolve whose
-clips have no spare footage past their trims.
+player names a beat toggle, which plays as a cut in the render too.
 
-A dissolve blends still pictures here: the first picture of the next clip comes
-in, then the last picture of the clip before it goes out. The render blends the
-moving footage.
+A dissolve shows held pictures here, as it does on the Stage: the picture the
+next clip starts on comes in, then the picture the clip before it ended on goes
+out. In the render a clip keeps moving through the dissolve when its file has
+enough footage past the cut.
 
 On a slow machine, clear **Effects** beside the zoom control. It changes only the
 player, and the choice is remembered in this browser.
