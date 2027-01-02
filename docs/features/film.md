@@ -83,8 +83,8 @@ A merged shot takes its settings from both sides, whichever shot you keep:
   are left out so that the saved view stays. When the two shots use different
   sets, the other shot's marks are left out and the kept shot's marks hold over
   its part.
-- A track with **Follow shots** on plays both parts when they are of the same
-  take and the second starts where the first ends in the source, as after a
+- A track with **Follow shots** on plays both parts when the second starts where
+  the first ends in its sound, as with two neighbouring shots or the halves of a
   split. Otherwise the kept shot's sound keeps its time, the other part is
   silent, and the message after the merge says so.
 - A soundtrack cue placed at either shot keeps its film time.
