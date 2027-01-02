@@ -206,7 +206,7 @@ function BuildForm({ record, inputs, missingMedia, activeBuild, onActiveBuild, r
       <ProviderModelSelector {...selectorProps} disabled={queuing} />
       {noProcessProviders && (
         <p className="text-xs text-port-warning">
-          No enabled local process provider available. Enable a CLI or TUI provider in <Link to="/ai/presets" className="underline">AI Providers</Link> before queueing.
+          No enabled local process provider available. Enable a CLI or coding agent provider in <Link to="/ai/presets" className="underline">AI Providers</Link> before queueing.
         </p>
       )}
       {!picker.loading && !picker.error && picker.providers.length > 0 && <AgentBlenderReadiness key={picker.pin.provider ?? ''} provider={picker.pin.provider} disabled={queuing} />}
