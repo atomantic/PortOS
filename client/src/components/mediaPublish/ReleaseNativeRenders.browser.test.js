@@ -37,8 +37,8 @@ describe.skipIf(!executablePath)('Native release render browser flow', () => {
               "import ReleaseNativeRenders from '/src/components/mediaPublish/ReleaseNativeRenders.jsx';",
               "import PublishPostingPanel from '/src/components/musicVideo/publish/PublishPostingPanel.jsx';",
               "import '/src/index.css';",
-              `function App() { const [project, setProject] = useState(${JSON.stringify(master)}); return <MemoryRouter><main className="p-3 space-y-3"><ReleaseNativeRenders project={project} replaceProject={setProject}/><PublishPostingPanel project={project} publishing={{ drafts:{},busy:{},errors:{},enabledTargets:['youtube','shorts'],platforms:{}, prepare:(target, options)=>{window.prepared = {target, options};} }} /></main></MemoryRouter>; }`,
-              "createRoot(document.getElementById('root')).render(<App/>);",
+              `function App() { const [project, setProject] = useState(${JSON.stringify(master)}); return React.createElement(MemoryRouter, null, React.createElement("main", {className:"p-3 space-y-3"}, React.createElement(ReleaseNativeRenders, {project, replaceProject:setProject}), React.createElement(PublishPostingPanel, {project, publishing:{drafts:{},busy:{},errors:{},enabledTargets:['youtube','shorts'],platforms:{}, prepare:(target, options)=>{window.prepared = {target, options};}}}))); }`,
+              "createRoot(document.getElementById('root')).render(React.createElement(App));",
             ].join('\n');
           },
           configureServer(vite) {
