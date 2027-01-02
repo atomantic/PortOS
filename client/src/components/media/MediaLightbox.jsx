@@ -158,6 +158,7 @@ export default function MediaLightbox({
   const hydrationRef = useRef(hydration);
   hydrationRef.current = hydration;
   const keyGenerationRef = useRef(new Map());
+  const pendingLocalSavesRef = useRef(new Map());
   useEffect(() => {
     setVerificationOverride(null);
   }, [item?.key]);
@@ -167,6 +168,8 @@ export default function MediaLightbox({
   activeKeyRef.current = annotationKey;
   const needsHydration = isSummaryAnnotation(annotation);
   const canHydrate = Boolean(annotationKey && needsHydration && isValidAnnotationKey(annotationKey));
+  const hasSavedNote = Boolean(annotation?.hasNote || annotation?.anyNote);
+  const summaryUpdatedAt = canHydrate ? (annotation?.updatedAt ?? null) : null;
 
   const nextKeyGeneration = useCallback((key) => {
     const next = (keyGenerationRef.current.get(key) ?? 0) + 1;
@@ -227,7 +230,8 @@ export default function MediaLightbox({
   // Gallery views hold summary annotations (starred/rating/hasNote) without full
   // notes or peer arrays; hydrate the full entry on demand when the lightbox opens
   // an item that has a summary entry. Per-key generations fence older GETs against
-  // newer socket updates, save results, deletions, and navigation/reconnects.
+  // newer socket updates, save results, deletions, note-presence/revision changes,
+  // and navigation/reconnects.
   useEffect(() => {
     if (!annotationKey) return;
     if (!canHydrate) {
@@ -243,11 +247,22 @@ export default function MediaLightbox({
       }
       return;
     }
-    if (hydrationRef.current.key === annotationKey && hydrationRef.current.status === 'ready') {
+    const current = hydrationRef.current;
+    if (current.key === annotationKey && current.status === 'ready') {
+      const entryHasNote = Boolean(current.entry?.anyNote);
+      const entryUpdatedAt = current.entry?.updatedAt ?? null;
+      if (entryHasNote === hasSavedNote && entryUpdatedAt === summaryUpdatedAt) {
+        return;
+      }
+    }
+    // Skip re-fetching while our own local save is in flight (optimistic
+    // summary updates bump updatedAt/hasNote before PATCH resolves); the save
+    // response / socket broadcast commits the authoritative server entry.
+    if ((pendingLocalSavesRef.current.get(annotationKey) ?? 0) > 0) {
       return;
     }
     fetchFullAnnotation(annotationKey);
-  }, [annotationKey, canHydrate, fetchFullAnnotation, nextKeyGeneration]);
+  }, [annotationKey, canHydrate, hasSavedNote, summaryUpdatedAt, fetchFullAnnotation, nextKeyGeneration]);
 
   const handleAnnotationReconcile = useCallback(() => {
     if (!annotationKey || !canHydrate) return;
@@ -297,7 +312,6 @@ export default function MediaLightbox({
     return annotation;
   }, [activeHydration, annotation]);
 
-  const hasSavedNote = Boolean(annotation?.hasNote || annotation?.anyNote);
   const noteDetailStatus = canHydrate && hasSavedNote && activeHydration?.status !== 'ready'
     ? (activeHydration?.status === 'error' ? 'error' : 'loading')
     : 'ready';
@@ -309,13 +323,24 @@ export default function MediaLightbox({
     if (!onAnnotationChange) return undefined;
     const targetKey = annotationKey;
     const genBeforeSave = targetKey ? (keyGenerationRef.current.get(targetKey) ?? 0) : 0;
-    const result = await onAnnotationChange(patch);
-    if (targetKey && result?.ok && 'entry' in result) {
-      if (activeKeyRef.current === targetKey && (keyGenerationRef.current.get(targetKey) ?? 0) === genBeforeSave) {
-        applyAuthoritativeEntry(targetKey, result.entry);
+    if (targetKey) {
+      pendingLocalSavesRef.current.set(targetKey, (pendingLocalSavesRef.current.get(targetKey) ?? 0) + 1);
+    }
+    try {
+      const result = await onAnnotationChange(patch);
+      if (targetKey && result?.ok && 'entry' in result) {
+        if (activeKeyRef.current === targetKey && (keyGenerationRef.current.get(targetKey) ?? 0) === genBeforeSave) {
+          applyAuthoritativeEntry(targetKey, result.entry);
+        }
+      }
+      return result;
+    } finally {
+      if (targetKey) {
+        const remaining = (pendingLocalSavesRef.current.get(targetKey) ?? 1) - 1;
+        if (remaining <= 0) pendingLocalSavesRef.current.delete(targetKey);
+        else pendingLocalSavesRef.current.set(targetKey, remaining);
       }
     }
-    return result;
   }, [onAnnotationChange, annotationKey, applyAuthoritativeEntry]);
   const annotationChangeHandler = onAnnotationChange ? handleAnnotationChange : undefined;
 

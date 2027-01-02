@@ -1554,4 +1554,231 @@ describe('MediaLightbox on-demand annotation hydration', () => {
     expect(upscaleApi.listMediaAnnotations).toHaveBeenCalledTimes(2);
     await waitFor(() => expect(screen.getByLabelText('Note')).toHaveValue('Fresh restored note'));
   });
+
+  it('reconciles same-key note deletion when star/rating survives without admitting older reconnect GET', async () => {
+    const item = normalizeImage({ filename: 'surviving-star-delete.png', prompt: 'surviving star delete' });
+    let resolveReconnectGet;
+    upscaleApi.listMediaAnnotations
+      .mockResolvedValueOnce({
+        annotations: {
+          'image:surviving-star-delete.png': {
+            own: { authorName: 'Local', starred: true, rating: 'good', note: 'Saved before note delete', updatedAt: '2026-01-01T00:00:00Z' },
+            others: [{ instanceId: 'peer-1', authorName: 'Alex', note: 'Peer note before delete', updatedAt: '2026-01-01T00:00:00Z' }],
+          },
+        },
+      })
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveReconnectGet = resolve; }))
+      .mockResolvedValueOnce({
+        annotations: {
+          'image:surviving-star-delete.png': {
+            own: { authorName: 'Local', starred: true, rating: 'good', note: '', updatedAt: '2026-01-02T00:00:00Z' },
+            others: [],
+          },
+        },
+      });
+
+    const withNote = { starred: true, rating: 'good', hasNote: true, anyNote: true, updatedAt: '2026-01-01T00:00:00Z' };
+    const withoutNote = { starred: true, rating: 'good', hasNote: false, anyNote: false, updatedAt: '2026-01-02T00:00:00Z' };
+    const { rerender } = render(
+      <MemoryRouter>
+        <MediaLightbox item={item} onClose={() => {}} annotation={withNote} onAnnotationChange={vi.fn()} />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(screen.getByLabelText('Note')).toHaveValue('Saved before note delete'));
+    expect(screen.getByText('Peer note before delete')).toBeInTheDocument();
+
+    // Reconnect starts a deferred detail GET while the ready note is still shown.
+    act(() => {
+      for (const fn of lightboxSocketHandlers.get('connect') ?? []) {
+        fn();
+      }
+    });
+    expect(upscaleApi.listMediaAnnotations).toHaveBeenCalledTimes(2);
+
+    // Parent summary reconciliation observes note deletion while star/rating survive.
+    rerender(
+      <MemoryRouter>
+        <MediaLightbox item={item} onClose={() => {}} annotation={withoutNote} onAnnotationChange={vi.fn()} />
+      </MemoryRouter>,
+    );
+
+    // Cached note and peer note must clear immediately while star and rating remain active.
+    expect(screen.getByLabelText('Note')).toHaveValue('');
+    expect(screen.queryByText('Peer note before delete')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Good' })).toHaveAttribute('aria-pressed', 'true');
+    expect(upscaleApi.listMediaAnnotations).toHaveBeenCalledTimes(3);
+
+    // Older reconnect GET resolves with stale pre-deletion detail -> must be rejected.
+    await act(async () => {
+      resolveReconnectGet({
+        annotations: {
+          'image:surviving-star-delete.png': {
+            own: { authorName: 'Local', starred: true, rating: 'good', note: 'Stale deleted note', updatedAt: '2026-01-01T00:00:00Z' },
+            others: [{ instanceId: 'peer-1', authorName: 'Alex', note: 'Stale peer note', updatedAt: '2026-01-01T00:00:00Z' }],
+          },
+        },
+      });
+    });
+
+    expect(screen.getByLabelText('Note')).toHaveValue('');
+    expect(screen.queryByText('Stale peer note')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Good' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('fences older initial GET when note is deleted while star survives and reconciles revision/note-presence changes', async () => {
+    const item = normalizeImage({ filename: 'revision-reconcile.png', prompt: 'revision reconcile' });
+    let resolveInitialGet;
+    let resolveRevisionGet;
+    upscaleApi.listMediaAnnotations
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveInitialGet = resolve; }))
+      .mockResolvedValueOnce({
+        annotations: {
+          'image:revision-reconcile.png': {
+            own: { authorName: 'Local', starred: true, rating: 'good', note: '', updatedAt: '2026-01-02T00:00:00Z' },
+            others: [],
+          },
+        },
+      })
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveRevisionGet = resolve; }))
+      .mockResolvedValueOnce({
+        annotations: {
+          'image:revision-reconcile.png': {
+            own: { authorName: 'Local', starred: true, rating: 'good', note: 'Revision v3 note', updatedAt: '2026-01-04T00:00:00Z' },
+            others: [],
+          },
+        },
+      });
+
+    const v1 = { starred: true, rating: 'good', hasNote: true, anyNote: true, updatedAt: '2026-01-01T00:00:00Z' };
+    const v2Deleted = { starred: true, rating: 'good', hasNote: false, anyNote: false, updatedAt: '2026-01-02T00:00:00Z' };
+    const v2Added = { starred: true, rating: 'good', hasNote: true, anyNote: true, updatedAt: '2026-01-03T00:00:00Z' };
+    const v3Edited = { starred: true, rating: 'good', hasNote: true, anyNote: true, updatedAt: '2026-01-04T00:00:00Z' };
+
+    const { rerender } = render(
+      <MemoryRouter>
+        <MediaLightbox item={item} onClose={() => {}} annotation={v1} onAnnotationChange={vi.fn()} />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByRole('textbox', { name: 'Note' })).toBeNull();
+
+    // Note is deleted while star/rating survive before initial GET resolves.
+    rerender(
+      <MemoryRouter>
+        <MediaLightbox item={item} onClose={() => {}} annotation={v2Deleted} onAnnotationChange={vi.fn()} />
+      </MemoryRouter>,
+    );
+    expect(screen.getByLabelText('Note')).toHaveValue('');
+
+    // Older initial GET resolves with stale note -> fenced cleanly.
+    await act(async () => {
+      resolveInitialGet({
+        annotations: {
+          'image:revision-reconcile.png': {
+            own: { authorName: 'Local', starred: true, rating: 'good', note: 'Outdated deleted note', updatedAt: '2026-01-01T00:00:00Z' },
+            others: [{ instanceId: 'peer-1', authorName: 'Alex', note: 'Outdated peer note', updatedAt: '2026-01-01T00:00:00Z' }],
+          },
+        },
+      });
+    });
+    expect(screen.getByLabelText('Note')).toHaveValue('');
+    expect(screen.queryByText('Outdated peer note')).toBeNull();
+
+    // Note reappears (hasNote: false -> true) and starts a deferred GET, then a newer revision arrives.
+    rerender(
+      <MemoryRouter>
+        <MediaLightbox item={item} onClose={() => {}} annotation={v2Added} onAnnotationChange={vi.fn()} />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByRole('textbox', { name: 'Note' })).toBeNull();
+
+    rerender(
+      <MemoryRouter>
+        <MediaLightbox item={item} onClose={() => {}} annotation={v3Edited} onAnnotationChange={vi.fn()} />
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(screen.getByLabelText('Note')).toHaveValue('Revision v3 note'));
+
+    // Older v2 GET resolves after v3 -> must not overwrite v3.
+    await act(async () => {
+      resolveRevisionGet({
+        annotations: {
+          'image:revision-reconcile.png': {
+            own: { authorName: 'Local', starred: true, rating: 'good', note: 'Older v2 note', updatedAt: '2026-01-03T00:00:00Z' },
+            others: [],
+          },
+        },
+      });
+    });
+    expect(screen.getByLabelText('Note')).toHaveValue('Revision v3 note');
+  });
+
+  it('does not trigger competing detail GETs during local optimistic star/rating saves', async () => {
+    const item = normalizeImage({ filename: 'local-star.png', prompt: 'local star' });
+    upscaleApi.listMediaAnnotations.mockResolvedValueOnce({
+      annotations: {
+        'image:local-star.png': {
+          own: { authorName: 'Local', starred: false, rating: null, note: 'My kept note', updatedAt: '2026-01-01T00:00:00Z' },
+          others: [],
+        },
+      },
+    });
+
+    let resolveSave;
+    let rerenderLightbox;
+    const onAnnotationChange = vi.fn((patch) => {
+      // Simulate parent useMediaAnnotations optimistic summary update with new updatedAt.
+      rerenderLightbox(
+        <MemoryRouter>
+          <MediaLightbox
+            item={item}
+            onClose={() => {}}
+            annotation={{ starred: Boolean(patch.starred), rating: null, hasNote: true, anyNote: true, updatedAt: '2026-01-02T00:00:00.123Z' }}
+            onAnnotationChange={onAnnotationChange}
+          />
+        </MemoryRouter>,
+      );
+      return new Promise((resolve) => { resolveSave = resolve; });
+    });
+
+    const initial = { starred: false, rating: null, hasNote: true, anyNote: true, updatedAt: '2026-01-01T00:00:00Z' };
+    const { rerender } = render(
+      <MemoryRouter>
+        <MediaLightbox item={item} onClose={() => {}} annotation={initial} onAnnotationChange={onAnnotationChange} />
+      </MemoryRouter>,
+    );
+    rerenderLightbox = rerender;
+
+    await waitFor(() => expect(screen.getByLabelText('Note')).toHaveValue('My kept note'));
+    expect(upscaleApi.listMediaAnnotations).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Favorite' }));
+    // Optimistic update during local save must keep the note visible without firing a competing GET.
+    expect(screen.getByLabelText('Note')).toHaveValue('My kept note');
+    expect(upscaleApi.listMediaAnnotations).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      resolveSave({
+        ok: true,
+        entry: {
+          own: { authorName: 'Local', starred: true, rating: null, note: 'My kept note', updatedAt: '2026-01-02T00:00:01Z' },
+          others: [],
+        },
+      });
+    });
+
+    // Parent receives matching server timestamp from socket broadcast -> still no extra GET.
+    rerender(
+      <MemoryRouter>
+        <MediaLightbox
+          item={item}
+          onClose={() => {}}
+          annotation={{ starred: true, rating: null, hasNote: true, anyNote: true, updatedAt: '2026-01-02T00:00:01Z' }}
+          onAnnotationChange={onAnnotationChange}
+        />
+      </MemoryRouter>,
+    );
+    expect(screen.getByLabelText('Note')).toHaveValue('My kept note');
+    expect(upscaleApi.listMediaAnnotations).toHaveBeenCalledTimes(1);
+  });
 });
