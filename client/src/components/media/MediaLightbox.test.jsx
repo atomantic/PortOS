@@ -1443,4 +1443,57 @@ describe('MediaLightbox on-demand annotation hydration', () => {
       visibilitySpy.mockRestore();
     }
   });
+
+  it('invalidates cached detail on same-key summary removal during reconnect without dropping authoritative empty GET results', async () => {
+    const item = normalizeImage({ filename: 'reconnect-delete.png', prompt: 'reconnect delete race' });
+    let resolveReconnectGet;
+    upscaleApi.listMediaAnnotations
+      .mockResolvedValueOnce({
+        annotations: {
+          'image:reconnect-delete.png': {
+            own: { authorName: 'Local', starred: true, note: 'Saved before disconnect', updatedAt: '2026-01-01T00:00:00Z' },
+            others: [{ instanceId: 'peer-1', authorName: 'Alex', note: 'Peer before disconnect', updatedAt: '2026-01-01T00:00:00Z' }],
+          },
+        },
+      })
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveReconnectGet = resolve; }));
+
+    const summary = { starred: true, hasNote: true, anyNote: true, updatedAt: '2026-01-01T00:00:00Z' };
+    const { rerender } = render(
+      <MemoryRouter>
+        <MediaLightbox item={item} onClose={() => {}} annotation={summary} onAnnotationChange={vi.fn()} />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(screen.getByLabelText('Note')).toHaveValue('Saved before disconnect'));
+    expect(screen.getByText('Peer before disconnect')).toBeInTheDocument();
+
+    // Socket reconnect starts a deferred detail reconciliation GET while the ready note is still shown.
+    act(() => {
+      for (const fn of lightboxSocketHandlers.get('connect') ?? []) {
+        fn();
+      }
+    });
+    expect(upscaleApi.listMediaAnnotations).toHaveBeenCalledTimes(2);
+    expect(screen.getByLabelText('Note')).toHaveValue('Saved before disconnect');
+
+    // Parent summary reconciliation finishes first and reports the annotation was deleted (summary -> null).
+    rerender(
+      <MemoryRouter>
+        <MediaLightbox item={item} onClose={() => {}} annotation={null} onAnnotationChange={vi.fn()} />
+      </MemoryRouter>,
+    );
+
+    // Old cached detail must be invalidated immediately, not retained indefinitely.
+    expect(screen.getByLabelText('Note')).toHaveValue('');
+    expect(screen.queryByText('Peer before disconnect')).toBeNull();
+
+    // Deferred reconnect GET resolves with an authoritative empty result -> commits cleanly.
+    await act(async () => {
+      resolveReconnectGet({ annotations: {} });
+    });
+
+    expect(screen.getByLabelText('Note')).toHaveValue('');
+    expect(screen.queryByText('Peer before disconnect')).toBeNull();
+  });
 });

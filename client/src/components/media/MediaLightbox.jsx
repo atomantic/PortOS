@@ -211,29 +211,41 @@ export default function MediaLightbox({
   }, [nextKeyGeneration]);
 
   // Clear stale hydration state when navigating to a different item so
-  // returning later always re-fetches authoritative full details.
+  // returning later always re-fetches authoritative full details, and advance
+  // the outgoing key's generation to fence any in-flight GETs for it.
   useEffect(() => {
     if (hydrationRef.current.key !== annotationKey) {
       const idle = { key: null, status: 'idle', entry: null, generation: 0 };
       hydrationRef.current = idle;
       setHydration(idle);
     }
-  }, [annotationKey]);
+    return () => {
+      if (annotationKey) nextKeyGeneration(annotationKey);
+    };
+  }, [annotationKey, nextKeyGeneration]);
 
   // Gallery views hold summary annotations (starred/rating/hasNote) without full
   // notes or peer arrays; hydrate the full entry on demand when the lightbox opens
   // an item that has a summary entry. Per-key generations fence older GETs against
   // newer socket updates, save results, deletions, and navigation/reconnects.
   useEffect(() => {
-    if (!annotationKey || !canHydrate) return undefined;
+    if (!annotationKey) return;
+    if (!canHydrate) {
+      // Same-key summary removal (e.g. parent reconciled a deletion) must drop
+      // stale cached detail without bumping the key generation, so an in-flight
+      // same-key detail reconciliation GET can still commit its authoritative result.
+      if (hydrationRef.current.key === annotationKey) {
+        const idle = { key: null, status: 'idle', entry: null, generation: 0 };
+        hydrationRef.current = idle;
+        setHydration(idle);
+      }
+      return;
+    }
     if (hydrationRef.current.key === annotationKey && hydrationRef.current.status === 'ready') {
-      return undefined;
+      return;
     }
     fetchFullAnnotation(annotationKey);
-    return () => {
-      nextKeyGeneration(annotationKey);
-    };
-  }, [annotationKey, canHydrate, fetchFullAnnotation, nextKeyGeneration]);
+  }, [annotationKey, canHydrate, fetchFullAnnotation]);
 
   const handleAnnotationReconcile = useCallback(() => {
     if (!annotationKey || !canHydrate) return;
