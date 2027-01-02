@@ -65,6 +65,8 @@ describe('providerTypes re-exports the server predicates', () => {
       'isGrokBuildCli',
       'isGrokProvider',
       'isKimiProvider',
+      'isMoaProvider',
+      'isMoaProviderId',
       'isOllamaBackedProvider',
       'isOpencodeLocalProvider',
       'isProcessProvider',
