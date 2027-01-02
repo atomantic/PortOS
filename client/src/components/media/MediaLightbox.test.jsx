@@ -8,9 +8,23 @@ import MediaLightbox from './MediaLightbox';
 import Modal from '../ui/Modal';
 import { SINGLE_CHAR_SHORTCUTS_KEY } from '../../lib/a11yKeyboard.js';
 
-const upscaleApi = vi.hoisted(() => ({ plan: vi.fn(), queue: vi.fn() }));
+const upscaleApi = vi.hoisted(() => ({ plan: vi.fn(), queue: vi.fn(), listMediaAnnotations: vi.fn(async () => ({ annotations: {} })) }));
+const lightboxSocketHandlers = vi.hoisted(() => new Map());
+vi.mock('../../services/socket', () => ({
+  default: {
+    emit: vi.fn(),
+    on: (event, fn) => {
+      if (!lightboxSocketHandlers.has(event)) lightboxSocketHandlers.set(event, new Set());
+      lightboxSocketHandlers.get(event).add(fn);
+    },
+    off: (event, fn) => {
+      lightboxSocketHandlers.get(event)?.delete(fn);
+    },
+  },
+}));
 vi.mock('../../services/apiImageVideo.js', async original => ({
   ...await original(),
+  listMediaAnnotations: (...args) => upscaleApi.listMediaAnnotations(...args),
   getImageUpscalePlan: upscaleApi.plan,
   previewImagePrompt: () => Promise.resolve({ reviewedPromptDigest: 'digest', reviewedReferenceDigest: 'digest', reviewedReferenceImage: 'data:image/png;base64,eA==' }),
   generateImage: () => Promise.resolve({ position: 1 }),
@@ -1172,4 +1186,60 @@ it('gives the switch between an image and its cleaned copy a full touch target',
   render(<MemoryRouter><MediaLightbox item={item} onClose={() => {}} onSelectVariant={() => {}}
     variantGroup={{ group: [{ label: 'Original', item }, { label: 'Cleaned', item: cleaned }] }} /></MemoryRouter>);
   for (const name of ['Original', 'Cleaned']) expect(screen.getByRole('button', { name })).toHaveClass('pointer-coarse:min-h-11');
+});
+
+describe('MediaLightbox on-demand annotation hydration', () => {
+  beforeEach(() => {
+    upscaleApi.listMediaAnnotations.mockReset().mockResolvedValue({ annotations: {} });
+  });
+
+  it('hydrates full local note and PeerNotes via GET ?keys=<key> and merges live socket updates', async () => {
+    const item = normalizeImage({ filename: 'hydrate.png', prompt: 'hydrate test' });
+    upscaleApi.listMediaAnnotations.mockResolvedValueOnce({
+      annotations: {
+        'image:hydrate.png': {
+          own: { authorName: 'Local', starred: true, rating: 'good', note: 'Hydrated local note', updatedAt: '2026-01-01T00:00:00Z' },
+          others: [{ instanceId: 'peer-1', authorName: 'Alex', starred: true, note: 'Peer feedback here', updatedAt: '2026-01-02T00:00:00Z' }],
+        },
+      },
+    });
+
+    const onAnnotationChange = vi.fn(async () => ({
+      ok: true,
+      entry: {
+        own: { authorName: 'Local', starred: true, rating: 'good', note: 'Updated note', updatedAt: '2026-01-03T00:00:00Z' },
+        others: [{ instanceId: 'peer-1', authorName: 'Alex', starred: true, note: 'Peer feedback here', updatedAt: '2026-01-02T00:00:00Z' }],
+      },
+    }));
+
+    render(
+      <MemoryRouter>
+        <MediaLightbox
+          item={item}
+          onClose={() => {}}
+          annotation={{ starred: true, rating: 'good', hasNote: true, anyNote: true, updatedAt: '2026-01-01T00:00:00Z' }}
+          onAnnotationChange={onAnnotationChange}
+        />
+      </MemoryRouter>,
+    );
+
+    expect(upscaleApi.listMediaAnnotations).toHaveBeenCalledWith({ keys: ['image:hydrate.png'], silent: true });
+    await waitFor(() => expect(screen.getByLabelText('Note')).toHaveValue('Hydrated local note'));
+    expect(screen.getByText('Peer feedback here')).toBeInTheDocument();
+    expect(screen.getByText('Alex')).toBeInTheDocument();
+
+    // Live socket update for the active key merges into PeerNotes immediately.
+    act(() => {
+      for (const fn of lightboxSocketHandlers.get('media:annotation:updated') ?? []) {
+        fn({
+          key: 'image:hydrate.png',
+          entry: {
+            own: { authorName: 'Local', starred: true, rating: 'good', note: 'Hydrated local note', updatedAt: '2026-01-01T00:00:00Z' },
+            others: [{ instanceId: 'peer-1', authorName: 'Alex', starred: true, note: 'Live peer update', updatedAt: '2026-01-04T00:00:00Z' }],
+          },
+        });
+      }
+    });
+    expect(screen.getByText('Live peer update')).toBeInTheDocument();
+  });
 });

@@ -11,6 +11,7 @@ import { normalizeVideo } from '../components/media/normalize';
 import { listVideoHistory } from '../services/apiImageVideo.js';
 import { useMediaCompletionRefresh } from './useMediaCompletionRefresh';
 import { useMediaAnnotations } from './useMediaAnnotations';
+import { VIDEO_ANNOTATION_KINDS } from '../../../server/lib/mediaItemKey.js';
 import { useMediaHideToggle } from './useMediaHideToggle';
 import usePreviewRoute from './usePreviewRoute';
 import { useMediaDelete } from './useMediaDelete';
@@ -51,7 +52,7 @@ export function useVideoGenHistory() {
     hiddenHistory: history.filter((v) => v.hidden),
   }), [history]);
   const [favoritesOnly, setFavoritesOnly] = useState(false);
-  const { annotations, updateAnnotation, getCardProps } = useMediaAnnotations();
+  const { annotations, updateAnnotation, getCardProps } = useMediaAnnotations({ kinds: VIDEO_ANNOTATION_KINDS });
   // Gallery sections respect the favorites filter; the extend-mode dropdown
   // (which reads visibleHistory directly) intentionally does not, since
   // hiding non-favorites from the "pick a previous video" picker would

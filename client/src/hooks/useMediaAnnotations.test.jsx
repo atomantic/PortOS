@@ -37,8 +37,9 @@ vi.mock('../services/apiMedia.js', () => ({ lookupMediaHolders, lookupMediaUsage
 
 vi.mock('../components/ui/Toast');
 
-import { useMediaAnnotations } from './useMediaAnnotations.js';
+import { useAnnotationMap, useMediaAnnotations } from './useMediaAnnotations.js';
 import { refreshMediaHolders } from './useMediaHolders.js';
+import { CREATIVE_ANNOTATION_KINDS, MEDIA_ANNOTATION_KINDS } from '../../../server/lib/mediaItemKey.js';
 
 const dispatch = (event, payload) => act(() => {
   for (const handler of handlers.get(event) ?? []) handler(payload);
@@ -49,8 +50,8 @@ const emitBulk = (payload) => dispatch('media:annotations:bulk-updated', payload
 // Mount the hook, wait until it has subscribed to the socket, then flush the
 // mount fetch's setAnnotations commit so the initial enrichAll({}) can't land
 // mid-test and swap the annotations object reference under React 19.
-async function mountHook() {
-  const { result } = renderHook(() => useMediaAnnotations());
+async function mountHook(options) {
+  const { result } = renderHook(() => useMediaAnnotations(options));
   await waitFor(() => expect(handlers.has('media:annotation:updated')).toBe(true));
   await act(async () => {});
   return result;
@@ -155,20 +156,20 @@ describe('useMediaAnnotations — socket bail-out guard', () => {
   it('applies a new entry from the socket broadcast', async () => {
     const result = await mountHook();
 
-    emit({ key: 'a.png', entry: { own: { starred: true, note: '', updatedAt: '2026-01-01T00:00:00Z' } } });
+    emit({ key: 'image:a.png', entry: { own: { starred: true, note: '', updatedAt: '2026-01-01T00:00:00Z' } } });
 
-    expect(result.current.annotations['a.png']?.starred).toBe(true);
+    expect(result.current.annotations['image:a.png']?.starred).toBe(true);
   });
 
   it('returns the same annotations reference when an identical entry is rebroadcast', async () => {
     const result = await mountHook();
 
     const entry = { own: { starred: true, note: 'hi', updatedAt: '2026-01-01T00:00:00Z' } };
-    emit({ key: 'a.png', entry });
+    emit({ key: 'image:a.png', entry });
     const first = result.current.annotations;
 
     // Re-broadcast the same entry (the originator re-receives its own write).
-    emit({ key: 'a.png', entry: { own: { starred: true, note: 'hi', updatedAt: '2026-01-01T00:00:00Z' } } });
+    emit({ key: 'image:a.png', entry: { own: { starred: true, note: 'hi', updatedAt: '2026-01-01T00:00:00Z' } } });
 
     expect(result.current.annotations).toBe(first);
   });
@@ -176,20 +177,22 @@ describe('useMediaAnnotations — socket bail-out guard', () => {
   it('still re-renders when a field changes (e.g. a newer updatedAt)', async () => {
     const result = await mountHook();
 
-    emit({ key: 'a.png', entry: { own: { starred: false, note: 'first', updatedAt: '2026-01-01T00:00:00Z' } } });
+    emit({ key: 'image:a.png', entry: { own: { starred: false, note: 'first', updatedAt: '2026-01-01T00:00:00Z' } } });
     const first = result.current.annotations;
 
-    emit({ key: 'a.png', entry: { own: { starred: false, note: 'second', updatedAt: '2026-01-02T00:00:00Z' } } });
+    emit({ key: 'image:a.png', entry: { own: { starred: false, note: 'second', updatedAt: '2026-01-02T00:00:00Z' } } });
 
     expect(result.current.annotations).not.toBe(first);
-    expect(result.current.annotations['a.png']?.note).toBe('second');
+    expect(result.current.annotations['image:a.png']?.updatedAt).toBe('2026-01-02T00:00:00Z');
+    expect(result.current.annotations['image:a.png']?.hasNote).toBe(true);
+    expect(result.current.annotations['image:a.png']).not.toHaveProperty('note');
   });
 
   it('returns the same reference when deleting a key that was never present', async () => {
     const result = await mountHook();
 
     const before = result.current.annotations;
-    emit({ key: 'missing.png', entry: null });
+    emit({ key: 'image:missing.png', entry: null });
 
     expect(result.current.annotations).toBe(before);
   });
@@ -197,11 +200,11 @@ describe('useMediaAnnotations — socket bail-out guard', () => {
   it('removes an existing key when the broadcast clears it', async () => {
     const result = await mountHook();
 
-    emit({ key: 'a.png', entry: { own: { starred: true, note: '', updatedAt: '2026-01-01T00:00:00Z' } } });
-    expect(result.current.annotations['a.png']).toBeTruthy();
+    emit({ key: 'image:a.png', entry: { own: { starred: true, note: '', updatedAt: '2026-01-01T00:00:00Z' } } });
+    expect(result.current.annotations['image:a.png']).toBeTruthy();
 
-    emit({ key: 'a.png', entry: null });
-    expect('a.png' in result.current.annotations).toBe(false);
+    emit({ key: 'image:a.png', entry: null });
+    expect('image:a.png' in result.current.annotations).toBe(false);
   });
 
   it('applies media:annotations:bulk-updated in one pass and preserves reference when unchanged', async () => {
@@ -213,7 +216,7 @@ describe('useMediaAnnotations — socket bail-out guard', () => {
     };
     emitBulk({ entries });
     expect(result.current.annotations['image:a.png']?.starred).toBe(true);
-    expect(result.current.annotations['image:b.png']?.note).toBe('hi');
+    expect(result.current.annotations['image:b.png']?.hasNote).toBe(true);
 
     const snapshot = result.current.annotations;
     emitBulk({ entries });
@@ -221,7 +224,7 @@ describe('useMediaAnnotations — socket bail-out guard', () => {
 
     emitBulk({ entries: { 'image:a.png': { own: null, others: [] } } });
     expect('image:a.png' in result.current.annotations).toBe(false);
-    expect(result.current.annotations['image:b.png']?.note).toBe('hi');
+    expect(result.current.annotations['image:b.png']?.hasNote).toBe(true);
   });
 
   it('updateAnnotationsBulk sends 1 request for 50 keys and updates optimistically', async () => {
@@ -263,5 +266,87 @@ describe('useMediaAnnotations — socket bail-out guard', () => {
     // First chunk stays optimistically starred; second chunk reverted.
     expect(result.current.annotations['image:chunk-0.png']?.starred).toBe(true);
     expect(result.current.annotations['image:chunk-1000.png']).toBeUndefined();
+  });
+
+  it('requests MEDIA_ANNOTATION_KINDS with summary=true by default and accepts narrower kinds', async () => {
+    listMediaAnnotations.mockClear();
+    await mountHook();
+    expect(listMediaAnnotations).toHaveBeenCalledWith({ kinds: MEDIA_ANNOTATION_KINDS, summary: true });
+
+    listMediaAnnotations.mockClear();
+    await mountHook({ kinds: ['image'] });
+    expect(listMediaAnnotations).toHaveBeenCalledWith({ kinds: ['image'], summary: true });
+  });
+
+  it('ignores socket events for all 8 CREATIVE_ANNOTATION_KINDS without cloning the map', async () => {
+    const result = await mountHook();
+    const before = result.current.annotations;
+    const beforeRev = result.current.filterRevision;
+
+    for (const kind of Object.values(CREATIVE_ANNOTATION_KINDS)) {
+      emit({ key: `${kind}:item-1`, entry: { own: { starred: true, rating: 'good', note: 'creative', updatedAt: '2026-01-01T00:00:00Z' }, others: [] } });
+    }
+    emitBulk({
+      entries: Object.fromEntries(
+        Object.values(CREATIVE_ANNOTATION_KINDS).map((kind) => [`${kind}:bulk-1`, { own: { starred: true, updatedAt: '2026-01-01T00:00:00Z' }, others: [] }]),
+      ),
+    });
+
+    expect(result.current.annotations).toBe(before);
+    expect(result.current.filterRevision).toBe(beforeRev);
+  });
+
+  it('increments filterRevision only when an in-scope entry changes starred or rating', async () => {
+    setMediaAnnotation.mockResolvedValue({ entry: { own: { starred: true, note: '', updatedAt: '2026-01-01T00:00:00Z' }, others: [] } });
+    const result = await mountHook({ kinds: ['image'] });
+    expect(result.current.filterRevision).toBe(0);
+
+    // Note-only broadcast does not increment filterRevision.
+    emit({ key: 'image:a.png', entry: { own: { starred: false, note: 'hello', updatedAt: '2026-01-01T00:00:00Z' }, others: [] } });
+    expect(result.current.filterRevision).toBe(0);
+    expect(result.current.getCardProps('image:a.png').hasNote).toBe(true);
+
+    // Out-of-scope video broadcast does not increment filterRevision.
+    emit({ key: 'video:v1', entry: { own: { starred: true, rating: 'good', note: '', updatedAt: '2026-01-01T00:00:00Z' }, others: [] } });
+    expect(result.current.filterRevision).toBe(0);
+
+    // Star change increments filterRevision once; identical rebroadcast does not.
+    emit({ key: 'image:a.png', entry: { own: { starred: true, note: 'hello', updatedAt: '2026-01-02T00:00:00Z' }, others: [] } });
+    expect(result.current.filterRevision).toBe(1);
+    emit({ key: 'image:a.png', entry: { own: { starred: true, note: 'hello', updatedAt: '2026-01-02T00:00:00Z' }, others: [] } });
+    expect(result.current.filterRevision).toBe(1);
+
+    // Rating change increments filterRevision.
+    emit({ key: 'image:a.png', entry: { own: { starred: true, rating: 'good', note: 'hello', updatedAt: '2026-01-03T00:00:00Z' }, others: [] } });
+    expect(result.current.filterRevision).toBe(2);
+
+    // toggleStar works in summary mode (unstar -> optimistic flip + filterRevision bump).
+    await act(async () => {
+      result.current.toggleStar({ key: 'image:a.png' });
+    });
+    expect(setMediaAnnotation).toHaveBeenCalledWith('image:a.png', { starred: false }, { silent: true });
+    expect(result.current.annotations['image:a.png']?.starred).toBe(false);
+    expect(result.current.filterRevision).toBe(3);
+
+    // Failed rating save rolls back and increments filterRevision again so filtered lists reconcile.
+    setMediaAnnotation.mockRejectedValueOnce(new Error('network error'));
+    await act(async () => {
+      await result.current.updateAnnotation('image:a.png', { rating: 'bad' }, { silent: true });
+    });
+    expect(result.current.annotations['image:a.png']?.rating).toBe('good');
+    expect(result.current.filterRevision).toBe(5);
+  });
+
+  it('keeps full note and others shape in useAnnotationMap when summary is not requested', async () => {
+    listMediaAnnotations.mockResolvedValueOnce({
+      annotations: {
+        'sprite:s1': { own: { starred: false, rating: 'good', note: 'full note', updatedAt: '2026-01-01T00:00:00Z' }, others: [] },
+      },
+    });
+    const { result } = renderHook(() => useAnnotationMap({ kinds: ['sprite'] }));
+    await waitFor(() => expect(result.current.loaded).toBe(true));
+    expect(listMediaAnnotations).toHaveBeenLastCalledWith({ kinds: ['sprite'] });
+    expect(result.current.annotations['sprite:s1']?.note).toBe('full note');
+    expect(result.current.annotations['sprite:s1']?.own?.note).toBe('full note');
   });
 });

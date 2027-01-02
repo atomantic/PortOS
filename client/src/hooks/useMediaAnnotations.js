@@ -4,9 +4,10 @@
  * Use when: Showing media annotations + ownership.
  */
 
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { listMediaAnnotations, setMediaAnnotation, setMediaAnnotationsBulk } from '../services/apiImageVideo.js';
 import { MEDIA_ANNOTATION_BULK_MAX } from '../../../server/lib/mediaAnnotationConstraints.js';
+import { MEDIA_ANNOTATION_KINDS } from '../../../server/lib/mediaItemKey.js';
 import { useSocketEvent } from './useSocketEvent';
 import { useSocketResource } from './useSocketResource';
 import toast from '../components/ui/Toast';
@@ -26,8 +27,34 @@ function retainCardLookups(key) {
 // Per-entry: `own`/`others` from the server, plus back-compat aliases
 // (`starred`/`rating`/`note`/`updatedAt` = local author) and `anyNote` for the
 // card-level "has notes" indicator (true when any author has a note).
-function enrich(entry) {
+// When `summary` is true, both compact GET entries and full socket broadcasts
+// project into `{ starred, rating, hasNote, anyNote, updatedAt }` without
+// retaining note text or peer arrays in gallery state.
+export function enrichAnnotation(entry, { summary = false } = {}) {
   if (!entry || typeof entry !== 'object') return null;
+  if (summary) {
+    if ('own' in entry || 'others' in entry) {
+      const own = entry.own || null;
+      const others = Array.isArray(entry.others) ? entry.others : [];
+      if (!own && others.length === 0) return null;
+      const hasNote = !!(own?.note) || others.some((o) => o.note);
+      return {
+        starred: !!own?.starred,
+        rating: own?.rating ?? null,
+        hasNote,
+        anyNote: hasNote,
+        updatedAt: own?.updatedAt ?? null,
+      };
+    }
+    const hasNote = Boolean(entry.hasNote ?? entry.anyNote);
+    return {
+      starred: Boolean(entry.starred),
+      rating: entry.rating ?? null,
+      hasNote,
+      anyNote: hasNote,
+      updatedAt: entry.updatedAt ?? null,
+    };
+  }
   const own = entry.own || null;
   const others = Array.isArray(entry.others) ? entry.others : [];
   return {
@@ -42,16 +69,39 @@ function enrich(entry) {
   };
 }
 
-function enrichAll(raw) {
+function enrichAll(raw, options) {
   const out = {};
   for (const [key, entry] of Object.entries(raw || {})) {
-    const e = enrich(entry);
+    const e = enrichAnnotation(entry, options);
     if (e) out[key] = e;
   }
   return out;
 }
 
-function buildOptimisticEntry(prior, patch, now) {
+function isEmptyEntry(enriched, summary) {
+  if (!enriched) return true;
+  if (summary) return false;
+  return !enriched.own && enriched.others.length === 0;
+}
+
+function sameFilterFields(a, b) {
+  return Boolean(a?.starred) === Boolean(b?.starred) && (a?.rating ?? null) === (b?.rating ?? null);
+}
+
+function buildOptimisticEntry(prior, patch, now, { summary = false } = {}) {
+  if (summary) {
+    const starred = 'starred' in patch ? patch.starred : Boolean(prior?.starred);
+    const rating = 'rating' in patch ? patch.rating : (prior?.rating ?? null);
+    const hasNote = 'note' in patch ? Boolean(patch.note) : Boolean(prior?.hasNote ?? prior?.anyNote);
+    if (!starred && !rating && !hasNote) return null;
+    return {
+      starred,
+      rating,
+      hasNote,
+      anyNote: hasNote,
+      updatedAt: now,
+    };
+  }
   const priorOwn = prior?.own ?? null;
   const mergedOwn = {
     authorName: priorOwn?.authorName ?? '',
@@ -62,7 +112,7 @@ function buildOptimisticEntry(prior, patch, now) {
   };
   const others = prior?.others ?? [];
   const ownEmpty = !mergedOwn.starred && !mergedOwn.note && !mergedOwn.rating;
-  return enrich({
+  return enrichAnnotation({
     own: ownEmpty ? null : mergedOwn,
     others,
   });
@@ -75,14 +125,26 @@ const EMPTY_ANNOTATIONS = {};
  * The annotation map and its writers, without the gallery-only holders and usages.
  * `kinds` (a stable, module-level array) narrows the read and the live updates to
  * those annotation kinds, e.g. the tracks and takes a music view rates.
+ * `summary` projects fetched and broadcast entries into compact card fields
+ * (`starred`, `rating`, `hasNote`, `updatedAt`) without note bodies or peer arrays.
  */
-export function useAnnotationMap({ kinds = null } = {}) {
+export function useAnnotationMap({ kinds = null, summary = false } = {}) {
   const { data, refetch, updateData } = useSocketResource(
-    async () => enrichAll((await listMediaAnnotations(kinds ? { kinds } : {}))?.annotations),
-    { events: ANNOTATION_EVENTS, resourceKey: kinds ? kinds.join(',') : null }
+    async () => enrichAll(
+      (await listMediaAnnotations({
+        ...(kinds ? { kinds } : {}),
+        ...(summary ? { summary: true } : {}),
+      }))?.annotations,
+      { summary },
+    ),
+    {
+      events: ANNOTATION_EVENTS,
+      resourceKey: `${kinds ? kinds.join(',') : '*'}:${summary ? 'summary' : 'full'}`,
+    }
   );
   const inScope = useCallback((key) => !kinds || kinds.some((kind) => key.startsWith(`${kind}:`)), [kinds]);
   const annotations = data || EMPTY_ANNOTATIONS;
+  const [filterRevision, setFilterRevision] = useState(0);
   const setAnnotations = useCallback(update => updateData(previous => update(previous || EMPTY_ANNOTATIONS)), [updateData]);
   // Mirror the latest annotations in a ref so toggleStar can read prior state
   // without using setAnnotations as a side-channel. Calling setState with a
@@ -98,19 +160,23 @@ export function useAnnotationMap({ kinds = null } = {}) {
   useSocketEvent('media:annotation:updated', ({ key, entry }) => {
     if (!key || !inScope(key)) return;
     if (data === null) void refetch();
+    const enriched = enrichAnnotation(entry, { summary });
+    const nextEntry = isEmptyEntry(enriched, summary) ? null : enriched;
+    if (!sameFilterFields(annotationsRef.current[key], nextEntry)) {
+      setFilterRevision((n) => n + 1);
+    }
     setAnnotations((prev) => {
-      const enriched = enrich(entry);
       // Bail out when the broadcast carries nothing new: an identical entry
       // (the originator re-receives its own write) or a delete of a key we
       // never held. Returning `prev` lets React skip the re-render and the
       // downstream MediaCard churn instead of allocating a fresh map.
-      if (enriched) {
-        if (sameJsonShape(prev[key], enriched)) return prev;
+      if (nextEntry) {
+        if (sameJsonShape(prev[key], nextEntry)) return prev;
       } else if (!(key in prev)) {
         return prev;
       }
       const next = { ...prev };
-      if (enriched) next[key] = enriched;
+      if (nextEntry) next[key] = nextEntry;
       else delete next[key];
       return next;
     });
@@ -121,20 +187,25 @@ export function useAnnotationMap({ kinds = null } = {}) {
     const pairs = Object.entries(entries).filter(([key]) => key && inScope(key));
     if (pairs.length === 0) return;
     if (data === null) void refetch();
+    const projected = pairs.map(([key, entry]) => {
+      const enriched = enrichAnnotation(entry, { summary });
+      return [key, isEmptyEntry(enriched, summary) ? null : enriched];
+    });
+    if (projected.some(([key, nextEntry]) => !sameFilterFields(annotationsRef.current[key], nextEntry))) {
+      setFilterRevision((n) => n + 1);
+    }
     setAnnotations((prev) => {
       let next = null;
-      for (const [key, entry] of pairs) {
+      for (const [key, nextEntry] of projected) {
         if (!key) continue;
-        const enriched = enrich(entry);
-        const isEmpty = !enriched || (!enriched.own && enriched.others.length === 0);
-        if (isEmpty) {
+        if (!nextEntry) {
           if (!(key in prev)) continue;
           if (!next) next = { ...prev };
           delete next[key];
         } else {
-          if (sameJsonShape(prev[key], enriched)) continue;
+          if (sameJsonShape(prev[key], nextEntry)) continue;
           if (!next) next = { ...prev };
-          next[key] = enriched;
+          next[key] = nextEntry;
         }
       }
       return next || prev;
@@ -148,10 +219,12 @@ export function useAnnotationMap({ kinds = null } = {}) {
     // unsafe and would leave the revert path with the wrong (or undefined)
     // snapshot. The ref always reflects the latest committed state.
     const prior = annotationsRef.current[key];
-    const nextEntry = buildOptimisticEntry(prior, patch, new Date().toISOString());
+    const nextEntry = buildOptimisticEntry(prior, patch, new Date().toISOString(), { summary });
+    const filterChanged = inScope(key) && !sameFilterFields(prior, nextEntry);
+    if (filterChanged) setFilterRevision((n) => n + 1);
     setAnnotations((prev) => {
       const next = { ...prev };
-      if (!nextEntry || (!nextEntry.own && nextEntry.others.length === 0)) delete next[key];
+      if (isEmptyEntry(nextEntry, summary)) delete next[key];
       else next[key] = nextEntry;
       return next;
     });
@@ -159,6 +232,7 @@ export function useAnnotationMap({ kinds = null } = {}) {
     const res = await setMediaAnnotation(key, patch, { silent: true }).catch((err) => {
       failed = true;
       if (!silent) toast.error(err?.message || 'Failed to save annotation');
+      if (filterChanged) setFilterRevision((n) => n + 1);
       setAnnotations((prev) => {
         const reverted = { ...prev };
         if (prior) reverted[key] = prior;
@@ -171,7 +245,7 @@ export function useAnnotationMap({ kinds = null } = {}) {
     // the entry entirely once both `starred` and `note` are empty) — `ok` is
     // the only reliable success signal, entry alone can't disambiguate.
     return { ok: !failed, entry: res?.entry ?? null };
-  }, [setAnnotations]);
+  }, [setAnnotations, inScope, summary]);
 
   const updateAnnotationsBulk = useCallback(async (keys, patch, { silent = false } = {}) => {
     const uniqueKeys = [...new Set((keys || []).filter(Boolean))];
@@ -180,11 +254,18 @@ export function useAnnotationMap({ kinds = null } = {}) {
     }
     const priorByKey = new Map(uniqueKeys.map((key) => [key, annotationsRef.current[key]]));
     const now = new Date().toISOString();
+    const filterChangedKeys = new Set();
+    for (const key of uniqueKeys) {
+      const prior = priorByKey.get(key);
+      const nextEntry = buildOptimisticEntry(prior, patch, now, { summary });
+      if (inScope(key) && !sameFilterFields(prior, nextEntry)) filterChangedKeys.add(key);
+    }
+    if (filterChangedKeys.size > 0) setFilterRevision((n) => n + 1);
     setAnnotations((prev) => {
       const next = { ...prev };
       for (const key of uniqueKeys) {
-        const nextEntry = buildOptimisticEntry(prev[key], patch, now);
-        if (!nextEntry || (!nextEntry.own && nextEntry.others.length === 0)) delete next[key];
+        const nextEntry = buildOptimisticEntry(prev[key], patch, now, { summary });
+        if (isEmptyEntry(nextEntry, summary)) delete next[key];
         else next[key] = nextEntry;
       }
       return next;
@@ -210,6 +291,7 @@ export function useAnnotationMap({ kinds = null } = {}) {
 
     if (failedKeys.length > 0) {
       if (!silent) toast.error(firstError || 'Failed to save annotations');
+      if (failedKeys.some((key) => filterChangedKeys.has(key))) setFilterRevision((n) => n + 1);
       setAnnotations((prev) => {
         const reverted = { ...prev };
         for (const key of failedKeys) {
@@ -227,13 +309,13 @@ export function useAnnotationMap({ kinds = null } = {}) {
       updatedCount,
       failedCount: failedKeys.length,
     };
-  }, [setAnnotations]);
+  }, [setAnnotations, inScope, summary]);
 
-  return { annotations, loaded: data !== null, annotationsRef, updateAnnotation, updateAnnotationsBulk };
+  return { annotations, loaded: data !== null, filterRevision, annotationsRef, updateAnnotation, updateAnnotationsBulk };
 }
 
-export function useMediaAnnotations() {
-  const { annotations, annotationsRef, updateAnnotation, updateAnnotationsBulk } = useAnnotationMap();
+export function useMediaAnnotations({ kinds = MEDIA_ANNOTATION_KINDS } = {}) {
+  const { annotations, filterRevision, annotationsRef, updateAnnotation, updateAnnotationsBulk } = useAnnotationMap({ kinds, summary: true });
   const holders = useMediaHolders();
   const usages = useMediaUsages();
 
@@ -245,7 +327,7 @@ export function useMediaAnnotations() {
   // rendering.
   const toggleStar = useCallback((item) => {
     if (!item?.key) return;
-    const priorStarred = !!annotationsRef.current[item.key]?.own?.starred;
+    const priorStarred = !!annotationsRef.current[item.key]?.starred;
     updateAnnotation(item.key, { starred: !priorStarred });
   }, [updateAnnotation, annotationsRef]);
 
@@ -268,5 +350,5 @@ export function useMediaAnnotations() {
     };
   }, [annotations, toggleStar, holders, usages]);
 
-  return { annotations, toggleStar, updateAnnotation, updateAnnotationsBulk, getCardProps };
+  return { annotations, filterRevision, toggleStar, updateAnnotation, updateAnnotationsBulk, getCardProps };
 }

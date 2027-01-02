@@ -1,6 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X, ChevronLeft, ChevronRight, Loader2, Maximize2, Minimize2, Star } from '../icons';
+import { isValidAnnotationKey } from '../../../../server/lib/mediaItemKey.js';
+import { listMediaAnnotations } from '../../services/apiImageVideo.js';
+import { useSocketEvent } from '../../hooks/useSocketEvent';
 import PromptRefineModal from './PromptRefineModal';
 import ImageVerificationDetails from './ImageVerificationDetails.jsx';
 import { PromptFromMediaModal } from './PromptFromMedia';
@@ -39,6 +42,26 @@ const DETAILS_ASIDE_SIZE = 'md:w-80 lg:w-96 [--dvh-cap:60vh] [--dvh-cap-dynamic:
 // to the flex row the way MediaImage does; cap it to what the pane leaves.
 const FILM_LOOK_IMG_MAX = 'max-w-full max-h-[calc(42dvh-2rem)] md:max-h-[calc(92dvh-2rem)]';
 const FILM_LOOK_ASIDE_SIZE = 'md:w-96 lg:w-[28rem] xl:w-[32rem] [--dvh-cap:50vh] [--dvh-cap-dynamic:50dvh]';
+
+function hydrateFullEntry(entry) {
+  if (!entry || typeof entry !== 'object') return null;
+  const own = entry.own || null;
+  const others = Array.isArray(entry.others) ? entry.others : [];
+  if (!own && others.length === 0) return null;
+  return {
+    own,
+    others,
+    starred: !!own?.starred,
+    rating: own?.rating ?? null,
+    note: own?.note ?? '',
+    updatedAt: own?.updatedAt ?? null,
+    anyNote: !!(own?.note) || others.some((o) => o.note),
+  };
+}
+
+function hasFullAnnotationDetails(annotation) {
+  return Boolean(annotation && typeof annotation === 'object' && ('note' in annotation || 'others' in annotation));
+}
 
 // onClean(item) — optional. Returning a rejected promise keeps the lightbox
 // open (e.g. on error) so the user can retry.
@@ -121,9 +144,60 @@ export default function MediaLightbox({
   const [promptFromOpen, setPromptFromOpen] = useState(false);
   const [filmLookOpen, setFilmLookOpen] = useState(false);
   const [verificationOverride, setVerificationOverride] = useState(null);
+  const [hydratedAnnotation, setHydratedAnnotation] = useState(null); // { key, entry }
   useEffect(() => {
     setVerificationOverride(null);
   }, [item?.key]);
+
+  const annotationKey = item ? mediaAnnotationKey(item) : null;
+  const needsHydration = Boolean(annotation && typeof annotation === 'object' && !hasFullAnnotationDetails(annotation));
+  // Gallery views hold summary annotations (starred/rating/hasNote) without full
+  // notes or peer arrays; hydrate the full entry on demand when the lightbox opens
+  // an item that has a summary entry.
+  useEffect(() => {
+    if (!annotationKey || !needsHydration || !isValidAnnotationKey(annotationKey)) return undefined;
+    let cancelled = false;
+    listMediaAnnotations({ keys: [annotationKey], silent: true })
+      .then((res) => {
+        if (cancelled) return;
+        const entry = hydrateFullEntry(res?.annotations?.[annotationKey] ?? null);
+        if (entry) setHydratedAnnotation({ key: annotationKey, entry });
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [annotationKey, needsHydration]);
+
+  useSocketEvent('media:annotation:updated', ({ key, entry } = {}) => {
+    if (!annotationKey || key !== annotationKey) return;
+    setHydratedAnnotation({ key: annotationKey, entry: hydrateFullEntry(entry) });
+  });
+
+  useSocketEvent('media:annotations:bulk-updated', ({ entries } = {}) => {
+    if (!annotationKey || !entries || typeof entries !== 'object' || !Object.hasOwn(entries, annotationKey)) return;
+    setHydratedAnnotation({ key: annotationKey, entry: hydrateFullEntry(entries[annotationKey]) });
+  });
+
+  const activeHydrated = hydratedAnnotation?.key === annotationKey ? hydratedAnnotation.entry : null;
+  const effectiveAnnotation = useMemo(() => {
+    if (!activeHydrated) return annotation;
+    return {
+      ...activeHydrated,
+      ...(annotation ? {
+        starred: annotation.starred ?? activeHydrated.starred,
+        rating: annotation.rating !== undefined ? annotation.rating : activeHydrated.rating,
+      } : {}),
+    };
+  }, [activeHydrated, annotation]);
+
+  const handleAnnotationChange = useCallback(async (patch) => {
+    if (!onAnnotationChange) return undefined;
+    const result = await onAnnotationChange(patch);
+    if (annotationKey && result?.ok && 'entry' in result) {
+      setHydratedAnnotation({ key: annotationKey, entry: hydrateFullEntry(result.entry) });
+    }
+    return result;
+  }, [onAnnotationChange, annotationKey]);
+  const annotationChangeHandler = onAnnotationChange ? handleAnnotationChange : undefined;
 
   const currentItem = verificationOverride
     ? { ...item, verification: verificationOverride }
@@ -137,9 +211,9 @@ export default function MediaLightbox({
   useScrollLock(!!item);
   // Read callbacks + frequently-changing values from refs so the keydown
   // listener stays attached while media-gen events re-render the parent.
-  const starred = !!annotation?.starred;
-  const refs = useRef({ onPrevious, onNext, onAnnotationChange, starred });
-  useEffect(() => { refs.current = { onPrevious, onNext, onAnnotationChange, starred }; });
+  const starred = !!effectiveAnnotation?.starred;
+  const refs = useRef({ onPrevious, onNext, onAnnotationChange: annotationChangeHandler, starred });
+  useEffect(() => { refs.current = { onPrevious, onNext, onAnnotationChange: annotationChangeHandler, starred }; });
   const videoRef = useRef(null);
   const overlayRef = useRef(null);
   const cardRef = useRef(null);
@@ -470,9 +544,9 @@ export default function MediaLightbox({
           onPromptFrom={item.filename || item.id ? () => setPromptFromOpen(true) : undefined}
           pageActions={pageActions}
           paneTitle={paneTitle}
-          rating={ratingControl || (onAnnotationChange ? { value: annotation?.rating ?? null, onRate: (next) => onAnnotationChange({ rating: next }) } : null)}
-          annotation={annotation}
-          onAnnotationChange={onAnnotationChange}
+          rating={ratingControl || (annotationChangeHandler ? { value: effectiveAnnotation?.rating ?? null, onRate: (next) => annotationChangeHandler({ rating: next }) } : null)}
+          annotation={effectiveAnnotation}
+          onAnnotationChange={annotationChangeHandler}
           onPromptChange={item.compact ? undefined : onPromptChange}
           onPosterChange={onPosterChange}
           getPlayhead={() => videoRef.current?.currentTime ?? 0}

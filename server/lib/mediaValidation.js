@@ -487,6 +487,7 @@ export const mediaAnnotationsQuerySchema = z.object({
     annotationKeySchema.transform(key => [key]),
     z.array(annotationKeySchema).min(1).max(100),
   ]).optional(),
+  summary: z.enum(['true', 'false', '1', '0']).transform((v) => v === 'true' || v === '1').optional(),
 });
 
 // POST /api/media/collections/:id/primary
