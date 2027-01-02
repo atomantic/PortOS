@@ -609,6 +609,21 @@ file, or could not be read. None of these stop editing. Waveforms load only for
 the part of a timeline in view. Turn them off with **Waveforms** beside the zoom
 control; the choice is remembered in this browser and is not saved with the cut.
 
+## Effects in the Video Timeline player
+
+The Video Timeline player draws the looks, dissolves, fades through black,
+wipes, glitches and shot texts of the cut while you scrub and play. Each one
+starts on the same frame as in the render, in the same order. The line under the
+player names a cut that plays plain in the render too, such as a dissolve whose
+clips have no spare footage past their trims.
+
+A dissolve blends still pictures here: the first picture of the next clip comes
+in, then the last picture of the clip before it goes out. The render blends the
+moving footage.
+
+On a slow machine, clear **Effects** beside the zoom control. It changes only the
+player, and the choice is remembered in this browser.
+
 ## Review an exported cut
 
 A good take does not prove the cut is good. Open a review on a prepared cut's
@@ -640,8 +655,8 @@ still or take. It only reads and calls no model.
 - Suggested edits need an API provider, or a command-line provider that can run
   without tools. PortOS sends no second request when an answer cannot be used.
 - The newest five suggestions of a timeline are kept, only on this machine.
-- The preview of suggested edits is approximate, like the timeline's own. It
-  names the effects that only the render shows.
+- The preview of suggested edits shows the cut without its effects, and names the
+  ones that only the render shows.
 - After **Update cut**, the last MP4 still shows the cut before the update. Film
   marks it **Open older render** and offers **Render** until the new cut is
   rendered.

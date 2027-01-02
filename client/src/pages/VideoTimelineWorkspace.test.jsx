@@ -76,7 +76,7 @@ it('scrubs across a still-to-video seam and mixes the overlay and bed at project
   const audio = container.querySelector('audio');
   const caption = screen.getByTestId('overlay-preview');
   expect(video.parentElement.querySelector('img[src="/data/images/opening.png"]')).toBeInTheDocument();
-  expect(video.parentElement).toHaveStyle({ aspectRatio: '0.75' });
+  expect(video.closest('.always-dark')).toHaveStyle({ aspectRatio: '0.75' });
   expect(caption).toHaveStyle({ left: '10%', top: '20%', width: '30%', opacity: '0' });
   // An overlay can be wider than the canvas; the base style caps every image at 100%.
   expect(caption).toHaveClass('max-w-none');
@@ -116,8 +116,7 @@ it('crops the still and mirrored video at their own offsets, then restores the u
   const slider = screen.getByRole('slider', { name: 'Playhead position' });
   fireEvent.change(slider, { target: { value: '2' } });
   const video = activeVideo(container);
-  expect(video).toHaveClass('-scale-x-100');
-  expect(video).toHaveStyle({ objectFit: 'cover', objectPosition: '75% 50%' });
+  expect(video).toHaveStyle({ objectFit: 'cover', objectPosition: '75% 50%', transform: 'scaleX(-1)' });
   expect(screen.getByTestId('overlay-preview').style.objectFit).toBe('');
   fireEvent.change(slider, { target: { value: '4' } });
   expect(activeVideo(container).style.objectFit).toBe('');
@@ -267,7 +266,7 @@ it('steps a reversed clip backwards during playback without playing the element,
   const back = { _key: 'back', type: 'clip', clipId: 'clip-1', inSec: 1, outSec: 5, reverse: true, mirror: true };
   const { container } = render(<VideoTimelineWorkspace {...fixture()} playSegments={[back]} total={4} />);
   const video = container.querySelector('video');
-  expect(video).toHaveClass('-scale-x-100');
+  expect(video).toHaveStyle({ transform: 'scaleX(-1)' });
   fireEvent.loadedMetadata(video);
   const clock = vi.spyOn(performance, 'now').mockReturnValue(100);
   const requestFrame = vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(1);
