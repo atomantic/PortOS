@@ -1038,6 +1038,61 @@ export async function findIngredientsByRequestedNames(requests, { firstWord = fa
   return matches;
 }
 
+/**
+ * Batched exact-name lookup preserving `listIngredients({ type, query, limit })`
+ * ranking (`ts_rank_cd DESC, created_at DESC, id`) and per-request `limit` in
+ * one SQL query. Matches live surviving rows by exact trimmed case-insensitive
+ * `name` only (excluding alias-only hits) and returns `Map<id, Ingredient[]>`.
+ */
+export async function findExactIngredientsByRequestedNames(requests, { limit = 20, client } = {}) {
+  const byId = new Map();
+  for (const req of requests || []) {
+    const trimmed = String(req?.name || '').trim();
+    if (!req?.id || !req?.type || !trimmed) continue;
+    if (!byId.has(req.id)) byId.set(req.id, { id: req.id, type: req.type, name: trimmed });
+  }
+  const valid = [...byId.values()];
+  if (!valid.length) return new Map();
+  const cappedLimit = Math.max(1, Number(limit) || 20);
+  const ingredientCols = INGREDIENT_LIGHT_COLS.split(', ').map((column) => `i.${column}`).join(', ');
+  const exec = client ? client.query.bind(client) : query;
+  const result = await exec(
+    `WITH requested AS (
+       SELECT r.id, r.type, r.name,
+              lower(btrim(r.name)) AS lookup_key,
+              websearch_to_tsquery('english', r.name) AS tsquery
+         FROM unnest($1::text[], $2::text[], $3::text[]) AS r(id, type, name)
+     ),
+     ranked AS (
+       SELECT requested.id AS requested_key, ${ingredientCols},
+              ROW_NUMBER() OVER (
+                PARTITION BY requested.id
+                ORDER BY ts_rank_cd(i.search_tsv, requested.tsquery) DESC, i.created_at DESC, i.id
+              ) AS rn
+         FROM requested
+         JOIN catalog_ingredients i
+           ON i.deleted = false AND ${survivingIngredientPredicate('i')}
+          AND i.type = requested.type
+          AND lower(btrim(i.name)) = requested.lookup_key
+     )
+     SELECT requested_key, ${INGREDIENT_LIGHT_COLS}
+       FROM ranked
+      WHERE rn <= $4
+      ORDER BY requested_key, rn`,
+    [
+      valid.map((r) => r.id),
+      valid.map((r) => r.type),
+      valid.map((r) => r.name),
+      cappedLimit,
+    ],
+  );
+  const matches = new Map(valid.map((req) => [req.id, []]));
+  for (const row of result.rows) {
+    matches.get(row.requested_key)?.push(rowToIngredient(row));
+  }
+  return matches;
+}
+
 // Hybrid search: Reciprocal Rank Fusion over text (`ingredientTextSearchSql`) + vector
 // (`embedding`) results, mirroring memoryDB.hybridSearchMemories so the catalog
 // shares the SAME scoring model when it feeds Ask retrieval. Returns

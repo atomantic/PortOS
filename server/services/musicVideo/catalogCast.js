@@ -252,7 +252,8 @@ async function nameSuggester(project, index, d, claimed, { members: cachedMember
   };
 }
 
-// Creates the record and attaches its image. False when a row already sits at
+// Creates the record and attaches its image. Returns the live record (newly
+// created or recovered on duplicate-key), or null when a row already sits at
 // the id but was deleted: the director removed it, so it is not brought back.
 async function createRecord(project, item, deps, { universe } = {}) {
   const { catalogDB, getUniverse, createOwnedPrimitive } = deps;
@@ -262,21 +263,21 @@ async function createRecord(project, item, deps, { universe } = {}) {
   const resolvedUniverse = universe !== undefined ? universe : await projectUniverse(project, getUniverse);
   // Only new records inherit the project's explicitly selected, live world.
   // Existing identities (including duplicate-key recovery) keep their owner.
-  const created = await (resolvedUniverse ? createOwnedPrimitive(input, resolvedUniverse.id) : catalogDB.createIngredient(input))
-    .then(() => true)
+  const record = await (resolvedUniverse ? createOwnedPrimitive(input, resolvedUniverse.id) : catalogDB.createIngredient(input))
+    .then((created) => created || { id: item.ingredientId, type: item.kind, name: item.name, payload })
     .catch(async (err) => {
       if (err?.code !== '23505') throw err;
       // A synced machine saved the same subject first: same deterministic id.
-      return Boolean(await catalogDB.getIngredient(item.ingredientId));
+      return (await catalogDB.getIngredient(item.ingredientId)) || null;
     });
-  if (created && item.imageId) {
+  if (record && item.imageId) {
     await catalogDB.attachMedia(item.ingredientId, item.imageId, 'reference', {
       caption: `From ${trimTo(project.name || 'a music video', 100)}`,
       ...(checkinImages(project).get(item.subjectId) === item.imageId
         ? { metadata: { musicVideoCast: { projectId: project.id, subjectId: item.subjectId } } } : {}),
     });
   }
-  return created;
+  return record || null;
 }
 
 /**
@@ -297,6 +298,10 @@ async function commitCatalogCast(projectId, decisions, deps) {
     })
     .map((d) => d.ingredientId))];
   const linkTargets = linkIds.length ? await catalogDB.getIngredientsByRequestedIds(linkIds) : new Map();
+  const cacheTarget = (requestedId, record) => {
+    linkTargets.set(requestedId, record);
+    if (record.id && record.id !== requestedId) linkTargets.set(record.id, record);
+  };
   let universePromise = null;
   const loadProjectUniverse = () => {
     if (!universePromise) universePromise = projectUniverse(project, getUniverse);
@@ -326,20 +331,25 @@ async function commitCatalogCast(projectId, decisions, deps) {
       // reviewed target belonging to another subject stays missing.
       if (d.ingredientId !== musicVideoCastIngredientId(projectId, subject)) continue;
       const item = { subjectId: subject.id, kind: subject.kind, name: subject.name, description: subject.description || '', imageId: images.get(subject.id) || null, ingredientId: d.ingredientId };
-      if (await createRecord(project, item, deps, { universe: await loadProjectUniverse() })) {
-        linkTargets.set(item.ingredientId, { id: item.ingredientId, type: item.kind, name: item.name, payload: {} });
+      const created = await createRecord(project, item, deps, { universe: await loadProjectUniverse() });
+      if (created) {
+        cacheTarget(item.ingredientId, created);
         stamps.set(subject.id, { ingredientId: item.ingredientId });
         stats.created++;
+      } else {
+        linkTargets.delete(item.ingredientId);
       }
       continue;
     }
     if (d.action !== 'create') continue;
     const item = { subjectId: subject.id, kind: subject.kind, name: subject.name, description: subject.description || '', imageId: images.get(subject.id) || null, ingredientId: musicVideoCastIngredientId(projectId, subject) };
-    if (await createRecord(project, item, deps, { universe: await loadProjectUniverse() })) {
-      linkTargets.set(item.ingredientId, { id: item.ingredientId, type: item.kind, name: item.name, payload: {} });
+    const created = await createRecord(project, item, deps, { universe: await loadProjectUniverse() });
+    if (created) {
+      cacheTarget(item.ingredientId, created);
       stamps.set(subject.id, { ingredientId: item.ingredientId });
       stats.created++;
     } else {
+      linkTargets.delete(item.ingredientId);
       stamps.set(subject.id, { localOnly: true });
       stats.kept++;
     }
@@ -576,28 +586,24 @@ export async function listVideoSubjectLinks(projectId, { type } = {}, deps = nul
   const universeId = project.concept?.universeId || null;
   const subjects = (project.concept?.subjects || []).filter((s) => s?.id && TYPE_PREFIX[s.kind] && (!type || s.kind === type));
   const linkedIds = [...new Set(subjects.map((s) => s.ingredientId).filter(Boolean))];
-  const namesByKind = new Map();
+  const nameRequests = new Map();
   const unlinkedParts = new Map();
   for (const subject of subjects) {
     if (subject.ingredientId) continue;
     const parts = subjectNameParts(subject.name);
-    const baseKey = nameKey(parts.base);
+    const base = parts.base.trim();
+    const baseKey = nameKey(base);
     unlinkedParts.set(subject.id, { baseKey, qualifier: parts.qualifier });
     if (!baseKey) continue;
-    if (!namesByKind.has(subject.kind)) namesByKind.set(subject.kind, new Set());
-    namesByKind.get(subject.kind).add(baseKey);
+    const requestKey = `${subject.kind}:${baseKey}`;
+    if (!nameRequests.has(requestKey)) nameRequests.set(requestKey, { id: requestKey, type: subject.kind, name: base });
   }
-  const [records, kindMatches] = await Promise.all([
+  const [records, exactByKey] = await Promise.all([
     linkedIds.length ? d.catalogDB.getIngredientsByRequestedIds(linkedIds) : Promise.resolve(new Map()),
-    Promise.all([...namesByKind].map(async ([kind, keys]) => [kind, keys, await d.catalogDB.findIngredientsByName(kind, [...keys])])),
+    nameRequests.size
+      ? d.catalogDB.findExactIngredientsByRequestedNames([...nameRequests.values()], { limit: 20 })
+      : Promise.resolve(new Map()),
   ]);
-  const exactByKey = new Map();
-  for (const [kind, keys, rows] of kindMatches) {
-    for (const item of rows) {
-      const itemKey = nameKey(item.name);
-      if (keys.has(itemKey)) pushTo(exactByKey, `${kind}:${itemKey}`, item);
-    }
-  }
   const ambiguousIds = universeId
     ? [...new Set([...exactByKey.values()].filter((items) => items.length > 1).flatMap((items) => items.map((item) => item.id)))]
     : [];
