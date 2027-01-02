@@ -95,15 +95,18 @@ const missingPackages = (plan, env) => (plan.manager === 'brew'
   ? [['colima', 'colima'], ['docker', 'docker'], ['lima', 'limactl']].filter(([, command]) => !findHomebrewCommand(command, { env })).map(([name]) => name)
   : [plan.name]);
 
-/** Which of `names` the package manager has. Asked before and after an install: only the difference is PortOS's. */
-async function packagesPresent(plan, names, env) {
+/**
+ * What the package manager says about each name: true, false, or null when it gave no answer. Only a package that went
+ * from false to true across an install is PortOS's.
+ */
+async function queryPackages(plan, names, env) {
   const [query, ...args] = plan.manager === 'brew' ? [plan.brew, 'list', '--formula', '--versions'] : plan.query;
-  const present = await Promise.all(names.map(async (name) => {
+  return new Map(await Promise.all(names.map(async (name) => {
     const result = await bufferedSpawn(query, [...args, name], { timeoutMs: PROBE_TIMEOUT_MS, shell: false, env });
+    if (result.timedOut || !Number.isInteger(result.code) || result.code < 0) return [name, null];
     // dpkg also answers for a package it only remembers.
-    return result.success && (query !== 'dpkg-query' || result.stdout.includes('ok installed'));
-  }));
-  return names.filter((_, index) => present[index]);
+    return [name, result.success && (query !== 'dpkg-query' || result.stdout.includes('ok installed'))];
+  })));
 }
 
 /** Names of the Colima virtual machines here, or null when Colima does not answer. */
@@ -116,15 +119,16 @@ async function colimaProfiles(colima, env) {
 export async function installDocker({ onProgress = () => {}, home = homedir(), env = softwareInstallerEnv(), resolveEngine = resolveDockerEngine } = {}) {
   const plan = await installPlan({ env });
   if (plan.blockedReason) return { success: false, error: plan.blockedReason };
-  const before = await resolveEngine();
-  if (before.ready) return { success: true, note: 'is already installed' };
-  if (plan.manager !== 'brew' && before.state !== 'docker-missing') return { success: false, error: before.message };
+  const found = await resolveEngine();
+  if (found.ready) return { success: true, note: 'is already installed' };
+  if (plan.manager !== 'brew' && found.state !== 'docker-missing') return { success: false, error: found.message };
   onProgress({ event: 'progress', message: 'Installing Docker…' });
   const missing = missingPackages(plan, env);
-  const alreadyHere = await packagesPresent(plan, missing, env);
+  const before = await queryPackages(plan, missing, env);
   const installed = missing.length ? await installPackages(plan, missing, onProgress, env) : { success: true };
   const earlier = readDockerInstallRecord(home);
-  const added = (await packagesPresent(plan, missing, env)).filter((name) => !alreadyHere.includes(name));
+  const after = await queryPackages(plan, missing, env);
+  const added = missing.filter((name) => before.get(name) === false && after.get(name) === true);
   const record = { manager: plan.manager, packages: [...new Set([...(earlier?.packages ?? []), ...added])], vm: earlier?.vm === true };
   const save = () => atomicWrite(dockerInstallRecordFile(home), record);
   // Recorded even after a failure, so a later removal finds what this run added.
@@ -135,15 +139,17 @@ export async function installDocker({ onProgress = () => {}, home = homedir(), e
     const colima = findHomebrewCommand('colima', { env });
     if (!colima) return { success: false, error: 'Homebrew finished, but Colima is still missing.' };
     if (!record.vm) {
-      // A virtual machine is PortOS's only when none of that name was here before this start.
       const profiles = await colimaProfiles(colima, env);
       if (!profiles) return { success: false, error: 'Docker was installed, but Colima does not answer.' };
       if (profiles.includes(PORTOS_COLIMA_PROFILE)) return { success: false, error: `Colima already has a virtual machine named "${PORTOS_COLIMA_PROFILE}" that PortOS did not create, so PortOS left it alone.` };
-      record.vm = true;
-      await save();
     }
     onProgress({ event: 'progress', message: 'Starting Docker for the first time. This downloads its virtual machine.' });
     const started = await stream(colima, portosColimaStartArgs({ home }), onProgress, withToolPath(colima, env));
+    // PortOS's own only when it was absent before this start and is here after it, whether or not the start succeeded.
+    if (!record.vm && (await colimaProfiles(colima, env))?.includes(PORTOS_COLIMA_PROFILE)) {
+      record.vm = true;
+      await save();
+    }
     if (!started.success) return { success: false, error: `Docker was installed but did not start: ${started.error}` };
   }
   const engine = await resolveEngine();

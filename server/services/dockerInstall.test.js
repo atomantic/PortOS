@@ -53,8 +53,8 @@ beforeEach(() => {
     return { success: true };
   });
   mocks.bufferedSpawn.mockImplementation(async (cmd, args) => {
-    if (args.includes('--versions')) return { success: mocks.packages.has(args.at(-1)), stdout: '' };
-    if (cmd === 'dpkg-query') return { success: true, stdout: mocks.packages.has(args.at(-1)) ? 'install ok installed' : 'unknown ok not-installed' };
+    if (args.includes('--versions')) return { success: mocks.packages.has(args.at(-1)), code: mocks.packages.has(args.at(-1)) ? 0 : 1, stdout: '' };
+    if (cmd === 'dpkg-query') return { success: true, code: 0, stdout: mocks.packages.has(args.at(-1)) ? 'install ok installed' : 'unknown ok not-installed' };
     if (args[0] === 'list') return { success: true, stdout: engine.profiles.map((name) => JSON.stringify({ name })).join('\n') };
     const kind = args.find((arg) => ['ps', 'volume', 'image'].includes(arg));
     return kind && engine[kind] === null ? { success: false } : { success: true, stdout: engine[kind] ?? '' };
@@ -97,6 +97,24 @@ describe('installDocker', () => {
     expect(streamed().map((call) => call.slice(0, 4).join(' '))).toEqual(['sudo -n apt-get update', 'sudo -n apt-get install', 'sudo -n systemctl enable', 'sudo -n usermod -aG']);
     expect(readDockerInstallRecord().packages).toEqual(['docker.io']);
     process.getuid.mockRestore();
+  });
+
+  it('claims neither a virtual machine its start did not create nor a package it got no answer about', async () => {
+    const answer = mocks.bufferedSpawn.getMockImplementation();
+    const asked = new Set();
+    mocks.bufferedSpawn.mockImplementation(async (cmd, args) => {
+      if (args.at(-1) === 'docker' && args.includes('--versions') && !asked.has('docker')) { asked.add('docker'); return { success: false, timedOut: true, code: null }; }
+      return answer(cmd, args);
+    });
+    const stream = mocks.stream.getMockImplementation();
+    mocks.stream.mockImplementation(async (cmd, args) => (args[0] === 'start' ? { success: false, error: 'no network' } : stream(cmd, args)));
+    expect(await installDocker()).toMatchObject({ success: false, error: expect.stringContaining('no network') });
+    expect(readDockerInstallRecord()).toEqual({ manager: 'brew', packages: ['colima', 'lima'], vm: false });
+    // Someone then creates their own under that name.
+    engine.profiles = ['portos'];
+    mocks.stream.mockClear();
+    expect((await uninstallDocker()).note).toMatch(/^was kept: /);
+    expect(mocks.stream).not.toHaveBeenCalled();
   });
 
   it('claims nothing that was here before', async () => {
