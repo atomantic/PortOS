@@ -16,8 +16,8 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { latestTimelineRenders, lastRenderOf, timelineCutHash } from '../../lib/video/timelineRenders.js';
 import { currentFilmCut } from '../../lib/film/filmCutStatus.js';
 import { filmSourceAspect } from '../../lib/film/filmFrame.js';
-import { getHistoryItem, readHistorySnapshot } from '../videoGen/history.js';
-import { resolveRenderVideoFile } from '../musicVideo/render/finalRenderFile.js';
+import { getHistoryItem, readHistoryById, readHistorySnapshot } from '../videoGen/history.js';
+import { resolveRenderVideoFile, resolveRenderVideoFiles } from '../musicVideo/render/finalRenderFile.js';
 import { filmReleaseVersion } from './filmReleaseVersion.js';
 import { assertCurrentFilmRelease, filmCanonicalOwner, filmReleaseError, filmReleaseRows, hasActiveFilmReleaseRequest, holdFilmReleaseRequest, isFilmRelease, resolveFilmOwner } from './filmCanonical.js';
 import { createNativeEdit, nativeCandidates, nativeDrafts, resolveNativeBinding } from './variants.js';
@@ -318,7 +318,7 @@ export async function repointReleaseSong(fromId, into) {
 }
 
 // Each Film target offers one current export, regardless of which timeline rendered most recently.
-async function currentFilmTimelines(timelines, latest) {
+function currentFilmTimelines(timelines, latest, activeDraftsByWorkId) {
   const groups = new Map();
   for (const timeline of timelines) {
     const { source, id, canvas } = timeline;
@@ -329,18 +329,9 @@ async function currentFilmTimelines(timelines, latest) {
   }
   const older = new Set();
   if (!groups.size) return older;
-  const { getWork } = await import('../writersRoom/workManifest.js');
-  const revisions = new Map();
   for (const group of groups.values()) {
     const { workId } = group[0];
-    if (!revisions.has(workId)) {
-      const work = await getWork(workId).catch(error => {
-        if (error.status !== 404) throw error;
-        return null;
-      });
-      revisions.set(workId, work?.drafts.find(draft => draft.id === work.activeDraftVersionId));
-    }
-    const current = currentFilmCut(group, revisions.get(workId));
+    const current = currentFilmCut(group, activeDraftsByWorkId.get(workId));
     for (const item of group) if (item !== current) older.add(item.id);
   }
   return older;
@@ -436,8 +427,8 @@ function releaseProgress(row, platforms, project) {
 
 // Resolve against the current history too: a reused ID must not validate a
 // stale snapshot's file. Project and filename are part of the release binding.
-async function availablePreview(entry) {
-  const current = (await resolveRenderVideoFile(entry.id))?.entry;
+async function availablePreview(entry, resolveFile = resolveRenderVideoFile) {
+  const current = (await resolveFile(entry.id))?.entry;
   if (!current || current.id !== entry.id || current.timelineProjectId !== entry.timelineProjectId || current.filename !== entry.filename) {
     return { unavailable: true, thumbnail: null, renderMedia: null };
   }
@@ -451,13 +442,54 @@ export async function listReleases({ archived = false, view, search = '' } = {})
     getPublishPlatformsSnapshot(),
   ]);
   const saved = new Map();
+  const rowsByWorkId = new Map();
+  const filmWorkIds = new Set();
   for (const row of rows) {
     const key = row.renderHistoryId ? `mp-${row.renderHistoryId}` : row.id;
     if (!saved.has(key) || row.filmCanonical === true) saved.set(key, row);
+    if (isFilmRelease(row.source)) {
+      filmWorkIds.add(row.source.workId);
+      const list = rowsByWorkId.get(row.source.workId);
+      if (list) list.push(row);
+      else rowsByWorkId.set(row.source.workId, [row]);
+    }
   }
+  for (const timeline of timelines) {
+    if (isFilmRelease(timeline.source)) filmWorkIds.add(timeline.source.workId);
+  }
+  const activeDraftsByWorkId = filmWorkIds.size > 0
+    ? await (await import('../writersRoom/workManifest.js')).getActiveDraftsByWorkIds(filmWorkIds)
+    : new Map();
   const cuts = new Map(timelines.map(t => [t.id, t]));
   const latest = latestTimelineRenders(history);
-  const earlier = await currentFilmTimelines(timelines, latest);
+  const earlier = currentFilmTimelines(timelines, latest, activeDraftsByWorkId);
+  const neededRenderIds = new Set();
+  for (const entry of history) {
+    if (!entry.timelineProjectId || !entry.id || !entry.filename) continue;
+    const timeline = cuts.get(entry.timelineProjectId);
+    const row = saved.get(releaseId(entry));
+    if (!timeline) {
+      if (row && savedFor(row.source, entry)) neededRenderIds.add(entry.id);
+      continue;
+    }
+    const older = earlier.has(timeline.id) || latest.get(timeline.id)?.id !== entry.id || !!lastRenderOf(entry, timeline).lastRender.olderCut;
+    if (row && !savedFor(row.source, entry)) continue;
+    if (older && !row) continue;
+    neededRenderIds.add(entry.id);
+  }
+  let currentHistoryById = null;
+  const resolvedRenderFiles = neededRenderIds.size > 0
+    ? (currentHistoryById = await readHistoryById(), await resolveRenderVideoFiles(neededRenderIds, { historyById: currentHistoryById }))
+    : new Map();
+  const resolveRenderFile = async (renderHistoryId) => {
+    if (!renderHistoryId) return null;
+    if (resolvedRenderFiles.has(renderHistoryId)) return resolvedRenderFiles.get(renderHistoryId);
+    currentHistoryById ??= await readHistoryById();
+    const batch = await resolveRenderVideoFiles([renderHistoryId], { historyById: currentHistoryById });
+    const value = batch.get(renderHistoryId) ?? null;
+    resolvedRenderFiles.set(renderHistoryId, value);
+    return value;
+  };
   const releases = [];
   const seen = new Set();
   const add = (release, row) => {
@@ -472,13 +504,13 @@ export async function listReleases({ archived = false, view, search = '' } = {})
     const id = row?.id ?? releaseId(entry);
     if (seen.has(id)) continue;
     if (!timeline) {
-      if (row && savedFor(row.source, entry)) add({ id, name: row.name, source: orphanedSource(row.source), older: true, started: isPrepared(row), ...await availablePreview(entry) }, row);
+      if (row && savedFor(row.source, entry)) add({ id, name: row.name, source: orphanedSource(row.source), older: true, started: isPrepared(row), ...await availablePreview(entry, resolveRenderFile) }, row);
       continue;
     }
     const older = earlier.has(timeline.id) || latest.get(timeline.id)?.id !== entry.id || !!lastRenderOf(entry, timeline).lastRender.olderCut;
     if (row && !savedFor(row.source, entry)) continue;
     if (older && !row) continue;
-    const preview = await availablePreview(entry);
+    const preview = await availablePreview(entry, resolveRenderFile);
     if (!row && timeline.source?.managed && preview.unavailable) continue;
     add({ id, name: row?.name ?? timeline.name, source: row?.source ?? sourceOf(timeline, entry), older, started: isPrepared(row), ...preview }, row);
   }
@@ -496,12 +528,13 @@ export async function listReleases({ archived = false, view, search = '' } = {})
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(release);
   }
+  const filmContext = { timelines, history, latest, activeDraftsByWorkId, resolveRenderVideoFile: resolveRenderFile };
   for (const [workId, group] of groups) {
     const full = group.filter(release => release.source.chapterId == null);
     const representative = full[0] ?? group[0];
-    const records = rows.filter(row => row.source?.workId === workId);
+    const records = rowsByWorkId.get(workId) ?? [];
     const marked = records.find(row => row.filmCanonical);
-    const version = await filmReleaseVersion(marked?.source ?? representative.source, marked?.renderHistoryId ?? representative.id.slice(3), marked?.id);
+    const version = await filmReleaseVersion(marked?.source ?? representative.source, marked?.renderHistoryId ?? representative.id.slice(3), marked?.id, filmContext);
 
     const owner = filmCanonicalOwner(records, version?.latestReleaseId);
     const chosen = group.find(release => release.id === owner.id);
