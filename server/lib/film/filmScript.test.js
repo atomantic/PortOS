@@ -442,7 +442,7 @@ describe('mergeFilmShot', () => {
     expect(a.notes.map(note => note.text)).toEqual(['fix the hands']);
     expect(plan.issues).toEqual([]);
     expect(next).toBe(['EXT. PIER', '', '[[SHOT a 7s | wide]]', '[[TAKE a.mp4 | A clip]]', '[[TAKE b.png | B still]]', '[[TAKE b.mp4 | B clip | approved]]',
-      'Rain falls.', '', '[[NOTE fix the hands]]', 'JO', 'Hello.', '', '[[SHOT c 2s]]', 'A door.'].join('\n'));
+      'Rain falls.', '', '[[NOTE fix the hands]]', 'JO', '(at +4s)', 'Hello.', '', '[[SHOT c 2s]]', 'A door.'].join('\n'));
   });
   it('extends this shot back over the previous one, keeping its own default take first', () => {
     const { body: next, removedId } = mergeFilmShot(script, 'b', 'previous');
@@ -500,10 +500,10 @@ describe('mergeFilmShot paragraph boundary', () => {
     const expected = [[['ALICE', 'Hi.'], ['BOB', 'Hello.']]];
     expect(speakers(mergeFilmShot(compact, 'a', 'next').body)).toEqual(expected);
     expect(speakers(mergeFilmShot(compact, 'b', 'previous').body)).toEqual(expected);
-    expect(mergeFilmShot(compact, 'a', 'next').body).toBe('[[SHOT a 6s]]\nALICE\nHi.\n\nBOB\nHello.');
+    expect(mergeFilmShot(compact, 'a', 'next').body).toBe('[[SHOT a 6s]]\nALICE\nHi.\n\nBOB\n(at +3s)\nHello.');
   });
   it('adds one CRLF blank line, and none on top of an existing one', () => {
-    expect(mergeFilmShot(compact.replaceAll('\n', '\r\n'), 'a', 'next').body).toBe('[[SHOT a 6s]]\r\nALICE\r\nHi.\r\n\r\nBOB\r\nHello.');
+    expect(mergeFilmShot(compact.replaceAll('\n', '\r\n'), 'a', 'next').body).toBe('[[SHOT a 6s]]\r\nALICE\r\nHi.\r\n\r\nBOB\r\n(at +3s)\r\nHello.');
     expect(mergeFilmShot('[[SHOT a 3s]]\nHi.\n\n[[SHOT b 3s]]\n\nBye.\n\n[[SHOT c 1s]]', 'a', 'next').body).toBe('[[SHOT a 6s]]\nHi.\n\nBye.\n\n[[SHOT c 1s]]');
     expect(mergeFilmShot('[[SHOT a 3s]]\nHi.\n[[SHOT b 3s]]\n\n[[SHOT c 1s]]', 'a', 'next').body).toBe('[[SHOT a 6s]]\nHi.\n\n[[SHOT c 1s]]');
   });

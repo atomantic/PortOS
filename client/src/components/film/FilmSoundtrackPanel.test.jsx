@@ -32,12 +32,38 @@ describe('FilmSoundtrackPanel (#24896)', () => {
     expect(screen.getByLabelText('Upload Score audio')).toBeDisabled();
   });
 
-  it('speaks one bound voice line again by its place in the track (#28659)', () => {
-    const lines = [{ shotId: 'a', speaker: 'ADA', text: 'Hello.' }, { shotId: 'a', speaker: 'ADA', text: 'Bye.' }];
-    const soundtrack = make({ tracks: [{ ...track, role: 'dialogue', source: 'abc', lines }], voices: { ADA: 'piper:alpha' } });
-    render(<FilmSoundtrackPanel soundtrack={soundtrack} missing={{}} speakers={['ADA']} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Speak again: ADA, Bye.' }));
-    expect(soundtrack.renderVoices).toHaveBeenCalledWith(1);
+  const spoken = filmScript('[[SHOT a 5s]]\nADA\nHello.\n\nBEN\n(at +2s)\nWell?\n\n[[SHOT b 5s]]\nADA\nBye.\n').scenes;
+  const openLines = (props) => {
+    const view = render(<FilmSoundtrackPanel missing={{}} speakers={['ADA', 'BEN']} shots={spoken} {...props} />);
+    fireEvent.click(screen.getByText('Lines', { selector: 'summary' }));
+    return view;
+  };
+
+  it('speaks one bound voice line again by its place in the track, which has no recorded lines (#28659)', async () => {
+    const lines = [{ shotId: 'a', speaker: 'ADA', text: 'Hello.' }, { shotId: 'b', speaker: 'ADA', text: 'Bye.' }];
+    const soundtrack = make({ tracks: [{ ...track, role: 'dialogue', source: 'abc', lines }], voices: { ADA: 'piper:alpha', BEN: 'recorded:none' } });
+    openLines({ soundtrack });
+    fireEvent.click(await screen.findByRole('button', { name: 'Speak again: ADA, Bye.' }));
+    expect(soundtrack.renderVoices).toHaveBeenCalledExactlyOnceWith(1);
+    expect(screen.queryByRole('button', { name: 'Speak again: BEN, Well?' })).toBeNull();
+  });
+
+  it('shows when each line starts before anything is rendered and saves a typed start once, on leaving the field (#28660)', async () => {
+    const onLineStart = vi.fn();
+    const { rerender } = openLines({ soundtrack: make({ tracks: [] }), onLineStart });
+    const ben = await screen.findByLabelText('Starts: BEN, Well?');
+    expect([screen.getByLabelText('Starts: ADA, Hello.'), ben, screen.getByLabelText('Starts: ADA, Bye.')].map((field) => field.value)).toEqual(['0', '2', '0']);
+    expect(screen.queryByRole('button', { name: /^Speak again/ })).toBeNull();
+    // Its arrows would count in tenths from a `min`, such as 0.07 for a shot that starts at 8.33 s.
+    expect(ben).not.toHaveAttribute('min');
+    ben.focus();
+    fireEvent.change(ben, { target: { value: '1' } });
+    fireEvent.change(ben, { target: { value: '1.25' } });
+    expect(onLineStart).not.toHaveBeenCalled();
+    fireEvent.keyDown(ben, { key: 'Enter' });
+    expect(onLineStart).toHaveBeenCalledExactlyOnceWith('a', 1, 1.25);
+    rerender(<FilmSoundtrackPanel missing={{}} speakers={['ADA', 'BEN']} shots={spoken} soundtrack={make({ tracks: [] })} />);
+    expect(ben).toBeDisabled();
   });
 
   it('says which voice comes from Casting and returns a film choice to it (#28662)', () => {

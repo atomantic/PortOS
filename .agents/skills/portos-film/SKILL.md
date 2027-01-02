@@ -147,6 +147,7 @@ Open the frame and look at it before you use it anywhere else: as a start still,
 | `[[CHAPTER <id> \| title]]` | Chapter boundary; `<id>` is lowercase letters, digits and hyphens |
 | `[[TAKE <file> \| label \| approved or rejected]]` | A gallery file filed under the SHOT above it. Label and review are optional. A rejected take may say why with tags at the end of its label: `#extra-people`, `#wrong-face-or-outfit`, `#wrong-direction`, `#talking-mouth`, `#wrong-era-or-look`, `#broken-motion`. `#rehearsal` marks a 3D rehearsal that is kept out of the cut, not a bad take |
 | `NAME` line then speech | Dialogue; `(V.O.)` in the name makes it narration |
+| `(at +1.5s)` line under `NAME` | The line starts that many seconds from its shot's start (`-` is before it). Without it a shot's first line starts with the shot and the next follows it. `merge` and `move-cut` shot edits write it to keep lines at their film time, so leave it in place |
 
 Any other `[[...]]` note, a repeated id or a bad review word is a note issue, and stills and clips refuse a script that has one. **The server writes `[[TAKE]]` lines into the saved script** when a render finishes, even after you read it. Always re-read before saving and merge your changes into the current body, never overwrite it with an older copy, or you erase takes.
 

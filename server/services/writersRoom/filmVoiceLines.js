@@ -15,7 +15,7 @@ import { runFfmpegProcess } from '../../lib/ffmpeg.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { filmScript, filmSpokenLines } from '../../lib/film/filmScript.js';
 import { removeTrackTake, selectTrackTake, takeLimitReason } from '../../lib/film/soundtrack/takes.js';
-import { FILM_DIALOGUE_LINES_MAX, FILM_VOICE_RECORDED, filmCastVoices, filmVoiceMap, filmVoiceSource, filmVoiceTakes } from '../../lib/film/filmVoiceLines.js';
+import { FILM_DIALOGUE_LINES_MAX, FILM_LINE_OVER_SEC, filmCastVoices, filmVoicedLines, filmVoiceLinesStatus, filmVoiceMap, filmVoiceSource, filmVoiceTakes } from '../../lib/film/filmVoiceLines.js';
 import { FILM_DIALOGUE_FILE_PREFIX } from '../../lib/musicFilename.js';
 import { ffmpegMissingError } from '../../lib/ffmpeg/missing.js';
 
@@ -51,6 +51,25 @@ async function mixStem(lines, out, samples, dir) {
     '-filter_complex', chains.join(';'), '-map', '[aout]', '-c:a', 'pcm_s16le', '-f', 'wav', '-y', out,
   ] });
   if (!result.ok) throw refuse(`Could not mix voice lines: ${result.reason}`, 'FILM_VOICE_LINES_MIX', 500);
+}
+
+// Up, so that making room by the seconds shown is enough.
+const upToTenth = sec => Math.ceil(Math.round(sec * 1000) / 100) / 10;
+
+// A warning for each of the `stored` lines that starts while an earlier one still speaks. Speech that reaches a line only
+// past the end of its own shot is left out: that shot's overrun names it. `shotEnds` are the ends of the lines' shots.
+function overlapWarnings(stored, shotEnds) {
+  const warnings = [];
+  const lines = stored.map((line, index) => ({ ...line, endSec: line.startSec + line.durationSec, shotEndSec: shotEnds[index] }));
+  lines.sort((a, b) => a.startSec - b.startSec).reduce((longest, line) => {
+    const overSec = longest.endSec - line.startSec;
+    if (overSec > FILM_LINE_OVER_SEC && line.startSec < longest.shotEndSec) {
+      const whose = line.speaker === longest.speaker ? 'their own next' : `${line.speaker}'s`;
+      warnings.push(`${longest.speaker} is still speaking for ${upToTenth(overSec).toFixed(1)} s after ${whose} line starts at ${line.startSec.toFixed(1)} s, in shot ${line.shotId}.`);
+    }
+    return line.endSec > longest.endSec ? line : longest;
+  });
+  return warnings;
 }
 
 /**
@@ -94,12 +113,16 @@ async function renderLines(workId, draftId, { contentHash, baseRevision, respeak
   if (!scripted.length) throw refuse('Write spoken lines under a speaker name before rendering voice lines.', 'FILM_VOICE_LINES_EMPTY');
   const own = draft.soundtrack?.voices ?? {};
   // Lines of a speaker set to "Recorded, don't speak" are left to the user's own audio.
-  const spoken = scripted.filter(line => own[line.speaker] !== FILM_VOICE_RECORDED);
+  const spoken = filmVoicedLines(plan.scenes, own);
   if (!spoken.length) {
     throw refuse("Every speaker is set to Recorded, don't speak, so there is nothing to speak.", 'FILM_VOICE_LINES_EMPTY');
   }
   if (spoken.length > FILM_DIALOGUE_LINES_MAX) {
     throw refuse(`Voice lines render up to ${FILM_DIALOGUE_LINES_MAX} spoken lines; this draft has ${spoken.length}.`, 'FILM_VOICE_LINES_LIMIT');
+  }
+  // A line without a start of its own follows one with a start, so it cannot be earlier.
+  if (spoken.every(({ atSec }) => atSec === null || atSec >= plan.duration)) {
+    throw refuse('Every line starts after the film ends. Make the film longer, or start the lines earlier under Lines.', 'FILM_VOICE_LINES_LATE');
   }
   const long = spoken.find(line => line.text.length > 2000);
   if (long) throw refuse(`Shot ${long.shot.sceneId}: a line by ${long.speaker} is longer than 2000 characters. Split it to render it.`, 'FILM_VOICE_LINES_TEXT');
@@ -133,7 +156,7 @@ async function renderLines(workId, draftId, { contentHash, baseRevision, respeak
   const priorLines = [prior, ...prior?.takes ?? []].find(audio => audio?.source && audio.lines)?.lines;
   const chosen = filmVoiceTakes(spoken.map(({ shot, speaker, text }) => ({ shotId: shot.sceneId, speaker, text })), priorLines);
   if (respeak !== undefined) {
-    if (prior?.source !== filmVoiceSource(plan.scenes, voices) || !lines[respeak]) {
+    if (filmVoiceLinesStatus(prior, plan.scenes, voices) !== 'current' || !lines[respeak]) {
       throw refuse('Render voice lines first, then speak one line again.', 'FILM_VOICE_LINES_STALE', 409);
     }
     chosen[respeak] = unusedVoiceTake(lines[respeak], chosen[respeak]);
@@ -167,13 +190,13 @@ async function renderLines(workId, draftId, { contentHash, baseRevision, respeak
     throw refuse(`Shot ${shot.sceneId}: could not speak ${speaker}'s line. ${rendered[failed].error ?? ''}`.trim(), 'FILM_VOICE_LINES_RENDER', 422, { speakers: [speaker] });
   }
 
-  // Each line starts at its shot, after the lines before it in that shot. Shot lengths never change.
+  // Each line starts where the script puts it, else after the line before it. Shot lengths never change.
   const placed = [];
   const stored = [];
   const overBy = new Map();
   let cursor = 0;
-  for (const [index, { shot }] of spoken.entries()) {
-    cursor = spoken[index - 1]?.shot === shot ? cursor + LINE_GAP_SEC : shot.startSec;
+  for (const [index, { shot, atSec }] of spoken.entries()) {
+    cursor = atSec ?? cursor + LINE_GAP_SEC;
     placed.push({ filename: rendered[index].filename, path: join(PATHS.audio, rendered[index].filename), offsetSec: rounded(cursor) });
     const { shot: lineShot, speaker, text } = spoken[index];
     stored.push({ shotId: lineShot.sceneId, speaker, text, startSec: rounded(cursor), durationSec: rounded(rendered[index].durationSec),
@@ -181,7 +204,8 @@ async function renderLines(workId, draftId, { contentHash, baseRevision, respeak
     cursor += rendered[index].durationSec;
     overBy.set(shot.sceneId, Math.max(overBy.get(shot.sceneId) ?? 0, cursor - shot.endSec));
   }
-  const overruns = [...overBy].filter(([, over]) => over > 0.05).map(([sceneId, over]) => ({ sceneId, overSec: Math.ceil(over * 10) / 10 }));
+  const overruns = [...overBy].filter(([, over]) => over > FILM_LINE_OVER_SEC).map(([sceneId, over]) => ({ sceneId, overSec: upToTenth(over) }));
+  warnings.push(...overlapWarnings(stored, spoken.map(({ shot }) => shot.endSec)));
 
   const samples = Math.round(plan.duration * SAMPLE_RATE);
   const audible = placed.filter(line => line.offsetSec < plan.duration);
