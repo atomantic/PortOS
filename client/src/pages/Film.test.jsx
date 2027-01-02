@@ -537,7 +537,7 @@ describe('Film', () => {
     expect(listFilmCuts).toHaveBeenCalledTimes(1);
     listFilmCuts.mockResolvedValueOnce([{ ...cut, name: 'Updated harbor', contentHash: 'current' }]);
     await pushSocket('writers-room:film-cuts', { workId: work.id });
-    await screen.findByRole('link', { name: 'Open Updated harbor' });
+    await screen.findByRole('link', { name: 'Open separate timeline for Updated harbor' });
     const cutItem = within(checklist).getByText('A cut exists and is current').closest('li');
     expect(within(cutItem).getByLabelText('done')).toBeInTheDocument();
     expect(listFilmCuts).toHaveBeenCalledTimes(2);
@@ -565,7 +565,9 @@ describe('Film', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Render & export' }));
       const panel = screen.getByRole('region', { name: 'Render & export' });
       expect(await within(panel).findByText(`Current cut · ${local('2026-06-30T23:30:00Z')}`)).toBeVisible();
-      expect(within(panel).getByRole('link', { name: `Kept · ${local('2025-12-31T23:30:00Z')}` })).toBeVisible();
+      expect(within(panel).getByRole('link', { name: `Harbor · ${local('2025-12-31T23:30:00Z')}` })).not.toBeVisible();
+      fireEvent.click(within(panel).getByText('Advanced · Existing kept renders (1)', { selector: 'summary' }));
+      expect(within(panel).getByRole('link', { name: `Harbor · ${local('2025-12-31T23:30:00Z')}` })).toBeVisible();
       fireEvent.click(within(panel).getByRole('button', { name: 'Other cuts (1)' }));
       expect(within(panel).getByText(local('2026-03-08T03:00:00Z'))).toBeVisible();
     } finally {
@@ -670,7 +672,7 @@ describe('Film', () => {
     expect(saveWritersRoomDraft.mock.calls.at(-1)[1]).toContain('[[CHAPTER inside | Inside]]\n\nINT. CABIN');
     const inside = chapterRow('Inside');
     fireEvent.click(within(inside).getByRole('button', { name: 'Prepare cut' }));
-    expect(await screen.findByRole('link', { name: 'Open Journey · Inside' })).toHaveAttribute('href', '/media/timeline/timeline-1');
+    expect(await screen.findByRole('link', { name: 'Open separate timeline for Journey · Inside' })).toHaveAttribute('href', '/media/timeline/timeline-1');
     expect(staleBadges()).toHaveLength(0);
     expect(createFilmChapterCut).toHaveBeenCalledWith('example', {
       target: 'chapter', chapterId: 'inside', draftId: 'wr-draft-1', contentHash: 'hash-after', soundtrackRevision: null, finishingRevision: null,
@@ -701,7 +703,7 @@ describe('Film', () => {
     await waitFor(() => expect(createFilmChapterCut).toHaveBeenCalledWith('example', {
       target: 'film', draftId: 'wr-draft-1', contentHash: 'hash-now', soundtrackRevision: 's1', finishingRevision: 'f1',
     }, { silent: true }));
-    expect(await screen.findByRole('link', { name: 'Open Journey · Full film' })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Open separate timeline for Journey · Full film' })).toBeInTheDocument();
     // The new cut takes the main slot and the existing timelines remain accessible.
     expect(cutLink('Fresh cut')).toBeInTheDocument();
     expect(staleBadges()).toHaveLength(2);
@@ -723,7 +725,7 @@ describe('Film', () => {
       expect.objectContaining({ shots: { a: { holdLastFrame: true }, b: { holdLastFrame: true } }, baseRevision: 'f1' }), { silent: true }));
     // The retry carries the finishing revision the hold produced, so the cut is not refused as stale.
     await waitFor(() => expect(createFilmChapterCut).toHaveBeenLastCalledWith('example', expect.objectContaining({ target: 'film', finishingRevision: 'f2' }), { silent: true }));
-    expect(await screen.findByRole('link', { name: 'Open Journey · Full film' })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Open separate timeline for Journey · Full film' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Hold the last frame/ })).not.toBeInTheDocument();
   });
 
@@ -756,7 +758,7 @@ describe('Film', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Render Old cut' }));
     await waitFor(() => expect(errorAlert()).toHaveTextContent('ffmpeg is missing'));
     expect(renderTimelineProject).toHaveBeenCalledWith('old', {}, { silent: true });
-    expect(screen.getAllByRole('link', { name: /^Open (Old|Fresh) cut$/ })).toHaveLength(2);
+    expect(screen.getAllByRole('link', { name: /^Open separate timeline for (Old|Fresh) cut$/ })).toHaveLength(2);
     toastInfo.mockRestore();
   });
 
