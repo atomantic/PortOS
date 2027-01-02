@@ -29,7 +29,7 @@ export function ArtworkSourceGrid({ sources, chosen, wide, label, disabled, onPi
               return (
                 <button key={key} type="button" onClick={() => onPick(s)} disabled={disabled}
                   aria-pressed={chosen === key} aria-label={`${label} ${s.label}`} title={s.label}
-                  className={`rounded overflow-hidden border-2 disabled:opacity-60 ${chosen === key ? 'border-port-accent' : 'border-transparent'}`}>
+                  className={`min-h-[44px] min-w-[44px] rounded overflow-hidden border-2 disabled:opacity-60${chosen === key ? 'border-port-accent' : 'border-transparent'}`}>
                   <MediaImage thumbnail src={s.src} alt="" loading="lazy" className={`w-full object-cover ${wide ? 'aspect-video' : 'aspect-square'}`} />
                 </button>
               );
