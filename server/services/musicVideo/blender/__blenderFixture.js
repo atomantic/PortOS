@@ -36,6 +36,7 @@ export const createFakeBlender = () => {
     running: 0,
     peak: 0,
     // Preview and final frames are text unless this is set. Layered shots composite those frames, so they need real pixels.
+    // A function gets the film frame and returns that frame's color.
     imageFrames: false,
   };
 
@@ -83,7 +84,8 @@ export const createFakeBlender = () => {
             const matchFrame = job.quality !== 'still' || control.imageFrames;
             const width = matchFrame ? evenPixels(job.width * (job.scale ?? 1)) : 1920;
             const height = matchFrame ? evenPixels(job.height * (job.scale ?? 1)) : 1080;
-            const image = sharp({ create: { width, height, channels: 3, background: '#346789' } });
+            const background = typeof control.imageFrames === 'function' ? control.imageFrames(frame) : '#346789';
+            const image = sharp({ create: { width, height, channels: 3, background } });
             if (path.endsWith('.jpg')) await image.jpeg().toFile(path);
             else await image.png().toFile(path);
           } else writeFileSync(path, `frame ${frame}`);

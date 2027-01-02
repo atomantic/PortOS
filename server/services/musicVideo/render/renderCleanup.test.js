@@ -723,7 +723,7 @@ describe('seeked mode final renders', () => {
 
 // The client offers no Remix for a video that a renderer put together: its prompt is only a file label.
 it('has the client know every renderer whose videos no model made from a prompt', () => {
-  const writers = ['videoTimeline/local.js', 'htmlComposition/index.js', 'codeAnimation/filmCut.js', 'codeAnimation/blenderRender.js', 'creativeDirector/videoComposition.js'];
+  const writers = ['videoTimeline/local.js', 'htmlComposition/index.js', 'codeAnimation/publishVideo.js', 'codeAnimation/blenderRender.js', 'creativeDirector/videoComposition.js'];
   const fixed = writers.map((file) => /modelId: '([^']+)'/.exec(readFileSync(join(import.meta.dirname, '../..', file), 'utf8'))?.[1]);
   expect(renderCleanup.FINAL_MODELS.size).toBeGreaterThan(1);
   for (const modelId of [...renderCleanup.FINAL_MODELS, ...fixed]) {
