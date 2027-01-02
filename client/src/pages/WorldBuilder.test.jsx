@@ -394,9 +394,8 @@ describe('World Project workspace', () => {
 
     it('drags a model on the map, turns it by number and takes another out of the scene', async () => {
       const map = screen.getByRole('group', { name: 'The scene from above' });
-      const [, , width, height] = map.getAttribute('viewBox').split(' ').map(Number);
-      // 100 pixels to the meter.
-      vi.spyOn(map, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: width * 100, height: height * 100 });
+      // 100 pixels to the meter: the room of 4 by 3 m and the space around it.
+      vi.spyOn(map, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: 448, height: 348 });
       const box = onMap(/^Desk/);
       fireEvent.pointerDown(box, { pointerId: 1, button: 0, clientX: 200, clientY: 100 });
       fireEvent.pointerMove(box, { pointerId: 1, clientX: 170, clientY: 150 });
