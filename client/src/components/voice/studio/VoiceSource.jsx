@@ -177,9 +177,11 @@ export default function VoiceSource({ take, status, showSetup, reference, recipe
   const upload = file => { if (file) take.importTake(file); };
   return <div className="space-y-3 text-sm">
     {take.busy && (
-      <div role="status" className="flex flex-wrap items-center gap-2 p-4">
-        <Loader2 size={18} className="animate-spin" />
-        <span>{take.busy}</span>
+      <div className="flex flex-wrap items-center gap-2 p-4">
+        <span role="status" className="inline-flex items-center gap-2">
+          <Loader2 size={18} aria-hidden="true" className="animate-spin" />
+          <span>{take.busy}</span>
+        </span>
         {!reference && take.cancelImport && (
           <button type="button" className="port-studio-btn" onClick={take.cancelImport}>Cancel</button>
         )}
