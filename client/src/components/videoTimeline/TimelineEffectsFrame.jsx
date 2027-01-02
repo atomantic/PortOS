@@ -7,7 +7,7 @@ import FilmShotTextOverlay from '../film/stage/FilmShotTextOverlay.jsx';
 import { useSongFrames } from '../musicVideo/animaticTiming.js';
 import TransitionGlitch from '../musicVideo/TransitionGlitch.jsx';
 import { GlitchDraft } from '../videoEditor/GlitchPreview.jsx';
-import FilmLookFrame from './FilmLookFrame.jsx';
+import FilmLookFrame from '../media/FilmLookFrame.jsx';
 
 /**
  * `picture` is the cut's picture, and `children` its picture overlays. `plan` is a `timelineEffectsPlan`, or null to show

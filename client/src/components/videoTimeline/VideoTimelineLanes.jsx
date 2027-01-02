@@ -13,7 +13,7 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { useSortable } from '../../lib/dnd/index.js';
 import MediaImage from '../MediaImage';
 import { X, Film, Link2, Plus, Pause, Play, Zap } from '../icons';
-import SourceWaveform from './waveform/SourceWaveform.jsx';
+import SourceWaveform from '../media/waveform/SourceWaveform.jsx';
 import { TrimHandles, useEdgeTrim } from './VideoTimelineTrimHandles.jsx';
 import { clipSpeedRate } from '../../lib/musicVideoLayers.js';
 import { releaseMediaLevel } from '../../lib/mediaLevel.js';

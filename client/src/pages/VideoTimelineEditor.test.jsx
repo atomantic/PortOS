@@ -5,7 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import userEvent from '@testing-library/user-event';
 import { awaitPageLoaded } from '../test/pageLoadBarrier';
 import { MockEventSource, lastEventSource } from '../test/mockEventSource';
-import { BedAudio } from '../components/media/VideoTimelineLanes';
+import { BedAudio } from '../components/videoTimeline/VideoTimelineLanes';
 import socket from '../services/socket';
 
 const undoToastState = vi.hoisted(() => ({ message: null, onUndo: null }));
@@ -16,7 +16,7 @@ vi.mock('../components/ui/BoardUndoToast.jsx', () => ({
 }));
 
 // The editor's pure rules live in lib/videoTimelineModel.js and its blocks in
-// components/media/VideoTimelineLanes.jsx, both tested there. What only exists
+// components/videoTimeline/VideoTimelineLanes.jsx, both tested there. What only exists
 // here is the page's own wiring: which lanes render, what counts as a missing
 // source, and the lane caps.
 

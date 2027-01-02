@@ -1,15 +1,15 @@
 // Plays a Video Timeline and its suggested edits on one clock, with a switch between the two cuts at the same time.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Pause, Play, Volume2, VolumeX } from '../components/icons';
-import { BedAudio } from '../components/media/VideoTimelineLanes';
-import TimelineStagePicture, { TimelinePlayerStatus } from '../components/media/TimelineStagePicture.jsx';
-import useKeyCapture from '../hooks/useKeyCapture.js';
-import { onRadioGroupKeyDown } from '../lib/a11yKeyboard.js';
-import { clamp, formatTimecode } from '../lib/formatters';
-import { auditionRange, compareFrame, compareSides } from '../lib/timelineProposalView.js';
+import { Pause, Play, Volume2, VolumeX } from '../icons';
+import { BedAudio } from './VideoTimelineLanes';
+import TimelineStagePicture, { TimelinePlayerStatus } from './TimelineStagePicture.jsx';
+import useKeyCapture from '../../hooks/useKeyCapture.js';
+import { onRadioGroupKeyDown } from '../../lib/a11yKeyboard.js';
+import { clamp, formatTimecode } from '../../lib/formatters';
+import { auditionRange, compareFrame, compareSides } from '../../lib/timelineProposalView.js';
 import {
   assetUrl, audioTrackStateAt, bedAssetId, canvasAspectRatio, fadeMultiplier, findSegmentAt, overlayOpacityAt, playedDuration, renderOnlyEffects, segmentDuration, segmentName, segmentSource,
-} from '../lib/videoTimelineModel';
+} from '../../lib/videoTimelineModel';
 import { useTimelinePlayback } from './useTimelinePlayback';
 
 const SIDES = [['original', 'Original'], ['proposed', 'Proposed']];

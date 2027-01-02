@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { clamp } from '../lib/formatters';
-import { findSegmentAt, audioTrackStateAt, overlayOpacityAt, segmentVolumeAt, segmentSource, playedDuration, clipSourceTimeAt } from '../lib/videoTimelineModel';
-import { clipSpeedRate } from '../lib/musicVideoLayers.js';
-import { hasFrame } from '../lib/videoFrame.js';
-import { prepareMediaMix, setMediaLevel } from '../lib/mediaLevel.js';
+import { clamp } from '../../lib/formatters';
+import { findSegmentAt, audioTrackStateAt, overlayOpacityAt, segmentVolumeAt, segmentSource, playedDuration, clipSourceTimeAt } from '../../lib/videoTimelineModel';
+import { clipSpeedRate } from '../../lib/musicVideoLayers.js';
+import { hasFrame } from '../../lib/videoFrame.js';
+import { prepareMediaMix, setMediaLevel } from '../../lib/mediaLevel.js';
 
 // A clip still without a picture after this long is not waited for any further.
 const MAX_PICTURE_WAIT_MS = 8000;

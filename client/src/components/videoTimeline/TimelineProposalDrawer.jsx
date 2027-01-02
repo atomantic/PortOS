@@ -1,21 +1,21 @@
 // The Suggest edits panel of a Video Timeline: ask a model for edits, compare them with the cut, then apply or dismiss them.
 import { useEffect, useId, useState } from 'react';
-import Drawer from '../components/Drawer.jsx';
-import { Loader2, Sparkles } from '../components/icons';
-import SentPromptPanel from '../components/media/SentPromptPanel.jsx';
-import { DefaultModelRunsOn } from '../components/models/DefaultModelWidget';
-import ProviderModelSelector from '../components/ProviderModelSelector.jsx';
-import FormAlert from '../components/ui/FormAlert.jsx';
-import LimitedTextarea, { isTextOverLimit } from '../components/ui/LimitedTextarea.jsx';
-import ListLoadError from '../components/ui/ListLoadError';
-import useDefaultModel from '../hooks/useDefaultModel.js';
-import useProviderModels from '../hooks/useProviderModels.js';
-import useSwapFocus from '../hooks/useSwapFocus.js';
-import { formatCount, formatTimecode, plural, timeAgo } from '../lib/formatters';
-import { filterSelectableModels, providerModelList } from '../lib/providers/providerModels.js';
-import { strictToolFreeOneShotSelectionPolicy, supportsStrictToolFreeOneShot } from '../lib/providers/providerSelection.js';
-import { segmentName } from '../lib/videoTimelineModel';
-import { TIMELINE_PROPOSAL_DIRECTION_MAX } from '../../../server/lib/video/videoTimelineConstraints.js';
+import Drawer from '../Drawer.jsx';
+import { Loader2, Sparkles } from '../icons';
+import SentPromptPanel from '../media/SentPromptPanel.jsx';
+import { DefaultModelRunsOn } from '../models/DefaultModelWidget';
+import ProviderModelSelector from '../ProviderModelSelector.jsx';
+import FormAlert from '../ui/FormAlert.jsx';
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
+import ListLoadError from '../ui/ListLoadError';
+import useDefaultModel from '../../hooks/useDefaultModel.js';
+import useProviderModels from '../../hooks/useProviderModels.js';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
+import { formatCount, formatTimecode, plural, timeAgo } from '../../lib/formatters';
+import { filterSelectableModels, providerModelList } from '../../lib/providers/providerModels.js';
+import { strictToolFreeOneShotSelectionPolicy, supportsStrictToolFreeOneShot } from '../../lib/providers/providerSelection.js';
+import { segmentName } from '../../lib/videoTimelineModel';
+import { TIMELINE_PROPOSAL_DIRECTION_MAX } from '../../../../server/lib/video/videoTimelineConstraints.js';
 import TimelineProposalCompare from './TimelineProposalCompare';
 import { useTimelineProposals } from './useTimelineProposals';
 

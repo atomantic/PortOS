@@ -5,11 +5,11 @@
  * ended; a failure keeps the server's words and its `code`.
  */
 import { useEffect, useRef, useState } from 'react';
-import { useSocketResource } from '../hooks/useSocketResource.js';
-import { plural } from '../lib/formatters';
+import { useSocketResource } from '../../hooks/useSocketResource.js';
+import { plural } from '../../lib/formatters';
 import {
   acceptTimelineProposal, createTimelineProposal, dismissTimelineProposal, listTimelineProposals, previewTimelineProposal,
-} from '../services/apiTimelineProposals.js';
+} from '../../services/apiTimelineProposals.js';
 
 // A change of the cut makes its drafts stale, which the server works out on each read.
 const EVENTS = ['video-timeline-proposals:changed', 'video-timeline:changed'];

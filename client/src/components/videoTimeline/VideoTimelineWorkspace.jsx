@@ -1,23 +1,23 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Pause, Play, Volume2, VolumeX } from '../components/icons';
-import { BedAudio } from '../components/media/VideoTimelineLanes';
-import TimelineEffectsFrame from '../components/media/TimelineEffectsFrame.jsx';
-import TimelineStagePicture, { TimelinePlayerStatus } from '../components/media/TimelineStagePicture.jsx';
-import WaveformToggle from '../components/media/waveform/WaveformToggle.jsx';
-import VideoTimelineTracks from '../components/media/VideoTimelineTracks';
-import toast from '../components/ui/Toast';
-import { clamp, formatTimecode } from '../lib/formatters';
-import { plainCutNote, timelineEffectsPlan } from '../lib/timelineEffectsPlan.js';
+import { Pause, Play, Volume2, VolumeX } from '../icons';
+import { BedAudio } from './VideoTimelineLanes';
+import TimelineEffectsFrame from './TimelineEffectsFrame.jsx';
+import TimelineStagePicture, { TimelinePlayerStatus } from './TimelineStagePicture.jsx';
+import WaveformToggle from '../media/waveform/WaveformToggle.jsx';
+import VideoTimelineTracks from './VideoTimelineTracks';
+import toast from '../ui/Toast';
+import { clamp, formatTimecode } from '../../lib/formatters';
+import { plainCutNote, timelineEffectsPlan } from '../../lib/timelineEffectsPlan.js';
 import {
   assetUrl, bedAssetId, clampOverlayPlace, cutClip, fadeMultiplier, findSegmentAt, historySourceDuration, overlayOpacityAt, renderOnlyEffects, segmentDuration, segmentStarts, timelineFps,
-} from '../lib/videoTimelineModel';
-import { matchFrame } from '../lib/videoTimelineSource.js';
-import { MAX_SEGMENTS } from '../../../server/lib/video/videoTimelineConstraints.js';
-import { fitPxPerSec } from '../lib/musicVideoTimeline.js';
-import useContainerWidth from '../hooks/useContainerWidth.js';
-import useKeyCapture from '../hooks/useKeyCapture.js';
-import { useLocalStorageBool } from '../hooks/useLocalStorageBool.js';
-import usePointerDrag from '../hooks/usePointerDrag.js';
+} from '../../lib/videoTimelineModel';
+import { matchFrame } from '../../lib/videoTimelineSource.js';
+import { MAX_SEGMENTS } from '../../../../server/lib/video/videoTimelineConstraints.js';
+import { fitPxPerSec } from '../../lib/musicVideoTimeline.js';
+import useContainerWidth from '../../hooks/useContainerWidth.js';
+import useKeyCapture from '../../hooks/useKeyCapture.js';
+import { useLocalStorageBool } from '../../hooks/useLocalStorageBool.js';
+import usePointerDrag from '../../hooks/usePointerDrag.js';
 import { useTimelinePlayback } from './useTimelinePlayback';
 
 // The three edits of the clip in the preview. `what` names the edit on the Undo button.

@@ -2,29 +2,29 @@ import { Profiler } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { createMemoryRouter, RouterProvider } from '../lib/router/index.js';
-import { resolvePlaybackLanes } from '../lib/videoTimelineModel';
-import { awaitPageLoaded } from '../test/pageLoadBarrier';
-import socket from '../services/socket';
-import cut from '../../../server/lib/fixtures/timelineProposalReview.json';
+import { createMemoryRouter, RouterProvider } from '../../lib/router/index.js';
+import { resolvePlaybackLanes } from '../../lib/videoTimelineModel';
+import { awaitPageLoaded } from '../../test/pageLoadBarrier';
+import socket from '../../services/socket';
+import cut from '../../../../server/lib/fixtures/timelineProposalReview.json';
 
 // The real editor with the real panel, player and write queue. Only the network edge is faked, by a small server that
 // keeps one project and its proposals by the rules of the real one.
 const server = vi.hoisted(() => ({ project: null, proposals: [], saves: [], accepts: [], asks: [], ask: null }));
 
-vi.mock('../components/ui/BoardUndoToast.jsx', () => ({ showBoardUndoToast: vi.fn() }));
-vi.mock('../components/ui/Toast', () => ({ default: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }) }));
-vi.mock('../services/apiSystem.js', () => ({ getSettings: vi.fn(async () => ({})) }));
-vi.mock('../services/apiTracks.js', () => ({ listMusicLibrary: async () => ({ tracks: [{ filename: 'bed.mp3', title: 'Example bed' }] }) }));
-vi.mock('../services/apiDefaultModel.js', async (importOriginal) => ({
+vi.mock('../ui/BoardUndoToast.jsx', () => ({ showBoardUndoToast: vi.fn() }));
+vi.mock('../ui/Toast', () => ({ default: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }) }));
+vi.mock('../../services/apiSystem.js', () => ({ getSettings: vi.fn(async () => ({})) }));
+vi.mock('../../services/apiTracks.js', () => ({ listMusicLibrary: async () => ({ tracks: [{ filename: 'bed.mp3', title: 'Example bed' }] }) }));
+vi.mock('../../services/apiDefaultModel.js', async (importOriginal) => ({
   ...await importOriginal(),
   getActiveProvider: vi.fn(async () => ({ id: 'example-api', name: 'Example API', defaultModel: 'example-model', effort: '' })),
 }));
 const providers = vi.hoisted(() => ({ list: [] }));
-vi.mock('../services/apiProviders.js', async (importOriginal) => ({
+vi.mock('../../services/apiProviders.js', async (importOriginal) => ({
   ...await importOriginal(), getProviders: vi.fn(async () => ({ activeProvider: 'example-api', providers: providers.list })),
 }));
-vi.mock('../services/apiImageVideo', () => ({
+vi.mock('../../services/apiImageVideo', () => ({
   listImageGalleryPage: async () => ({ items: [], total: 0, offset: 0, limit: 24 }),
   listMediaCollectionSummaries: async () => [],
   listMediaGalleryPage: async () => ({ items: [], total: 0, offset: 0, limit: 60 }),
@@ -38,8 +38,8 @@ vi.mock('../services/apiImageVideo', () => ({
     return structuredClone(server.project);
   }),
 }));
-vi.mock('../services/apiWritersRoom.js', () => ({ getWritersRoomWork: async () => ({ title: 'Example Film' }) }));
-vi.mock('../services/apiTimelineProposals.js', () => ({
+vi.mock('../../services/apiWritersRoom.js', () => ({ getWritersRoomWork: async () => ({ title: 'Example Film' }) }));
+vi.mock('../../services/apiTimelineProposals.js', () => ({
   listTimelineProposals: vi.fn(async () => ({ proposals: server.proposals.map(reviewed) })),
   previewTimelineProposal: vi.fn(async (_id, body) => ({ sentPrompt: `RULES\n${body.direction}`, promptAdditions: [{ id: 'rules', label: 'Rules', text: 'RULES' }], limit: 200000 })),
   createTimelineProposal: vi.fn(async (_id, body, { signal }) => {
@@ -60,11 +60,11 @@ vi.mock('../services/apiTimelineProposals.js', () => ({
   }),
 }));
 
-const { default: VideoTimelineEditor } = await import('./VideoTimelineEditor');
+const { default: VideoTimelineEditor } = await import('../../pages/VideoTimelineEditor');
 const { default: TimelineProposalCompare } = await import('./TimelineProposalCompare');
-const { showBoardUndoToast } = await import('../components/ui/BoardUndoToast.jsx');
-const { updateTimelineProject } = await import('../services/apiImageVideo');
-const { acceptTimelineProposal } = await import('../services/apiTimelineProposals.js');
+const { showBoardUndoToast } = await import('../ui/BoardUndoToast.jsx');
+const { updateTimelineProject } = await import('../../services/apiImageVideo');
+const { acceptTimelineProposal } = await import('../../services/apiTimelineProposals.js');
 
 const nextRevision = () => `r${Number(server.project.updatedAt.slice(1)) + 1}`;
 const reviewed = ({ candidate, ...proposal }) => {

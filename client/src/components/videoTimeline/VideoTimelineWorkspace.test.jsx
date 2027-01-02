@@ -1,10 +1,10 @@
 import { Profiler, StrictMode } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import toast from '../components/ui/Toast';
+import toast from '../ui/Toast';
 import VideoTimelineWorkspace from './VideoTimelineWorkspace';
 
-vi.mock('../components/ui/Toast', () => ({ default: Object.assign(vi.fn(), { error: vi.fn() }) }));
+vi.mock('../ui/Toast', () => ({ default: Object.assign(vi.fn(), { error: vi.fn() }) }));
 
 const still = { _key: 'still', type: 'still', assetKind: 'images', assetFile: 'opening.png', durationSec: 2 };
 const clip = { _key: 'clip', type: 'clip', clipId: 'clip-1', inSec: 3, outSec: 5, volume: 0.5, fadeInSec: 1 };

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Film, Image as ImageIcon, Music } from '../icons';
 import { LibraryTile, StillTile, AudioRow } from './VideoTimelineLanes';
-import CollectionFilterSelect from './CollectionFilterSelect';
+import CollectionFilterSelect from '../media/CollectionFilterSelect';
 import VideoTimelineSource from './VideoTimelineSource';
 import TabPills, { TabPanel } from '../ui/TabPills';
 import toast from '../ui/Toast';

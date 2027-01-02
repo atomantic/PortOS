@@ -1,12 +1,12 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import toast from '../components/ui/Toast';
-import { cancelTimelineRender, renderTimelineProject } from '../services/apiImageVideo.js';
-import { MockEventSource, lastEventSource } from '../test/mockEventSource';
+import toast from '../ui/Toast';
+import { cancelTimelineRender, renderTimelineProject } from '../../services/apiImageVideo.js';
+import { MockEventSource, lastEventSource } from '../../test/mockEventSource';
 import { useTimelineRenderJob } from './useTimelineRenderJob';
 
-vi.mock('../services/apiImageVideo.js', () => ({ cancelTimelineRender: vi.fn(), renderTimelineProject: vi.fn() }));
-vi.mock('../components/ui/Toast', () => ({ default: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }) }));
+vi.mock('../../services/apiImageVideo.js', () => ({ cancelTimelineRender: vi.fn(), renderTimelineProject: vi.fn() }));
+vi.mock('../ui/Toast', () => ({ default: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }) }));
 
 beforeEach(() => {
   vi.resetAllMocks();

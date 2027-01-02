@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import toast from '../components/ui/Toast';
-import { cancelTimelineRender, renderTimelineProject } from '../services/apiImageVideo.js';
-import { useSseProgress, isTerminalSseFrame } from '../hooks/useSseProgress';
+import toast from '../ui/Toast';
+import { cancelTimelineRender, renderTimelineProject } from '../../services/apiImageVideo.js';
+import { useSseProgress, isTerminalSseFrame } from '../../hooks/useSseProgress';
 
 /**
  * The project's render: the server says which job runs and which render was the last when the project loads, so both

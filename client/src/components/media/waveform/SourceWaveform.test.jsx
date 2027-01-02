@@ -10,7 +10,7 @@ vi.mock('../../../lib/waveformMapping.js', async (importActual) => {
 });
 
 import { getMediaWaveform } from '../../../services/apiWaveform.js';
-import VideoTimelineTracks from '../VideoTimelineTracks.jsx';
+import VideoTimelineTracks from '../../videoTimeline/VideoTimelineTracks.jsx';
 import { TimelineAudioLayerRow, TimelineClipSoundRow } from '../../musicVideo/shot/ShotTimelineAudioLayers.jsx';
 import SourceWaveform from './SourceWaveform.jsx';
 import WaveformToggle from './WaveformToggle.jsx';
