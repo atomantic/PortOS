@@ -1511,6 +1511,19 @@ describe('verified upstream claim detection', () => {
     const result = await detectGithubIssues(app, { issueAuthorFilter: 'any', ignoreTaskId: 'task-1' });
     expect(result.candidates.map(c => c.number)).toEqual([2, 3, 4]);
   });
+  it.each([
+    ['a target with no repository id and a run with no receipt', undefined, undefined],
+    ['a target and a receipt that both lack a repository id', undefined, { issueNumber: 1 }],
+    ['a receipt with no repository id', 2, { issueNumber: 1 }],
+  ])('holds nothing for %s', async (_name, repositoryId, upstreamClaimReceipt) => {
+    resolveContribution.mockResolvedValueOnce({ origin: { repoSpec: 'github.com/acme/widget', repositoryId: 1 }, upstream: { ...upstream, repositoryId } });
+    cosAgents = { a: { status: 'completed', result: { success: true, taskOutcome: { status: 'no-action-needed' } },
+      metadata: { upstreamClaimReceipt } } };
+    routeSpawn({ 'gh issue': { stdout: JSON.stringify([{ number: 1, title: 'Open', labels: [], assignees: [], comments: [] }]) },
+      'gh pr': { stdout: '[]' }, 'git branch': { stdout: '' } });
+    const result = await detectGithubIssues(app, { issueAuthorFilter: 'any' });
+    expect(result).toMatchObject({ actionable: true, inFlightCount: 0 });
+  });
   it('does not switch the configured issue preload to a different verified upstream', async () => {
     const origin = { repoSpec: 'github.com/acme/widget', repositoryId: 1 };
     resolveContribution.mockResolvedValueOnce({ origin, upstream: { ...upstream, repositoryId: 3 } });
