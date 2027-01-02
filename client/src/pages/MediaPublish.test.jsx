@@ -16,7 +16,7 @@ vi.mock('../services/socket', () => ({ default: {
 } }));
 
 const api = vi.hoisted(() => ({
-  carryEarlierMediaRelease: vi.fn(), getMediaRelease: vi.fn(), listMediaReleases: vi.fn(), setMediaReleaseTrack: vi.fn(), setMediaReleaseArchived: vi.fn(), setMediaReleaseName: vi.fn(),
+  listTrackSummaries: vi.fn(), carryEarlierMediaRelease: vi.fn(), getMediaRelease: vi.fn(), listMediaReleases: vi.fn(), setMediaReleaseTrack: vi.fn(), setMediaReleaseArchived: vi.fn(), setMediaReleaseName: vi.fn(),
   previewMusicVideoPublishPost: vi.fn(async () => ({ ready: true, parts: [] })),
   getMusicVideoPublishDrafts: vi.fn(async () => ({ drafts: [] })),
   getMusicVideoPublishPlatforms: vi.fn(async () => ({
@@ -31,7 +31,7 @@ vi.mock('../services/apiMusicVideoPublishing.js', async original => ({
   getPostReminders: vi.fn(async () => ({ actions: [] })),
 }));
 vi.mock('../services/apiTracks.js', async original => ({
-  ...await original(), listTrackSummaries: async () => [{ id: 'song', title: 'Example track', audioFilename: 'song.wav', createdAt: '2025-01-01T12:00:00Z', updatedAt: '2026-01-02T12:00:00Z', activeTake: { audioFilename: 'song.wav', title: 'Chosen version', createdAt: '2026-01-02T12:00:00Z', source: 'suno', sunoSongId: '00000000-0000-4000-8000-000000000001' } }, { id: 'second', title: 'Alternate track', audioFilename: 'alternate mix.mp3' }, { id: 'silent', title: 'No audio' }],
+  ...await original(), listTrackSummaries: api.listTrackSummaries,
 }));
 vi.mock('../services/apiDefaultModel.js', async original => ({ ...await original(), getActiveProvider: async () => null }));
 vi.mock('../components/musicVideo/FlyerPanel.jsx', () => ({ default: () => null }));
@@ -39,6 +39,8 @@ vi.mock('../components/musicVideo/publish/PublishAssetsCard.jsx', () => ({
   default: ({ publishKit }) => <span>Vertical length {publishKit.verticalSpan}</span>,
 }));
 vi.mock('../components/musicVideo/publish/PublishCrossLinksPanel.jsx', () => ({ default: () => null }));
+
+const trackRows = [{ id: 'song', title: 'Example track', audioFilename: 'song.wav', createdAt: '2025-01-01T12:00:00Z', updatedAt: '2026-01-02T12:00:00Z', activeTake: { audioFilename: 'song.wav', title: 'Chosen version', createdAt: '2026-01-02T12:00:00Z', source: 'suno', sunoSongId: '00000000-0000-4000-8000-000000000001' } }, { id: 'second', title: 'Alternate track', audioFilename: 'alternate mix.mp3' }, { id: 'silent', title: 'No audio' }];
 
 const project = {
   id: 'mp-final', name: 'Episode one', renderHistoryId: 'final', source: { timelineId: 'cut', kind: 'film', workId: 'work', filename: 'finished edit.mp4' },
@@ -55,6 +57,7 @@ function open(path) {
 describe('Media Publish', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    api.listTrackSummaries.mockReset().mockResolvedValue(trackRows);
     api.getMediaRelease.mockResolvedValue(project);
     api.listMediaReleases.mockResolvedValue({ items: [{ ...project, started: true }], limit: 25, total: 1 });
     api.updateMusicVideoPublishCopy.mockImplementation(async (id, patch) => ({ project: { ...project, id, publishKit: patch } }));
@@ -140,6 +143,25 @@ describe('Media Publish', () => {
     fireEvent.change(screen.getByLabelText('Soundtrack for music services'), { target: { value: '' } });
     await waitFor(() => expect(screen.queryByLabelText(/Preview soundtrack/)).toBeNull());
     expect(screen.getByLabelText('Release master')).toHaveAttribute('src', '/data/videos/finished%20edit.mp4');
+  });
+
+  it.each(['track:changed', 'connect'])('refreshes the selected soundtrack on %s without displaying stale audio while loading', async event => {
+    api.getMediaRelease.mockResolvedValue({ ...project, trackId: 'song', publishKit: { skippedTargets: [], links: { song: 'https://suno.com/song/00000000-0000-4000-8000-000000000002' } } });
+    open('/media/publish/mp-final');
+    expect(await screen.findByLabelText('Preview soundtrack: Example track')).toHaveAttribute('src', '/data/music/song.wav');
+    expect(screen.getByText(/saved Song URL points to a different Suno take/)).toBeVisible();
+    let finish;
+    api.listTrackSummaries.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    await act(async () => { for (const handler of socketHandlers.get(event) || []) handler({ id: 'song' }); });
+    expect(screen.queryByLabelText('Preview soundtrack: Example track')).toBeNull();
+    expect(screen.getByText('Checking selected soundtrack…')).toBeVisible();
+    const updated = { ...trackRows[0], audioFilename: 'newer.wav', updatedAt: '2027-01-02T12:00:00Z', activeTake: { ...trackRows[0].activeTake, audioFilename: 'newer.wav', title: 'New version', sunoSongId: '00000000-0000-4000-8000-000000000002' } };
+    await act(async () => finish([updated, ...trackRows.slice(1)]));
+    expect(await screen.findByLabelText('Preview soundtrack: Example track')).toHaveAttribute('src', '/data/music/newer.wav');
+    expect(screen.getByRole('option', { name: /Example track.*Updated.*2027/ })).toBeVisible();
+    expect(screen.getByText(/Active take · New version · Added/)).toBeVisible();
+    expect(screen.queryByText(/saved Song URL points to a different Suno take/)).toBeNull();
+    expect(api.updateMusicVideoPublishCopy).not.toHaveBeenCalled();
   });
 
   it('does not preview any unrelated audio when the selected track is no longer in the library', async () => {

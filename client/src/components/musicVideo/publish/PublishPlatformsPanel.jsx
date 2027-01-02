@@ -15,6 +15,7 @@ import { listTrackSummaries, trackAudioUrl } from '../../../services/apiTracks.j
 import { setMediaReleaseTrack } from '../../../services/apiImageVideo.js';
 import { trackOptionLabels } from '../../../lib/trackOptionLabels.js';
 import useListResource from '../../../hooks/useListResource.js';
+import { useSocketEvent } from '../../../hooks/useSocketEvent.js';
 
 const loadTracks = async () => {
   const response = await listTrackSummaries({ silent: true });
@@ -46,6 +47,8 @@ function SoundtrackPreview({ track, savedSongUrl }) {
 
 function Soundtrack({ project, replaceProject }) {
   const library = useListResource(loadTracks);
+  // The active audio can change in the Music library while this release is open.
+  useSocketEvent('track:changed', library.retry, { reconcile: library.retry });
   const [saving, setSaving] = useState(false);
   const labels = trackOptionLabels(library.items);
   const selected = library.items.find(track => track.id === project.trackId);
@@ -63,6 +66,7 @@ function Soundtrack({ project, replaceProject }) {
         {project.trackId && !labels.has(project.trackId) && <option value={project.trackId}>Linked track unavailable</option>}
         {library.items.map(t => <option key={t.id} disabled={!t.audioFilename || !t.title} value={t.id}>{labels.get(t.id)}</option>)}
       </select>
+      {library.state === 'loading' && project.trackId && <p role="status" className="text-port-text-muted">Checking selected soundtrack…</p>}
       {library.state === 'ready' && project.trackId && (selected?.audioFilename && selected?.title
         ? <SoundtrackPreview key={`${selected.id}:${selected.audioFilename}`} track={selected} savedSongUrl={project.publishKit?.links?.song} />
         : <p role="status" className="text-port-warning">The selected track has no available audio to preview.</p>)}
