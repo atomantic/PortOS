@@ -20,7 +20,7 @@ vi.mock('../../hooks/useSocketResource', async () => {
   } };
 });
 vi.mock('../../services/apiCodeAnimation.js', () => ({ getCodeAnimationProject: vi.fn(), codeAnimationFilmApi: {}, promoteFilm: vi.fn(),
-  attachAudio: vi.fn(), patchFilm: vi.fn(), listProductionFilmHistory: vi.fn(), trustImportedFilmSource: mocks.trust }));
+  attachAudio: vi.fn(), patchFilm: vi.fn(), publishFilmShot: vi.fn(), listProductionFilmHistory: vi.fn(), trustImportedFilmSource: mocks.trust }));
 vi.mock('../../services/apiCatalog.js', () => ({ listCatalogIngredientsForRef: vi.fn() }));
 vi.mock('../../services/apiTracks.js', () => ({ listTrackSummaries: vi.fn() }));
 vi.mock('../../services/apiMedia.js', () => ({ uploadFile: vi.fn() }));

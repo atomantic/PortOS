@@ -16,6 +16,7 @@ import { Aperture, BookOpen, Box, Camera, Clapperboard, FileText, Film as FilmIc
 import { trackAudioUrl } from '../../services/apiTracks.js';
 import { trimVideo, uploadGalleryImage, uploadGalleryVideo } from '../../services/apiImageVideo.js';
 import { createFilmHandoffFrame } from '../../services/apiFilm.js';
+import { publishFilmShot } from '../../services/apiCodeAnimation.js';
 import toast from '../ui/Toast';
 import { shotFilmLook } from '../../../../server/lib/musicVideo/musicVideoFilmLook.js';
 import { defaultFilmPrevizShot, filmPrevizFrameAt, filmPrevizProblems, filmPrevizProject, filmPrevizSet } from '../../../../server/lib/film/filmPreviz.js';
@@ -455,7 +456,7 @@ export default function FilmWorkspace({
     ? filmProject.scenes[shotIndex + 1] ?? null : null;
   const nextTake = nextShot ? shotChoices(nextShot, previewTakes)[0] : null;
   const take = choices[0] ?? null;
-  const { shortfalls, models: takeModels } = useFilmTakeFacts(choices);
+  const { shortfalls, models: takeModels, sources: takeSources } = useFilmTakeFacts(choices);
   const screenTravel = shot ? finishing.shots?.[shot.sceneId]?.screenTravel ?? null : null;
   const mirrored = shot ? finishing.shots?.[shot.sceneId]?.mirror === true : false;
   const travel = useClipTravelAdvice(filmTakeTravelEntries(choices), { screenTravel, mirrored });
@@ -606,6 +607,34 @@ export default function FilmWorkspace({
     clearTriedTakes(sceneId, trimmed);
     toast.success('Trimmed clip is now in the cut.');
     return trimmed;
+  };
+  // The 3D shot of a clip has a newer final: that render joins the takes and plays in the cut. The old take and the shot's settings stay.
+  const takeNewRender = async (source) => {
+    if (!shot || keeping || disabled) return;
+    const { sceneId } = shot;
+    const startFence = { expectedBody: bodyRef.current, expectedWorkId: workId, expectedDraftId: activeDraftId };
+    setKeeping(true);
+    const saved = await publishFilmShot(source.projectId, source.shotId, { silent: true })
+      .catch((err) => { if (mounted.current) toast.error(`Could not use the new render: ${err.message}`); return null; });
+    if (!mounted.current) return;
+    setKeeping(false);
+    if (!saved) return;
+    const live = recoveryLiveRef.current;
+    const takeIn = (text) => filmScript(text).scenes.find((scene) => scene.sceneId === sceneId)?.takes.find((item) => item.filename === saved.filename);
+    let next = live.workId === workId && live.activeDraftId === activeDraftId ? insertFilmTake(bodyRef.current, sceneId, saved.filename, 'New 3D render') : '';
+    const listed = takeIn(next);
+    if (!listed) {
+      showRecoveryError(
+        `The new render is saved in Media History, but shot ${sceneId} changed before it could be attached.`,
+        recoveryActionFor(sceneId, startFence),
+      );
+      return;
+    }
+    if (listed.review === 'rejected') next = setFilmTakeReview(next, listed, null) ?? next;
+    next = moveFilmTakeFirst(next, sceneId, saved.filename);
+    if (next !== bodyRef.current) onChange(next, 'Use the new render');
+    clearTriedTakes(sceneId, takeIn(next));
+    toast.success('The new render is now in the cut.');
   };
   // A storyboard picture, or a gallery picture or clip, becomes a take of the open shot.
   const addGalleryTake = (filename, label = 'Storyboard') => {
@@ -1132,6 +1161,7 @@ export default function FilmWorkspace({
           onEndFrame={inlineRender.stable && inlineRender.onPatch ? (endFrame) => inlineRender.onPatch({ endFrame }) : null}
           onKeep={disabled || keeping ? null : keepTake}
           onTrimTake={disabled || keeping || !stableIds.has(shot.sceneId) ? null : trimTake}
+          takeSources={takeSources} onUseNewRender={disabled || keeping || !stableIds.has(shot.sceneId) ? null : takeNewRender}
           shotLength={shotLength}
           onStoryboardTake={disabled || !stableIds.has(shot.sceneId) ? null : addGalleryTake}
           moodBoardId={moodBoardId}
@@ -1560,6 +1590,7 @@ export default function FilmWorkspace({
           onSettleFinishing={finishing.settleShot}
           onApplySettings={applySettingsFrom}
           onTrimTake={disabled || !stableIds.has(shot.sceneId) ? null : trimTake}
+          takeSources={takeSources} onUseNewRender={disabled || keeping || !stableIds.has(shot.sceneId) ? null : takeNewRender}
           shotLength={shotLength}
           onStoryboardTake={disabled || !stableIds.has(shot.sceneId) ? null : addGalleryTake}
           moodBoardId={moodBoardId}

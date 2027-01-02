@@ -37,6 +37,7 @@ const PROVIDER_MODEL_LABELS = new Map([
 ]);
 
 const BARE_MODEL_LABELS = new Map([
+  ['code-animation-film', 'Code Animation'],
   [GEMINI_OMNI_WEB_MODEL.id, GEMINI_OMNI_WEB_MODEL.label],
   ...GOOGLE_VIDEO_MODELS.map((model) => [model.id, model.label || model.id]),
   ...RUNWAY_VIDEO_MODELS.map((model) => [model.id, model.label || model.id]),

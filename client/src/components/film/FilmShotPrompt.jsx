@@ -18,6 +18,7 @@ import { useFilmTakeReasons } from './FilmTakeReasons.jsx';
 import FilmTakeShortfall from './FilmTakeShortfall.jsx';
 import ClipTravelBadge from '../media/ClipTravelBadge.jsx';
 import ScreenTravelSelect from '../media/ScreenTravelSelect.jsx';
+import FilmShotSource from './links/FilmShotSource.jsx';
 import ShotTakeBin from '../shotStudio/ShotTakeBin.jsx';
 import ShotClipTimingBar from '../shotStudio/ShotClipTimingBar.jsx';
 import ShotLengthControl from '../shotStudio/ShotLengthControl.jsx';
@@ -265,7 +266,7 @@ export function FilmTakesPromptPanel({
   onPatchFinishing, onPreviewFinishing, onSettleFinishing, changeTakes, onTryFiles, onGenerate, generateBlocked,
   onReview, onRemove, onDelete = null, onNote = null, promptContext, posterFile = '', onSetPoster = null, onUseDefault, onStartFrame = null, onEndFrame = null, onKeep, onStoryboardTake,
   moodBoardId = null, startFromPrevious = null, onAddNote = null, onDoneNote = null, onTrimTake = null,
-  onOpenEditor = null, onEditTake = null, editBlocked = null, inlineRender = null, videoRef = null, onSave = null,
+  takeSources = null, onUseNewRender = null, onOpenEditor = null, onEditTake = null, editBlocked = null, inlineRender = null, videoRef = null, onSave = null,
 }) {
   const editable = onEditTake && take?.filename && !take.file && (take.video || take.review !== 'rejected');
   const defaultTake = filmDefaultTake(shot);
@@ -355,6 +356,7 @@ export function FilmTakesPromptPanel({
           onTrim={onTrimTake && !take.file ? (range) => onTrimTake(take, range) : null}
         />
       )}
+      {takeSources?.has(take?.filename) && <FilmShotSource source={takeSources.get(take.filename)} onUseNewRender={onUseNewRender} />}
 
       {take && (
         <FilmTakeActionBar
