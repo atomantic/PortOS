@@ -77,4 +77,20 @@ describe.skipIf(!bin || !probe)('real FFmpeg portrait proof', () => {
     await expect(verifyAuthoredPortrait({sourcePath:source,candidatePath:delayed,referencePath:reference,frameCount:facts.frames})).rejects.toThrow(/timing/);
   },60_000);
 
+  it('accepts explicitly omitted SAR only with agreeing canonical and MP4 display geometry, never an explicit non-square aspect', async () => {
+    const omitted=join(fixture,'omitted-sar.mp4');
+    const anamorphic=join(fixture,'anamorphic.mp4');
+    for(const [path,sar] of [[omitted,'0'],[anamorphic,'2/1']]){
+      expect((await runFfmpegProcess({bin,args:['-v','error','-f','lavfi','-i','color=red:size=320x240:rate=24:duration=1','-vf',`setsar=${sar}`,'-c:v','libx264','-pix_fmt','yuv420p','-n',path]})).ok).toBe(true);
+    }
+    const canvas={width:320,height:240};
+    await expect(portraitMediaFacts(omitted)).rejects.toThrow(/square pixels/);
+    await expect(portraitMediaFacts(omitted,{canonicalCanvas:{width:640,height:480}})).rejects.toThrow(/square pixels/);
+    await expect(portraitMediaFacts(anamorphic,{canonicalCanvas:canvas})).rejects.toThrow(/square pixels/);
+    await expect(portraitMediaFacts(omitted,{canonicalCanvas:canvas})).resolves.toMatchObject({width:320,height:240,pixelAspectEvidence:'canonical-square-canvas-omitted-sar'});
+    const rotated=join(fixture,'rotated.mp4');
+    expect((await runFfmpegProcess({bin,args:['-v','error','-display_rotation','90','-i',omitted,'-c','copy','-n',rotated]})).ok).toBe(true);
+    await expect(portraitMediaFacts(rotated,{canonicalCanvas:canvas})).rejects.toThrow(/square pixels/);
+  },60_000);
+
 });
