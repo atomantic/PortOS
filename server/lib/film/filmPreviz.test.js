@@ -150,6 +150,19 @@ describe('Film previz playback on the Film clock', () => {
     expect(mid.focalLengthMm).toBeCloseTo(60);
   });
 
+  // Catches the shape stored with a set camera, or 16:9, framing a film of another shape.
+  it.each(['16:9', '2.39:1', '1.85:1', '4:3', '1:1', '9:16'])('frames a built-in set, a saved set camera and keyed cameras in a %s film', (aspect) => {
+    const keyed = { ...previz.shots.approach, camera: keyFilmCamera(previz.shots.approach, 0, { position: [0, 1.6, 6], target: [0, 1.2, 0], focalLengthMm: 35 }).camera };
+    const shaped = filmPrevizProject({ ...previz, shots: { ...previz.shots, approach: keyed } }, scenes, catalog);
+    // The keyed camera, a built-in room and a Catalog place's saved 16:9 camera.
+    for (const t of [1, 5, 15]) expect(filmPrevizFrameAt(shaped, t, duration, aspect).camera.aspect).toBe(aspect);
+  });
+
+  it('frames 16:9 when the film has no shape, and keeps the lens', () => {
+    expect(frame(15).camera).toMatchObject({ aspect: '16:9', focalLengthMm: 40 });
+    expect(filmPrevizFrameAt(model, 15, duration, '9:16').camera.focalLengthMm).toBe(40);
+  });
+
   // Catches a missing place stopping rehearsal or being reported as fine.
   it('stands in the neutral floor for a missing place and reports it', () => {
     const missing = { ...catalog, places: { 'cat-cafe': null } };
