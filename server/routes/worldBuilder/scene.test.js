@@ -50,7 +50,8 @@ vi.mock('../../services/codeAnimation/films.js', () => ({
       const { ServerError: Refusal } = await import('../../lib/errorHandler.js');
       throw new Refusal('Film not found', { status: 404, code: 'NOT_FOUND' });
     }
-    return { kind: 'code-animation', id, workspaceDir: join(world.root, id), workspaceLabel: `films/${id}` };
+    return { kind: 'code-animation', id, workspaceDir: join(world.root, id), workspaceLabel: `films/${id}`,
+      readRecord: async () => ({}), song: async () => null, timeline: async () => world.films.find((f) => f.id === id).timeline ?? {} };
   }),
   requireFilmProject: vi.fn(async (id) => ({ id, film: { timeline: world.films.find((f) => f.id === id).timeline, audio: world.films.find((f) => f.id === id).audio } })),
   patchFilmProject: vi.fn(async (id, patch) => {
@@ -725,6 +726,10 @@ describe('World Builder scene', () => {
     let scene = (await request(app).get(`${BASE}/scene`)).body;
     expect(scene.room).toMatchObject({ outdoors: true, shell: 'study' });
     expect(scene.renders.map((still) => still.stale)).toEqual([false, false, false]);
+    // The film declares an option the stills were not rendered with: nothing else changed, and they are out of date as on its own page.
+    const { readBlenderManifest } = await import('../../services/film/manifest.js');
+    vi.mocked(readBlenderManifest).mockResolvedValueOnce({ fps: 24, shots: SCENE_SHOTS, options: [{ key: 'hats', type: 'boolean', label: 'Hats', default: true }] });
+    expect((await request(app).get(`${BASE}/scene`)).body.renders.map((still) => still.stale)).toEqual([true, true, true]);
     // Decided, so the next arrangement is told rather than asked.
     const { prompt } = (await request(app).post(`${BASE}/runs/compose`).send({ kind: 'assemble' })).body;
     expect(prompt).toContain('under an open sky');
