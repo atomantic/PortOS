@@ -838,4 +838,255 @@ describe('useLocalDepthStatus', () => {
       filename: 'depth-recovered.png',
     });
   });
+
+  it('retains a valid first completion from a new epoch arriving while reconnect GET is in flight without stranding running UI', async () => {
+    let resolveReconnectSnapshot;
+    getCatalogLocalDepthStatus
+      .mockResolvedValueOnce({
+        serverEpoch: 'epoch-old',
+        revision: 40,
+        runs: [{
+          serverEpoch: 'epoch-old',
+          runId: 'run-old',
+          revision: 40,
+          ingredientId: 'ing-1',
+          mediaKey: 'front.png',
+          status: 'running',
+          startedAt: 100,
+        }],
+      })
+      .mockImplementationOnce(() => new Promise((resolve) => {
+        resolveReconnectSnapshot = resolve;
+      }));
+
+    const onCompleted = vi.fn();
+    const { result } = renderHook(() => useLocalDepthStatus('ing-1', { onCompleted }));
+    await waitFor(() => expect(result.current.isRunning('front.png')).toBe(true));
+
+    // Reconnect starts authoritative GET #2 (in flight, will return epoch-new rev 1 running).
+    let reconnectPromise;
+    act(() => {
+      reconnectPromise = socketState.reconciles.at(-1)?.();
+    });
+    expect(getCatalogLocalDepthStatus).toHaveBeenCalledTimes(2);
+
+    // While reconnect GET #2 is in flight, the restarted server emits running -> completed on epoch-new.
+    const newCompleted = {
+      serverEpoch: 'epoch-new',
+      runId: 'run-new-1',
+      revision: 2,
+      ingredientId: 'ing-1',
+      mediaKey: 'front.png',
+      status: 'completed',
+      startedAt: 500,
+      filename: 'depth-new.png',
+      check: { ok: true, reasons: [] },
+    };
+    act(() => {
+      socketState.handlers.get('catalog:local-depth')?.({
+        serverEpoch: 'epoch-new',
+        runId: 'run-new-1',
+        revision: 1,
+        ingredientId: 'ing-1',
+        mediaKey: 'front.png',
+        status: 'running',
+        startedAt: 500,
+      });
+      socketState.handlers.get('catalog:local-depth')?.(newCompleted);
+    });
+
+    // Reconcile is coalesced with the in-flight reconnect GET rather than aborting it.
+    expect(getCatalogLocalDepthStatus).toHaveBeenCalledTimes(2);
+    expect(onCompleted).not.toHaveBeenCalled();
+
+    // Authoritative reconnect GET resolves with earlier epoch-new rev 1 running snapshot.
+    await act(async () => {
+      resolveReconnectSnapshot({
+        serverEpoch: 'epoch-new',
+        revision: 1,
+        runs: [{
+          serverEpoch: 'epoch-new',
+          runId: 'run-new-1',
+          revision: 1,
+          ingredientId: 'ing-1',
+          mediaKey: 'front.png',
+          status: 'running',
+          startedAt: 500,
+        }],
+      });
+      await reconnectPromise;
+    });
+
+    // Buffered epoch-new completion is applied once identity is verified; UI is not stranded in running.
+    expect(result.current.isRunning('front.png')).toBe(false);
+    expect(result.current.getRun('front.png')).toEqual(newCompleted);
+    expect(onCompleted).toHaveBeenCalledTimes(1);
+    expect(onCompleted).toHaveBeenCalledWith(newCompleted);
+    // No redundant extra GET was needed once epoch-new was verified.
+    expect(getCatalogLocalDepthStatus).toHaveBeenCalledTimes(2);
+  });
+
+  it('triggers one bounded follow-up reconcile if an in-flight pre-restart GET returns the old epoch while a new epoch completed', async () => {
+    let resolvePreRestartSnapshot;
+    getCatalogLocalDepthStatus
+      .mockResolvedValueOnce({
+        serverEpoch: 'epoch-old',
+        revision: 40,
+        runs: [{
+          serverEpoch: 'epoch-old',
+          runId: 'run-old',
+          revision: 40,
+          ingredientId: 'ing-1',
+          mediaKey: 'front.png',
+          status: 'running',
+          startedAt: 100,
+        }],
+      })
+      .mockImplementationOnce(() => new Promise((resolve) => {
+        resolvePreRestartSnapshot = resolve;
+      }))
+      .mockResolvedValueOnce({
+        serverEpoch: 'epoch-new',
+        revision: 0,
+        runs: [],
+      });
+
+    const onCompleted = vi.fn();
+    const { result } = renderHook(() => useLocalDepthStatus('ing-1', { onCompleted }));
+    await waitFor(() => expect(result.current.isRunning('front.png')).toBe(true));
+
+    // A reconcile GET starts before restart completes.
+    let firstReconcile;
+    act(() => {
+      firstReconcile = result.current.reconcile();
+    });
+    expect(getCatalogLocalDepthStatus).toHaveBeenCalledTimes(2);
+
+    // Server restarts to epoch-new and emits completion while GET #2 is still in flight.
+    const newCompleted = {
+      serverEpoch: 'epoch-new',
+      runId: 'run-new-1',
+      revision: 1,
+      ingredientId: 'ing-1',
+      mediaKey: 'front.png',
+      status: 'completed',
+      startedAt: 600,
+      filename: 'depth-after-restart.png',
+      check: { ok: true, reasons: [] },
+    };
+    act(() => {
+      socketState.handlers.get('catalog:local-depth')?.(newCompleted);
+    });
+    expect(getCatalogLocalDepthStatus).toHaveBeenCalledTimes(2);
+
+    // Pre-restart GET #2 resolves with epoch-old; hook performs one bounded follow-up GET #3 that verifies epoch-new.
+    await act(async () => {
+      resolvePreRestartSnapshot({
+        serverEpoch: 'epoch-old',
+        revision: 40,
+        runs: [{
+          serverEpoch: 'epoch-old',
+          runId: 'run-old',
+          revision: 40,
+          ingredientId: 'ing-1',
+          mediaKey: 'front.png',
+          status: 'running',
+          startedAt: 100,
+        }],
+      });
+      await firstReconcile;
+    });
+
+    await waitFor(() => expect(getCatalogLocalDepthStatus).toHaveBeenCalledTimes(3));
+    expect(result.current.isRunning('front.png')).toBe(false);
+    expect(result.current.getRun('front.png')).toEqual(newCompleted);
+    expect(onCompleted).toHaveBeenCalledTimes(1);
+    expect(onCompleted).toHaveBeenCalledWith(newCompleted);
+  });
+
+  it('prunes buffered stale-epoch socket completions after bounded reconciliation confirms the current epoch', async () => {
+    let resolveInFlightSnapshot;
+    getCatalogLocalDepthStatus
+      .mockResolvedValueOnce({
+        serverEpoch: 'epoch-current',
+        revision: 10,
+        runs: [{
+          serverEpoch: 'epoch-current',
+          runId: 'run-current',
+          revision: 10,
+          ingredientId: 'ing-1',
+          mediaKey: 'front.png',
+          status: 'running',
+          startedAt: 500,
+        }],
+      })
+      .mockImplementationOnce(() => new Promise((resolve) => {
+        resolveInFlightSnapshot = resolve;
+      }))
+      .mockResolvedValueOnce({
+        serverEpoch: 'epoch-current',
+        revision: 10,
+        runs: [{
+          serverEpoch: 'epoch-current',
+          runId: 'run-current',
+          revision: 10,
+          ingredientId: 'ing-1',
+          mediaKey: 'front.png',
+          status: 'running',
+          startedAt: 500,
+        }],
+      });
+
+    const onCompleted = vi.fn();
+    const { result } = renderHook(() => useLocalDepthStatus('ing-1', { onCompleted }));
+    await waitFor(() => expect(result.current.isRunning('front.png')).toBe(true));
+
+    let inFlight;
+    act(() => {
+      inFlight = result.current.reconcile();
+    });
+
+    // Delayed completion from an old unseen epoch arrives during the in-flight GET.
+    act(() => {
+      socketState.handlers.get('catalog:local-depth')?.({
+        serverEpoch: 'epoch-stale-unseen',
+        runId: 'run-stale',
+        revision: 99,
+        ingredientId: 'ing-1',
+        mediaKey: 'front.png',
+        status: 'completed',
+        startedAt: 100,
+        filename: 'stale.png',
+        check: { ok: true, reasons: [] },
+      });
+    });
+
+    await act(async () => {
+      resolveInFlightSnapshot({
+        serverEpoch: 'epoch-current',
+        revision: 10,
+        runs: [{
+          serverEpoch: 'epoch-current',
+          runId: 'run-current',
+          revision: 10,
+          ingredientId: 'ing-1',
+          mediaKey: 'front.png',
+          status: 'running',
+          startedAt: 500,
+        }],
+      });
+      await inFlight;
+    });
+
+    // Bounded follow-up reconcile confirms epoch-current and prunes epoch-stale-unseen without looping.
+    await waitFor(() => expect(getCatalogLocalDepthStatus).toHaveBeenCalledTimes(3));
+    expect(result.current.isRunning('front.png')).toBe(true);
+    expect(result.current.getRun('front.png')).toMatchObject({
+      serverEpoch: 'epoch-current',
+      runId: 'run-current',
+      revision: 10,
+      status: 'running',
+    });
+    expect(onCompleted).not.toHaveBeenCalled();
+  });
 });

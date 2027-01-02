@@ -9,6 +9,8 @@ import useMounted from './useMounted';
 import { useSocketEvent } from './useSocketEvent';
 
 const EMPTY_RUNS = new Map();
+const MAX_PENDING_EPOCHS = 4;
+const MAX_PENDING_KEYS_PER_EPOCH = 32;
 
 const hasEpoch = (value) => typeof value?.serverEpoch === 'string' && value.serverEpoch.length > 0;
 const hasRevision = (run) => typeof run?.revision === 'number' && Number.isFinite(run.revision);
@@ -26,6 +28,33 @@ function shouldRejectIncoming(current, incoming) {
     if (current.status !== 'running' && incoming.status === 'running') return true;
   }
   return false;
+}
+
+function bufferPendingEpochEvent(pendingByEpoch, epoch, payload, seq) {
+  let entry = pendingByEpoch.get(epoch);
+  if (!entry) {
+    if (pendingByEpoch.size >= MAX_PENDING_EPOCHS) {
+      const oldestEpoch = pendingByEpoch.keys().next().value;
+      pendingByEpoch.delete(oldestEpoch);
+    }
+    entry = { lastSeq: seq, runs: new Map() };
+    pendingByEpoch.set(epoch, entry);
+  } else {
+    entry.lastSeq = seq;
+  }
+
+  const existing = entry.runs.get(payload.mediaKey);
+  if (existing && shouldRejectIncoming(existing.run, payload)) {
+    return;
+  }
+  if (!existing && entry.runs.size >= MAX_PENDING_KEYS_PER_EPOCH) {
+    const oldestKey = entry.runs.keys().next().value;
+    entry.runs.delete(oldestKey);
+  }
+  entry.runs.set(payload.mediaKey, {
+    run: payload,
+    completedRun: payload.status === 'completed' ? payload : (existing?.completedRun ?? null),
+  });
 }
 
 function indexRunsByMediaKey(runs) {
@@ -70,6 +99,10 @@ export function useLocalDepthStatus(ingredientId, { enabled = true, onCompleted 
   const mutationVersionRef = useRef(0);
   const keyMutationVersionRef = useRef(new Map());
   const activeEpochRef = useRef(null);
+  const pendingEpochEventsRef = useRef(new Map());
+  const mismatchSeqRef = useRef(0);
+  const inFlightReconcileRef = useRef(false);
+  const reconcileFollowupNeededRef = useRef(false);
   const abortRef = useRef(null);
 
   const reconcile = useCallback(async () => {
@@ -81,6 +114,8 @@ export function useLocalDepthStatus(ingredientId, { enabled = true, onCompleted 
     abortRef.current = controller;
     const seq = ++requestSeqRef.current;
     const reqVersion = mutationVersionRef.current;
+    const startMismatchSeq = mismatchSeqRef.current;
+    inFlightReconcileRef.current = true;
     const data = await getCatalogLocalDepthStatus(targetIngredientId, { silent: true, signal: controller.signal }).catch(() => null);
     if (
       controller.signal.aborted
@@ -89,7 +124,11 @@ export function useLocalDepthStatus(ingredientId, { enabled = true, onCompleted 
       || viewRef.current.generation !== generation
       || seq !== requestSeqRef.current
     ) return;
-    if (!Array.isArray(data?.runs)) return;
+    inFlightReconcileRef.current = false;
+    if (!Array.isArray(data?.runs)) {
+      reconcileFollowupNeededRef.current = false;
+      return;
+    }
 
     const snapshotEpoch = hasEpoch(data) ? data.serverEpoch : (data.runs.find(hasEpoch)?.serverEpoch ?? null);
     const snapshotRevision = hasRevision(data) ? data.revision : null;
@@ -101,13 +140,54 @@ export function useLocalDepthStatus(ingredientId, { enabled = true, onCompleted 
     }
     reconcileGenRef.current += 1;
 
+    const pendingForEpoch = snapshotEpoch ? pendingEpochEventsRef.current.get(snapshotEpoch) : null;
+    if (snapshotEpoch) {
+      pendingEpochEventsRef.current.delete(snapshotEpoch);
+    }
+    for (const [epochKey, entry] of pendingEpochEventsRef.current.entries()) {
+      if (entry.lastSeq <= startMismatchSeq) {
+        pendingEpochEventsRef.current.delete(epochKey);
+      }
+    }
+
     const snapshot = indexRunsByMediaKey(data.runs);
     if (epochChanged) {
       lastSnapshotRevisionRef.current = snapshotRevision;
       mutationVersionRef.current += 1;
-      keyMutationVersionRef.current = new Map();
-      runsRef.current = snapshot;
-      setRunsByMediaKey(snapshot);
+      const nextKeyVersions = new Map();
+      const merged = new Map(snapshot);
+      const newlyCompleted = [];
+
+      if (pendingForEpoch) {
+        for (const [mediaKey, pendingEntry] of pendingForEpoch.runs.entries()) {
+          const snapshotRun = merged.get(mediaKey);
+          const pendingRun = pendingEntry.run;
+          const acceptPending = snapshotRun
+            ? !shouldRejectIncoming(snapshotRun, pendingRun)
+            : (snapshotRevision === null || !hasRevision(pendingRun) || pendingRun.revision > snapshotRevision);
+          if (acceptPending) {
+            merged.set(mediaKey, pendingRun);
+            nextKeyVersions.set(mediaKey, mutationVersionRef.current);
+          }
+          if (pendingEntry.completedRun && (acceptPending || merged.has(mediaKey))) {
+            newlyCompleted.push(pendingEntry.completedRun);
+          }
+        }
+      }
+
+      keyMutationVersionRef.current = nextKeyVersions;
+      const next = merged.size === 0 ? EMPTY_RUNS : merged;
+      runsRef.current = next;
+      setRunsByMediaKey(next);
+      for (const run of newlyCompleted) {
+        onCompletedRef.current?.(run);
+      }
+      if (reconcileFollowupNeededRef.current) {
+        reconcileFollowupNeededRef.current = false;
+        if (pendingEpochEventsRef.current.size > 0) {
+          void reconcile();
+        }
+      }
       return;
     }
 
@@ -155,7 +235,21 @@ export function useLocalDepthStatus(ingredientId, { enabled = true, onCompleted 
     for (const run of newlyCompleted) {
       onCompletedRef.current?.(run);
     }
+    if (reconcileFollowupNeededRef.current) {
+      reconcileFollowupNeededRef.current = false;
+      if (pendingEpochEventsRef.current.size > 0 || mismatchSeqRef.current > startMismatchSeq) {
+        void reconcile();
+      }
+    }
   }, [viewGeneration]);
+
+  const scheduleEpochReconcile = useCallback(() => {
+    if (inFlightReconcileRef.current) {
+      reconcileFollowupNeededRef.current = true;
+      return;
+    }
+    void reconcile();
+  }, [reconcile]);
 
   useEffect(() => {
     if (!active) {
@@ -166,6 +260,10 @@ export function useLocalDepthStatus(ingredientId, { enabled = true, onCompleted 
       lastSnapshotRevisionRef.current = null;
       mutationVersionRef.current += 1;
       keyMutationVersionRef.current = new Map();
+      pendingEpochEventsRef.current = new Map();
+      mismatchSeqRef.current += 1;
+      inFlightReconcileRef.current = false;
+      reconcileFollowupNeededRef.current = false;
       runsRef.current = EMPTY_RUNS;
       setRunsByMediaKey(EMPTY_RUNS);
       return;
@@ -174,6 +272,10 @@ export function useLocalDepthStatus(ingredientId, { enabled = true, onCompleted 
     lastSnapshotRevisionRef.current = null;
     mutationVersionRef.current += 1;
     keyMutationVersionRef.current = new Map();
+    pendingEpochEventsRef.current = new Map();
+    mismatchSeqRef.current += 1;
+    inFlightReconcileRef.current = false;
+    reconcileFollowupNeededRef.current = false;
     runsRef.current = EMPTY_RUNS;
     setRunsByMediaKey(EMPTY_RUNS);
     void reconcile();
@@ -181,6 +283,8 @@ export function useLocalDepthStatus(ingredientId, { enabled = true, onCompleted 
       abortRef.current?.abort();
       abortRef.current = null;
       requestSeqRef.current += 1;
+      inFlightReconcileRef.current = false;
+      reconcileFollowupNeededRef.current = false;
     };
   }, [active, currentIngredientId, reconcile]);
 
@@ -192,8 +296,11 @@ export function useLocalDepthStatus(ingredientId, { enabled = true, onCompleted 
       if (activeEpochRef.current === null) {
         activeEpochRef.current = incomingEpoch;
       } else if (incomingEpoch !== activeEpochRef.current) {
-        // Conflicting epoch UUIDs are unordered: never retire the known epoch; reconcile authoritatively.
-        void reconcile();
+        // Conflicting epoch UUIDs are unordered: retain bounded latest events per epoch until
+        // an authoritative snapshot verifies identity, and coalesce reconciliation if in flight.
+        const mSeq = ++mismatchSeqRef.current;
+        bufferPendingEpochEvent(pendingEpochEventsRef.current, incomingEpoch, payload, mSeq);
+        scheduleEpochReconcile();
         return;
       }
     }
@@ -212,7 +319,7 @@ export function useLocalDepthStatus(ingredientId, { enabled = true, onCompleted 
     if (payload.status === 'completed') {
       onCompletedRef.current?.(payload);
     }
-  }, [reconcile, viewGeneration]);
+  }, [scheduleEpochReconcile, viewGeneration]);
 
   useSocketEvent('catalog:local-depth', handleEvent, { enabled: active, reconcile });
 
@@ -249,7 +356,8 @@ export function useLocalDepthStatus(ingredientId, { enabled = true, onCompleted 
         // Conflicting epoch UUIDs are unordered: never retire the known epoch.
         // Fence attempts started before the latest authoritative reconciliation; otherwise reconcile.
         if (!startedBeforeLatestReconcile) {
-          void reconcile();
+          mismatchSeqRef.current += 1;
+          scheduleEpochReconcile();
         }
         return;
       }
@@ -292,7 +400,7 @@ export function useLocalDepthStatus(ingredientId, { enabled = true, onCompleted 
     next.set(mediaKey, candidate);
     runsRef.current = next;
     setRunsByMediaKey(next);
-  }, [reconcile, viewGeneration]);
+  }, [scheduleEpochReconcile, viewGeneration]);
 
   const getRun = useCallback((mediaKey) => (mediaKey ? runsByMediaKey.get(mediaKey) || null : null), [runsByMediaKey]);
   const isRunning = useCallback((mediaKey) => Boolean(mediaKey && runsByMediaKey.get(mediaKey)?.status === 'running'), [runsByMediaKey]);
