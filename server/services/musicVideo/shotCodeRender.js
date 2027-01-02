@@ -2,7 +2,7 @@
  * Draws a Music Video shot from its code: runs its command in a copy of the project's code and puts the movie on the shot.
  *
  * The command is the one of the version in use. The copy (shotCodeStage.js) is thrown away afterwards, and the movie
- * takes the place of the clip that version drew before (shotCodeClips.js).
+ * can replace an earlier rendered code clip (shotCodeClips.js).
  *
  * One command runs at a time on this machine, whichever project it belongs to. A maintenance hold keeps the rest
  * waiting. The jobs live in memory, and the copies and logs are swept at boot, so a restart ends them all.
@@ -144,10 +144,12 @@ async function drawShot(entry, { projectId, sceneId, run }) {
     const { scene: { label, startSec, endSec }, version: { number, files } } = await requireDrawable(projectId, sceneId, run, version);
     const code = { files, run };
     const stamp = await holdShotCode(projectId, async () => {
-      const stampOf = await readShotCodeStamps(await requireProject(projectId));
+      const stampOf = await readShotCodeStamps(await requireProject(projectId), { fresh: true });
       await clearFolder(scratch);
       await ensureDir(folder);
       await stageShotCode(projectId, code, folder);
+      const staged = await readShotCodeStamps(await requireProject(projectId), { fresh: true });
+      if (staged.manifest !== stampOf.manifest) throw new Error('Shot code changed while staging. Render again.');
       return stampOf({ code, startSec, endSec });
     });
     signal.throwIfAborted();

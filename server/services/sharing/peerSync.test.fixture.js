@@ -6,6 +6,14 @@ import { mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { PATHS } from '../../lib/fileUtils.js';
+
+vi.mock('../../lib/fileUtils.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    atomicWrite: vi.fn((...args) => actual.atomicWrite(...args)),
+  };
+});
 import { allSyncCategoriesOn } from '../../lib/instanceSyncCategories.js';
 import { PORTOS_SCHEMA_VERSIONS } from '../../lib/schemaVersions.js';
 import {

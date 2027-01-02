@@ -3,6 +3,7 @@ import { formatCount } from '../../lib/formatters';
 import {
   DEFAULT_PR_COMPLETION,
   resolveAdminMerge,
+  resolveAppPrCompletion,
   resolveAutoApprovePR,
   resolveManualTaskRunShape,
   resolveUseAutoMerge,
@@ -52,12 +53,13 @@ export function buildInitialAppForm(app) {
     editorCommand: app.editorCommand || 'code .',
     workTracker: app.workTracker || 'auto',
     contributionMode: app.contributionMode ?? 'origin',
+    issueFilingLabels: Array.isArray(app.issueFilingLabels) ? app.issueFilingLabels.join(', ') : '',
     // The registry is a hand-editable JSON file, so a non-string here is
     // reachable; `.trim()` on the save path would throw and take the drawer with
     // it. Mirrors the same type guard listForgePinnedApps applies server-side.
     forgeAccount: typeof app.forgeAccount === 'string' ? app.forgeAccount : '',
     defaultOpenPR: openPR,
-    defaultPrCompletion: app.defaultPrCompletion || DEFAULT_PR_COMPLETION,
+    defaultPrCompletion: app.defaultPrCompletion || resolveAppPrCompletion(app) || DEFAULT_PR_COMPLETION,
     // Unset means ON for PortOS itself and OFF for every other app.
     useAutoMerge: resolveUseAutoMerge(app),
     // Both default off for every app, PortOS included.
@@ -143,6 +145,17 @@ export function validateEditAppForm({ initialForm, formData, showPorts = true })
 
   if (isTextOverLimit(formData.deploymentModel, DEPLOYMENT_MODEL_LIMIT)) {
     return { tab: 'workflow', error: `Deployment model for quality audits must be ${formatCount(DEPLOYMENT_MODEL_LIMIT)} characters or fewer.` };
+  }
+
+  const filingLabels = String(formData.issueFilingLabels ?? '')
+    .split(',')
+    .map(label => label.trim())
+    .filter(Boolean);
+  if (filingLabels.length > 10) {
+    return { tab: 'workflow', error: 'Extra labels on filed issues can list at most 10 labels.' };
+  }
+  if (filingLabels.some(label => label.length > 100 || /[\r\n\t"'`$\\]/.test(label))) {
+    return { tab: 'workflow', error: 'Each extra filing label must be 100 characters or fewer without quotes, backticks, variables, backslashes, or control characters.' };
   }
 
   return null;

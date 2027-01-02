@@ -20,7 +20,7 @@ import { deferClaimSections } from '../promptSections/claimOnDemand.js';
 // the size: a CoS claim worktree's longer path failed every completion variant. Measure with the
 // root replaced by a fixed placeholder so a ceiling tracks only the prompt's own text.
 const normalizeCheckoutRoot = (text, root = PATHS.root) => text.replace(
-  new RegExp(`(^|[^A-Za-z0-9._-])${root.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=[/\\\\]|$)`, 'g'),
+  new RegExp(`(^|[^A-Za-z0-9._-])${RegExp.escape(root)}(?=[/\\\\]|$)`, 'g'),
   '$1<repo-root>',
 );
 const bytes = (text) => Buffer.byteLength(normalizeCheckoutRoot(text), 'utf8');

@@ -12,7 +12,10 @@ vi.mock('../../services/socket', () => ({ default: { on: vi.fn(), off: vi.fn(), 
 vi.mock('../ui/Toast', () => ({ default: toast }));
 
 const request = (overrides) => ({
-  id: 'perm-1', fingerprint: 'f'.repeat(64), taskId: 'sys-example', toolName: 'Bash', operation: 'curl https://example.com',
+  id: 'perm-1', fingerprint: 'f'.repeat(64), agentId: 'agent-example-1', taskId: 'sys-example',
+  app: 'example-app', appName: 'Example App', taskTitle: 'Publish docs update',
+  worktreePath: '/tmp/example-worktree',
+  toolName: 'Bash', operation: 'curl https://example.com',
   status: 'pending', live: true, operatorCanAllow: true, redacted: false, expiresAt: new Date(Date.now() + 60_000).toISOString(),
   advice: { risks: [{ id: 'external', label: 'Network or publication' }], impact: 'i', necessity: 'n', alternatives: 'a', recommendation: 'Allow once only if it matches.' },
   ...overrides,
@@ -23,11 +26,16 @@ const show = (...requests) => {
 };
 beforeEach(() => vi.clearAllMocks());
 
-it('shows the exact operation and sends the answer for that request', async () => {
+it('shows the exact operation, identity metadata, and sends the answer for that request', async () => {
   api.decidePermissionRequest.mockResolvedValue({});
   const shown = request();
   show(shown);
   expect(await screen.findByText('curl https://example.com')).toBeTruthy();
+  expect(screen.getByText('Example App')).toBeTruthy();
+  expect(screen.getByText('Publish docs update')).toBeTruthy();
+  expect(screen.getByText('/tmp/example-worktree')).toBeTruthy();
+  expect(screen.getByRole('link', { name: 'agent-example-1' }).getAttribute('href')).toBe('/cos/agents/agent-example-1');
+  expect(screen.getByRole('link', { name: 'View task' }).getAttribute('href')).toBe('/cos/tasks?task=sys-example&source=internal');
   expect(screen.getByText('Allow once only if it matches.')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Allow once' }));
   await waitFor(() => expect(api.decidePermissionRequest).toHaveBeenCalledWith(shown, 'allow-once', { silent: true }));
@@ -48,8 +56,20 @@ it('offers only Deny for an operation that cannot be shown in full', async () =>
   expect(screen.getByRole('button', { name: 'Deny' }).disabled).toBe(false);
 });
 
-it('explains a held task without offering to approve the old request', async () => {
-  show(request({ live: false, status: 'expired' }));
+it('explains a held task without offering to approve the old request and guards missing taskId', async () => {
+  show(request({ live: false, status: 'expired', taskId: null }));
   expect(await screen.findByText(/Nobody answered in time/)).toBeTruthy();
   expect(screen.queryByRole('button')).toBeNull();
+  expect(screen.queryByRole('link', { name: 'the task' })).toBeNull();
+});
+
+it('uses hoisted requests in controlled mode without issuing duplicate fetches', () => {
+  const onRefresh = vi.fn();
+  render(
+    <MemoryRouter>
+      <PermissionRequests requests={[request()]} onRefresh={onRefresh} compact embedded />
+    </MemoryRouter>
+  );
+  expect(screen.getByText('curl https://example.com')).toBeTruthy();
+  expect(api.getPermissionRequests).not.toHaveBeenCalled();
 });

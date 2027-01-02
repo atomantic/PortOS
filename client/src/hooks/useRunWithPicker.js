@@ -85,7 +85,9 @@ export default function useRunWithPicker({ preselectDefaults = true, seed = null
     onModelChange: setSelectedModel,
     effort,
     onEffortChange: setEffort,
-    emptyProviderOption: 'Auto (default)',
+    emptyProviderOption: !loading && !error && providers.length === 0
+      ? 'No enabled process providers'
+      : 'Auto (default)',
     emptyModelOption: 'Default model',
     highlightToolUse: true,
   };

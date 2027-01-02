@@ -68,6 +68,33 @@ const musicVideoRole = (path, data, id) => {
   return scenesShot(path, data, id);
 };
 
+// The historical master identity and published receipt are evidence, not a
+// request to retain an executable MP4. Keep every other reference (for example
+// artwork and actual current delivery assets) in the ordinary usage index.
+const HISTORICAL_FILM_RENDER_ROLE = 'Historical Film render metadata';
+const masterIdentityPath = path => (path.length === 1 && path[0] === 'renderHistoryId')
+  || (path.length === 2 && path[0] === 'source' && path[1] === 'filename');
+function releaseMediaRole(path, data, _id, historicalRelease = false) {
+  if (data.source?.kind === 'film' && data.source.workId) {
+    const archived = path[0] === 'versionHistory' && typeof path[1] === 'number';
+    const fields = archived ? path.slice(2) : path;
+    const historicalNative = archived && fields[0] === 'nativeRenders' && typeof fields[1] === 'number' && masterIdentityPath(fields.slice(2));
+    const receipt = fields[0] === 'publishKit' && (
+      (fields[1] === 'posts' && fields[3] === 'preparedRender' && masterIdentityPath(fields.slice(4)))
+      || (fields[1] === 'postHistory' && typeof fields[2] === 'number' && fields[3] === 'receipt'
+        && fields[4] === 'preparedRender' && masterIdentityPath(fields.slice(5)))
+    );
+    const selection = fields.length === 4 && fields[0] === 'publishKit' && fields[1] === 'postOptions' && fields[3] === 'releaseRenderId';
+    // A stale target selection must prompt review, not keep an unbound old
+    // MP4 forever. Actual bound source/native slots remain ordinary uses.
+    const selected = selection && data.publishKit?.postOptions?.[fields[2]]?.releaseRenderId;
+    const historicalSelection = selection && (archived || historicalRelease || (selected !== data.renderHistoryId
+      && !(data.nativeRenders || []).some(render => render.renderHistoryId === selected)));
+    if (((archived || historicalRelease) && masterIdentityPath(fields)) || historicalNative || receipt || historicalSelection) return { role: HISTORICAL_FILM_RENDER_ROLE };
+  }
+  return { role: path[0] === 'publishKit' ? 'Publishing kit' : 'Master render' };
+}
+
 const filmTakeRole = (path, data, id) => {
   if (path[0] === 'posterFile') return { role: 'Poster' };
   const shot = path[0] === 'shots' && path[2] === 'file' ? data.shots?.[path[1]] : null;
@@ -100,7 +127,7 @@ const USAGE_SOURCES = Object.freeze([
   { source: 'music-video', label: 'Music video', ...projectTable('music_video_projects', { titleSql: "NULLIF(data->>'name', '')" }),
     href: (id) => `/music-video/${enc(id)}`, locate: musicVideoRole, candidates: musicVideoCandidates },
   { source: 'media-release', label: 'Media release', ...table('media_releases', { titleSql: "NULLIF(data->>'name', '')", liveSql: 'TRUE' }),
-    href: (id) => `/media/publish/${enc(id)}`, locate: (path) => ({ role: path[0] === 'publishKit' ? 'Publishing kit' : 'Master render' }) },
+    href: (id) => `/media/publish/${enc(id)}`, locate: releaseMediaRole },
   { source: 'storyboard', label: 'Storyboard', ...table('storyboards'), href: urlFor('storyboard', '/storyboards'), locate: storyboardPanel, candidates: storyboardCandidates },
   { source: 'universe', label: 'Universe', ...table('universes'), href: urlFor('universe', '/universes') },
   { source: 'mood-board', label: 'Mood board', ...table('mood_boards'), href: (id) => `/mood-boards/${enc(id)}` },
@@ -319,12 +346,25 @@ function extractUsageSourceEntries(spec, rows, videos) {
   const candidates = [];
   const catalogPicks = new Set();
   const seen = new Set();
+  // A different full-film row is provably read-only only after a single
+  // explicit canonical owner exists. Ambiguous/unmarked legacy records hold.
+  const canonicalByWork = new Map();
+  if (spec.source === 'media-release') for (const row of rows) {
+    const data = parseData(row.data);
+    if (data?.source?.kind !== 'film' || !data.source.workId || data.source.chapterId !== null || data.filmCanonical !== true) continue;
+    const owners = canonicalByWork.get(data.source.workId) || [];
+    owners.push(row.id);
+    canonicalByWork.set(data.source.workId, owners);
+  }
   const onText = PICKS_CATALOG.includes(spec.source) ? (value) => { if (CATALOG_PICK.test(value)) catalogPicks.add(value); } : undefined;
   for (const row of rows) {
     const data = parseData(row.data);
     if (!data || typeof data !== 'object') continue;
     const title = typeof row.title === 'string' && row.title.trim() ? row.title.trim() : null;
-    const placeAt = (path) => spec.locate?.(path, data, row.id) || {};
+    const canonical = spec.source === 'media-release' && data.source?.kind === 'film' && data.source.chapterId === null
+      ? canonicalByWork.get(data.source.workId) : null;
+    const historicalRelease = canonical?.length === 1 && canonical[0] !== row.id;
+    const placeAt = (path) => spec.locate?.(path, data, row.id, historicalRelease) || {};
     for (const { ref, kind, by, state, role = null, href } of spec.candidates?.(data, placeAt) || []) {
       const key = mediaKeyOf(ref, videos);
       // A picture's name is never a clip's: the slot says which kind the take is.
@@ -612,10 +652,11 @@ const describe = (u) => [u.title ? `${u.label} "${u.title}"` : u.label, u.role].
  * A file with no known use is refused too, with empty `usages`, while a script's
  * active text is pending or a saved Film draft cannot be read.
  */
-export async function assertMediaKeysDeletable(keys, { force = false, ignoreSources = [], ignoreSpare = false } = {}) {
+export async function assertMediaKeysDeletable(keys, { force = false, ignoreSources = [], ignoreSpare = false, ignoreHistoricalFilmRenders = false } = {}) {
   if (force) return;
   const { index, pendingFilmTitles, unreadableFilmTitles } = await readUsage();
-  const usages = [...new Set(keys)].flatMap((key) => index[key] || []).filter((u) => !ignoreSources.includes(u.source) && !(ignoreSpare && u.spare));
+  const usages = [...new Set(keys)].flatMap((key) => index[key] || []).filter((u) => !ignoreSources.includes(u.source) && !(ignoreSpare && u.spare)
+    && !(ignoreHistoricalFilmRenders && u.source === 'media-release' && u.role === HISTORICAL_FILM_RENDER_ROLE));
   if (!usages.length) {
     if (ignoreSources.includes('film')) return;
     if (unreadableFilmTitles.length) {

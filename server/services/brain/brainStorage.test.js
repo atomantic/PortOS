@@ -662,6 +662,143 @@ describe('reorderBuckets (batched sync log)', () => {
       }),
     ]);
   });
+
+  it('emits and logs fulfilled writes before rethrowing on partial failure', async () => {
+    const ok = await brainStorage.create('buckets', { name: 'OkBucket', order: 0 });
+    const failing = await brainStorage.create('buckets', { name: 'FailBucket', order: 1 });
+    brainSyncLog.appendLocalChanges.mockClear();
+
+    const upserted = vi.fn();
+    brainStorage.brainEvents.on('buckets:upserted', upserted);
+    const origRead = readJSONFile.getMockImplementation();
+    readJSONFile.mockImplementation(async (filePath, ...rest) => {
+      if (typeof filePath === 'string' && filePath.includes(failing.id)) {
+        throw new Error('simulated disk error');
+      }
+      return origRead(filePath, ...rest);
+    });
+
+    try {
+      await expect(brainStorage.reorderBuckets([
+        { id: ok.id, order: 10 },
+        { id: failing.id, order: 20 },
+      ])).rejects.toThrow('simulated disk error');
+    } finally {
+      readJSONFile.mockImplementation(origRead);
+      brainStorage.brainEvents.off('buckets:upserted', upserted);
+    }
+
+    expect(await brainStorage.getBucketById(ok.id)).toMatchObject({ name: 'OkBucket', order: 10 });
+    expect(await brainStorage.getBucketById(failing.id)).toMatchObject({ name: 'FailBucket', order: 1 });
+    expect(upserted).toHaveBeenCalledTimes(1);
+    expect(upserted).toHaveBeenCalledWith(expect.objectContaining({
+      id: ok.id,
+      record: expect.objectContaining({ id: ok.id, order: 10 }),
+    }));
+    expect(brainSyncLog.appendLocalChanges).toHaveBeenCalledTimes(1);
+    expect(brainSyncLog.appendLocalChanges).toHaveBeenCalledWith([
+      expect.objectContaining({
+        op: 'update',
+        type: 'buckets',
+        id: ok.id,
+        record: expect.objectContaining({ order: 10 }),
+        originInstanceId: 'local-instance',
+      }),
+    ]);
+  });
+});
+
+describe('locked update parity across update, updateWith, updateMany, and updateManyWithBatchLog', () => {
+  it('skips tombstoned records without writing, emitting, or logging across all four update paths', async () => {
+    const created = await brainStorage.create('buckets', { name: 'Doomed', order: 0 });
+    await brainStorage.remove('buckets', created.id);
+    brainSyncLog.appendLocalChanges.mockClear();
+
+    const upserted = vi.fn();
+    brainStorage.brainEvents.on('buckets:upserted', upserted);
+    try {
+      expect(await brainStorage.update('buckets', created.id, { name: 'Revived' })).toBeNull();
+      expect(await brainStorage.updateWith('buckets', created.id, () => ({ name: 'Revived' }))).toBeNull();
+      expect(await brainStorage.updateMany('buckets', [{ id: created.id, name: 'Revived' }])).toEqual([]);
+      expect(await brainStorage.reorderBuckets([{ id: created.id, order: 9 }])).toEqual([]);
+    } finally {
+      brainStorage.brainEvents.off('buckets:upserted', upserted);
+    }
+
+    expect(upserted).not.toHaveBeenCalled();
+    expect(brainSyncLog.appendLocalChanges).not.toHaveBeenCalled();
+    expect((await rawRecord('buckets', created.id))._deleted).toBe(true);
+  });
+
+  it('preserves originInstanceId and createdAt while advancing updatedAt across all four update paths', async () => {
+    const [r1, r2, r3, r4] = await Promise.all([
+      brainStorage.create('buckets', { name: 'B1', order: 1 }),
+      brainStorage.create('buckets', { name: 'B2', order: 2 }),
+      brainStorage.create('buckets', { name: 'B3', order: 3 }),
+      brainStorage.create('buckets', { name: 'B4', order: 4 }),
+    ]);
+    const spoof = { originInstanceId: 'spoofed-peer', createdAt: ISO('1999-01-01') };
+
+    const u1 = await brainStorage.update('buckets', r1.id, { name: 'B1-new', ...spoof });
+    const u2 = await brainStorage.updateWith('buckets', r2.id, () => ({ name: 'B2-new', ...spoof }));
+    const [u3] = await brainStorage.updateMany('buckets', [{ id: r3.id, name: 'B3-new', ...spoof }]);
+    const [u4] = await brainStorage.reorderBuckets([{ id: r4.id, order: 40, ...spoof }]);
+
+    for (const [orig, updated, expectedPatch] of [
+      [r1, u1, { name: 'B1-new' }],
+      [r2, u2, { name: 'B2-new' }],
+      [r3, u3, { name: 'B3-new' }],
+      [r4, u4, { order: 40 }],
+    ]) {
+      expect(updated).toMatchObject({
+        ...expectedPatch,
+        originInstanceId: orig.originInstanceId,
+        createdAt: orig.createdAt,
+      });
+      expect(updated.updatedAt > orig.updatedAt).toBe(true);
+      const persisted = await brainStorage.getBucketById(orig.id);
+      expect(persisted).toMatchObject({
+        ...expectedPatch,
+        originInstanceId: orig.originInstanceId,
+        createdAt: orig.createdAt,
+        updatedAt: updated.updatedAt,
+      });
+    }
+  });
+
+  it('spreads null/undefined static patches in update() without aborting, while updateWith() aborts on falsy callback returns', async () => {
+    const target = await brainStorage.create('buckets', { name: 'PatchTarget', order: 1 });
+    const upserted = vi.fn();
+    brainStorage.brainEvents.on('buckets:upserted', upserted);
+
+    try {
+      brainSyncLog.appendLocalChanges.mockClear();
+      const afterNull = await brainStorage.update('buckets', target.id, null);
+      expect(afterNull).toMatchObject({
+        id: target.id,
+        name: 'PatchTarget',
+        originInstanceId: target.originInstanceId,
+        createdAt: target.createdAt,
+      });
+      expect(afterNull.updatedAt > target.updatedAt).toBe(true);
+
+      const afterUndefined = await brainStorage.update('buckets', target.id, undefined);
+      expect(afterUndefined.updatedAt > afterNull.updatedAt).toBe(true);
+      expect(upserted).toHaveBeenCalledTimes(2);
+      expect(brainSyncLog.appendLocalChanges).toHaveBeenCalledTimes(2);
+
+      upserted.mockClear();
+      brainSyncLog.appendLocalChanges.mockClear();
+      for (const falsy of [null, undefined, false]) {
+        expect(await brainStorage.updateWith('buckets', target.id, () => falsy)).toBeNull();
+      }
+      expect(upserted).not.toHaveBeenCalled();
+      expect(brainSyncLog.appendLocalChanges).not.toHaveBeenCalled();
+      expect((await brainStorage.getBucketById(target.id)).updatedAt).toBe(afterUndefined.updatedAt);
+    } finally {
+      brainStorage.brainEvents.off('buckets:upserted', upserted);
+    }
+  });
 });
 
 describe('songs entity enrollment (SongBook)', () => {

@@ -15,7 +15,11 @@ export const pauseSchema = z.object({ viewId, paused: z.boolean() }).strict();
 
 export const closeSchema = z.object({ viewId }).strict();
 
-export const takeControlSchema = z.object({ viewId, takeover: z.boolean() }).strict();
+export const takeControlSchema = z.object({
+  viewId,
+  takeover: z.boolean(),
+  takeSeq: z.number().int().positive().optional(),
+}).strict();
 
 // Names one grant of control, so what was sent under an earlier grant is refused.
 const controlId = z.string().uuid();

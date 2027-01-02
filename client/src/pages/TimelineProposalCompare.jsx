@@ -2,13 +2,13 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Pause, Play, Volume2, VolumeX } from '../components/icons';
 import { BedAudio } from '../components/media/VideoTimelineLanes';
+import TimelineStagePicture, { TimelinePlayerStatus } from '../components/media/TimelineStagePicture.jsx';
 import useKeyCapture from '../hooks/useKeyCapture.js';
 import { onRadioGroupKeyDown } from '../lib/a11yKeyboard.js';
 import { clamp, formatTimecode } from '../lib/formatters';
 import { auditionRange, compareFrame, compareSides } from '../lib/timelineProposalView.js';
-import { pictureCropStyle } from '../lib/videoFrame.js';
 import {
-  assetUrl, audioTrackStateAt, bedAssetId, canvasAspectRatio, fadeMultiplier, findSegmentAt, overlayOpacityAt, playedDuration, renderOnlyEffects, segmentDuration, segmentName,
+  assetUrl, audioTrackStateAt, bedAssetId, canvasAspectRatio, fadeMultiplier, findSegmentAt, overlayOpacityAt, playedDuration, renderOnlyEffects, segmentDuration, segmentName, segmentSource,
 } from '../lib/videoTimelineModel';
 import { useTimelinePlayback } from './useTimelinePlayback';
 
@@ -45,7 +45,7 @@ export default function TimelineProposalCompare({
 
   const {
     t, playing, muted, seek, togglePlaying, toggleMuted,
-    videoRef, bedRegistry, activeSegment, playable, activeWithin, activeStart,
+    videoRef, bedRegistry, activeSegment, activeIndex, nextSegment, placeLoadedVideo, activeWithin, activeStart, status,
   } = useTimelinePlayback({
     playSegments: side.segments,
     playTracks: pastEnd ? side.endedTracks : side.tracks,
@@ -57,11 +57,7 @@ export default function TimelineProposalCompare({
     if (isPastEnd !== pastEnd) setPastEnd(isPastEnd);
   }, [isPastEnd, pastEnd]);
 
-  const sourceOf = useCallback((segment) => {
-    if (segment.type === 'still') return assetUrl(segment.assetKind, segment.assetFile);
-    const meta = metaFor(segment.clipId);
-    return meta ? `/data/videos/${meta.filename}` : null;
-  }, [metaFor]);
+  const sourceOf = useCallback((segment) => segmentSource(segment, metaFor), [metaFor]);
 
   const isSilentAt = useCallback((seg, segWithin, sec) => {
     if (!seg || seg.pastEnd) return true;
@@ -186,12 +182,6 @@ export default function TimelineProposalCompare({
     rootRef.current.scrollIntoView({ block: 'nearest' });
   }, [cue]);
 
-  // A video that leaves the page while it plays can still be heard.
-  useEffect(() => {
-    const video = videoRef.current;
-    return () => video?.pause();
-  }, [videoRef]);
-
   useKeyCapture({
     enabledInDialog: true,
     onKeyDown: (event) => {
@@ -215,9 +205,6 @@ export default function TimelineProposalCompare({
     });
   };
 
-  const stillSrc = activeSegment.type === 'still' ? sourceOf(activeSegment) : null;
-  const cropStyle = pictureCropStyle(activeSegment.crop, activeSegment.mirror);
-  const mirrorClass = activeSegment.mirror ? '-scale-x-100' : '';
   const scrim = 1 - fadeMultiplier(segment.fadeInSec || 0, segment.fadeOutSec || 0, segmentDuration(segment), within);
   const hasActiveFade = Boolean(segment && ((segment.fadeInSec || 0) > 0 || (segment.fadeOutSec || 0) > 0));
   const aspects = useMemo(() => ({
@@ -254,20 +241,18 @@ export default function TimelineProposalCompare({
         className="always-dark relative mx-auto w-(--timeline-preview-width) overflow-hidden rounded-lg bg-black"
         style={{ aspectRatio: aspect, '--timeline-preview-width': `min(100%, calc(max(180px, 40dvh) * ${aspect}))` }}
       >
-        <video
-          ref={videoRef}
-          data-testid="compare-video"
-          style={cropStyle}
-          className={`absolute inset-0 h-full w-full ${playable ? '' : 'invisible'} ${mirrorClass}`}
-          playsInline
-          preload="auto"
-          onError={(event) => markSource(event, true)}
-          onLoadedData={(event) => markSource(event, false)}
+        <TimelineStagePicture
+          segments={side.segments}
+          activeIndex={activeIndex}
+          nextSegment={nextSegment}
+          metaFor={metaFor}
+          videoRef={videoRef}
+          playing={playing}
+          onActiveMetadata={placeLoadedVideo}
+          testId="compare-video"
+          onMediaError={(event) => markSource(event, true)}
+          onMediaLoad={(event) => markSource(event, false)}
         />
-        {stillSrc && (
-          <img src={stillSrc} alt="" style={cropStyle} className={`absolute inset-0 h-full w-full object-contain ${mirrorClass}`}
-            onError={(event) => markSource(event, true)} onLoad={(event) => markSource(event, false)} />
-        )}
         {/* Under the overlays, as in the render: a fade dims the clip and not what lies over it. */}
         {(scrim > 0 || (playing && hasActiveFade)) && (
           <div ref={fadeScrimRef} aria-hidden="true" style={{ opacity: scrim }} className="pointer-events-none absolute inset-0 bg-black" />
@@ -293,6 +278,7 @@ export default function TimelineProposalCompare({
           );
         })}
         {note && <div className="port-media-overlay-strong absolute inset-0 flex items-center justify-center p-2 text-center text-sm">{note}</div>}
+        <TimelinePlayerStatus>{status}</TimelinePlayerStatus>
       </div>
       {audio.tracks.map((track) => (
         <BedAudio

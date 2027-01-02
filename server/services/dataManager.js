@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { assertNotRealDataWrite } from '../lib/testDataIsolation.js';
 import { execFile } from '../lib/childProcess.js';
 import { promisify } from 'node:util';
-import { parseFilesystemStats, sha256Text } from '../lib/fileCore.js';
+import { dirSize, parseFilesystemStats, sha256Text } from '../lib/fileCore.js';
 import { PATHS, ensureDir, isTopLevelEntryName, rmGuarded, writeFileGuarded } from '../lib/fileUtils.js';
 import { isPersistentMindScreenshotEntry } from '../lib/persistent/persistentMindAttachmentOwnership.js';
 import { ServerError } from '../lib/errorHandler.js';
@@ -151,7 +151,7 @@ export async function getDirSizeAndCount(dirPath, { strict = false } = {}) {
     return { size: 0, fileCount: 0 };
   }
   const [sizeResult, countResult] = await Promise.allSettled([
-    execFileAsync('du', ['-sk', dirPath], { timeout: CATEGORY_SCAN_TIMEOUT_MS }),
+    dirSize(dirPath, { strict, timeoutMs: CATEGORY_SCAN_TIMEOUT_MS }),
     withAbortTimeout(CATEGORY_SCAN_TIMEOUT_MS, async (signal) => {
       const deadline = Date.now() + CATEGORY_SCAN_TIMEOUT_MS;
       return awaitWithAbort(countFiles(dirPath, deadline, signal), signal).catch((error) => {
@@ -162,11 +162,10 @@ export async function getDirSizeAndCount(dirPath, { strict = false } = {}) {
   ]);
   if (strict && sizeResult.status === 'rejected') throw sizeResult.reason;
   if (strict && countResult.status === 'rejected') throw countResult.reason;
-  const duOut = sizeResult.value?.stdout;
-  const kb = typeof duOut === 'string' ? parseInt(duOut.trim().split('\t')[0], 10) : NaN;
-  const validSize = Number.isFinite(kb) && kb >= 0;
-  if (strict && !validSize) throw new Error(`Could not parse directory size for ${dirPath}`);
-  return { size: validSize ? kb * 1024 : 0, fileCount: countResult.value ?? null };
+  return {
+    size: sizeResult.status === 'fulfilled' ? sizeResult.value : 0,
+    fileCount: countResult.value ?? null,
+  };
 }
 
 // Reuse the latest measurement while refreshing. Strict report callers still

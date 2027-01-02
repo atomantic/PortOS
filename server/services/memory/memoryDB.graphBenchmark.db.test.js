@@ -1,3 +1,4 @@
+// test-memo: never — opt-in EXPLAIN benchmark depends on live Postgres planner state.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { close, ensureSchema, withTransaction } from '../../lib/db.js';
 import { DEFAULT_MEMORY_CONFIG } from './memoryConfig.js';

@@ -18,7 +18,7 @@ import {
 
 const queue = createFileWriteQueue();
 
-export function makePgBranchPolicyArchive({ query, withTransaction }) {
+function makePgBranchPolicyArchive({ query, withTransaction }) {
   return {
     async read(stamp, repoPath, branches) {
       const { rows } = await query(
@@ -48,7 +48,7 @@ export function makePgBranchPolicyArchive({ query, withTransaction }) {
   };
 }
 
-export function makeFileBranchPolicyArchive() {
+function makeFileBranchPolicyArchive() {
   let sourceStamp = null;
   const byScope = new Map();
   const scopesByAgent = new Map();

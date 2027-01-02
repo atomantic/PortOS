@@ -85,6 +85,19 @@ export function buildSpriteRecord(input, { id, now }) {
   };
 }
 
+export function summarizeSpriteRecord(record) {
+  if (!record || typeof record !== 'object') return null;
+  return {
+    id: record.id,
+    name: record.name,
+    kind: record.kind,
+    status: record.status,
+    chromaKey: record.chromaKey ?? null,
+    createdAt: record.createdAt ?? null,
+    updatedAt: record.updatedAt ?? null,
+  };
+}
+
 // Whitelist patch — key-absent preserves, key-present applies (including an
 // intentional clear via null/''), per the LLM/merge convention in AGENTS.md.
 const PATCHABLE = ['name', 'status', 'kind', 'spec', 'chromaKey', 'publishBinding', 'notes', 'imageMode', 'imageModelId'];

@@ -403,8 +403,10 @@ describe('peerHttpClient', () => {
       const requestAbortedPromise = new Promise((resolve) => { requestAborted = resolve; });
       let requestStarted;
       const requestStartedPromise = new Promise((resolve) => { requestStarted = resolve; });
-      fixture = await startHttpsServer((req, res) => {
-        req.once('aborted', requestAborted);
+      fixture = await startHttpsServer((_req, res) => {
+        res.once('close', () => {
+          if (!res.writableFinished) requestAborted();
+        });
         requestStarted();
         res.writeHead(200, { 'content-type': 'text/plain' });
       });

@@ -1259,6 +1259,30 @@ it('takes the reaction to a run back, and a new one can follow', async () => {
   expect((await submitCommissionFeedback(id, { runId: 'run-A', rating: 'down' })).feedback).toMatchObject([{ runId: 'run-A', rating: 'down' }]);
 });
 
+it('answers with the earlier ratings and the change when the read after the write fails', async () => {
+  const { id } = await createCommission(validInput());
+  for (const run of ['run-A', 'run-B']) await recordCommissionRun(id, { id: run });
+  await submitCommissionFeedback(id, { runId: 'run-A', rating: 'up', note: 'earlier' });
+  // The first read loads the commission; every later one fails.
+  const failLaterReads = () => {
+    const values = feedbackRecords.values.bind(feedbackRecords);
+    return vi.spyOn(feedbackRecords, 'values').mockImplementation(() => { throw new Error('read failed'); }).mockImplementationOnce(values);
+  };
+  const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+  let reads = failLaterReads();
+  const rated = await submitCommissionFeedback(id, { runId: 'run-B', rating: 'down' });
+  reads.mockRestore();
+  expect(rated.feedback.map((f) => [f.runId, f.rating])).toEqual([['run-A', 'up'], ['run-B', 'down']]);
+
+  reads = failLaterReads();
+  const cleared = await submitCommissionFeedback(id, { runId: 'run-B', rating: null });
+  reads.mockRestore();
+  expect(cleared.feedback.map((f) => f.runId)).toEqual(['run-A']);
+  expect(errors).toHaveBeenCalledWith(expect.stringContaining('could not be read back'));
+  errors.mockRestore();
+});
+
 describe('listCommissionSummaries and narrow project status lookup', () => {
   it('projects only card-required fields, skips feedback scans, and uses getProjectStatusesByIds', async () => {
     const standard = await createCommission({

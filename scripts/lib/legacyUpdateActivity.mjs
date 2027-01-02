@@ -133,7 +133,7 @@ export async function observedLegacyUpdate({ root, priorPid = null, priorAt = nu
     && (script.test(String(row.command ?? '')) || child.test(String(row.command ?? ''))
       || /(?:update\.(?:sh|ps1|mjs)|deferred-update\.mjs)/i.test(String(row.command ?? ''))));
   const cwds = await probeCwds(candidates.map(row => row.pid), platform).catch(() => new Map());
-  const escaped = install.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const escaped = RegExp.escape(install);
   const absolute = new RegExp(`(?:^|[\\s"'=])${escaped}/(?:scripts/)?(?:deferred-update\\.mjs|update\\.(?:sh|ps1|mjs))(?=$|[\\s"'])`);
   const expectedPaths = new Set(['update.sh', 'update.ps1', 'scripts/update.mjs', 'scripts/deferred-update.mjs']
     .map(path => normalize(canonicalPath(join(root, path)))));

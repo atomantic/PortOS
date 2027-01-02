@@ -64,7 +64,7 @@ function classifyBrowserRequest({ url, method, origin }) {
 
 const compileRoute = path => new RegExp('^' + path.split('/').map(segment =>
   segment.startsWith(':') ? '[^/]+' : segment.startsWith('*') ? '.+'
-    : segment.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('/') + '/?$');
+    : RegExp.escape(segment)).join('/') + '/?$');
 
 /**
  * URL -> report label. API paths become the matching source route pattern

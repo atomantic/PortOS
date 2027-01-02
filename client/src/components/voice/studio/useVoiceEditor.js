@@ -102,9 +102,9 @@ function useBaseTake(reference, initial, initialGenerator, sessionKey) {
     return () => controller.abort();
   }, [referenceId, attempt, sessionKey]);
 
-  const accept = async (blob, label, recipe, gen = generationRef.current) => {
+  const accept = async (blob, label, recipe, gen = generationRef.current, signal) => {
     const data = await decodeSample(blob);
-    if (!mounted.current || generationRef.current !== gen) return;
+    if (!mounted.current || generationRef.current !== gen || signal?.aborted) return;
     setRecording(data);
     setName(label.slice(0, 160));
     setRange({ start: 0, end: data.samples.length });
@@ -113,29 +113,35 @@ function useBaseTake(reference, initial, initialGenerator, sessionKey) {
   };
   const mic = useMicTake({ constraints: MIC, maxMs: (MAX_SAMPLE_SECONDS - 0.5) * 1000, sessionKey,
     save: ({ blob }) => accept(blob, 'Microphone take') });
-  const lockRef = useRef(null);
+  const cancelImport = () => {
+    if (!importControllerRef.current) return;
+    importControllerRef.current.abort();
+    importControllerRef.current = null;
+    setBusy('');
+    setError('');
+  };
   const importTake = async (file, recipe) => {
     const gen = generationRef.current;
-    if (lockRef.current === gen || mic.unsaved || mic.opening) return;
-    lockRef.current = gen;
+    if (importControllerRef.current || mic.unsaved || mic.opening) return;
     const controller = new AbortController();
     importControllerRef.current = controller;
     setBusy(recipe ? 'Generating base voice…' : 'Decoding recording…');
     setError('');
     try {
       const blob = file || new Blob([await renderStudioBase(recipe, { ...options, signal: controller.signal })], { type: 'audio/wav' });
-      if (!mounted.current || generationRef.current !== gen) return;
-      await accept(blob, file ? file.name.replace(/\.[^.]+$/, '') : recipe.voice || ({ auk: 'AuK voice', 'qwen-design': 'Qwen3 voice', 'zonos-small': 'Zonos voice' })[recipe.engine] || 'Voice', recipe, gen);
+      if (!mounted.current || generationRef.current !== gen || controller.signal.aborted) return;
+      await accept(blob, file ? file.name.replace(/\.[^.]+$/, '') : recipe.voice || ({ auk: 'AuK voice', 'qwen-design': 'Qwen3 voice', 'zonos-small': 'Zonos voice' })[recipe.engine] || 'Voice', recipe, gen, controller.signal);
     } catch (err) {
-      if (mounted.current && generationRef.current === gen && err?.name !== 'AbortError') setError(err.message);
+      if (mounted.current && generationRef.current === gen && !controller.signal.aborted && err?.name !== 'AbortError') setError(err.message);
     } finally {
-      if (importControllerRef.current === controller) importControllerRef.current = null;
-      if (lockRef.current === gen) lockRef.current = null;
-      if (mounted.current && generationRef.current === gen) setBusy('');
+      if (importControllerRef.current === controller) {
+        importControllerRef.current = null;
+        if (mounted.current && generationRef.current === gen) setBusy('');
+      }
     }
   };
   return { ...recording, generator, name, setName, range, setRange, mic, busy, error, draft, patch,
-    retry: () => setAttempt(n => n + 1), importTake, clearError: () => setError('') };
+    retry: () => setAttempt(n => n + 1), importTake, cancelImport, clearError: () => setError('') };
 }
 
 export default function useVoiceEditor({ profile, reference, recipe, generator, sessionKey, onCreated, onChanged, onDeleted }) {

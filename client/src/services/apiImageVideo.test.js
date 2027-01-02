@@ -74,6 +74,15 @@ it('serializes the exact master source in an archive request', async () => {
   });
 });
 
+it('renames a release with its exact master source', async () => {
+  const { setMediaReleaseName } = await import('./apiImageVideo.js');
+  const source = { timelineId: 'cut', filename: 'final edit.mp4' };
+  await setMediaReleaseName('mp-original', 'Film title', { source, silent: true });
+  expect(request).toHaveBeenCalledWith('/video-timeline/releases/mp-original/name', {
+    silent: true, method: 'PATCH', body: JSON.stringify({ name: 'Film title', source }),
+  });
+});
+
 describe('getVideoHistoryByIds', () => {
   it('deduplicates references before chunking, and skips empty requests', async () => {
     const options = { silent: true };

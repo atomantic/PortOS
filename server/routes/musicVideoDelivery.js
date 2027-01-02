@@ -44,7 +44,10 @@ router.post('/:id/dcp/readiness', asyncHandler(async (req, res) => {
 
 router.post('/:id/dcp/build', asyncHandler(async (req, res) => {
   const input = validateRequest(musicVideoDcpRequestSchema, req.body);
-  res.json(await startDcp(req.params.id, input));
+  const { reserveFilmReleaseRequest } = await import('../services/mediaPublish/filmCanonical.js');
+  const release = await reserveFilmReleaseRequest(req.params.id, req.get('x-portos-release-render'));
+  try { res.json(await startDcp(req.params.id, input)); }
+  finally { release(); }
 }));
 
 router.get('/dcp/:jobId/events', (req, res) => {

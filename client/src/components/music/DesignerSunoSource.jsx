@@ -10,8 +10,8 @@ import { GHOST_BTN } from './designerStyles.js';
 /** `resolveTrackId()` resolves the draft's id, creating the draft first when there is none. */
 export default function DesignerSunoSource({ resolveTrackId, ...panelProps }) {
   // The page stays put after an import, so the other result can be brought in too.
-  const [importedTrackId, setImportedTrackId] = useState('');
-  const job = useYoutubeTrackImport({ onComplete: (track) => setImportedTrackId(track.id) });
+  const [imported, setImported] = useState(null);
+  const job = useYoutubeTrackImport({ onComplete: (track, _context, renderId) => setImported({ trackId: track.id, renderId }) });
 
   const bring = async (url) => {
     const trackId = await resolveTrackId();
@@ -23,8 +23,8 @@ export default function DesignerSunoSource({ resolveTrackId, ...panelProps }) {
       <SunoMcpPanel {...panelProps} onUseSong={bring} importing={job.active} />
       {job.active && <button type="button" className={GHOST_BTN} onClick={job.cancel}>Cancel import</button>}
       <TrackImportStatus job={job} className="text-sm" />
-      {importedTrackId && (
-        <Link to={dawTrackProjectPath(importedTrackId)} className="inline-block text-sm text-port-accent underline">Open in DAW</Link>
+      {imported && (
+        <Link to={dawTrackProjectPath(imported.trackId, imported.renderId)} className="inline-block text-sm text-port-accent underline">Open in DAW</Link>
       )}
     </div>
   );

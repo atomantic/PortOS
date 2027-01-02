@@ -250,9 +250,205 @@ describe('fileUtils', () => {
 
       await expect(dirSize('/example/empty', { strict: true })).resolves.toBe(0);
       expect(execFileMock).toHaveBeenCalledWith('powershell', expect.any(Array), expect.objectContaining({
+        timeout: 60_000,
         env: expect.objectContaining({ DIRSIZE_TARGET: '/example/empty' }),
       }), expect.any(Function));
       execFileMock.mockReset();
+    });
+
+    it('passes custom timeoutMs to du and defaults to 60000ms', async () => {
+      restorePlatform = pinPlatform('linux');
+      fsPromises.stat.mockResolvedValue({ isDirectory: () => true });
+      execFileMock.mockImplementation((_command, args, _options, callback) => {
+        callback(null, { stdout: `2\t${args[1]}\n`, stderr: '' });
+      });
+
+      await expect(dirSize('/example/default-timeout', { strict: true })).resolves.toBe(2048);
+      expect(execFileMock).toHaveBeenLastCalledWith('du', ['-sk', '/example/default-timeout'], expect.objectContaining({
+        timeout: 60_000,
+      }), expect.any(Function));
+
+      await expect(dirSize('/example/custom-timeout', { strict: true, timeoutMs: 30_000 })).resolves.toBe(2048);
+      expect(execFileMock).toHaveBeenLastCalledWith('du', ['-sk', '/example/custom-timeout'], expect.objectContaining({
+        timeout: 30_000,
+      }), expect.any(Function));
+      execFileMock.mockReset();
+    });
+
+    it('caps 24 concurrent dirSize calls at 4 simultaneous du subprocesses and releases permits on failure', async () => {
+      restorePlatform = pinPlatform('linux');
+      fsPromises.stat.mockResolvedValue({ isDirectory: () => true });
+
+      let active = 0;
+      let peak = 0;
+      const pending = [];
+      execFileMock.mockImplementation((_command, args, _options, callback) => {
+        active += 1;
+        peak = Math.max(peak, active);
+        const target = args[1];
+        pending.push(() => {
+          active -= 1;
+          if (target.endsWith('/dir-2') || target.endsWith('/dir-7')) {
+            callback(new Error(`du failed for ${target}`));
+            return;
+          }
+          callback(null, { stdout: `3\t${target}\n`, stderr: '' });
+        });
+      });
+
+      const paths = Array.from({ length: 24 }, (_, i) => `/example/dir-${i}`);
+      const scans = paths.map((p) => dirSize(p, { strict: true }));
+
+      let completed = 0;
+      while (completed < paths.length) {
+        await vi.waitFor(() => expect(pending.length).toBeGreaterThan(0));
+        expect(active).toBeLessThanOrEqual(4);
+        const next = pending.shift();
+        next();
+        completed += 1;
+      }
+
+      const settled = await Promise.allSettled(scans);
+      expect(peak).toBe(4);
+      expect(active).toBe(0);
+      expect(settled.filter((r) => r.status === 'rejected')).toHaveLength(2);
+      expect(settled.filter((r) => r.status === 'fulfilled').every((r) => r.value === 3072)).toBe(true);
+      execFileMock.mockReset();
+    });
+
+    it('caps concurrent Windows PowerShell dirSize subprocesses at 4', async () => {
+      restorePlatform = pinPlatform('win32');
+      fsPromises.stat.mockResolvedValue({ isDirectory: () => true });
+
+      let active = 0;
+      let peak = 0;
+      const pending = [];
+      execFileMock.mockImplementation((_command, _args, _options, callback) => {
+        active += 1;
+        peak = Math.max(peak, active);
+        pending.push(() => {
+          active -= 1;
+          callback(null, { stdout: '4096\r\n', stderr: '' });
+        });
+      });
+
+      const paths = Array.from({ length: 12 }, (_, i) => `C:\\models\\dir-${i}`);
+      const scans = paths.map((p) => dirSize(p, { strict: true, timeoutMs: 15_000 }));
+
+      let completed = 0;
+      while (completed < paths.length) {
+        await vi.waitFor(() => expect(pending.length).toBeGreaterThan(0));
+        expect(active).toBeLessThanOrEqual(4);
+        pending.shift()();
+        completed += 1;
+      }
+
+      const results = await Promise.all(scans);
+      expect(peak).toBe(4);
+      expect(results).toEqual(Array(12).fill(4096));
+      expect(execFileMock).toHaveBeenCalledWith('powershell', expect.any(Array), expect.objectContaining({
+        timeout: 15_000,
+      }), expect.any(Function));
+      execFileMock.mockReset();
+    });
+
+    it('expires queued dirSize waiters at timeoutMs without starting subprocesses and preserves strict vs non-strict behavior', async () => {
+      restorePlatform = pinPlatform('linux');
+      fsPromises.stat.mockResolvedValue({ isDirectory: () => true });
+      const lenientDir = mkdtempSync(join(tmpdir(), 'portos-dirsize-lenient-'));
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      try {
+        const blockerReleases = [];
+        const startedPaths = [];
+        execFileMock.mockImplementation((_command, args, _options, callback) => {
+          const target = args[1];
+          startedPaths.push(target);
+          if (target.startsWith('/example/blocker-')) {
+            blockerReleases.push(() => callback(null, { stdout: `1\t${target}\n`, stderr: '' }));
+            return;
+          }
+          callback(null, { stdout: `5\t${target}\n`, stderr: '' });
+        });
+
+        // Saturate all 4 permits with 60s scans.
+        const blockers = Array.from({ length: 4 }, (_, i) => dirSize(`/example/blocker-${i}`, { strict: true, timeoutMs: 60_000 }));
+        await vi.waitFor(() => expect(blockerReleases).toHaveLength(4));
+
+        // Queue one strict and one non-strict 30s scan behind the saturated semaphore.
+        let strictSettled = false;
+        const strictScan = dirSize('/example/expired-strict', { strict: true, timeoutMs: 30_000 }).catch((err) => {
+          strictSettled = true;
+          return { rejected: err };
+        });
+        let lenientSettled = false;
+        const lenientScan = dirSize(lenientDir, { strict: false, timeoutMs: 30_000 }).then((val) => {
+          lenientSettled = true;
+          return val;
+        });
+
+        // Advance past 30s: both queued scans must settle immediately without waiting for blockers.
+        await vi.advanceTimersByTimeAsync(30_001);
+        expect(strictSettled).toBe(true);
+        expect(lenientSettled).toBe(true);
+        const strictOutcome = await strictScan;
+        expect(strictOutcome.rejected).toBeInstanceOf(DOMException);
+        expect(strictOutcome.rejected.name).toBe('TimeoutError');
+        expect(await lenientScan).toBe(0);
+
+        // Release all blockers: expired scans must never spawn a subprocess.
+        blockerReleases.forEach((release) => release());
+        await Promise.all(blockers);
+        await Promise.resolve();
+        expect(startedPaths).not.toContain('/example/expired-strict');
+        expect(startedPaths).not.toContain(lenientDir);
+
+        // All 4 permits are still intact and usable for new work.
+        await expect(dirSize('/example/fresh-after-expiry', { strict: true, timeoutMs: 10_000 })).resolves.toBe(5120);
+      } finally {
+        vi.useRealTimers();
+        rmSync(lenientDir, { recursive: true, force: true });
+        execFileMock.mockReset();
+      }
+    });
+
+    it('passes remaining timeout budget into du and PowerShell after waiting in the semaphore queue', async () => {
+      fsPromises.stat.mockResolvedValue({ isDirectory: () => true });
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      try {
+        for (const platform of ['linux', 'win32']) {
+          restorePlatform?.();
+          restorePlatform = pinPlatform(platform);
+          execFileMock.mockReset();
+
+          const blockerReleases = [];
+          let targetTimeout = null;
+          execFileMock.mockImplementation((command, args, options, callback) => {
+            const target = command === 'powershell' ? options?.env?.DIRSIZE_TARGET : args[1];
+            if (target.includes('blocker-')) {
+              blockerReleases.push(() => callback(null, { stdout: command === 'powershell' ? '1024\r\n' : `1\t${target}\n`, stderr: '' }));
+              return;
+            }
+            targetTimeout = options?.timeout ?? null;
+            callback(null, { stdout: command === 'powershell' ? '2048\r\n' : `2\t${target}\n`, stderr: '' });
+          });
+
+          const blockers = Array.from({ length: 4 }, (_, i) => dirSize(`/example/${platform}-blocker-${i}`, { strict: true, timeoutMs: 60_000 }));
+          await vi.waitFor(() => expect(blockerReleases).toHaveLength(4));
+
+          const queued = dirSize(`/example/${platform}-queued`, { strict: true, timeoutMs: 30_000 });
+          await vi.advanceTimersByTimeAsync(12_000);
+
+          blockerReleases[0]();
+          await expect(queued).resolves.toBe(2048);
+          expect(targetTimeout).toBe(18_000);
+
+          blockerReleases.slice(1).forEach((release) => release());
+          await Promise.all(blockers);
+        }
+      } finally {
+        vi.useRealTimers();
+        execFileMock.mockReset();
+      }
     });
   });
 

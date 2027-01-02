@@ -32,7 +32,7 @@ import { ensureColdOpenAudio } from '../coldOpen.js';
 import { inFlight, emitShotRender } from './shotSegmentActivity.js';
 import { cleanupAfterShot } from './shotSegmentCleanup.js';
 import { rememberFilmLook } from './shotFilmLookStore.js';
-import { rememberSegmentOwner, videoLookSegments } from './shotSegmentPlan.js';
+import { rememberSegmentOwner, rememberSegmentOwners, videoLookSegments } from './shotSegmentPlan.js';
 
 /** Whether a segment's file is being rendered now. */
 export const segmentRendering = (segment) => inFlight.has(segment.path);
@@ -43,7 +43,7 @@ export const segmentRendering = (segment) => inFlight.has(segment.path);
  * cancels (the shared render keeps going while another caller still waits).
  */
 export function renderSegment(plan, segment, { signal, onProgress } = {}) {
-  if (existsSync(segment.path)) return Promise.resolve(segment.path);
+  if (existsSync(segment.path)) return rememberSegmentOwner(plan, segment).then(() => segment.path);
   let entry = inFlight.get(segment.path);
   // An aborted entry is still tearing down (ffmpeg/browser) and can only reject
   // with the abort, so a new caller replaces it rather than joining it.
@@ -79,7 +79,7 @@ export function renderSegment(plan, segment, { signal, onProgress } = {}) {
     signal?.addEventListener('abort', onAbort, { once: true });
     entry.promise.then((path) => {
       signal?.removeEventListener('abort', onAbort);
-      if (leave()) resolve(path);
+      if (leave()) rememberSegmentOwner(plan, segment).then(() => resolve(path), reject);
     }, (err) => {
       signal?.removeEventListener('abort', onAbort);
       if (leave()) reject(err);
@@ -247,6 +247,7 @@ export async function renderMissingSegments(plan, { signal, onProgress, concurre
   if (videoLook) await rememberFilmLook(plan.dir, videoLook);
   const total = all.reduce((sum, s) => sum + s.frames, 0) || 1;
   const done = new Map(all.map((s) => [s, existsSync(s.path) ? 1 : 0]));
+  await rememberSegmentOwners(plan, all.filter(segment => done.get(segment) === 1));
   const report = () => onProgress?.([...done].reduce((sum, [s, f]) => sum + s.frames * f, 0) / total);
   report();
   const queue = all.filter((s) => done.get(s) < 1);

@@ -384,8 +384,8 @@ export default function MusicDesigner() {
     setLyricsSent(typeof res.sentPrompt === 'string' ? { sentPrompt: res.sentPrompt, additions: res.promptAdditions || [] } : null);
   };
 
-  // A finished take opens straight in the DAW.
-  const openTrack = (track) => navigate(dawTrackProjectPath(track.id));
+  // A finished take opens straight in the DAW. Every save appends, so the last render is the one just made.
+  const openTrack = (track) => navigate(dawTrackProjectPath(track.id, track.renders?.at(-1)?.id));
 
   // An answer replaces the description or the lyrics, so that field is closed until it is here.
   const busy = describing || writing;

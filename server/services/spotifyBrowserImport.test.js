@@ -87,7 +87,7 @@ describe('Spotify browser import', () => {
 
     expect(result).toMatchObject({
       status: 'auth-required', pageId: 'tab-login',
-      livePath: `/browser/live/tab-login?${new URLSearchParams({ site: 'https://www.spotify.com/account/privacy/' })}`,
+      livePath: `/browser/live/tab-login?${new URLSearchParams({ site: 'https://www.spotify.com/account/privacy/', control: '1' })}`,
     });
     expect(browser.evaluateOnPage).not.toHaveBeenCalled();
     expect(browser.navigateToUrlPinned).not.toHaveBeenCalled();

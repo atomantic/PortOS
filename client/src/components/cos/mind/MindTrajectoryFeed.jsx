@@ -20,13 +20,77 @@ const TURN_ACTIVITY_KINDS = new Set([
   'mind.memory.created', 'mind.memory.failed', 'mind.model.result', 'mind.turn.completed', 'mind.failed',
 ]);
 
-const buildConversationItems = (events, showActivity) => {
+export const buildResendPayloadsByTurn = (events) => {
+  const byTurn = new Map();
+  const byMessageId = new Map();
+  const wakeByTurn = new Map();
+  const priorAcceptedByTurn = new Map();
+  const seenTurnIds = new Set();
+  const activityTurnIds = new Set();
+  let lastAccepted = null;
+
+  for (let i = 0; i < events.length; i += 1) {
+    const event = events[i];
+    if (!event) continue;
+    if (event.turnId && !seenTurnIds.has(event.turnId)) {
+      seenTurnIds.add(event.turnId);
+      if (lastAccepted) priorAcceptedByTurn.set(event.turnId, lastAccepted);
+    }
+    if (event.turnId && TURN_ACTIVITY_KINDS.has(event.kind)) {
+      activityTurnIds.add(event.turnId);
+      if (event.kind === 'mind.wake' && !wakeByTurn.has(event.turnId)) {
+        wakeByTurn.set(event.turnId, event);
+      }
+    }
+    if (event.kind === 'mind.message.accepted') {
+      if (event.turnId && !byTurn.has(event.turnId)) byTurn.set(event.turnId, event);
+      const messageId = event.data?.messageId;
+      if (!byMessageId.has(messageId)) byMessageId.set(messageId, { index: i, event });
+      lastAccepted = event;
+    }
+  }
+
+  const payloads = new Map();
+  for (const turnId of activityTurnIds) {
+    const byTurnEvent = byTurn.get(turnId) || null;
+    let byWakeEvent = null;
+    if (!byTurnEvent) {
+      const wake = wakeByTurn.get(turnId);
+      const messageIds = wake?.data?.messageIds;
+      if (Array.isArray(messageIds)) {
+        let earliest = null;
+        for (const messageId of messageIds) {
+          const match = byMessageId.get(messageId);
+          if (match && (earliest === null || match.index < earliest.index)) {
+            earliest = match;
+          }
+        }
+        byWakeEvent = earliest?.event || null;
+      }
+    }
+    const source = byTurnEvent || byWakeEvent || priorAcceptedByTurn.get(turnId) || null;
+    if (!source) {
+      payloads.set(turnId, null);
+    } else {
+      const text = typeof source.data?.displayText === 'string' ? source.data.displayText : '';
+      payloads.set(turnId, { text, images: safeMessageImages(source) });
+    }
+  }
+  return payloads;
+};
+
+const buildConversationItems = (events, showActivity, resendPayloadsByTurn) => {
   const activityByTurn = new Map();
   const items = [];
   for (const event of events) {
     if (event.turnId && TURN_ACTIVITY_KINDS.has(event.kind)) {
       if (!activityByTurn.has(event.turnId)) {
-        const item = { event, activity: [], settledEvent: null };
+        const item = {
+          event,
+          activity: [],
+          settledEvent: null,
+          resendPayload: resendPayloadsByTurn?.get(event.turnId) ?? null,
+        };
         activityByTurn.set(event.turnId, item);
         items.push(item);
       }
@@ -43,28 +107,9 @@ const buildConversationItems = (events, showActivity) => {
   return items;
 };
 
-const findResendPayload = (events, turnId, activity) => {
-  const byTurn = events.find((e) => e.turnId === turnId && e.kind === 'mind.message.accepted');
-  const wake = activity.find((e) => e.kind === 'mind.wake');
-  const wakeMessageIds = Array.isArray(wake?.data?.messageIds) ? new Set(wake.data.messageIds) : null;
-  const byWake = wakeMessageIds
-    ? events.find((e) => e.kind === 'mind.message.accepted' && wakeMessageIds.has(e.data?.messageId))
-    : null;
-  const source = byTurn || byWake || (() => {
-    const firstTurnIdx = events.findIndex((e) => e.turnId === turnId);
-    const limit = firstTurnIdx === -1 ? events.length : firstTurnIdx;
-    for (let i = limit - 1; i >= 0; i -= 1) {
-      if (events[i]?.kind === 'mind.message.accepted') return events[i];
-    }
-    return null;
-  })();
-  if (!source) return null;
-  const text = typeof source.data?.displayText === 'string' ? source.data.displayText : '';
-  return { text, images: safeMessageImages(source) };
-};
-
 export default function MindTrajectoryFeed({
   turnProgress,
+  sampleReceivedAt = null,
   activeTurnId,
   messageListRef,
   loading,
@@ -76,12 +121,19 @@ export default function MindTrajectoryFeed({
   children,
 }) {
   const [showActivity, setShowActivity] = useState(false);
-  const conversationItems = useMemo(() => buildConversationItems(events || [], showActivity), [events, showActivity]);
-  const liveShellSessionId = activeMindShellSessionId(events, activeTurnId);
+  const resendPayloadsByTurn = useMemo(() => buildResendPayloadsByTurn(events || []), [events]);
+  const conversationItems = useMemo(
+    () => buildConversationItems(events || [], showActivity, resendPayloadsByTurn),
+    [events, showActivity, resendPayloadsByTurn],
+  );
+  const liveShellSessionId = useMemo(
+    () => activeMindShellSessionId(events, activeTurnId),
+    [events, activeTurnId],
+  );
   return (
     <section data-testid="mind-chat" aria-label="Persistent mind chat" className="flex min-w-0 h-[68dvh] min-h-[30rem] flex-col overflow-hidden rounded-[1.5rem] border border-port-border bg-port-card shadow-lg shadow-black/10 sm:min-h-[34rem] cos-wide:h-auto cos-wide:flex-1 pointer-fine:cos-wide:min-h-0">
       <header className="flex shrink-0 items-center justify-between gap-3 border-b border-port-border bg-port-card/95 px-3 py-2.5 sm:px-4">
-        <h3 className="flex min-w-0 items-center gap-2 text-sm font-medium text-port-text"><span className="shrink-0">Conversation</span> <MindTurnIndicator progress={turnProgress} /></h3>
+        <h3 className="flex min-w-0 items-center gap-2 text-sm font-medium text-port-text"><span className="shrink-0">Conversation</span> <MindTurnIndicator progress={turnProgress} sampleReceivedAt={sampleReceivedAt} /></h3>
         <label htmlFor="mind-show-activity" title="Show standalone system events and context recaps" className="flex shrink-0 items-center gap-2 rounded-full border border-port-border px-2.5 py-1.5 text-[11px] text-port-text-muted">
           <input id="mind-show-activity" type="checkbox" checked={showActivity} onChange={(event) => setShowActivity(event.target.checked)} className="accent-port-accent" /> Extra history
         </label>
@@ -98,15 +150,16 @@ export default function MindTrajectoryFeed({
           </div>
         ) : (
           <ol className="space-y-3">
-            {conversationItems.map(({ event, activity, settledEvent }) => activity ? (
+            {conversationItems.map(({ event, activity, settledEvent, resendPayload }) => activity ? (
               <MindTurnActivity
                 key={`activity:${event.turnId}`}
                 activity={activity}
                 settledEvent={settledEvent}
                 progress={event.turnId === activeTurnId ? turnProgress : null}
+                sampleReceivedAt={event.turnId === activeTurnId ? sampleReceivedAt : null}
                 selectedEventId={selectedEventId}
                 onSelect={selectEvent}
-                resendPayload={onResend ? findResendPayload(events || [], event.turnId, activity) : null}
+                resendPayload={onResend ? resendPayload : null}
                 onResend={onResend}
               />
             ) : (

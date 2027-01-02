@@ -230,7 +230,7 @@ describe.skipIf(!pyBin)('upscale_ltx25_cuda.py — pinned snapshot (#6513)', () 
   it('refuses a snapshot missing a pinned file, naming the file', () => {
     const partial = writePack(Object.values(MODEL_FILES).filter((f) => f !== MODEL_FILES.upsampler));
     expect(call(`runner.validate_model_dir(${JSON.stringify(partial)})`))
-      .toMatch(new RegExp(`^REJECTED:.*incomplete: ${MODEL_FILES.upsampler.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
+      .toMatch(new RegExp(`^REJECTED:.*incomplete: ${RegExp.escape(MODEL_FILES.upsampler)}`));
   }, PY_TEST_TIMEOUT_MS);
 
   it('resolves every pinned file to an absolute path when the snapshot is complete', () => {

@@ -1,6 +1,6 @@
 /**
  * Film "Start from previous shot" (#24998) through the public route, against a real ffmpeg: the frame filed
- * for a shot is the last frame the cut shows of the previous shot's default video take.
+ * for a shot is the last picture the cut shows of the previous shot's default take.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
@@ -19,6 +19,8 @@ vi.mock('../lib/fileUtils.js', async (importOriginal) =>
   makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-film-handoff-') }));
 vi.mock('../services/instanceIdentity.js', () => ({ UNKNOWN_INSTANCE_ID: 'unknown', getInstanceId: async () => 'local-inst' }));
 vi.mock('../services/catalog/catalogExtraction.js', () => ({ scanProseForIngredientRefs: vi.fn(async () => []) }));
+// Spied, not replaced: the mirror cases read the arguments ffmpeg was really run with.
+vi.mock('../lib/ffmpeg.js', { spy: true });
 
 const { default: writersRoomRoutes } = await import('./writersRoom.js');
 const { filmScript } = await import('../lib/film/filmScript.js');
@@ -44,15 +46,22 @@ const SCRIPT = [
   '[[SHOT A5 2s]]', 'The end.',
 ].join('\n');
 
+// The filters of the last ffmpeg run that wrote the gallery picture `filename`.
+const filtersOf = (filename) => {
+  const args = vi.mocked(runFfmpegProcess).mock.calls.map(([call]) => call.args)
+    .findLast((list) => list.at(-1) === join(PATHS.images, filename));
+  return args && (args.includes('-vf') ? args[args.indexOf('-vf') + 1] : '');
+};
+
 const handoff = (workId, shotId) => request(app).post(`/api/writers-room/works/${workId}/film/shots/${shotId}/handoff-frame`);
 
-async function screenplay({ clipStartSec } = {}) {
+async function screenplay({ clipStartSec, shots = clipStartSec ? { A1: { clipStartSec } } : null } = {}) {
   const work = (await request(app).post('/api/writers-room/works').send({ title: 'Example Light', kind: 'screenplay' })).body;
   await request(app).put(`/api/writers-room/works/${work.id}/draft`).send({ body: SCRIPT });
-  if (clipStartSec) {
+  if (shots) {
     const current = (await request(app).get(`/api/writers-room/works/${work.id}`)).body;
     const saved = await request(app).put(`/api/writers-room/works/${work.id}/versions/${current.activeDraftVersionId}/finishing`)
-      .send({ baseRevision: null, shots: { A1: { clipStartSec } } });
+      .send({ baseRevision: null, shots });
     expect(saved.status, JSON.stringify(saved.body)).toBe(200);
   }
   return work.id;
@@ -79,6 +88,19 @@ describe.skipIf(!ffmpeg)('Film handoff frame', () => {
     expect((await handoff(workId, 'A2')).body.filename).toBe(res.body.filename);
   });
 
+  it.each([
+    ['only the previous shot', { A1: { mirror: true } }, 'handoff-walk-1958-flip.png', 'hflip'],
+    ['only this shot', { A2: { mirror: true } }, 'handoff-walk-1958-flip.png', 'hflip'],
+    ['both shots', { A1: { mirror: true }, A2: { mirror: true } }, 'handoff-walk-1958.png', ''],
+    ['neither shot', null, 'handoff-walk-1958.png', ''],
+  ])('flips the frame when exactly one shot is mirrored (%s)', async (_label, shots, filename, filters) => {
+    await rm(join(PATHS.images, filename), { force: true });
+    const res = await handoff(await screenplay({ shots }), 'A2');
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(res.body.filename).toBe(filename);
+    expect(filtersOf(filename)).toBe(filters);
+  });
+
   it('starts at the previous shot\'s clip offset and stays inside a clip shorter than offset plus length', async () => {
     const offset = await screenplay({ clipStartSec: 0.5 });
     expect((await handoff(offset, 'A2')).body.atSec).toBe(2.458);
@@ -94,12 +116,12 @@ describe.skipIf(!ffmpeg)('Film handoff frame', () => {
     const first = await handoff(workId, 'A1');
     expect(first.status).toBe(409);
     expect(first.body.error).toMatch(/first shot/);
-    const stillOnly = await handoff(workId, 'A3');
-    expect(stillOnly.status).toBe(409);
-    expect(stillOnly.body.error).toMatch(/Shot A2 has no video take/);
+    const lost = await handoff(workId, 'A3');
+    expect(lost.status).toBe(409);
+    expect(lost.body.error).toMatch(/two\.png is not in the gallery/);
     const rejected = await handoff(workId, 'A5');
     expect(rejected.status).toBe(409);
-    expect(rejected.body.error).toMatch(/Shot A4 has no video take/);
+    expect(rejected.body.error).toMatch(/Shot A4 has no usable take/);
     expect((await handoff(workId, 'Z9')).status).toBe(404);
   });
 });
@@ -218,6 +240,23 @@ describe('Joining Film shots by their frames (#27770)', () => {
     };
   }
 
+  it('starts from the still the cut plays, not a clip listed after it (#28478)', async () => {
+    // J1 plays open.png; the clip after it is never on screen.
+    const script = JOINS.replace('[[TAKE close.png | Still]]', '[[TAKE walk.mp4 | Clip]]');
+    const res = await handoff(await film(script), 'J2');
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(res.body).toEqual({ filename: 'open.png', fromShotId: 'J1' });
+  });
+
+  it.skipIf(!ffmpeg)('starts from a flipped copy of a mirrored previous still', async () => {
+    const still = join(PATHS.images, 'behind.png');
+    await runFfmpegProcess({ bin: ffmpeg, args: ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc=size=320x180:rate=1:duration=1', '-frames:v', '1', still] });
+    const res = await handoff(await film(JOINS.replace('open.png', 'behind.png'), { J1: { mirror: true } }), 'J2');
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(res.body.filename).toBe('handoff-behind-png-0-flip.png');
+    expect(filtersOf(res.body.filename)).toBe('hflip');
+  });
+
   it('files the next shot\'s still after the shot\'s takes and ends the clip on it, in one save', async () => {
     const workId = await film();
     const res = await joinFrames(workId, 'J1', 'end-from-next');
@@ -225,6 +264,20 @@ describe('Joining Film shots by their frames (#27770)', () => {
     expect(res.body.filename).toBe('next.png');
     expect(res.body.work.activeDraftBody).toContain('[[TAKE next.png | From next shot]]');
     expect(await after(workId, 'J1')).toEqual({ takes: ['open.png', 'close.png', 'next.png'], finishing: { endFrame: 'next.png' } });
+  });
+
+  it.skipIf(!ffmpeg)('ends on a flipped copy of a mirrored next still, and leaves the still as it was', async () => {
+    const still = join(PATHS.images, 'facing.png');
+    await runFfmpegProcess({ bin: ffmpeg, args: ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc=size=320x180:rate=1:duration=1', '-frames:v', '1', still] });
+    const original = await readFile(still);
+    const workId = await film(JOINS.replace('next.png', 'facing.png'), { J2: { mirror: true } });
+    const res = await joinFrames(workId, 'J1', 'end-from-next');
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(res.body.filename).toBe('handoff-facing-png-0-flip.png');
+    expect(filtersOf(res.body.filename)).toBe('hflip');
+    expect(existsSync(join(PATHS.images, res.body.filename))).toBe(true);
+    expect(await readFile(still)).toEqual(original);
+    expect(await after(workId, 'J1')).toMatchObject({ finishing: { endFrame: res.body.filename } });
   });
 
   it.skipIf(!ffmpeg)('takes the first picture the cut shows of the next shot\'s clip', async () => {

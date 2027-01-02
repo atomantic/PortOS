@@ -74,7 +74,7 @@ export function falReferenceTokenFindings(model, prompt, inputs = []) {
   const slotCount = inputs.length;
   const name = model?.referenceImages?.promptName;
   if (!name?.startsWith('@') || !/1$/.test(name) || typeof prompt !== 'string') return [];
-  const stem = name.slice(0, -1).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const stem = RegExp.escape(name.slice(0, -1));
   const seen = new Set();
   const findings = [];
   // A word boundary before the "@" keeps an email address such as a@Image8.com out of it.

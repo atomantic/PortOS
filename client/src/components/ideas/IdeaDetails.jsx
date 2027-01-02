@@ -16,8 +16,11 @@ import { SOURCES, canTryAgain, developTargets, ideaPicture, sketchReaction, stat
 
 const REVISION_LIMIT = 3000;
 
-function sourceLink({ source, source_id: sourceId, source_name: name, idea_id: ideaId }) {
-  if (source === 'commission') return name ? { to: `/creative-commission/${encodeURIComponent(sourceId)}`, label: name } : { label: 'A deleted commission' };
+function sourceLink({ source, source_id: sourceId, source_name: name, run_id: runId, idea_id: ideaId }) {
+  if (source === 'commission') {
+    const run = runId ? `?run=${encodeURIComponent(runId)}` : '';
+    return name ? { to: `/creative-commission/${encodeURIComponent(sourceId)}${run}`, label: name } : { label: 'A deleted commission' };
+  }
   if (source === 'mind') return { to: '/cos/mind', label: SOURCES.mind };
   return { to: threadRefUrl('brain.idea', ideaId), label: 'Your Brain idea' };
 }

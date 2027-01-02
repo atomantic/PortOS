@@ -33,8 +33,21 @@ export const waveformQuerySchema = z.object({
   message: 'invalid history id', path: ['ref'],
 });
 
-export const releaseArchiveSchema = z.object({ archived: z.boolean(), source: z.object({ timelineId: z.string().min(1).max(255), filename: z.string().min(1).max(255) }).strict().optional() }).strict();
+const releaseSourceSchema = z.object({ timelineId: z.string().min(1).max(255), filename: z.string().min(1).max(255) }).strict();
+export const releaseArchiveSchema = z.object({ archived: z.boolean(), source: releaseSourceSchema.optional() }).strict();
+export const releasePartialFillSchema = z.object({ target: z.string().regex(/^[a-zA-Z]+$/).max(32), expectedRenderHistoryId: z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/) }).strict();
+const releaseRenderEvidenceSchema = z.object({ timelineId: z.string().min(1).max(255), filename: z.string().min(1).max(255),
+  renderedAt: z.string().min(1).max(128), timelineCutHash: z.string().regex(/^[a-f0-9]{64}$/),
+  width: z.number().int().positive(), height: z.number().int().positive() }).strict();
+export const releaseCurrentFilmSchema = z.object({ expectedRenderHistoryId: z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/),
+  latestReleaseId: z.string().regex(/^mp-[a-zA-Z0-9_-]{1,128}$/), expected: releaseRenderEvidenceSchema }).strict();
+export const releaseNameSchema = z.object({ name: z.string().trim().min(1).max(TIMELINE_NAME_MAX), source: releaseSourceSchema }).strict();
 export const releaseListQuerySchema = paginationQuerySchema.extend({ archived: z.enum(['true', 'false']).optional(), view: z.enum(['active', 'unprepared', 'completed', 'archived']).optional(), search: z.string().trim().max(120).optional() });
+export const releaseNativeEditSchema = z.object({ orientation: z.enum(['vertical', 'horizontal']) }).strict();
+export const releaseNativeRenderSchema = z.object({
+  renderHistoryId: z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/),
+  expected: releaseRenderEvidenceSchema,
+}).strict();
 export const releaseSongSchema = z.object({ trackId: z.string().trim().min(1).max(160).nullable() }).strict();
 
 // Lane schemas mirror server/services/videoTimeline/segments.js. Zod is the
@@ -168,6 +181,8 @@ export const timelineSourceSchema = z.object({
   // Whether Film gave the cut its name: false once the user typed one, absent on cuts made before this was recorded.
   managed: z.boolean().optional(),
   independent: z.boolean().optional(),
+  nativeReleaseId: z.string().regex(/^mp-[a-zA-Z0-9_-]{1,128}$/).optional(),
+  nativeContentHash: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   adoptedTimeline: z.boolean().optional(),
   namedByFilm: z.boolean().optional(),
   // The music files Film placed, so an update can take them out again; absent on cuts made before they were recorded.
@@ -205,6 +220,7 @@ const PATCHABLE_KEYS = ['name', 'clips', 'segments', 'overlays', 'audio', 'finis
 
 // `again` renders a cut that has not changed since its last render.
 export const timelineDeleteQuerySchema = z.object({ preview: z.string().regex(/^[0-9a-f]{64}$/).optional() }).strict();
+export const retireEarlierRendersSchema = timelineDeleteQuerySchema.required();
 export const keepRenderSchema = z.object({ keep: z.boolean() }).strict();
 export const renderBodySchema = z.object({ again: z.boolean().optional() });
 

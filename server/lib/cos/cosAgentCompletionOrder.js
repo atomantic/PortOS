@@ -30,10 +30,10 @@ export const COMPLETION_ORDER_VERSION = 2;
 
 // A compact bitfield rather than named keys: this file carries one entry per
 // archived run, and a 10k-run install pays for every byte of key repetition.
-export const COMPLETION_FLAG_COMPLETED = 1;
+const COMPLETION_FLAG_COMPLETED = 1;
 // Bit 2 is retired (it marked a run awaiting a rating). Do not reuse it: stored sidecars still set it.
-export const COMPLETION_FLAG_SUCCESS = 4;
-export const COMPLETION_FLAG_HANDOFF = 8;
+const COMPLETION_FLAG_SUCCESS = 4;
+const COMPLETION_FLAG_HANDOFF = 8;
 
 const stringOrNull = (value) => (typeof value === 'string' && value ? value : null);
 

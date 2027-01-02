@@ -24,6 +24,10 @@ const TARGETS = {
   'catalog-idea': { label: 'Catalog idea', icon: Lightbulb },
 };
 const PROJECTS = ['screenplay', 'music-video', 'storyboard', 'story-builder'];
+const LEFT_OUT = {
+  clip: 'The clip is not in it yet. It is in Media History.',
+  tune: 'The tune is not in it yet. It is in Music.',
+};
 
 export default function DevelopAsMenu({ source, targets = PROJECTS, label = 'Develop as…', className = '', triggerClassName = '', showLabel = false, unsaved = false }) {
   const navigate = useNavigate();
@@ -40,6 +44,7 @@ export default function DevelopAsMenu({ source, targets = PROJECTS, label = 'Dev
       const { limit, length } = result.truncated;
       toast.warning(`Text cut to ${formatCount(limit)} of ${formatCount(length)} characters, the most this ${TARGETS[target].label} holds.`);
     }
+    if (result?.leftOut) toast.warning(LEFT_OUT[result.leftOut]);
     if (result?.target?.openPath) navigate(result.target.openPath);
   };
 

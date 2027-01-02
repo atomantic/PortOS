@@ -19,8 +19,6 @@ const SERVER_ROOT = join(REPO_ROOT, 'server');
 // it returns after the child exits and emits nothing.
 const SPAWN_BINDING = /([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)\s*=\s*(?:await\s+)?(?:[A-Za-z_$][\w$]*\.)?(?:spawn|spawnDetached|spawnPreparedAgent)\s*\(/g;
 
-const escapeRe = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
 /** `[start, end)` of every nested async function body in `blanked`. */
 function asyncBodySpans(blanked) {
   const spans = [];
@@ -148,7 +146,7 @@ function lateChildListeners({ code, blanked }, bindings) {
     const awaitAt = nextAwait(blanked, callEnd, spans);
     if (awaitAt === -1) continue;
     const window = code.slice(callEnd, awaitOperandEnd(blanked, awaitAt));
-    const n = escapeRe(name);
+    const n = RegExp.escape(name);
     const attached = new RegExp(
       `\\b${n}\\.(?:on|once|addListener|prependListener)\\(\\s*['"\`]error['"\`]`
       + `|\\bbufferChildExit\\(\\s*${n}\\b`

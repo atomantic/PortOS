@@ -32,7 +32,8 @@ const hasWrittenWork = (kit = {}) => TEXT_FIELDS.some(key => filled(kit[key])) |
 // A film matches by work and chapter, whatever its shape; any release matches its own timeline.
 async function earlierWithWork(release) {
   const { rows } = await query("SELECT id, data FROM media_releases WHERE data ? 'publishKit'");
-  const others = rows.filter(row => row.id !== release.id && row.data.source && (hasWrittenWork(row.data.publishKit) || row.data.trackId));
+  const versions = (release.versionHistory || []).map(data => ({ id: release.id, data }));
+  const others = [...rows.filter(row => row.id !== release.id), ...versions].filter(row => row.data.source && (hasWrittenWork(row.data.publishKit) || row.data.trackId));
   if (!others.length) return null;
   const { source } = release;
   const timelines = source.kind === 'film' ? await listProjects() : [];
@@ -101,7 +102,8 @@ export async function carryEarlierRelease(id) {
     }
     // The destinations are the earlier release's choice, including "none skipped".
     const { skippedTargets: _default, ...kit } = current.publishKit;
-    const next = { ...kit, ...carriedText(from) };
+    // A release already built keeps the choices its own files were made with.
+    const next = { ...kit, ...carriedText(from), ...(kit.buildOptions ? { buildOptions: kit.buildOptions } : {}) };
     const cover = artworkFields(from.coverArt, KEPT_COVER_FIELDS);
     if (filled(cover)) next.coverArt = { ...kit.coverArt, ...await copyArtwork(cover, 'cover', id, copies) };
     const thumbnail = artworkFields(from.youtubeThumbnail, THUMBNAIL_MADE_FIELDS);
