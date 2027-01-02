@@ -98,6 +98,24 @@ it('starts a draft from a storyboard with its panels as the shots, shown before 
   expect(createCreativeDirectorProject).not.toHaveBeenCalled();
 });
 
+it('shows each shot\'s drawing and saves the choice to start from them, off at first', async () => {
+  const user = userEvent.setup();
+  const storyboard = { id: 'sb-drawn', name: 'Drawn', updatedAt: '2026-01-01T00:00:00.000Z', beats: [{ id: 'beat-1', title: 'Arrival', panels: [
+    { id: 'panel-1', action: 'Picked art', seconds: 4, takes: [{ id: 'take-1', image: 'old.png' }, { id: 'take-2', image: 'picked art.png' }], selectedTakeId: 'take-2' },
+    { id: 'panel-2', action: 'Hand sketch', seconds: 4, takes: [{ id: 'take-3', source: 'sketch', sketchKey: 'sketch:example' }], selectedTakeId: 'take-3' },
+  ] }] };
+  startVideoFromStoryboard.mockResolvedValue({ project: { id: 'cd-drawn' } });
+  render(<MemoryRouter><VideoDraftDrawer open storyboard={storyboard} onClose={vi.fn()} onSaved={vi.fn()} /></MemoryRouter>);
+  expect(screen.getAllByRole('img').map((img) => img.getAttribute('src'))).toEqual(['/data/images/picked%20art.png']);
+  const choice = screen.getByRole('checkbox', { name: 'Start each shot from its drawing' });
+  expect(choice).not.toBeChecked();
+  expect(screen.getByText(/1 of 2 shots has a drawing\. The drawings stay on the board/)).toBeInTheDocument();
+  await user.click(choice);
+  expect(screen.queryByText(/drawings stay on the board/)).not.toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Save draft' }));
+  await waitFor(() => expect(startVideoFromStoryboard).toHaveBeenLastCalledWith('sb-drawn', expect.objectContaining({ useDrawings: true }), { silent: true }));
+});
+
 it('holds a storyboard too short for a Video and says why', async () => {
   const storyboard = { id: 'sb-short', name: 'Short', updatedAt: 'x', beats: [{ id: 'beat-1', title: 'Blink', panels: [{ id: 'panel-1', action: 'A flash', seconds: 2 }] }] };
   render(<MemoryRouter><VideoDraftDrawer open storyboard={storyboard} onClose={vi.fn()} onSaved={vi.fn()} /></MemoryRouter>);

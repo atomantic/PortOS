@@ -73,6 +73,25 @@ describe('start a Video from a storyboard', () => {
     expect(project.treatment.artifact.shots.at(-1).endSeconds).toBe(17);
   });
 
+  it('starts each shot from its panel\'s selected picture only when asked to', async () => {
+    const b = await board([{ title: 'Arrival', panels: [
+      { action: 'Picked art', seconds: 3 }, { action: 'Hand sketch', seconds: 3 }, { action: 'Nothing drawn', seconds: 3 },
+    ] }]);
+    const [art, sketch] = b.beats[0].panels;
+    const takes = (panel, body) => request(app).post(`/api/storyboards/${b.id}/panels/${panel.id}/takes`).send(body);
+    const first = await takes(art, { source: 'gallery', image: 'first.png' });
+    await takes(art, { source: 'gallery', image: 'second.png' });
+    await takes(sketch, { source: 'sketch', sketchKey: 'sketch:example' });
+    // The director picks the older take again; that one is what the board shows.
+    await request(app).post(`/api/storyboards/${b.id}/panels/${art.id}/takes/${first.body.takeId}/select`);
+    const current = (await request(app).get(`/api/storyboards/${b.id}`)).body;
+    const start = async (extra) => (await request(app).post(`/api/storyboards/${b.id}/video`)
+      .send({ boardUpdatedAt: current.updatedAt, project: choices, ...extra })).body.project.treatment.scenes
+      .map((scene) => scene.sourceImageFile ?? null);
+    expect(await start({ useDrawings: true })).toEqual(['first.png', null, null]);
+    expect(await start({})).toEqual([null, null, null]);
+  });
+
   it('refuses a board edited since the preview, and one too short for a Video, without leaving a draft', async () => {
     const b = await board([{ title: 'Blink', panels: [{ action: 'A flash', seconds: 2 }] }]);
     const before = (await listProjects()).length;
