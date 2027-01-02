@@ -77,7 +77,9 @@ describe('ElevenLabs', () => {
     pending.resolve(take);
     fireEvent.click(await waitFor(() => takeUseButton(view)));
     const { filename, label, origin, durationSec, ...place } = scratch;
-    await waitFor(() => expect(stored.tracks).toEqual([{ ...place, ...take, takes: [{ filename, label, origin, durationSec }] }]));
+    // The read says a script line of the shot, so the take keeps that line (#28664).
+    const lines = [{ shotId: 'pier', speaker: expect.any(String), text: 'My return.', startSec: 0, durationSec: 1.75 }];
+    await waitFor(() => expect(stored.tracks).toEqual([{ ...place, ...take, lines, takes: [{ filename, label, origin, durationSec }] }]));
   });
 });
 

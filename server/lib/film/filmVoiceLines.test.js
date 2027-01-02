@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { filmScript } from './filmScript.js';
-import { filmCastVoices, filmVoiceMap, filmVoiceLinesStatus, filmVoiceSource, filmVoiceTakes, lengthenFilmShot } from './filmVoiceLines.js';
+import { filmScript, mergeFilmShot, splitFilmShot } from './filmScript.js';
+import { filmCastVoices, filmChangedLines, filmVoiceMap, filmVoiceLinesStatus, filmVoiceSource, filmVoiceTakes, lengthenFilmShot, tieTakeToScriptLine } from './filmVoiceLines.js';
 import { writersRoomSoundtrackSchema } from '../writersRoomValidation.js';
 
 const script = (line = 'Hello there.') => `INT. HALL - DAY
@@ -93,5 +93,36 @@ describe('dialogue track schema', () => {
     const parsed = writersRoomSoundtrackSchema.parse({ baseRevision: null, tracks: [{ ...track, source: 'abc123', lines }] });
     expect(parsed.tracks[0]).toMatchObject({ source: 'abc123', lines });
     expect(writersRoomSoundtrackSchema.parse({ baseRevision: null, tracks: [track] }).tracks[0].source).toBeUndefined();
+  });
+});
+
+describe('spoken script lines on takes (#28664)', () => {
+  const scenes = (body) => filmScript(body).scenes;
+  const take = { filename: 'read.wav', durationSec: 2 };
+  const spokenAt = (body, shotId, text) => tieTakeToScriptLine(take, scenes(body).find((shot) => shot.sceneId === shotId), text);
+  const cue = (extra) => ({ role: 'voiceover', id: 'v1', anchorShotId: 'A1', ...extra });
+
+  it('stores the line only when the spoken text is one of the shot\'s lines, in a shape the soundtrack accepts', () => {
+    const tied = spokenAt(script(), 'A1', '  Hello   there. ');
+    expect(tied.lines).toEqual([{ shotId: 'A1', speaker: 'ME', text: 'Hello there.', startSec: 0, durationSec: 2 }]);
+    expect(writersRoomSoundtrackSchema.safeParse({ baseRevision: null, tracks: [cue(tied)] }).success).toBe(true);
+    expect(spokenAt(script(), 'A1', 'Hello there, friend.')).toBe(take);
+  });
+
+  it('flags a changed line until the script says it again, and never a hand-edited or older cue', () => {
+    const tracks = [cue(spokenAt(script(), 'A1', 'Hello there.'))];
+    expect(filmChangedLines(scenes(script('Goodbye there.')), tracks)).toEqual([expect.objectContaining({ line: 0, text: 'Goodbye there.', speaker: 'ME' })]);
+    expect(filmChangedLines(scenes(script()), tracks)).toEqual([]);
+    expect(filmChangedLines(scenes(script('Goodbye.')), [cue(spokenAt(script(), 'A1', 'Hi.')), cue(take)])).toEqual([]);
+  });
+
+  it('does not flag a cue whose shot was split or merged', () => {
+    const tracks = [cue(spokenAt(script(), 'A1', 'Hello there.'))];
+    const split = splitFilmShot(script(), 'A1', 2).body;
+    const merged = mergeFilmShot(script(), 'A1', 'next').body;
+    for (const body of [split, merged]) {
+      expect(body).not.toBe(script());
+      expect(filmChangedLines(scenes(body), tracks)).toEqual([]);
+    }
   });
 });

@@ -32,10 +32,26 @@ describe('filmSubtitles (#28663)', () => {
     expect(estimated).toBe(1);
   });
 
+  it('times a take that names its script line from where it is placed, not from its shot order', () => {
+    const plan = scenes('[[SHOT A1 10s]]\nME\nFirst line.\n\nME\nSecond line.\n');
+    const take = (id, text, extra) => ({ id, role: 'voiceover', filename: `${id}.wav`, offsetSec: 0, gain: 1, muted: false, durationSec: 2,
+      lines: [{ shotId: 'A1', speaker: 'ME', text, startSec: 0, durationSec: 2 }], ...extra });
+    const { text, estimated } = filmSubtitles(plan, { tracks: [
+      take('b', 'Second line.', { anchorShotId: 'A1', offsetSec: 1 }),
+      // A single take on the Dialogue track has a line and no `source`.
+      take('d', 'First line.', { role: 'dialogue', id: undefined, offsetSec: 6 }),
+    ] });
+    expect(blocks(text)).toEqual([
+      { number: 1, startSec: 1, endSec: 3, rows: ['Second line.'] },
+      { number: 2, startSec: 6, endSec: 8, rows: ['First line.'] },
+    ]);
+    expect(estimated).toBe(0);
+  });
+
   it('splits a 599 character line over 45 seconds into ordered parts of at most two rows that end with it', () => {
     const long = `${'The lighthouse keeper counted the ships, one by one, and wrote each name down. '.repeat(8).slice(0, 598)}.`;
     expect(long).toHaveLength(599);
-    const track = { role: 'dialogue', offsetSec: 0, lines: [{ shotId: 'A1', speaker: 'ME', text: long, startSec: 1, durationSec: 45 }] };
+    const track = { role: 'dialogue', source: 'abc', offsetSec: 0, lines: [{ shotId: 'A1', speaker: 'ME', text: long, startSec: 1, durationSec: 45 }] };
     const out = blocks(filmSubtitles(scenes(`[[SHOT A1 60s]]\nME\n${long}\n`), { tracks: [track], current: true }).text);
     expect(out.length).toBeGreaterThan(6);
     expect(out.every(({ rows }) => rows.length <= 2 && rows.every((row) => row.length <= 42))).toBe(true);
@@ -48,7 +64,7 @@ describe('filmSubtitles (#28663)', () => {
 
   it('leaves a stored time that no longer starts in its shot once the track is out of date', () => {
     const plan = scenes('[[SHOT A1 4s]]\nME\nHello.\n');
-    const track = { role: 'dialogue', offsetSec: 0, lines: [{ shotId: 'A1', speaker: 'ME', text: 'Hello.', startSec: 9, durationSec: 1 }] };
+    const track = { role: 'dialogue', source: 'abc', offsetSec: 0, lines: [{ shotId: 'A1', speaker: 'ME', text: 'Hello.', startSec: 9, durationSec: 1 }] };
     expect(filmSubtitles(plan, { tracks: [track], current: true }).estimated).toBe(0);
     expect(filmSubtitles(plan, { tracks: [track] }).estimated).toBe(1);
   });

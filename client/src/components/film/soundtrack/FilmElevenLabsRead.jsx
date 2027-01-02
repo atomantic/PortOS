@@ -17,8 +17,8 @@ function quote(text, model, plan) {
   return `${cost} ${plan ? `${formatCount(plan.remaining)} left on your ${plan.tier} plan.` : 'This key cannot read your remaining credits.'}`;
 }
 
-export default function FilmElevenLabsRead({ workId, shot, busy, run }) {
-  const spoken = useSpokenLine(shot);
+export default function FilmElevenLabsRead({ workId, shot, startLine, busy, run }) {
+  const spoken = useSpokenLine(shot, undefined, startLine);
   const { text } = spoken;
   const mounted = useMounted();
   const [account, setAccount] = useState(null);
@@ -71,7 +71,7 @@ export default function FilmElevenLabsRead({ workId, shot, busy, run }) {
       </div>
       {model && <p role="status">{quote(text, model, account.credits)}</p>}
       <button type="button" className="port-studio-btn" disabled={busy || !voiceId || !model || !text.trim() || isTextOverLimit(text, limit)}
-        onClick={() => run(async (done) => done(await readFilmLineWithElevenLabs(workId, { text, voiceId, modelId: model.id }, { silent: true })))}>{busy ? 'Speaking…' : 'Speak with ElevenLabs credits'}</button>
+        onClick={() => run(async (done) => done(spoken.tie(await readFilmLineWithElevenLabs(workId, { text, voiceId, modelId: model.id }, { silent: true }))))}>{busy ? 'Speaking…' : 'Speak with ElevenLabs credits'}</button>
     </div>
   );
 }

@@ -541,6 +541,168 @@ describe('World Builder scene', () => {
       .toEqual(SCENE_SHOTS.map((shot) => ({ shotId: shot.id, label: shot.label, path: `${shot.id}/stills/t000000002.png`, stale: false })));
   });
 
+  describe('moving things by hand (#28677)', () => {
+    const read = async () => (await request(app).get(`${BASE}/scene`)).body;
+    const put = (placements, revision) => request(app).put(`${BASE}/scene/placements`).send({ placements, ...(revision ? { revision } : {}) });
+    const save = async (data) => writeFile(join(world.root, 'film-1', 'src', 'world.json'), JSON.stringify(data));
+    const moved = (place, by) => ({ ...place, position: place.position.map((n, i) => Number((n + by[i]).toFixed(3))) });
+    const targets = (findings) => findings.map((f) => `${f.code}:${f.target}`);
+
+    beforeEach(async () => { await request(app).post(`${BASE}/scene`).send({}); });
+
+    it('moves one model and the spot that belongs to it, starts no run, and refuses a save made on an older scene', async () => {
+      const made = await worldJson();
+      const [desk, lamp] = made.placements;
+      const [x, y] = desk.position;
+      const door = { id: 'door', label: 'Door', position: [1.5, -1, 0], facingDeg: 0, slug: null };
+      const chair = { id: 'desk_chair', label: 'Desk chair', position: [x, y - 0.6, 0], facingDeg: 180, slug: 'writing-desk' };
+      await save({ ...made, anchors: [door, chair] });
+      const before = await worldJson();
+      const { revision } = await read();
+
+      const saved = await put([moved(desk, [0.3, 0, 0]), lamp], revision);
+      expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+      expect(saved.body).toMatchObject({ saved: true, findings: [], scene: { findings: [] } });
+      expect(await worldJson()).toEqual({
+        ...before, placements: [{ ...moved(desk, [0.3, 0, 0]), byHand: true }, lamp], anchors: [door, moved(chair, [0.3, 0, 0])],
+      });
+      expect(project().runs).toEqual([]);
+
+      const stale = await put([desk, lamp], revision);
+      expect(stale.status).toBe(409);
+      expect(stale.body.code).toBe('WORLD_SCENE_CHANGED');
+      expect((await worldJson()).placements[0].byHand).toBe(true);
+      // Whoever uses the desk still stands in front of it once it is turned.
+      await put([{ ...moved(desk, [0.3, 0, 0]), rotationDeg: 90 }, lamp]);
+      expect((await worldJson()).anchors).toEqual([door, { ...chair, position: [Number((x + 0.9).toFixed(3)), y, 0], facingDeg: 270 }]);
+    });
+
+    it('saves what a person chose with what is wrong about it, and refuses only what no film can be made from', async () => {
+      const [desk, lamp] = (await worldJson()).placements;
+      const inTheDesk = { ...lamp, position: [desk.position[0], desk.position[1], 0] };
+      const floating = { ...desk, position: [5, 0, 1] };
+      const bad = await put([desk, inTheDesk]);
+      expect(bad.body).toMatchObject({ saved: true, findings: [{ code: 'OVERLAP', target: 'writing-desk+desk-lamp' }] });
+      expect(bad.body.scene.findings).toEqual(bad.body.findings);
+      expect(targets((await put([floating, lamp])).body.findings)).toEqual(['OUT_OF_ROOM:writing-desk', 'FLOATING:writing-desk']);
+
+      const before = await worldJson();
+      for (const [placements, code] of [[[desk, lamp, { ...lamp, slug: 'ghost' }], 'UNKNOWN_ASSET'], [[desk, lamp, lamp], 'PLACED_TWICE']]) {
+        const refused = await put(placements);
+        expect(refused.status).toBe(200);
+        expect(refused.body, code).toMatchObject({ saved: false, findings: expect.arrayContaining([expect.objectContaining({ code })]) });
+      }
+      expect((await put([{ slug: 'writing-desk', position: [0, 0] }])).status).toBe(400);
+      expect((await request(app).put(`${BASE}/scene/placements`).send({ revision: 'any' })).status).toBe(400);
+
+      // The room's own model is the room.
+      const shelled = { ...before, room: { ...before.room, shell: 'writing-desk' }, placements: [{ ...desk, position: [0, 0, 0] }, lamp] };
+      await save(shelled);
+      expect((await put([{ ...desk, position: [0.3, 0, 0] }, lamp])).body).toMatchObject({ saved: false, findings: expect.arrayContaining([expect.objectContaining({ code: 'SHELL_MOVED' })]) });
+      expect((await put([lamp])).body.saved).toBe(false);
+      expect(await worldJson()).toEqual(shelled);
+    });
+
+    it('keeps out what a person took out of the scene when new models come in', async () => {
+      const [desk] = (await worldJson()).placements;
+      const out = (await put([desk])).body;
+      expect(out).toMatchObject({ saved: true, findings: [{ code: 'NOT_PLACED', target: 'desk-lamp' }] });
+      expect(out.scene.assets.find((a) => a.slug === 'desk-lamp').placement).toBeNull();
+      await addModel('bmodel-girl', 'Reader', 'girl-v1', { x: 0.45, y: 0.3, z: 1.6 });
+      project().concepts[3].blenderModelId = 'bmodel-girl';
+      await request(app).post(`${BASE}/scene/models`).send({});
+      expect((await worldJson()).placements.map((p) => p.slug)).toEqual(['writing-desk', 'reader']);
+    });
+
+    it('puts back what was taken out where it stood last, and its own spot goes along', async () => {
+      const made = await worldJson();
+      const [desk, lamp] = made.placements;
+      const chair = moved({ id: 'desk_chair', label: 'Desk chair', position: desk.position, facingDeg: 180, slug: 'writing-desk' }, [0, -0.6, 0]);
+      await save({ ...made, anchors: [chair] });
+      await put([lamp]);
+      // It is remembered through another change of the scene.
+      await request(app).post(`${BASE}/scene/models`).send({});
+      const { assets } = await read();
+      expect(assets.map((a) => [a.slug, a.placement?.position ?? null, a.lastPlacement?.position ?? null]))
+        .toEqual([['writing-desk', null, desk.position], ['desk-lamp', lamp.position, null]]);
+
+      await put([moved(desk, [1, 0, 0]), lamp]);
+      expect((await worldJson()).anchors).toEqual([moved(chair, [1, 0, 0])]);
+      await put([desk, lamp]);
+      expect((await worldJson()).anchors).toEqual([chair]);
+      expect((await worldJson()).takenOut).toBeUndefined();
+    });
+
+    describe('and arranging the scene again', () => {
+      const api = { providerId: 'api', model: null, effort: null };
+      const pass = { verdict: 'pass', findings: [] };
+      let prompts;
+      // Runs the Assembler with these answers → the run, and every place afterwards.
+      const arrange = async (body, ...answers) => {
+        prompts = [];
+        world.prompt = async ({ prompt }) => { prompts.push(prompt); return { text: JSON.stringify(answers.shift()) }; };
+        await request(app).post(`${BASE}/runs`).send({ kind: 'assemble', ...body });
+        await runsSettled();
+        const run = project().runs.at(-1);
+        expect(run, JSON.stringify(run)).toMatchObject({ status: 'complete', verdict: 'pass' });
+        return { run, places: Object.fromEntries((await worldJson()).placements.map((p) => [p.slug, p])) };
+      };
+      beforeEach(() => { project().roles = { assembler: api, reviewer: api }; });
+
+      it('leaves it as the person left it, unless their brief asks to change it', async () => {
+        const [desk, lamp] = (await worldJson()).placements;
+        // Through the wall: theirs to choose, and no reason to send the Assembler's answer back.
+        const mine = { ...desk, position: [1.904, 0, 0], byHand: true };
+        await put([mine, lamp]);
+        const theirs = { slug: 'writing-desk', position: [-1, 0, 0], rotationDeg: 0 };
+        const far = { slug: 'desk-lamp', position: [-1.5, -1, 0], rotationDeg: 0 };
+        const answer = { placements: [theirs, far], anchors: [], moved: ['writing-desk'] };
+
+        // With no brief nobody asked for it, whatever the answer says.
+        expect((await arrange({}, answer, pass)).places).toEqual({ 'writing-desk': mine, 'desk-lamp': far });
+        expect(prompts[0]).toContain('By hand, the person placed writing-desk. That stays exactly so');
+        expect(prompts[0]).not.toContain('"moved"');
+        expect(prompts[1]).toContain('That is their choice, so it is no finding.');
+        // The answer may repeat its place as the prompt gave it, to the centimeter.
+        const repeated = { placements: [{ ...theirs, position: [1.9, 0, 0] }, lamp], anchors: [] };
+        expect((await arrange({ brief: 'The lamp stands by the door.' }, repeated, pass)).places).toEqual({ 'writing-desk': mine, 'desk-lamp': lamp });
+        expect(prompts[0]).toContain('"moved":["…"]');
+        // What their words put there is theirs too.
+        expect((await arrange({ brief: 'The desk stands on the left.' }, answer, pass)).places).toEqual({ 'writing-desk': { ...theirs, byHand: true }, 'desk-lamp': far });
+      });
+
+      it('takes along what the person stood on something the brief moves, and says so when the answer does not name it', async () => {
+        const [desk, lamp] = (await worldJson()).placements;
+        await put([desk, { ...lamp, position: [desk.position[0], desk.position[1], 0.75] }]);
+        const right = [{ slug: 'writing-desk', position: [1, 1, 0], rotationDeg: 0 }, { slug: 'desk-lamp', position: [1, 1, 0.75], rotationDeg: 0 }];
+        const { run, places } = await arrange({ brief: 'Put the desk on the right.' },
+          { placements: right, anchors: [] }, { placements: right, anchors: [], moved: ['desk-lamp'] }, pass);
+        expect(prompts[0]).toContain('what stands on something goes with it');
+        expect(run.attempts.map((a) => a.saved)).toEqual([false, true]);
+        expect(run.attempts[0].findings).toContainEqual(expect.objectContaining({ code: 'PLACED_BY_HAND', target: 'desk-lamp' }));
+        expect(prompts[1]).toContain('The answer moves Desk lamp, which the person placed by hand, without naming it in "moved".');
+        // One rule for what is theirs: no finding overrules it, and none asks for it.
+        expect(prompts[1]).not.toMatch(/finding says otherwise|fix every one:/);
+        expect(places).toEqual({ 'writing-desk': right[0], 'desk-lamp': { ...right[1], byHand: true } });
+      });
+
+      it('clears what runs into something placed by hand by moving the other thing', async () => {
+        const [desk, lamp] = (await worldJson()).placements;
+        const mine = { ...lamp, position: [desk.position[0], desk.position[1], 0], byHand: true };
+        expect(targets((await put([desk, mine])).body.findings)).toEqual(['OVERLAP:writing-desk+desk-lamp']);
+        const clear = { ...desk, position: [1, -1, 0] };
+        const { run, places } = await arrange({}, { placements: [desk], anchors: [] }, { placements: [clear], anchors: [] }, pass);
+        expect(run.attempts.map((a) => [a.saved, a.findings.map((f) => f.code)])).toEqual([[false, ['OVERLAP']], [true, []]]);
+        expect(places).toEqual({ 'writing-desk': clear, 'desk-lamp': mine });
+
+        // Both placed by hand, it is the person's choice.
+        const both = [{ ...clear, position: [-1, 0, 0] }, { ...mine, position: [-1, 0, 0] }];
+        await put(both);
+        expect((await arrange({}, { placements: [], anchors: [] }, pass)).run.attempts.map((a) => a.saved)).toEqual([true]);
+      });
+    });
+  });
+
   it('is outdoors once the Assembler or the person says so, and then no walls hold the scene in', async () => {
     await addModel('bmodel-study', 'Study', 'study-v1');
     project().concepts[0].blenderModelId = 'bmodel-study';
@@ -1060,6 +1222,31 @@ describe('World Builder scene', () => {
       expect(stale.status).toBe(409);
       expect(stale.body.code).toBe('WORLD_SCENE_CHANGED');
       expect((await put({ beats: [], revision: saved.body.scene.revision })).body).toMatchObject({ saved: true, scene: { beats: [] } });
+    });
+
+    it('makes the film longer when a thing moved by hand makes somebody walk farther', async () => {
+      const data = await worldJson();
+      const src = join(world.root, 'film-1', 'src', 'world.json');
+      await writeFile(src, JSON.stringify({ ...data, anchors: [...anchors, { id: 'lamp_side', label: 'By the lamp', position: [0, 0.8, 0], facingDeg: 180, slug: 'desk-lamp' }] }));
+      await saveWorldBeats('world-1', [{ kind: 'walk_to', actor: 'reader', anchor: 'desk_front', start: 0 }, { kind: 'walk_to', actor: 'reader', anchor: 'lamp_side', start: 3, speedMps: 0.2 }]);
+      const before = world.films[0].timeline.durationSec;
+      const place = (slug, position) => data.placements.map((p) => (p.slug === slug ? { ...p, position } : p));
+      const put = (placements) => request(app).put(`${BASE}/scene/placements`).send({ placements });
+      expect((await put(place('desk-lamp', [1.8, -1.2, 0]))).body.saved).toBe(true);
+      const { end } = (await request(app).get(`${BASE}/scene`)).body.beats[1];
+      expect(end).toBeGreaterThan(before);
+      expect(world.films[0].timeline.durationSec).toBe(Math.ceil(end + 1));
+      // A shorter walk never makes it shorter.
+      await put(data.placements);
+      expect(world.films[0].timeline.durationSec).toBe(Math.ceil(end + 1));
+
+      // A soundtrack fixes the length: the place is saved, and the scene says that the walk ends after it.
+      Object.assign(world.films[0], { timeline: { durationSec: 9, fps: 24 }, audio: { filename: 'example.wav', source: 'track' } });
+      const late = (await put(place('desk-lamp', [1.8, -1.2, 0]))).body;
+      expect(late).toMatchObject({ saved: true, scene: { durationSec: 9 } });
+      expect(late.findings).toContainEqual({ severity: 'warning', code: 'BEATS_PAST_SOUNDTRACK', target: 'beats',
+        message: `The beats end at ${Number(end.toFixed(2))} s, after the scene's soundtrack ends (9 s).` });
+      expect(late.scene.findings).toEqual(late.findings);
     });
 
     it('describes each copy as copied: a republished model waiting for Update keeps its old actions', async () => {

@@ -46,12 +46,12 @@ function directedReadiness(engine, studioStatus) {
   return { ready: true, message: '', isError: false };
 }
 
-export default function FilmVoiceRead({ direct, workId, shot, voices: choices, busy, run, cancel }) {
+export default function FilmVoiceRead({ direct, workId, shot, startLine, voices: choices, busy, run, cancel }) {
   // "Recorded, don't speak" is a choice for the render, not a voice to preselect here.
   const voices = Object.fromEntries(Object.entries(choices).filter(([, voice]) => voice !== FILM_VOICE_RECORDED));
-  const spoken = useSpokenLine(shot, (speaker) => setVoice((current) => voices[speaker] ?? current));
+  const spoken = useSpokenLine(shot, (speaker) => setVoice((current) => voices[speaker] ?? current), startLine);
   const { text } = spoken;
-  const [voice, setVoice] = useState(voices[spoken.lines[0]?.speaker] ?? '');
+  const [voice, setVoice] = useState(voices[spoken.lines[spoken.line]?.speaker] ?? '');
   const [draft, setDraft] = useState({ engine: direct ? 'zonos-small' : '', instructions: '', direction: '', seed: 42 });
   const patch = fields => setDraft(current => ({ ...current, ...fields }));
   const needsStudioStatus = draft.engine === 'zonos-small' || draft.engine === 'auk';
@@ -103,7 +103,7 @@ export default function FilmVoiceRead({ direct, workId, shot, voices: choices, b
           onClick={() => {
             const isDirected = Boolean(draft.engine);
             return run(
-              async (done, { signal } = {}) => done(await readFilmLine(workId, request, isDirected ? { silent: true, signal } : { silent: true })),
+              async (done, { signal } = {}) => done(spoken.tie(await readFilmLine(workId, request, isDirected ? { silent: true, signal } : { silent: true }))),
               { cancellable: isDirected },
             );
           }}>{busy ? 'Speaking…' : 'Speak line'}</button>

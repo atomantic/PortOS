@@ -848,10 +848,10 @@ out. Add the audio as voiceover cues at their shots. An older PortOS that reads
 the film cannot speak such a speaker and says the voice is not installed.
 
 **Subtitles (.srt)** in the Shots panel covers every spoken line in the script.
-A line is timed from the Dialogue track, else from a voiceover cue on its shot,
-else from the shot itself, and the page says how many lines use the shot. One cue
-per line is matched in order; any other number of cues is one span the lines
-share by length. A long line is split into subtitles of at most two rows.
+A line is timed from the rendered Dialogue track, else from the take that speaks
+it, else from a voiceover cue on its shot, else from the shot itself, and the page
+says how many lines use the shot. A cue that names no line is matched one per line
+in order; any other number of cues is one span the lines share by length. A long line is split into subtitles of at most two rows.
 
 ## Speak a line again
 
@@ -867,6 +867,17 @@ A catalog voice gives the same read for the same words. For a new read:
   earlier read stays in **Takes**.
 
 The new read is a new file, so other films that use the old one do not change.
+
+## When a spoken script line changes
+
+A take spoken from one of the shot's script lines remembers that line. If you
+later change it, the soundtrack track says **The script line changed since this
+was spoken**, shows the new line and offers **Speak the new line**. **Dialogue is
+current** in the Shots checklist stays open until the take matches again.
+
+Text you edited before speaking, recordings, uploads and takes made before
+PortOS kept the line never warn. Moving a line by splitting or merging shots does
+not warn either.
 
 ## Direct narration or dialogue
 

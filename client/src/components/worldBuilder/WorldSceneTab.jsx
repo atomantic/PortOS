@@ -11,7 +11,10 @@ import { listTrackSummaries } from '../../services/apiTracks.js';
 import AlbumTrackPicker from '../music/AlbumTrackPicker';
 import RoleProblem from './RoleProblem';
 import { SceneAsk, SceneRunStatus, SceneSection } from './SceneParts';
+import WorldPlacements, { placesEdited } from './WorldPlacements';
 import WorldSceneBeats, { beatsEdited } from './WorldSceneBeats';
+
+const UNSAVED_ABOVE = 'Save or cancel your changes above first. This starts from what is saved.';
 
 const fixed = (n) => Number(n.toFixed(2));
 const list = (words) => new Intl.ListFormat('en').format(words);
@@ -21,10 +24,10 @@ const tipText = ({ toward, deg }) => (deg > 170 ? 'upside down' : deg > 80 && de
 /**
  * The world's scene (#25621): its pictures, how the models are arranged and what happens. It is a
  * Code Animation film made from the world starter; its page renders it and holds its files.
- * `layout` and `action` hold the words typed for each (`{ brief, setBrief }`), and `times` the
- * unsaved edits of what happens (`{ draft, setDraft }`).
+ * `layout` and `action` hold the words typed for each (`{ brief, setBrief }`), and `places` and `times` the
+ * unsaved edits of where things stand and what happens (`{ draft, setDraft }`).
  */
-export default function WorldSceneTab({ project, sceneState, layout, action, times, onSaved }) {
+export default function WorldSceneTab({ project, sceneState, layout, places, action, times, onSaved }) {
   const { data: scene, filmId, filmDeleted, error, refetch, updateData } = sceneState;
   const [act, busy] = useAsyncAction(async (call) => updateData(await call(), { reconcilePending: true }), { errorMessage: 'Could not change the scene' });
   const [make, making] = useAsyncAction(async () => onSaved(await createWorldScene(project.id, { silent: true })), { errorMessage: 'Could not make the scene' });
@@ -47,7 +50,6 @@ export default function WorldSceneTab({ project, sceneState, layout, action, tim
   }
 
   const assets = scene?.assets || [];
-  const findings = scene?.findings || [];
   const beats = scene?.beats || [];
   const names = new Map([...assets.map((a) => [a.slug, a.name]), ...(scene?.anchors || []).map((a) => [`at ${a.id}`, a.label])]);
   const arranged = (scene?.anchors || []).length > 0;
@@ -85,7 +87,7 @@ export default function WorldSceneTab({ project, sceneState, layout, action, tim
       )}
 
       <SceneSection id="world-scene-layout" title="Where everything is">
-        {!arranged && <p className="text-sm text-port-text-muted">The models only stand side by side for now. PortOS can arrange them the way your pictures show, look at the result and correct it.</p>}
+        {!arranged && !assets.some((a) => a.placement?.byHand) && <p className="text-sm text-port-text-muted">The models only stand side by side for now. PortOS can arrange them the way your pictures show, look at the result and correct it.</p>}
         <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,13rem),1fr))] gap-2" aria-label="In the scene">
           {assets.map((asset) => {
             const picture = items.find((c) => c.catalogId === asset.catalogId)?.item?.model?.renders?.['three-quarter'];
@@ -120,15 +122,9 @@ export default function WorldSceneTab({ project, sceneState, layout, action, tim
           <span><span className="text-port-text">Outdoors</span>{' '}
             <span className="text-port-text-muted">Open sky and land out to the horizon, instead of walls and a ceiling.</span></span>
         </label>
-        {findings.length > 0 && (
-          <div className="space-y-1 text-sm">
-            <ul className="space-y-1" aria-label="Layout problems">{findings.map((f) => (
-              <li key={`${f.code}-${f.target}`} className={f.severity === 'error' ? 'text-port-error' : 'text-port-warning'}>{f.message}</li>
-            ))}</ul>
-            <p className="text-xs text-port-text-muted">Arrange the scene{arranged ? ' again' : ''} to fix this.</p>
-          </div>
-        )}
+        <WorldPlacements project={project} scene={scene} arranged={arranged} updateData={updateData} {...places} />
         <SceneAsk {...ask} {...layout} kind="assemble" icon={LayoutGrid} optional tone={arranged ? 'secondary' : 'primary'}
+          hold={placesEdited(places.draft) ? UNSAVED_ABOVE : null}
           label={arranged ? 'What should change? (optional)' : 'Where should things be? (optional)'} example={star && other ? `${star.name} is next to ${other.name} and faces the camera.` : placeable.length > 1 ? `${placeable[0].name} is next to ${placeable[1].name}.` : 'In the middle, facing the camera.'}
           button={arranged ? 'Arrange again' : 'Arrange the scene'} />
       </SceneSection>
@@ -141,7 +137,7 @@ export default function WorldSceneTab({ project, sceneState, layout, action, tim
         </p>
         {still.length > 0 && <CastMovement project={project} cast={still} onSaved={onSaved} />}
         <SceneAsk {...ask} {...action} kind="animate" icon={Clapperboard} label={beats.length ? 'What should change?' : 'What should happen?'}
-          hold={!moving.length ? 'Animate works once something in the scene can move.' : beatsEdited(times.draft) ? 'Save or cancel your changes above first. This starts from what is saved.' : null}
+          hold={!moving.length ? 'Animate works once something in the scene can move.' : beatsEdited(times.draft) ? UNSAVED_ABOVE : null}
           example={star && other ? `${star.name} waits a moment, then goes to ${other.name}.` : 'She walks to the desk, sits down and opens the book.'} button="Animate" />
       </SceneSection>
 
@@ -195,7 +191,7 @@ const lookText = (direction, beats) => {
   return `${shots ? plural(shots, 'shot') : own}. ${mood ? `Light: ${mood}` : 'Plain light'}.`;
 };
 
-/** Where things stand in numbers, for someone who edits world.json or checks a size. */
+/** How big things are and where they stand, in numbers, and the spots with a name. */
 function Measurements({ scene: { room, assets, anchors } }) {
   const openings = room.openings || [];
   const doors = openings.filter((o) => o.kind === 'door').length;
@@ -217,7 +213,7 @@ function Measurements({ scene: { room, assets, anchors } }) {
         {anchors.length > 0 && <ul className="space-y-0.5" aria-label="Named spots">{anchors.map((a) => (
           <li key={a.id}>{a.label} ({a.id}): at {spot(a.position)}, facing {a.facingDeg}°</li>
         ))}</ul>}
-        <p>These numbers are in world.json among the film's files. Meters: right and back from the center, and up from the {room.outdoors ? 'ground' : 'floor'}.</p>
+        <p>Meters: right and back from the center, and up from the {room.outdoors ? 'ground' : 'floor'}.</p>
       </div>
     </details>
   );

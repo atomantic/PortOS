@@ -660,8 +660,8 @@ export default function FilmWorkspace({
     { label: 'Whole film', startSec: 0, endSec: plan.duration },
   ], [shot, plan.duration]);
   const shotsChecklist = useMemo(
-    () => ({ voiceStatus, cuts, shortfalls: clipShortfalls, revision: stillsRevision, onOpenPanel: showPanel }),
-    [voiceStatus, cuts, clipShortfalls, stillsRevision, showPanel],
+    () => ({ voiceStatus, tracks: soundtrack.tracks, cuts, shortfalls: clipShortfalls, revision: stillsRevision, onOpenPanel: showPanel }),
+    [voiceStatus, soundtrack.tracks, cuts, clipShortfalls, stillsRevision, showPanel],
   );
   const startCheckFinishing = useMemo(
     () => ({ shots: finishing.shots, frame: finishing.frame }),

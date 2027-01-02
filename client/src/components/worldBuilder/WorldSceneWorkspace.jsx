@@ -7,11 +7,11 @@ import { useWorldScene } from './useWorldScene.js';
  * Shared Scene and Direct workspace: loads the scene once and keeps the film preview
  * mounted in a sticky side pane across tab switches.
  */
-export default function WorldSceneWorkspace({ tab, project, layout, action, times, direction, setDirection, directBrief, onSaved }) {
+export default function WorldSceneWorkspace({ tab, project, layout, places, action, times, direction, setDirection, directBrief, onSaved }) {
   const sceneState = useWorldScene(project);
   const { data: scene, filmId, error } = sceneState;
   const content = tab === 'scene'
-    ? <WorldSceneTab project={project} sceneState={sceneState} layout={layout} action={action} times={times} onSaved={onSaved} />
+    ? <WorldSceneTab project={project} sceneState={sceneState} layout={layout} places={places} action={action} times={times} onSaved={onSaved} />
     : <WorldDirectTab project={project} sceneState={sceneState} draft={direction} setDraft={setDirection} {...directBrief} onSaved={onSaved} />;
 
   if (!filmId) return content;
