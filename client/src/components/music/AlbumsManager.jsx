@@ -26,6 +26,8 @@ import InlineStatus from '../ui/InlineStatus.jsx';
 import useMediaJobProgress from '../../hooks/useMediaJobProgress';
 import { useConfirmDelete } from '../../hooks/useConfirmDelete';
 import useCoalescedRead from '../../hooks/useCoalescedRead';
+import useUnsavedChangesGuard from '../../hooks/useUnsavedChangesGuard';
+import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
 import { useSocketEvent } from '../../hooks/useSocketEvent';
 import { changedFields, keepTyped } from '../../lib/changedFields';
 import { formatTimecode } from '../../lib/formatters';
@@ -189,6 +191,7 @@ export default function AlbumsManager() {
   // change (incl. idle / not-found) so a stray render can't land on the previous
   // album (see Authors.jsx for the base pattern).
   const hydratedRef = useRef(null);
+  const [hydratedKey, setHydratedKey] = useState(null);
   // What the form was last filled with: a save sends only the fields that differ from it.
   const baselineRef = useRef(null);
   const preservedCreateRef = useRef(null);
@@ -199,6 +202,7 @@ export default function AlbumsManager() {
     if (loading || loadError) return;
     if (hydratedRef.current === selectionKey) return;
     hydratedRef.current = selectionKey;
+    setHydratedKey(selectionKey);
     cancelDelete();
     clearGeneration();
     setTrackPickerOpen(false);
@@ -206,12 +210,32 @@ export default function AlbumsManager() {
     preservedCreateRef.current = null;
     // Saving a new album only changes its address; its song keeps playing.
     if (!preserveCreatedForm) stopSong();
-    if (isCreate) setForm(emptyForm());
-    else if (selected && !preserveCreatedForm) {
+    if (isCreate) {
+      baselineRef.current = emptyForm();
+      setForm(baselineRef.current);
+    } else if (selected && !preserveCreatedForm) {
       baselineRef.current = formFromAlbum(selected);
       setForm(baselineRef.current);
     }
   }, [selectionKey, isCreate, selected, loading, loadError]);
+
+  // A move the editor makes itself (to the new album, or away from a deleted one) waits one
+  // render, so the guard has stopped blocking by the time it runs.
+  const [pendingPath, setPendingPath] = useState(null);
+  const isDirty = !pendingPath && hydratedKey === selectionKey && (isCreate || !!selected)
+    && !!baselineRef.current && Object.keys(changedFields(form, baselineRef.current)).length > 0;
+  const guard = useUnsavedChangesGuard(isDirty);
+  useEffect(() => {
+    if (!pendingPath) return;
+    // A navigation the user asked for during a create wins.
+    if (!guard.blocked) navigate(pendingPath);
+    setPendingPath(null);
+  }, [pendingPath]);
+
+  const discardAndProceed = () => {
+    setForm(baselineRef.current);
+    guard.proceed();
+  };
 
   const handleGenerateCover = async () => {
     if (isGenerating) return;
@@ -283,7 +307,7 @@ export default function AlbumsManager() {
       setForm((current) => keepTyped(current, form, formFromAlbum(saved)));
       if (isCreate) {
         preservedCreateRef.current = saved.id;
-        navigate(`/music/albums/${encodeURIComponent(saved.id)}`);
+        setPendingPath(`/music/albums/${encodeURIComponent(saved.id)}`);
       }
     }
     toast.success(isCreate ? `Created "${saved.title}"` : 'Saved');
@@ -293,7 +317,7 @@ export default function AlbumsManager() {
     if (!selected) return;
     const prior = albums;
     setAlbums((prev) => prev.filter((a) => a.id !== selected.id));
-    navigate('/music/albums');
+    setPendingPath('/music/albums');
     await deleteAlbum(selected.id, { silent: true }).catch((err) => { toast.error(err.message || 'Delete failed'); setAlbums(prior); });
   };
 
@@ -371,6 +395,7 @@ export default function AlbumsManager() {
             </div>
           ) : (
             <div className="space-y-3">
+              <UnsavedChangesConfirm guard={guard} when={!saving} question="Discard your unsaved album changes?" label="Discard unsaved album changes" onDiscard={discardAndProceed} />
               <div className="flex gap-4 items-start">
                 {/* Cover art */}
                 <div className="shrink-0">

@@ -41,5 +41,6 @@ describe('DawTrackPicker takes', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Pick saved song' }));
     expect(await screen.findByText('Slow chorus · example-engine')).toBeInTheDocument();
     expect(screen.getByText('example-engine')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add Example Song take Slow chorus' })).toBeInTheDocument();
   });
 });

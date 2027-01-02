@@ -13,8 +13,8 @@ import CodeSongLibrary from '../studio/CodeSongLibrary';
 import { LANGUAGE_LABELS } from '../codePanelLanguages.js';
 import { isLibraryAudioName } from './dawWav.js';
 
-function TakeAction({ track, renderId, onImport, busy }) {
-  const label = renderId ? `${track.title} take ${renderId}` : track.title;
+function TakeAction({ track, renderId, takeName, onImport, busy }) {
+  const label = renderId ? `${track.title} take ${takeName || renderId}` : track.title;
   return (
     <button type="button" className={GHOST_BTN} disabled={busy} aria-label={`Add ${label}`}
       onClick={() => onImport({ trackId: track.id, ...(renderId && { renderId }) })}>
@@ -132,7 +132,7 @@ function TrackTakes({ selected, onImport, busy, onClose }) {
                 {render.title ? `${render.title} · ` : ''}{LANGUAGE_LABELS[render.codeProvenance?.language] || render.engine || render.source || 'upload'}{render.durationSec ? ` · ${formatTimecode(render.durationSec)}` : ''}
                 {render.audioFilename && render.audioFilename === track.audioFilename ? ' · active' : ''}
               </span>
-              <TakeAction track={track} renderId={render.id} onImport={onImport} busy={busy} />
+              <TakeAction track={track} renderId={render.id} takeName={render.title} onImport={onImport} busy={busy} />
             </li>
           ))}
         </ul>}

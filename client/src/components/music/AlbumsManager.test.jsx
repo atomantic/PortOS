@@ -57,6 +57,7 @@ const renderAt = async (path) => {
       <Routes>
         <Route path="/music/albums/:id" element={<AlbumsManager />} />
         <Route path="/music/albums" element={<AlbumsManager />} />
+        <Route path="/music/daw/track/:trackId" element={<p>DAW project</p>} />
       </Routes>
     </MemoryRouter>,
   );
@@ -126,6 +127,39 @@ describe('<AlbumsManager> songs', () => {
   });
 });
 
+describe('<AlbumsManager> unsaved changes', () => {
+  beforeEach(() => {
+    listAlbums.mockResolvedValue([{ ...ALBUM, trackIds: ['t1', 't2'] }]);
+    listTrackSummaries.mockResolvedValue([{ id: 't1', title: 'First song' }, { id: 't2', title: 'Second song' }]);
+  });
+
+  const openSong = () => act(async () => { fireEvent.click(screen.getByRole('link', { name: 'First song' })); });
+
+  it('opens a song at once when nothing changed', async () => {
+    await renderAt('/music/albums/album-1');
+    await openSong();
+    expect(screen.getByText('DAW project')).toBeInTheDocument();
+  });
+
+  it('asks before a song link drops a new order', async () => {
+    await renderAt('/music/albums/album-1');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Move down' })[0]);
+    await openSong();
+    expect(screen.queryByText('DAW project')).toBeNull();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Discard' })); });
+    expect(screen.getByText('DAW project')).toBeInTheDocument();
+  });
+
+  it('does not ask after a save', async () => {
+    updateAlbum.mockImplementation(async (id, patch) => ({ ...ALBUM, ...patch, id }));
+    await renderAt('/music/albums/album-1');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Move down' })[0]);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save' })); });
+    await act(async () => { fireEvent.click(screen.getByRole('link', { name: 'Second song' })); });
+    expect(screen.getByText('DAW project')).toBeInTheDocument();
+  });
+});
+
 describe('<AlbumsManager> save', () => {
   it('sends only the edited field, so a track added in another tab stays on the album', async () => {
     listAlbums.mockResolvedValue([{ ...ALBUM, trackIds: ['t1'] }]);
@@ -151,6 +185,9 @@ describe('<AlbumsManager> save', () => {
     fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'Typed during create' } });
     await act(async () => { finish(); });
     expect(screen.getByLabelText('Description')).toHaveValue('Typed during create');
+    // The move to the new album's address is not a discard.
+    expect(screen.queryByRole('button', { name: 'Discard' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument();
   });
 });
 
