@@ -34,8 +34,9 @@ function posterClip(scene, shot, take) {
   return preferred?.video ? preferred : null;
 }
 
-// Each shot's rail poster follows the open preview or the saved take in the cut. `atCut` is `shotPicture`'s.
-export function shotPosters(scenes, shot, take, src, clipStarts = {}, atCut = false) {
+// Each shot's rail poster follows the open preview or the saved take in the cut. `lastSecs` has `shotPicture`'s `lastSec`
+// of each shot, for pictures at a cut.
+export function shotPosters(scenes, shot, take, src, clipStarts = {}, lastSecs = {}) {
   const map = new Map();
   for (const scene of scenes) {
     const shown = openTake(scene, shot, take);
@@ -43,7 +44,7 @@ export function shotPosters(scenes, shot, take, src, clipStarts = {}, atCut = fa
       map.set(scene.sceneId, src);
       continue;
     }
-    const picture = shotPicture(scene, { clipStartSec: clipStarts[scene.sceneId], shownClip: posterClip(scene, shot, take), atCut });
+    const picture = shotPicture(scene, { clipStartSec: clipStarts[scene.sceneId], shownClip: posterClip(scene, shot, take), lastSec: lastSecs[scene.sceneId] });
     if (picture) map.set(scene.sceneId, picture);
   }
   return map;
@@ -55,16 +56,17 @@ export function shotPosters(scenes, shot, take, src, clipStarts = {}, atCut = fa
  * that holds its last frame inside its file.
  */
 export function shotEdgePosters(scenes, shot, take, src, takeSeconds = null) {
-  const [first, last] = [{}, {}];
+  const [first, last, lastSecs] = [{}, {}, {}];
   for (const scene of scenes) {
     const startSec = scene.clipStartSec ?? 0;
     const playedEnd = startSec + (scene.endSec - scene.startSec) * clipSpeedRate(scene);
     const endSec = Math.min(playedEnd, takeSeconds?.get(posterClip(scene, shot, take)?.filename) ?? playedEnd);
-    const lastFrameSec = Math.max(startSec, endSec - 1 / CLIP_TIMING_FPS);
-    first[scene.sceneId] = scene.reverse ? lastFrameSec : startSec;
-    last[scene.sceneId] = scene.reverse ? startSec : lastFrameSec;
+    const lastSec = endSec - 1 / CLIP_TIMING_FPS;
+    lastSecs[scene.sceneId] = lastSec;
+    first[scene.sceneId] = scene.reverse ? lastSec : startSec;
+    last[scene.sceneId] = scene.reverse ? startSec : lastSec;
   }
-  return { first: shotPosters(scenes, shot, take, src, first, true), last: shotPosters(scenes, shot, take, src, last, true) };
+  return { first: shotPosters(scenes, shot, take, src, first, lastSecs), last: shotPosters(scenes, shot, take, src, last, lastSecs) };
 }
 
 // The failed renders the board offers to retry: a failed (not canceled) render on a shot that has no
@@ -93,14 +95,15 @@ const filmClipPosterSrc = (take) => `/data/video-thumbnails/${encodeURIComponent
  * A shot's picture: the explicitly shown clip (at its trim start), otherwise
  * its default still or first usable clip. The library intentionally calls this
  * without a shown clip to keep its still-first cover.
- * A clip that starts at 0 has its stored poster, which is from the middle of the file, unless the picture is for a cut (`atCut`).
+ * A picture at a cut has `lastSec`, where the last frame starts that the shot plays from the file. Any other picture of a
+ * clip that starts at 0 is the stored poster, which is from the middle of the file.
  */
-export function shotPicture(shot, { failed = [], clipStartSec = 0, shownClip = null, atCut = false } = {}) {
+export function shotPicture(shot, { failed = [], clipStartSec = 0, shownClip = null, lastSec } = {}) {
   const takes = (shot?.takes ?? []).filter(take => take.review !== 'rejected' && !failed.includes(take.src));
-  const timed = Number.isFinite(clipStartSec) && (atCut || clipStartSec > 0);
+  const timed = Number.isFinite(clipStartSec) && (lastSec !== undefined || clipStartSec > 0);
   const clipPicture = (clip) => {
     if (!clip?.video || clip.file || clip.review === 'rejected' || failed.includes(clip.src)) return null;
-    const frame = timed ? videoFramePosterSrc(clip.filename, clipStartSec) : null;
+    const frame = timed ? videoFramePosterSrc(clip.filename, clipStartSec, lastSec) : null;
     if (frame && !failed.includes(frame)) return frame;
     const poster = filmClipPosterSrc(clip);
     return failed.includes(poster) ? null : poster;

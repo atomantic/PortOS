@@ -80,10 +80,10 @@ describe('a shot whose only takes are clips', () => {
     const shot = shotOf(clipBody);
     const other = { ...shot, sceneId: 'other' };
     expect([...shotPosters([shot, other], shot, shot.takes[1], shot.takes[1].src, { pier: 1.26, other: 4.8 })]).toEqual([
-      ['pier', '/data/video-poster-thumbnails/pier-2.at-12.webp'],
+      ['pier', '/data/video-poster-thumbnails/pier-2.at-13.webp'],
       ['other', '/data/video-poster-thumbnails/pier-1.at-48.webp'],
     ]);
-    expect(shotPicture(shot, { clipStartSec: 1.26, failed: ['/data/video-poster-thumbnails/pier-1.at-12.webp'] }))
+    expect(shotPicture(shot, { clipStartSec: 1.26, failed: ['/data/video-poster-thumbnails/pier-1.at-13.webp'] }))
       .toBe('/data/video-thumbnails/pier-1.jpg');
   });
 
@@ -97,6 +97,19 @@ describe('a shot whose only takes are clips', () => {
     const shot = { ...shotOf(`[[SHOT pier 4s]]\n[[TAKE ${file}]]\nRain.`), clipStartSec: 1.5 };
     const edges = shotEdgePosters([shot], null, null, '');
     expect([edges.first.get('pier'), edges.last.get('pier')]).toEqual([first, last]);
+  });
+
+  // A shot often starts right at a camera cut of its take. Just before it, and past the shot's last frame, is another picture.
+  it.each([
+    ['a shot', { clipStartSec: 1.26 }, 13, 52],
+    ['a shot that starts on a tenth', { clipStartSec: 1.2 }, 12, 51],
+    ['a reversed shot', { clipStartSec: 1.26, reverse: true }, 52, 13],
+    ['a shot that starts on the last frame of its file', { clipStartSec: 9.98 }, 99, 99],
+    ['a reversed shot that ends there', { clipStartSec: 9.98, reverse: true }, 99, 99],
+  ])('keeps the pictures at both cuts inside what %s plays', (_, finish, first, last) => {
+    const shot = { ...shotOf('[[SHOT pier 4s]]\n[[TAKE pier.mp4]]\nRain.'), ...finish };
+    const edges = shotEdgePosters([shot], null, null, '', new Map([['pier.mp4', 10]]));
+    expect([edges.first.get('pier'), edges.last.get('pier')]).toEqual([first, last].map((tenths) => `/data/video-poster-thumbnails/pier.at-${tenths}.webp`));
   });
 
   // The stored poster is a picture from the middle of the clip.
@@ -135,7 +148,7 @@ describe('rail posters follow the cut rather than the source still', () => {
     const shot = shotOf(mixed);
     const clip = shot.takes.find(item => item.filename === 'selected.mp4');
     expect(shotPosters([shot], shot, clip, clip.src).get('pier')).toBe('/data/video-thumbnails/selected.jpg');
-    expect(shotPosters([shot], shot, clip, clip.src, { pier: 1.26 }).get('pier')).toBe('/data/video-poster-thumbnails/selected.at-12.webp');
+    expect(shotPosters([shot], shot, clip, clip.src, { pier: 1.26 }).get('pier')).toBe('/data/video-poster-thumbnails/selected.at-13.webp');
     expect(shotPosters([shot], null, null, '').get('pier')).toBe('/data/images/source.png');
     expect(shotPosters([shot], shot, shot.takes[0], shot.takes[0].src).get('pier')).toBe('/data/images/source.png');
   });

@@ -22,7 +22,7 @@ it('plans the effects of a cut on the frames the export puts them', () => {
 });
 
 const clip = (clipId, extra = {}) => ({ type: 'clip', clipId, inSec: 2, outSec: 3.9, ...extra });
-const metaFor = (id) => ({ filename: `${id}.mp4`, numFrames: 144, fps: 24 });
+const metaFor = (id) => ({ filename: `${id}.mp4`, numFrames: 144, fps: id === 'slow' ? 16 : 24 });
 const look = { version: 2, preset: 'custom', vignette: 0.5 };
 
 describe('timelineEffectsPlan', () => {
@@ -33,10 +33,28 @@ describe('timelineEffectsPlan', () => {
     ['a reversed clip', clip('a', { reverse: true }), 'a.at-38', 'a.at-20'],
     ['a clip at double speed', clip('a', { speedFps: 24 }), 'a.at-20', 'a.at-38'],
     ['a held last frame', clip('a', { holdSec: 1 }), 'a.at-20', 'a.at-38'],
+    // What is just before the start of a clip, or past its last frame, can be another camera shot.
+    ['a clip that starts between two tenths', clip('a', { inSec: 1.26 }), 'a.at-13', 'a.at-38'],
+    ['a clip that starts on a tenth between two frames', clip('a', { inSec: 1.2 }), 'a.at-12', 'a.at-38'],
+    ['a reversed clip that ends between two tenths', clip('a', { inSec: 1.26, reverse: true }), 'a.at-38', 'a.at-13'],
+    ['a clip that starts on the last frame of its file', clip('a', { inSec: 5.98, outSec: 6 }), 'a.at-59', 'a.at-59'],
+    ['a file of 16 frames a second, whose last frame here starts at 1.1875 s', clip('slow', { inSec: 0, outSec: 1.25 }), 'slow.at-0', 'slow.at-11'],
   ])('asks for the pictures that %s shows at its two cuts', (_, segment, first, last) => {
     const plan = timelineEffectsPlan([{ ...segment, transitionIn: 'vhs-tear' }], { metaFor, fps: 24 });
     const poster = (name) => `/data/video-poster-thumbnails/${name}.webp`;
     expect([plan.firstPictures.get('0'), plan.lastPictures.get('0')]).toEqual([poster(first), poster(last)]);
+  });
+
+  it.each([24, 30])('never asks for a time before the start of what a clip plays, at %i frames a second', (fps) => {
+    const wrong = [];
+    for (let frame = 0; frame <= 5 * fps; frame++) {
+      for (const reverse of [false, true]) {
+        const plan = timelineEffectsPlan([clip('a', { inSec: frame / fps, outSec: 6, reverse, transitionIn: 'vhs-tear' })], { metaFor: () => ({ filename: 'a.mp4', fps, numFrames: 6 * fps }), fps });
+        const asked = Number(/\.at-(\d+)\.webp$/.exec((reverse ? plan.lastPictures : plan.firstPictures).get('0'))[1]) / 10;
+        if (asked < frame / fps - 1e-6 || asked >= frame / fps + 0.1) wrong.push({ frame, reverse, asked });
+      }
+    }
+    expect(wrong).toEqual([]);
   });
 
   // The server has no picture past the start of a file's last frame. The cut's rate is its first clip's, so a file can have another one.

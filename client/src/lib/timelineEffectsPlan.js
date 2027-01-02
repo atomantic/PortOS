@@ -20,9 +20,13 @@ function edgePicture(segment, edge, frames, { metaFor, fps }) {
   if ((edge === 'first' ? segment.fadeInSec : segment.fadeOutSec) > 0) return BLACK_PICTURE;
   if (segment.type === 'still') return assetUrl(segment.assetKind, segment.assetFile);
   const meta = metaFor(segment.clipId);
-  // The start of that frame, and no later than the start of the file's last one: a file can have fewer frames a second than the cut.
-  const frameSec = Math.min(edgeSourceSec(segment, edge, fps, frames) - 0.5 / fps, (historySourceDuration(meta) ?? Infinity) - minTrimSec(meta?.fps));
-  return videoFramePosterSrc(meta?.filename, frameSec) ?? (meta?.thumbnail ? assetUrl('video-thumbnails', meta.thumbnail) : null);
+  // Played backwards, a clip comes in on the end of its part of the file and goes out on the start.
+  const endEdge = segment.reverse ? 'first' : 'last';
+  // The file's own frame on the screen there. A file can have another frame rate than the cut, and its rounded trim can pass the file's end.
+  const rate = meta?.fps || fps;
+  const lastSec = Math.min(Math.floor(edgeSourceSec(segment, endEdge, fps, frames) * rate + 1e-6) / rate, (historySourceDuration(meta) ?? Infinity) - minTrimSec(meta?.fps));
+  return videoFramePosterSrc(meta?.filename, edge === endEdge ? lastSec : segment.inSec, lastSec)
+    ?? (meta?.thumbnail ? assetUrl('video-thumbnails', meta.thumbnail) : null);
 }
 
 /**
