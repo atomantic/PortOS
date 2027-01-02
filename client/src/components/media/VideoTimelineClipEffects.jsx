@@ -20,17 +20,17 @@ const OPTIONS = Object.freeze({
 });
 
 /**
- * `segment` is the clip or still at `index` as saved, and `segments` the video lane as it plays. A change shows in the
- * player while it is dragged or typed (`SetGlitchDraft`) and is saved as one edit. The paused playhead goes to an effect
- * that the player does not show yet, through `playersRef.current.showAt`.
+ * `segment` is the clip or still at `index` as saved, `segments` the video lane as it plays, and `storedFps` the rate
+ * stored with the cut. A change shows in the player while it is dragged or typed (`SetGlitchDraft`) and is saved as one
+ * edit. The paused playhead goes to an effect that the player does not show yet, through `playersRef.current.showAt`.
  */
-export default function VideoTimelineClipEffects({ segment, index, segments, source, finishing, metaFor, playheadRef, playersRef, patchLane }) {
+export default function VideoTimelineClipEffects({ segment, index, segments, storedFps, source, finishing, metaFor, playheadRef, playersRef, patchLane }) {
   const [open, , toggle] = useLocalStorageBool('portos-timeline-clip-effects', true);
   const setDraft = useContext(SetGlitchDraft);
   const id = useId();
   const startSec = segmentStarts(segments)[index];
   const endSec = startSec + segmentDuration(segments[index]);
-  const clip = { startSec, endSec, isLast: index === segments.length - 1, fps: timelineFps(segments, metaFor) };
+  const clip = { startSec, endSec, isLast: index === segments.length - 1, fps: timelineFps(segments, metaFor, storedFps) };
   const showAt = (sec) => { if (sec !== null) playersRef.current.showAt?.(Math.round(sec * 1000) / 1000); };
   const showGlitch = (glitch) => showAt(glitchPreviewTime(glitch, playheadRef.current, startSec, endSec, clip.fps));
 

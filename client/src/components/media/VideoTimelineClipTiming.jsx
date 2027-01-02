@@ -3,16 +3,10 @@
 import { CLIP_SPEED_FPS_RANGE, CLIP_TIMING_FPS, clipSpeedRate } from '../../lib/musicVideoLayers.js';
 import { commitOnEnterToGroup } from '../../lib/a11yKeyboard';
 import { retimePatch } from '../../lib/videoTimelineRetime.js';
+import { isFilmMadeCut, updateCutNote } from '../../../../server/lib/film/filmCutStatus.js';
 import { MAX_HOLD_SEC } from '../../../../server/lib/video/videoTimelineConstraints.js';
 import { Stepper } from '../musicVideo/scene/SceneClipTiming.jsx';
 import { NumberField } from './VideoTimelineInspector';
-
-// What Film does with edits of a cut it prepared. An adopted timeline is the film's own cut, so nothing replaces it.
-function filmCutNote(source) {
-  if (source?.kind !== 'film' || source.adoptedTimeline) return null;
-  const note = 'Edits here do not update the Film.';
-  return source.copy || source.shotIds ? note : `${note} Update cut in Film refreshes this timeline from the film and replaces them.`;
-}
 
 function Toggle({ id, label, hint, checked, onChange }) {
   return (
@@ -29,11 +23,10 @@ function Toggle({ id, label, hint, checked, onChange }) {
  */
 export default function VideoTimelineClipTiming({ segment, source, patchLane }) {
   const save = (patch, what) => patchLane('segment', segment._key, patch, what);
-  const note = filmCutNote(source);
   const speed = segment.speedFps || 0;
   return (
     <div role="group" aria-label="Clip timing" className="space-y-2 text-port-text">
-      {note && <p className="text-[11px] text-port-text-muted">{note}</p>}
+      {isFilmMadeCut(source) && <p className="text-[11px] text-port-text-muted">Edits here do not update the Film.{updateCutNote(source)}</p>}
       {segment.type === 'clip' && (
         <>
           <Stepper

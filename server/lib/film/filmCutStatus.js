@@ -7,6 +7,9 @@ export const coversWholeFilm = source => source?.chapterId == null && !source?.s
 export const isWholeFilmSource = source => source?.kind === 'film' && coversWholeFilm(source);
 /** A cut that Film made. An adopted timeline belongs to a film too, and keeps its own size and rate. */
 export const isFilmMadeCut = source => source?.kind === 'film' && !source.adoptedTimeline;
+/** What Film does with the edits of a cut that it made, in words after another sentence. Empty for a cut that it leaves alone. */
+export const updateCutNote = source => (isFilmMadeCut(source) && !source.copy && !source.shotIds
+  ? ' Update cut in Film refreshes this timeline from the film and replaces them.' : '');
 
 // Some cuts predate the finishing revision and even the canvas. A current MP4 can still reveal a mismatch.
 export function filmCutFrameDiffers(cut, frame) {

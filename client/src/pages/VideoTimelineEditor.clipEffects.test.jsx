@@ -158,6 +158,18 @@ describe('the effects of a clip', () => {
     expect(await savedClip()).toEqual(changed);
   });
 
+  it('are shown on the frames of the rate stored with the cut, not of the clips', async () => {
+    api.project.fps = 50;
+    await open();
+    select(/^take-b \d/);
+    // The middle of the frame at 2 s into the clip, then of the last frame before the cut: a 50th of a second long, not a 24th.
+    press('Add effect');
+    expect(playhead()).toBeCloseTo(6.01, 3);
+    choose('Effect out', 'vhs-tear');
+    expect(playhead()).toBeCloseTo(7.99, 3);
+    expect(timelineEffectsPlan.mock.lastCall[1].fps).toBe(50);
+  });
+
   it('are there after a reload', async () => {
     await open();
     select(/^take-b \d/);
