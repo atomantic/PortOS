@@ -49,7 +49,7 @@ router.get('/:id/sharing-copy/download', asyncHandler(async (req, res) => {
   let stream;
   const abort = () => { if (!res.writableFinished) stream?.destroy(); };
   try {
-    if (req.aborted || res.destroyed) return;
+    if (req.destroyed || res.destroyed) return;
     const etag = `"${copy.hash}"`;
     res.attachment(copy.filename).type('video/mp4');
     res.set({ 'Cache-Control': 'private, no-store', 'Accept-Ranges': 'bytes', ETag: etag, 'Last-Modified': modifiedAt.toUTCString() });
@@ -75,11 +75,9 @@ router.get('/:id/sharing-copy/download', asyncHandler(async (req, res) => {
     if (req.method === 'HEAD') { res.end(); return; }
     stream = file.createReadStream({ start, end, autoClose: false });
     res.once('close', abort);
-    req.once('aborted', abort);
     await pipeline(stream, res);
   } finally {
     res.off('close', abort);
-    req.off('aborted', abort);
     stream?.destroy();
     await file.close();
   }
