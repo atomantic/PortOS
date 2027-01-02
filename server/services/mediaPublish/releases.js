@@ -205,7 +205,7 @@ export async function adoptCurrentFilmRender(id, expectedRenderHistoryId, latest
     const priorOptions = oldKit.postOptions || {};
     // These settings name an earlier frame, cut, post or scheduled action.
     // They remain in the saved history, never in the next live destination.
-    const priorRenderFields = new Set(['cutId', 'storyImage', 'again', 'uploadAgain', 'xScheduleAt', 'previewStartSec', 'url']);
+    const priorRenderFields = new Set(['cutId', 'storyImage', 'again', 'uploadAgain', 'xScheduleAt', 'xFollowup', 'xFollowupText', 'previewStartSec', 'url']);
     const previousSelections = Object.fromEntries([...new Set([...Object.keys(priorOptions), ...NATIVE_VIDEO_TARGETS])].flatMap(target => {
       const options = priorOptions[target] || {};
       const kept = Object.fromEntries(Object.entries(options).filter(([key]) => !priorRenderFields.has(key)));
@@ -464,7 +464,7 @@ function releaseProgress(row, platforms, project) {
 // stale snapshot's file. Project and filename are part of the release binding.
 async function availablePreview(entry) {
   const current = (await resolveRenderVideoFile(entry.id))?.entry;
-  if (!current || current.id !== entry.id || current.timelineProjectId !== entry.timelineProjectId || current.filename !== entry.filename || current.timelineCutHash !== entry.timelineCutHash || current.createdAt !== entry.createdAt) {
+  if (!current || current.id !== entry.id || current.timelineProjectId !== entry.timelineProjectId || current.filename !== entry.filename || current.timelineCutHash !== entry.timelineCutHash || current.createdAt !== entry.createdAt || current.width !== entry.width || current.height !== entry.height) {
     return { unavailable: true, thumbnail: null, renderMedia: null };
   }
   return { unavailable: false, thumbnail: previewThumbnail(current), renderMedia: renderMediaOf(current) };
@@ -539,7 +539,8 @@ export async function listReleases({ archived = false, view, search = '' } = {})
     const latestCandidate = state === 'earlier' && !owner.conflict
       ? version.currentRenders?.find(render => render.releaseId === version.latestReleaseId) : null;
     const latestEntry = latestCandidate && history.find(entry => entry.id === latestCandidate.renderHistoryId && entry.timelineProjectId === latestCandidate.timelineId
-      && entry.filename === latestCandidate.filename && entry.timelineCutHash === latestCandidate.timelineCutHash);
+      && entry.filename === latestCandidate.filename && entry.timelineCutHash === latestCandidate.timelineCutHash
+      && entry.createdAt === latestCandidate.renderedAt && entry.width === latestCandidate.width && entry.height === latestCandidate.height);
     const latestPreview = latestEntry ? { ...latestCandidate, ...await availablePreview(latestEntry) } : null;
     standalone.push({ ...chosen, progress, filmVersion, ...(latestPreview && !latestPreview.unavailable && { latestPreview }),
       historical: group.filter(release => release.id !== chosen.id && records.some(row => row.id === release.id)).map(({ id, name, source, progress }) => ({ id, name, source, progress })) });

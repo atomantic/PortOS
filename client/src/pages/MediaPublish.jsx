@@ -135,20 +135,24 @@ function ReleaseIndex({ timeZone }) {
       {data && data.items.length > 0 && (
         <ul className="grid grid-cols-1 gap-4 @[36rem]:grid-cols-2 @[58rem]:grid-cols-3 @[79rem]:grid-cols-4 @[100rem]:grid-cols-5">
           {data.items.map(({ id, source, name, older, started, progress, unavailable, thumbnail, renderMedia, filmVersion, historical, latestPreview }) => {
-            const displayedMedia = latestPreview?.renderMedia ?? renderMedia;
+            const latestCandidate = filmVersion?.state === 'earlier' && !filmVersion.conflict
+              ? filmVersion.currentRenders?.find(render => render.releaseId === filmVersion.latestReleaseId) : null;
+            const hasLatest = !!(latestPreview || latestCandidate);
+            const displayedMedia = hasLatest ? latestPreview?.renderMedia ?? latestCandidate : renderMedia;
+            const displayedThumbnail = hasLatest ? latestPreview?.thumbnail : thumbnail;
             return (
             <li key={id} className="flex min-w-0 flex-col overflow-hidden rounded-lg border border-port-border bg-port-card">
-              <ReleasePreview key={latestPreview ? latestPreview.thumbnail : thumbnail} thumbnail={latestPreview ? latestPreview.thumbnail : thumbnail} />
+              <ReleasePreview key={displayedThumbnail} thumbnail={displayedThumbnail} />
               <div className="flex flex-1 flex-col gap-2 p-3">
                 <div className="flex flex-wrap items-start gap-2">
                   <div className="min-w-0 grow basis-40">
                     {unavailable && !filmVersion ? <span className="block break-words font-medium">{name}</span>
                       : <Link to={`/media/publish/${encodeURIComponent(id)}`} className="flex items-center gap-2 hover:text-port-accent">
                         <span className="min-w-0 flex-1 break-words font-medium">{name}</span>
-                        <span className="shrink-0 text-xs text-port-accent">{latestPreview ? 'Use latest render' : started ? 'Resume' : 'Prepare'}</span>
+                        <span className="shrink-0 text-xs text-port-accent">{hasLatest ? 'Use latest render' : started ? 'Resume' : 'Prepare'}</span>
                         <ArrowRight size={16} aria-hidden="true" />
                       </Link>}
-                    <p className="text-xs text-port-text-muted">{sourceLabel(source)} · {formatDateTime(latestPreview?.renderedAt ?? source.renderedAt, undefined, { timeZone })}{latestPreview ? ' · Latest render available' : (filmVersion ? filmVersion.state !== 'current' : older) && ' · Earlier render'}{!started && ' · Unprepared render'}{unavailable && !latestPreview && ' · Original render unavailable'}</p>
+                    <p className="text-xs text-port-text-muted">{sourceLabel(source)} · {formatDateTime(latestPreview?.renderedAt ?? latestCandidate?.renderedAt ?? source.renderedAt, undefined, { timeZone })}{hasLatest ? ' · Latest render available' : (filmVersion ? filmVersion.state !== 'current' : older) && ' · Earlier render'}{!started && ' · Unprepared render'}{unavailable && !hasLatest && ' · Original render unavailable'}</p>
                   </div>
                   <button type="button" disabled={!!busy} className="port-btn port-btn-secondary"
                     aria-label={`${archived ? 'Restore' : 'Archive'} ${name}`} onClick={() => changeArchive(id, source)}>{busy === id ? 'Saving…' : archived ? 'Restore' : 'Archive'}</button>
@@ -159,7 +163,7 @@ function ReleaseIndex({ timeZone }) {
                     displayedMedia.width > 0 && displayedMedia.height > 0 && `${displayedMedia.width} × ${displayedMedia.height}`,
                   ].filter(Boolean).join(' · ')}</p>
                 )}
-                {filmVersion && filmVersion.state !== 'current' && <p className="text-xs text-port-warning">{latestPreview ? 'Latest Film render is ready. Open this release to use it.' : filmVersion.conflict ? 'Choose the active Film release.' : 'Render the current Film before publishing.'}</p>}
+                {filmVersion && filmVersion.state !== 'current' && <p className="text-xs text-port-warning">{hasLatest ? 'Latest Film render is ready. Open this release to use it.' : filmVersion.conflict ? 'Choose the active Film release.' : 'Render the current Film before publishing.'}</p>}
                 {!!historical?.length && <p className="text-xs text-port-text-muted">{historical.length} historical release records retained</p>}
                 <ReleaseProgress progress={progress} />
               </div>
@@ -262,9 +266,10 @@ function FilmReleaseStatus({ project, reload, publishing, timeZone, preferredRen
   };
   const isActive = version.canonicalId === project.id;
   const preferredCandidate = version.currentRenders?.find(render => render.releaseId === preferredRenderId);
-  const selectedCandidate = version.currentRenders?.find(render => render.releaseId === candidateId) ?? preferredCandidate
-    ?? version.currentRenders?.find(render => render.releaseId === version.latestReleaseId);
-  const latestAvailable = isActive && !version.canPublish && !version.conflict && !!selectedCandidate;
+  const selectedCandidate = candidateId !== null ? version.currentRenders?.find(render => render.releaseId === candidateId)
+    : preferredCandidate ?? version.currentRenders?.find(render => render.releaseId === version.latestReleaseId);
+  const selectionExpired = candidateId !== null && !selectedCandidate;
+  const latestAvailable = isActive && !version.canPublish && !version.conflict && !!version.currentRenders?.length;
   const hasPendingWork = Object.keys(publishing?.drafts || {}).length > 0 || (project.partialReleaseFills || []).length > 0
     || !!project.activePublishKitBuild || !!project.activeDcpBuild || !!project.publishKit?.coverArt?.pending || !!project.publishKit?.youtubeThumbnail?.pending;
   return (
@@ -290,14 +295,16 @@ function FilmReleaseStatus({ project, reload, publishing, timeZone, preferredRen
       {!version.conflict && !isActive && version.canonicalId && <Link className="port-btn port-btn-secondary" to={`/media/publish/${encodeURIComponent(version.canonicalId)}`}>Open active release</Link>}
       {latestAvailable && (
         <div className="space-y-2">
-          <p className="text-xs text-port-text-muted">Latest export: {selectedCandidate.filename} · {renderFrameLabel(selectedCandidate)} · {formatDateTime(selectedCandidate.renderedAt, undefined, { timeZone })}</p>
-          {version.currentRenders?.length > 1 && <label className="block text-xs">Current full-film render
-            <select className="w-full bg-port-bg border border-port-border rounded p-2" value={selectedCandidate.releaseId} onChange={event => setCandidateId(event.target.value)}>
+          {selectedCandidate && <p className="text-xs text-port-text-muted">Latest export: {selectedCandidate.filename} · {renderFrameLabel(selectedCandidate)} · {formatDateTime(selectedCandidate.renderedAt, undefined, { timeZone })}</p>}
+          {(version.currentRenders?.length > 1 || !selectedCandidate) && <label className="block text-xs">Current full-film render
+            <select className="w-full bg-port-bg border border-port-border rounded p-2" value={selectedCandidate?.releaseId ?? ''} onChange={event => setCandidateId(event.target.value)}>
+              {!selectedCandidate && <option value="" disabled>Select a current render</option>}
               {version.currentRenders.map(render => <option key={render.releaseId} value={render.releaseId}>{render.width} × {render.height} · {render.filename}</option>)}
             </select>
           </label>}
+          {selectionExpired && <p className="text-xs text-port-warning">Your selected render is no longer available. Select and review another current render.</p>}
           {selectedCandidate && <video controls playsInline preload="metadata" aria-label="Current Film candidate" className="max-h-52 w-full max-w-md object-contain rounded bg-port-bg" src={`/data/videos/${encodeURIComponent(selectedCandidate.filename)}`} />}
-          <button type="button" className="port-btn port-btn-primary" disabled={busy || hasPendingWork} onClick={() => perform(() => {
+          <button type="button" className="port-btn port-btn-primary" disabled={busy || hasPendingWork || !selectedCandidate} onClick={() => perform(() => {
             const { timelineId, filename, renderedAt, timelineCutHash, width, height } = selectedCandidate;
             return updateFilmReleaseRender(project.id, { expectedRenderHistoryId: project.renderHistoryId, latestReleaseId: selectedCandidate.releaseId,
               expected: { timelineId, filename, renderedAt, timelineCutHash, width, height } });

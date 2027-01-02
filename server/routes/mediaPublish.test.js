@@ -586,7 +586,7 @@ describe('publishing a Film or Timeline render', () => {
     await request(app).patch(copy).set('x-portos-release-render', 'original').send({
       youtube: { title: 'Saved title', description: 'Saved description' }, skippedTargets: ['tiktok'], notes: 'Review the ending',
       links: { youtube: 'https://example.org/prior', song: 'https://example.org/song' },
-      postOptions: { youtube: { releaseRenderId: 'original', youtubeAiDisclosure: 'yes' }, x: { xScheduleAt: '2027-01-01T00:00:00Z', singlePost: true, cutId: 'old-cut' } },
+      postOptions: { youtube: { releaseRenderId: 'original', youtubeAiDisclosure: 'yes' }, x: { xScheduleAt: '2027-01-01T00:00:00Z', xFollowup: true, xFollowupText: 'Earlier follow-up', singlePost: true, cutId: 'old-cut' } },
     });
     const old = state.records.get('mp-original');
     old.name = 'Saved release title';
@@ -603,6 +603,15 @@ describe('publishing a Film or Timeline render', () => {
     expect(listed.body.items).toHaveLength(1);
     expect(listed.body.items[0]).toMatchObject({ id: 'mp-original', name: 'Saved release title', source: { filename: 'full.mp4' },
       filmVersion: { state: 'earlier', canPublish: false }, latestPreview: { releaseId: 'mp-latest-four-three', thumbnail: 'latest.png', renderMedia: { width: 960, height: 720 } } });
+    // Candidate verification reads a fresher history item than the list snapshot.
+    // Never combine its identity/date with dimensions or a thumbnail from the stale snapshot.
+    for (const change of [{ createdAt: '2026-01-02T00:01:00Z' }, { width: 1280 }]) {
+      state.currentHistory = [master, { ...state.history[1], ...change }];
+      const stalePreview = (await request(app).get(releases)).body.items[0];
+      expect(stalePreview.filmVersion.currentRenders[0]).toMatchObject({ renderHistoryId: 'latest-four-three' });
+      expect(stalePreview.latestPreview).toBeUndefined();
+    }
+    state.currentHistory = null;
     expect(state.records.get('mp-original')).toEqual(snapshot);
     const { holdFilmReleaseRequest } = await import('../services/mediaPublish/filmCanonical.js');
     const finishRequest = holdFilmReleaseRequest('mp-original');
@@ -622,6 +631,9 @@ describe('publishing a Film or Timeline render', () => {
       links: { song: 'https://example.org/song' }, notes: 'Review the ending', postOptions: { youtube: { releaseRenderId: 'latest-four-three', youtubeAiDisclosure: 'yes' }, x: { singlePost: true } } });
     expect(refreshed.publishKit.links.youtube).toBeUndefined();
     expect(refreshed.publishKit.postOptions.x.xScheduleAt).toBeUndefined();
+    expect(refreshed.publishKit.postOptions.x.xFollowup).toBeUndefined();
+    expect(refreshed.publishKit.postOptions.x.xFollowupText).toBeUndefined();
+    expect(refreshed.versionHistory[0].publishKit.postOptions.x).toMatchObject({ xFollowup: true, xFollowupText: 'Earlier follow-up' });
     expect(refreshed.publishKit.postOptions.x.cutId).toBeUndefined();
     expect(refreshed.publishKit.posts).toBeUndefined();
     expect(state.records.size).toBe(1);
