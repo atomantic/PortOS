@@ -15,7 +15,6 @@ import { FILM_LOOK_PRESETS } from '../../lib/filmLook';
 import { MAX_AUDIO_TRACK_SEC, MAX_STILL_SEC, MAX_VOLUME } from '../../../../server/lib/video/videoTimelineConstraints.js';
 import { MIN_MEDIA_SEC } from '../../../../server/lib/video/videoTimelineSourceSpans.js';
 import { assetUrl, clampTrim, fitFadePatch, historySourceDuration, imageLabel, MAX_FADE_SEC, OVERLAY_PLACE, segmentDuration, trimRefusal } from '../../lib/videoTimelineModel';
-import { CLIP_TIMING_FPS, clipSpeedRate } from '../../lib/musicVideoLayers.js';
 import { commitOnEnterToGroup } from '../../lib/a11yKeyboard';
 import VideoTimelineCutTools from './VideoTimelineCutTools';
 
@@ -115,7 +114,7 @@ export const NumberField = memo(function NumberField({ id, label, value, step = 
         // The hint is described-by rather than nested in the label, or it
         // would be read as part of the field's name on every focus.
         aria-describedby={describedBy}
-        className="w-full mt-1 px-2 py-1.5 bg-port-bg border border-port-border rounded text-white text-sm focus:outline-hidden focus:border-port-accent"
+        className="w-full mt-1 px-2 py-1.5 bg-port-bg border border-port-border rounded text-white text-sm focus:outline-hidden focus:border-port-accent pointer-coarse:min-h-11"
       />
       {hint && <span id={hintId} className="block mt-0.5 text-[10px] text-gray-500">{hint}</span>}
       {error && <span id={errorId} aria-live="polite" className="block mt-0.5 text-[10px] text-port-error">{error}</span>}
@@ -232,7 +231,7 @@ function StartField({ id, value, playheadRef, onCommit }) {
   );
 }
 
-export function VideoTimelineInspector({ ref, selected, lane, position, onStep, onMove, clipVolume, metaFor, imageFor, bedName, isSegmentMissing, playheadRef, linkPanel, patchLane, removeFromLane, updateLanes, segments, bedTools }) {
+export function VideoTimelineInspector({ ref, selected, lane, position, onStep, onMove, clipVolume, metaFor, imageFor, bedName, isSegmentMissing, playheadRef, linkPanel, timingPanel, patchLane, removeFromLane, updateLanes, segments, bedTools }) {
   const selectedSegment = lane === 'segment' ? selected : null;
   const selectedOverlay = lane === 'overlay' ? selected : null;
   const selectedBed = lane === 'audio' ? selected : null;
@@ -294,14 +293,7 @@ export function VideoTimelineInspector({ ref, selected, lane, position, onStep, 
             trimmed: {(segmentDuration(selectedSegment) - (selectedSegment.holdSec || 0)).toFixed(2)}s
             {selectedSegment.holdSec > 0 && ` + ${selectedSegment.holdSec.toFixed(2)}s held last frame`}
           </div>
-          {(selectedSegment.speedFps || selectedSegment.reverse) && (
-            <div className="text-[10px] text-gray-500" data-testid="segment-retime">
-              {selectedSegment.speedFps ? `speed: ${CLIP_TIMING_FPS + selectedSegment.speedFps} fps (${Number(clipSpeedRate(selectedSegment).toFixed(2))}×)` : ''}
-              {selectedSegment.speedFps && selectedSegment.reverse ? ' · ' : ''}
-              {selectedSegment.reverse ? 'reversed, preview is silent' : ''}
-              {' · set in Film'}
-            </div>
-          )}
+          {timingPanel}
           <FadeFields
             idPrefix="segment"
             entry={selectedSegment}
@@ -325,6 +317,7 @@ export function VideoTimelineInspector({ ref, selected, lane, position, onStep, 
             id="still-duration" label="Hold (s)" value={selectedSegment.durationSec} min={MIN_MEDIA_SEC} max={MAX_STILL_SEC}
             onCommit={(n) => commitDuration('segment', selectedSegment._key, n)}
           />
+          {timingPanel}
           <FadeFields
             idPrefix="still"
             entry={selectedSegment}

@@ -68,7 +68,7 @@ Per-shot fields live in `finishing.shots[<shot ID>]`, are cleaned by `server/lib
 
 | Effect, saved field | Control | Preview | MP4 export | Preview = export test |
 | --- | --- | --- | --- | --- |
-| Speed, `speedFps` | `client/src/components/shotStudio/ShotClipTimingBar.jsx` | Stage: `client/src/components/film/useFilmPlayback.js`, `client/src/components/film/stage/FilmStagePicture.jsx`; editor: `client/src/components/shotStudio/ShotPreviewPlayer.jsx`; Timeline: `client/src/pages/useTimelinePlayback.js` | `server/services/videoTimeline/local.js` | None |
+| Speed, `speedFps` | `client/src/components/shotStudio/ShotClipTimingBar.jsx`; Timeline: `client/src/components/media/VideoTimelineClipTiming.jsx`, which fits the rest of the clip with `client/src/lib/videoTimelineRetime.js` | Stage: `client/src/components/film/useFilmPlayback.js`, `client/src/components/film/stage/FilmStagePicture.jsx`; editor: `client/src/components/shotStudio/ShotPreviewPlayer.jsx`; Timeline: `client/src/pages/useTimelinePlayback.js` | `server/services/videoTimeline/local.js` | None |
 | Reverse, `reverse` | Same as Speed | Same as Speed | `server/services/videoTimeline/local.js` | None |
 | Hold last frame, `holdLastFrame` (`holdSec` on the segment) | Same as Speed | Same as Speed | `server/services/writersRoom/filmChapterCut.js`, then `server/services/videoTimeline/local.js` | None |
 | Clip sound and start, `clipVolume`, `clipStartSec` | Same as Speed | Same as Speed; level through `client/src/lib/mediaLevel.js` | `server/services/videoTimeline/local.js` | None |

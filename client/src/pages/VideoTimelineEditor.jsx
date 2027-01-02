@@ -13,6 +13,7 @@ import LoadFailedState from '../components/ui/LoadFailedState';
 import InlineConfirmRow from '../components/ui/InlineConfirmRow';
 import UnsavedChangesConfirm from '../components/ui/UnsavedChangesConfirm';
 import { VideoTimelineInspector } from '../components/media/VideoTimelineInspector';
+import VideoTimelineClipTiming from '../components/media/VideoTimelineClipTiming';
 import FitMusicToCut from '../components/media/FitMusicToCut';
 import VideoTimelineLibrary from '../components/media/VideoTimelineLibrary';
 import VideoTimelineAttachment from '../components/media/VideoTimelineAttachment';
@@ -452,6 +453,7 @@ function TimelineProjectEditor({ projectId, workId }) {
               bedName={bedName}
               isSegmentMissing={isSegmentMissing}
               playheadRef={playheadRef}
+              timingPanel={clipIndex >= 0 && <VideoTimelineClipTiming segment={segments[clipIndex]} source={project.source} patchLane={patchLane} />}
               linkPanel={selected && selection.lane !== 'segment' && (
                 <VideoTimelineAttachment key={`attachment-${selected._key}`} lane={selection.lane} entry={selected} segments={playSegments} playheadRef={playheadRef} entryName={entryName} patchLane={patchLane} />
               )}

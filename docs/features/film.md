@@ -502,6 +502,35 @@ shortened to fit. These are not offered or are refused, with the reason shown:
 - rolling past a clip that holds its last frame (the clip after it can hold one)
 - a roll that leaves a clip too short for a dissolve, wipe or fade through black
 
+### Change the speed of a clip
+
+Select a clip in Video Timeline to change how it plays.
+
+- **Speed** counts frames a second around 24: 12 plays the clip at 1.5×, -12 at
+  half speed. **Normal speed** puts it back.
+- **Hold last frame (s)** keeps the last picture on screen for up to 30 seconds.
+- **Reverse** plays the clip backwards, sound too. The player shows it without
+  sound.
+- **Mirror** flips the picture left to right. It is the only one of these for a
+  still, whose **Hold (s)** sets its length.
+
+Speed and hold change the length of the clip. Each is one edit, and one Undo
+takes it back:
+
+- Later clips move with the end of the clip.
+- Text and timed glitches in the clip stay on their pictures at a new speed. What
+  starts after the new end does not show, and is kept.
+- Fades that no longer fit are shortened together.
+- Something [attached to the clip](#keep-an-overlay-or-sound-with-a-clip) stays
+  on the same moment of the footage. The editor asks first when its distance
+  from the start of the clip changes. Other overlays and sounds keep their time.
+- The playhead keeps its time, or stops at the end of a cut that got shorter.
+- At a dissolve, a clip that is retimed, reversed or holding shows its picture at
+  the cut instead of moving through it.
+
+These edits change this timeline, not the film it came from. In Film, **Update
+cut** refreshes the timeline from the film and replaces them.
+
 ### Keep an overlay or sound with a clip
 
 In Video Timeline, an overlay or sound is pinned to program time: moving or
@@ -509,11 +538,11 @@ trimming clips does not move it. To keep it with a clip, select it and choose
 **Attach to clip at playhead**, or pick a **Clip** and choose **Attach to this
 clip**. It stays where it is and from then on moves with that clip. PortOS
 attaches nothing by itself, so the film's score and mix stay put. **Detach and
-keep this time** pins it again. When you trim, split or remove a clip around
-something attached to it, or a move would put it outside the timeline, the
-editor asks before it changes anything: stay with the clip, detach, or remove
-it from the timeline. **Update cut** keeps attachments to the shots that the
-film still has and names the ones it had to detach.
+keep this time** pins it again. When you trim, split, retime or remove a clip
+around something attached to it, or a move would put it outside the timeline,
+the editor asks before it changes anything: stay with the clip, detach, or
+remove it from the timeline. **Update cut** keeps attachments to the shots that
+the film still has and names the ones it had to detach.
 
 ### Search the dialogue of a take
 
