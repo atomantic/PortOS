@@ -55,7 +55,8 @@ vi.mock('../services/messageDrafts.js', () => ({
 
 vi.mock('../services/messageUnsubscribeRecords.js', () => ({ deleteUnsubscribeRecords: vi.fn() }));
 vi.mock('../services/messageNewsletters.js', () => ({
-  listNewsletters: vi.fn(), scanNewsletters: vi.fn(), requestUnsubscribe: vi.fn(), clearNewsletterMail: vi.fn()
+  listNewsletters: vi.fn(), listNewsletterMessages: vi.fn(), scanNewsletters: vi.fn(),
+  requestUnsubscribe: vi.fn(), clearNewsletterMail: vi.fn(), dismissNewsletterRecord: vi.fn(),
 }));
 vi.mock('../services/messageSender.js', () => ({
   sendDraft: vi.fn(),
@@ -172,13 +173,18 @@ describe('Messages Routes', () => {
       const io = recordingOperatorIo();
       app.set('io', io);
       newsletters.listNewsletters.mockResolvedValue({ accounts: [], lists: [] });
+      newsletters.listNewsletterMessages.mockResolvedValue({ messages: [{ id: 'a', subject: 'Hello', date: null, from: null, preview: 'Hi' }] });
       newsletters.scanNewsletters.mockResolvedValue({ scanned: 1, failed: 0 });
       newsletters.requestUnsubscribe.mockResolvedValue({ status: 'unknown' });
       newsletters.clearNewsletterMail.mockResolvedValue({ movedIds: ['a'], failed: 1, skipped: 0 });
+      newsletters.dismissNewsletterRecord.mockResolvedValue({ dismissed: 1, skipped: 0 });
       const ask = { ...list, messageId: 'a', previousRequestId: null };
       const clear = { ...list, action: 'trash', messageIds: ['a', 'b'] };
 
       expect((await request(app).get('/api/messages/newsletters')).body).toEqual({ accounts: [], lists: [] });
+      expect((await request(app).get(`/api/messages/newsletters/messages?accountId=${VALID_UUID}&listKey=${encodeURIComponent(list.listKey)}`)).body)
+        .toEqual({ messages: [{ id: 'a', subject: 'Hello', date: null, from: null, preview: 'Hi' }] });
+      expect(newsletters.listNewsletterMessages).toHaveBeenCalledWith(list);
       expect((await request(app).post('/api/messages/newsletters/scan').send({ accountId: VALID_UUID })).body).toEqual({ scanned: 1, failed: 0 });
       expect((await request(app).post('/api/messages/newsletters/unsubscribe').send(ask)).body).toEqual({ status: 'unknown' });
       expect(newsletters.requestUnsubscribe).toHaveBeenCalledWith(ask, io);
@@ -186,6 +192,20 @@ describe('Messages Routes', () => {
       expect((await request(app).post('/api/messages/newsletters/clear').send(clear)).body).toMatchObject({ movedIds: ['a'], failed: 1 });
       expect(newsletters.clearNewsletterMail).toHaveBeenCalledWith(clear);
       expect(io.emit).toHaveBeenCalledWith('messages:changed', {});
+      io.emit.mockClear();
+      expect((await request(app).post('/api/messages/newsletters/dismiss').send(list)).body).toEqual({ dismissed: 1, skipped: 0 });
+      expect(newsletters.dismissNewsletterRecord).toHaveBeenCalledWith(list);
+      expect(io.emit).toHaveBeenCalledWith('messages:changed', {});
+      io.emit.mockClear();
+      expect((await request(app).post('/api/messages/newsletters/dismiss').send({ all: true })).body).toEqual({ dismissed: 1, skipped: 0 });
+      expect(newsletters.dismissNewsletterRecord).toHaveBeenCalledWith({ all: true });
+      expect(io.emit).toHaveBeenCalledWith('messages:changed', {});
+    });
+
+    it('refuses invalid preview queries', async () => {
+      expect((await request(app).get('/api/messages/newsletters/messages')).status).toBe(400);
+      expect((await request(app).get('/api/messages/newsletters/messages?accountId=bad&listKey=list:x')).status).toBe(400);
+      expect(newsletters.listNewsletterMessages).not.toHaveBeenCalled();
     });
 
     it.each([
@@ -194,6 +214,9 @@ describe('Messages Routes', () => {
       ['unsubscribe', { ...list, messageId: 'a', previousRequestId: 'latest' }],
       ['clear', { ...list, action: 'delete', messageIds: ['a'] }],
       ['clear', { ...list, action: 'trash', messageIds: [] }],
+      ['dismiss', {}],
+      ['dismiss', { accountId: VALID_UUID }],
+      ['dismiss', { all: false }],
     ])('refuses an invalid %s body %j', async (action, body) => {
       expect((await request(app).post(`/api/messages/newsletters/${action}`).send(body)).status).toBe(400);
       for (const call of Object.values(newsletters)) expect(call).not.toHaveBeenCalled();

@@ -126,6 +126,58 @@ export function updateUnsubscribe(id, changes) {
 /** Only the sender of a request releases it, after its network call has ended. */
 export const releaseUnsubscribe = id => activeRequests.delete(id);
 
+const isProtectedRecord = (settled) =>
+  settled.status === 'sending' || (settled.status === 'unknown' && Boolean(settled.draftId));
+
+function dismissConflictError(settled) {
+  const message = settled.status === 'sending'
+    ? 'This unsubscribe request is still sending and cannot be dismissed yet.'
+    : 'This unsubscribe email has an unconfirmed send. Record its outcome in Drafts before dismissing.';
+  return new ServerError(message, { status: 409, code: 'UNSUBSCRIBE_DISMISS_CONFLICT' });
+}
+
+export function dismissUnsubscribeRecord(accountId, listKey) {
+  return queueWrite(async () => {
+    const records = await loadRecords();
+    const index = records.findIndex(record => record.accountId === accountId && record.listKey === listKey);
+    if (index === -1) return { dismissed: 0, skipped: 0 };
+    const [settled] = await settleAll([records[index]]);
+    if (isProtectedRecord(settled)) throw dismissConflictError(settled);
+    await saveRecords(records.filter((_, i) => i !== index));
+    return { dismissed: 1, skipped: 0 };
+  });
+}
+
+export function dismissClearedUnsubscribeRecords(accountId, { activeKeys } = {}) {
+  return queueWrite(async () => {
+    const records = await loadRecords();
+    const settled = await settleAll(records);
+    const remaining = [];
+    let dismissed = 0;
+    let skipped = 0;
+    let firstProtected = null;
+    for (let i = 0; i < records.length; i++) {
+      const record = records[i];
+      const matchesAccount = !accountId || record.accountId === accountId;
+      const isActive = activeKeys?.has(`${record.accountId}:${record.listKey}`) === true;
+      if (!matchesAccount || isActive) {
+        remaining.push(record);
+        continue;
+      }
+      if (isProtectedRecord(settled[i])) {
+        remaining.push(record);
+        skipped++;
+        if (!firstProtected) firstProtected = settled[i];
+        continue;
+      }
+      dismissed++;
+    }
+    if (dismissed === 0 && skipped > 0) throw dismissConflictError(firstProtected);
+    if (dismissed > 0) await saveRecords(remaining);
+    return { dismissed, skipped };
+  });
+}
+
 export function deleteUnsubscribeRecords(accountId) {
   return queueWrite(async () => {
     const records = await loadRecords();

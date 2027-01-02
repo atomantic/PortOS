@@ -20,8 +20,12 @@ import { PATHS } from '../lib/fileUtils.js';
 import { createAccount } from './messageAccounts.js';
 import { listDrafts, reconcileDraftSend } from './messageDrafts.js';
 import { getCachedMessages, getMessages } from './messageSync.js';
-import { clearNewsletterMail, listNewsletters, requestUnsubscribe, scanNewsletters } from './messageNewsletters.js';
-import { deleteUnsubscribeRecords } from './messageUnsubscribeRecords.js';
+import {
+  clearNewsletterMail, dismissNewsletterRecord, listNewsletterMessages, listNewsletters, requestUnsubscribe, scanNewsletters,
+} from './messageNewsletters.js';
+import {
+  deleteUnsubscribeRecords, dismissClearedUnsubscribeRecords, dismissUnsubscribeRecord,
+} from './messageUnsubscribeRecords.js';
 
 const DAY = 24 * 60 * 60 * 1000;
 const RECORDS = join(PATHS.messages, 'unsubscribes.json');
@@ -79,9 +83,9 @@ describe('finding newsletters', () => {
       expect.objectContaining({ name: 'Example Outlook', supported: false }),
     ]);
     expect(view.lists).toMatchObject([
-      { key: KEY, name: 'Example News', messageIds: ['b', 'a'], latestAt: '2026-01-02T00:00:00.000Z', sampleSubject: 'Issue b',
+      { key: KEY, groupedBy: 'list-id', name: 'Example News', messageIds: ['b', 'a'], latestAt: '2026-01-02T00:00:00.000Z', sampleSubject: 'Issue b',
         method: { type: 'one-click', destination: 'news.example.com' }, sourceMessageId: 'b', request: null, canRequest: true },
-      { key: MAIL_KEY, messageIds: ['c'], method: { type: 'email', destination: 'leave@example.com' } },
+      { key: MAIL_KEY, groupedBy: 'sender', messageIds: ['c'], method: { type: 'email', destination: 'leave@example.com' } },
     ]);
     expectNothingSent();
     expect(net.getMessage).not.toHaveBeenCalled();
@@ -277,6 +281,98 @@ describe('clearing mail', () => {
     await ask();
     await clear(['a', 'b', 'new']);
     expect((await listNewsletters()).lists.find(({ key }) => key === KEY))
-      .toMatchObject({ name: 'Example Sender', messageIds: [], method: null, request: { status: 'requested' } });
+      .toMatchObject({ name: 'Example Sender', groupedBy: 'list-id', messageIds: [], method: null, request: { status: 'requested' } });
+  });
+});
+
+describe('previewing newsletter messages', () => {
+  it('returns cached messages for one list with detached 100-char previews and never contacts senders', async () => {
+    const longBody = 'A'.repeat(150);
+    await seed(
+      message('a', { date: '2026-01-01T00:00:00.000Z', subject: 'First issue', bodyText: longBody }),
+      message('b', { date: '2026-01-02T00:00:00.000Z', subject: 'Second issue', bodyText: 'Short snippet' }),
+      message('other', { newsletter: MAIL, bodyText: 'Other list' }),
+      message('spam', { labels: ['SPAM'], bodyText: 'Spam body' }),
+    );
+    const result = await listNewsletterMessages({ accountId, listKey: KEY });
+    expect(result).toEqual({
+      messages: [
+        {
+          id: 'b', subject: 'Second issue', date: '2026-01-02T00:00:00.000Z',
+          from: { name: 'Example Sender', email: 'sender@example.com' }, preview: 'Short snippet',
+        },
+        {
+          id: 'a', subject: 'First issue', date: '2026-01-01T00:00:00.000Z',
+          from: { name: 'Example Sender', email: 'sender@example.com' }, preview: 'A'.repeat(100),
+        },
+      ],
+    });
+    expectNothingSent();
+    expect(net.getMessage).not.toHaveBeenCalled();
+  });
+
+  it('refuses previewing an unsupported account', async () => {
+    const outlook = await createAccount({ name: 'Example Outlook', type: 'outlook' });
+    await expect(listNewsletterMessages({ accountId: outlook.id, listKey: KEY })).rejects.toMatchObject({ code: 'NEWSLETTERS_NOT_SUPPORTED' });
+  });
+});
+
+describe('dismissing unsubscribe records', () => {
+  it('removes a single cleared record from unsubscribes.json', async () => {
+    await seed(message('a'));
+    await ask();
+    await clearNewsletterMail({ accountId, listKey: KEY, messageIds: ['a'], action: 'archive' });
+    expect(await dismissUnsubscribeRecord(accountId, KEY)).toEqual({ dismissed: 1, skipped: 0 });
+    expect(JSON.parse(await readFile(RECORDS, 'utf8'))).toEqual([]);
+    expect((await listNewsletters()).lists).toEqual([]);
+  });
+
+  it('dismisses all cleared records while keeping active lists and protected records intact', async () => {
+    const secondKey = 'list:keep.example.com';
+    await seed(
+      message('a'),
+      message('active', { newsletter: { ...NEWS, listId: 'keep.example.com' } }),
+      message('mail', { newsletter: MAIL }),
+    );
+    await ask();
+    await requestUnsubscribe({ accountId, listKey: secondKey, messageId: 'active' });
+    // Unsettled unknown email draft on MAIL_KEY
+    net.sendMessage.mockRejectedValueOnce(new Error('network lost'));
+    await requestUnsubscribe({ accountId, listKey: MAIL_KEY, messageId: 'mail' });
+    await clearNewsletterMail({ accountId, listKey: KEY, messageIds: ['a'], action: 'trash' });
+    await clearNewsletterMail({ accountId, listKey: MAIL_KEY, messageIds: ['mail'], action: 'trash' });
+
+    const result = await dismissNewsletterRecord({ all: true, accountId });
+    expect(result).toEqual({ dismissed: 1, skipped: 1 });
+    const stored = JSON.parse(await readFile(RECORDS, 'utf8'));
+    expect(stored.map(r => r.listKey).sort()).toEqual([MAIL_KEY, secondKey]);
+  });
+
+  it('refuses dismissing a record while it is actively sending', async () => {
+    await seed(message('a'));
+    let releaseHttp;
+    net.http.mockImplementationOnce(() => new Promise(resolve => { releaseHttp = () => resolve(answer(200)); }));
+    const inFlight = ask();
+    // Wait until the sending record is written and claimed.
+    await vi.waitFor(async () => {
+      const stored = JSON.parse(await readFile(RECORDS, 'utf8'));
+      expect(stored[0]?.status).toBe('sending');
+    });
+    await expect(dismissUnsubscribeRecord(accountId, KEY)).rejects.toMatchObject({ status: 409, code: 'UNSUBSCRIBE_DISMISS_CONFLICT' });
+    await expect(dismissClearedUnsubscribeRecords(accountId)).rejects.toMatchObject({ status: 409, code: 'UNSUBSCRIBE_DISMISS_CONFLICT' });
+    releaseHttp();
+    await inFlight;
+  });
+
+  it('refuses dismissing an unsettled unknown email draft until reconciled', async () => {
+    await seed(message('a', { newsletter: MAIL }));
+    net.sendMessage.mockRejectedValueOnce(new Error('network lost'));
+    await requestUnsubscribe({ accountId, listKey: MAIL_KEY, messageId: 'a' });
+    await expect(dismissUnsubscribeRecord(accountId, MAIL_KEY)).rejects.toMatchObject({ status: 409, code: 'UNSUBSCRIBE_DISMISS_CONFLICT' });
+    await expect(dismissClearedUnsubscribeRecords(accountId)).rejects.toMatchObject({ status: 409, code: 'UNSUBSCRIBE_DISMISS_CONFLICT' });
+
+    const [draft] = await listDrafts();
+    await reconcileDraftSend(draft.id, { attemptId: draft.sendAttemptId, outcome: 'sent' });
+    expect(await dismissUnsubscribeRecord(accountId, MAIL_KEY)).toEqual({ dismissed: 1, skipped: 0 });
   });
 });
