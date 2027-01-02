@@ -9,7 +9,7 @@ import { isFilmLookNeutral, normalizeFilmLook } from '../../lib/filmLook.js';
 import { mergeShotEffects, splitShotEffects } from '../../../../server/lib/film/shotText.js';
 import { applyShotPatch, pruneShotFinishing } from '../../../../server/lib/film/shotFinishing.js';
 import { rolledEndPatch, rolledStartPatch } from '../../../../server/lib/film/retime/rolledCutPatch.js';
-import { isDefaultFrame, normalizeFrame } from '../../../../server/lib/film/filmFrame.js';
+import { isDefaultFrame, joinFraming, normalizeFrame, rolledFramings, splitFraming } from '../../../../server/lib/film/filmFrame.js';
 import { clipSpeedRate } from '../../../../server/lib/musicVideo/musicVideoLayers.js';
 import { saveWritersRoomFinishing } from '../../services/apiFilm';
 
@@ -189,22 +189,24 @@ export default function useFilmFinishing({ work, onChange, ownSave, onConflict, 
       // Forward, the second half starts after the source the first one played. Reversed, the first half plays the
       // later part of the source, so its start moves and the second half keeps the original one.
       const laterStart = (sec) => Math.round(((clipStartSec ?? 0) + sec * clipSpeedRate({ speedFps })) * 1000) / 1000;
+      const [firstFraming, secondFraming] = splitFraming(framing, firstSec / lengthSec);
       const shots = applyShotPatch(current, fromId, {
         ...firstEffects,
+        framing: firstFraming,
         // The picture the shot ends on is now the second half's.
         endFrame: null, endFramePrompt: null,
         ...(video && reverse ? { clipStartSec: laterStart(lengthSec - firstSec) } : {}),
       });
       return applyShotPatch(shots, toId, {
-        filmLook, clipVolume, prompt, motionMode, motionPrompt, frameReferences, clipReferences, endFrame, endFramePrompt, startFrameLayout, speedFps, reverse, holdLastFrame, screenTravel, mirror, framing, camera, ...secondEffects,
+        filmLook, clipVolume, prompt, motionMode, motionPrompt, frameReferences, clipReferences, endFrame, endFramePrompt, startFrameLayout, speedFps, reverse, holdLastFrame, screenTravel, mirror, framing: secondFraming, camera, ...secondEffects,
         ...(video ? { clipStartSec: reverse ? clipStartSec : laterStart(firstSec) } : {}),
       });
     })
   ), [commit]);
 
-  // Each of `cuts` moves and both pictures stay where they are in film time. A cut is `{ shotId, delta, video, takeSec, previous }`:
-  // shot `shotId` starts `delta` seconds later and plays a clip of `takeSec` seconds if `video`, and `previous` is the same for
-  // the shot before it. Returns the changed fields, for the undo entry of the script edit, and what could not be kept.
+  // Each of `cuts` moves and both pictures stay where they are in film time. A cut is `{ shotId, delta, lengthSec, video, takeSec, previous }`:
+  // shot `shotId` starts `delta` seconds later, now lasts `lengthSec` and plays a clip of `takeSec` seconds if `video`, and
+  // `previous` is the same for the shot before it. Returns the changed fields, for the undo entry of the script edit, and what could not be kept.
   const rollCuts = useCallback((cuts) => {
     let lost = [];
     let changes = {};
@@ -214,7 +216,7 @@ export default function useFilmFinishing({ work, onChange, ownSave, onConflict, 
         { shotId: previous.shotId, ...rolledEndPatch(current[previous.shotId], later.delta, previous) },
       ]);
       lost = sides.flatMap((side) => side.lost.map((kind) => ({ shotId: side.shotId, kind })));
-      const shots = sides.reduce((next, side) => applyShotPatch(next, side.shotId, side.patch), current);
+      const shots = rolledFramings(sides.reduce((next, side) => applyShotPatch(next, side.shotId, side.patch), current), cuts);
       changes = shotChanges(current, shots, cuts);
       return shots;
     });
@@ -246,10 +248,13 @@ export default function useFilmFinishing({ work, onChange, ownSave, onConflict, 
       if (!current[keptId] && !current[removedId]) return current;
       const { droppedGlitches: dropped = 0, ...effects } = mergeShotEffects(first, second, firstSec, { keepSecond: side === 'previous' });
       droppedGlitches = dropped;
+      const framing = joinFraming(first.framing, second.framing);
       return applyShotPatch(current, keptId, {
         ...effects,
         endFrame: second.endFrame, endFramePrompt: second.endFramePrompt, keptStart: kept.keptStart ?? removed.keptStart,
         ...(removedClip ? Object.fromEntries(CLIP_FIELDS.map((field) => [field, removed[field]])) : {}),
+        // One move for both when they are one, else the move of the shot whose clip plays.
+        ...(framing ? { framing } : {}),
         ...(addedSec ? { clipStartSec: Math.max(0, wanted) } : {}),
       });
     });

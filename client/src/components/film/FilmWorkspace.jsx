@@ -757,8 +757,9 @@ export default function FilmWorkspace({
     if (!finishing.available) return undefined;
     const { scenes } = filmScript(to);
     const side = (shotId) => {
-      const take = filmDefaultTake(scenes.find((item) => item.sceneId === shotId));
-      return { shotId, video: Boolean(take?.video), takeSec: takeSeconds?.get(take?.filename) };
+      const scene = scenes.find((item) => item.sceneId === shotId);
+      const take = filmDefaultTake(scene);
+      return { shotId, lengthSec: scene.endSec - scene.startSec, video: Boolean(take?.video), takeSec: takeSeconds?.get(take?.filename) };
     };
     const cuts = movedCuts(filmScript(from).scenes, scenes).map(({ shotId, delta, previousId }) => ({ ...side(shotId), delta, previous: side(previousId) }));
     // The end of the film has no shot after it.
@@ -1596,7 +1597,7 @@ export default function FilmWorkspace({
       </Suspense>}
       {reviewing && shot && !reading && (
         <FilmShotEditor beatTrack={beatTrack} key={`${shot.sceneId}:${shotCompare?.before.filename ?? ''}`} versionCompare={shotCompare} editStill={editingStill} workId={workId} frameAspect={finishing.frame?.aspect} shot={shot} scenes={filmProject.scenes} choices={choices} shortfalls={shortfalls} takeModels={takeModels} travel={travel}
-          projectFit={finishing.frame?.fit}
+          projectFit={finishing.frame?.fit} frameHeight={finishing.frame?.height}
           cutAudio={audioUrl || placedTracks.length ? playback.cutAudio : null} clipMuted={monitor.quiet('clips')}
           effectsOpen={editorSection === 'effects'} onToggleEffects={() => setEditorSection(editorSection === 'effects' ? 'takes' : 'effects')}
           finishingSaving={finishing.inFlight} finishingError={finishing.error} onRetryFinishing={finishing.retry}

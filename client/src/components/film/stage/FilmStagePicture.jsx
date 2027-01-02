@@ -1,14 +1,16 @@
 // Keep the next take mounted across the cut and hold the outgoing picture until its replacement has a frame.
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { CaptionedVideo } from '../../media/CaptionedMedia.jsx';
-import { pictureCropStyle } from '../../../lib/videoFrame.js';
+import { applyPictureStyle, pictureCropStyle, shotProgress } from '../../../lib/videoFrame.js';
 import { releaseMediaLevel, setMediaLevel } from '../../../lib/mediaLevel.js';
 import { clipSpeedRate } from '../../../lib/musicVideoLayers.js';
+import { isMovingCrop } from '../../../../../server/lib/film/filmFrame.js';
+import { useSongFrames } from '../../musicVideo/animaticTiming.js';
 import { reverseCueSec } from '../useFilmPlayback.js';
 
 export default function FilmStagePicture({
   scenes, shot, take, src, playing, nextShot, nextTake, nextStartSec, videoRef, stillRef, clipVolume, clipStartSec,
-  speedFps = 0, reversed = false, mirrored, onClipLength, sync, setError,
+  speedFps = 0, reversed = false, mirrored, onClipLength, sync, setError, clock = null,
 }) {
   const localImageRef = useRef(null);
   const imageRef = stillRef ?? localImageRef;
@@ -58,6 +60,15 @@ export default function FilmStagePicture({
     return () => { if (el) releaseMediaLevel(el); };
   }, [videoRef, current]);
 
+  // A crop that moves follows the film clock. React renders the picture at the start of its move, so every render and
+  // every frame of playback puts it where it is now.
+  const frameMove = useCallback((t) => {
+    const el = current.video ? videoRef.current : imageRef.current;
+    if (el) applyPictureStyle(el, pictureCropStyle(shot.crop, mirrored, shotProgress(shot, t)));
+  }, [current.video, videoRef, imageRef, shot, mirrored]);
+  useLayoutEffect(() => { frameMove(clock ? clock.read().t : shot.startSec); });
+  useSongFrames(null, frameMove, Boolean(clock) && isMovingCrop(shot.crop), clock);
+
   const pictures = [current];
   const hold = playing && shown && shown.key !== current.key && shown.end === shot.startSec;
   if (hold) pictures.unshift(shown);
@@ -71,9 +82,8 @@ export default function FilmStagePicture({
     // Keep the outgoing crop during a slow seek. Framing changes must not restart the playing clip.
     const view = active ? shot : visible ? scenes?.find(scene => scene.sceneId === picture.sceneId) : nextShot;
     const style = {
-      ...pictureCropStyle(view?.crop, picture.mirrored),
+      ...pictureCropStyle(view?.crop, picture.mirrored, visible && !active ? 1 : 0),
       visibility: visible ? 'visible' : 'hidden',
-      transform: picture.mirrored ? 'scaleX(-1)' : undefined,
     };
     const className = 'absolute inset-0 h-full w-full object-contain';
     if (!picture.video) return (

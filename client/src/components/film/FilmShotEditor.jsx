@@ -13,9 +13,9 @@ import { shotEffectLabel, shotEffects } from '../../lib/musicVideoShotEffects.js
 import { ChevronDown, Zap } from '../icons';
 import FilmUndoButtons from './undo/FilmUndoButtons.jsx';
 import MediaImage from '../MediaImage.jsx';
-import { pictureCropStyle } from '../../lib/videoFrame.js';
+import { pictureCropStyle, shotProgress } from '../../lib/videoFrame.js';
 import FilmShotFraming from './stage/FilmShotFraming.jsx';
-import { frameRatio } from '../../../../server/lib/film/filmFrame.js';
+import { frameRatio, isMovingCrop } from '../../../../server/lib/film/filmFrame.js';
 import { filmDefaultTake } from '../../lib/filmScript.js';
 import MediaComparePane from '../media/MediaComparePane.jsx';
 import { useFilmTakeReasons } from './FilmTakeReasons.jsx';
@@ -54,7 +54,7 @@ function ComparePicture({ take, thumbnail = false, onDuration = null, playback =
   const framing = playback?.sourceTime == null ? playback?.shot : null;
   const props = {
     src,
-    style: { ...pictureCropStyle(framing?.crop, framing?.mirror), transform: framing?.mirror ? 'scaleX(-1)' : undefined },
+    style: framing ? pictureCropStyle(framing.crop, framing.mirror, shotProgress(framing, playback.clock.time)) : undefined,
     className: 'h-full w-full object-contain',
     onError: () => setFailed(src),
   };
@@ -233,7 +233,7 @@ function ShotEffects({ beatTrack, shot, isLast, onChange, onPreviewGlitches, ope
 
 export default function FilmShotEditor({
   workId = null, beatTrack, shot, scenes, choices, shortfalls, takeModels, travel = null, onSelect, onClose, onChoose, onKeep, onReview, onRemove, onDelete = null, onRefine = null, onTryFiles, onEditScript, onOpenText = null, onSave, dirty, autosaving = false, lastEdit = null, nextEdit = null, busy, frameAspect,
-  continuity = null, shotLength = null, effectsOpen = false, onToggleEffects, projectFit,
+  continuity = null, shotLength = null, effectsOpen = false, onToggleEffects, projectFit, frameHeight,
   cutAudio = null, clipMuted = false,
   finishingSaving = false, finishingError = null, onRetryFinishing,
   repairOwner = null, finishingShots = {},
@@ -340,15 +340,16 @@ export default function FilmShotEditor({
   const activeStartSec = scrubStartSec ?? savedFinishing?.clipStartSec ?? 0;
   const previewDuration = preview?.src ? clipDurations[preview.src] ?? null : null;
   const shotSec = Math.max(0, shot.endSec - shot.startSec);
-  // Keep Space in the editor even when there is no clip to play.
+  // Keep Space in the editor even when there is nothing to play.
   useKeyCapture({
     enabledInDialog: true,
     onKeyDown: (event) => {
       if (event.code !== 'Space' || event.metaKey || event.ctrlKey || event.altKey) return false;
       // A drawer over the editor makes it inert. Its keys are not for the clip behind it.
       if (groupRef.current?.closest('[inert]')) return false;
-      const hasVideo = comparing ? left?.video || right?.video : preview?.video;
-      if (!event.repeat && hasVideo) playRef.current?.();
+      // A still plays too while its crop moves.
+      const plays = isMovingCrop(shot.crop) || (comparing ? left?.video || right?.video : preview?.video);
+      if (!event.repeat && plays) playRef.current?.();
       return true;
     },
   });
@@ -470,8 +471,8 @@ export default function FilmShotEditor({
                 take={preview}
                 aspect={frameRatio(frameAspect)}
                 crop={shot.crop}
-                cutControls={onPatchFinishing && (sourceAspect => (
-                  <FilmShotFraming shot={shot} frameAspect={frameAspect} projectFit={projectFit} sourceAspect={sourceAspect}
+                cutControls={onPatchFinishing && ((source, player) => (
+                  <FilmShotFraming shot={shot} frameAspect={frameAspect} frameHeight={frameHeight} projectFit={projectFit} source={source} player={player}
                     onPatch={onPatchFinishing} onPreview={onPreviewFinishing} onSettle={onSettleFinishing} disabled={busy} />
                 ))}
                 shotSec={shotSec}

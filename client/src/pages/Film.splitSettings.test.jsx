@@ -11,6 +11,7 @@ import { checkCoveragePlan, previewCoveragePlan } from '../services/apiPlanCover
 import { filmScript, followShotsLayout, resolveSoundtrackCues, stableFilmShotIds } from '../lib/filmScript.js';
 import { planCoverage } from '../../../server/lib/video/coveragePlan.js';
 import { moveCoverageCut, setCoverageTake } from '../../../server/lib/video/coveragePlanCheck.js';
+import { framingAt, splitFraming } from '../../../server/lib/film/filmFrame.js';
 import { splitFilmPrevizShot } from '../../../server/lib/film/filmPreviz.js';
 import toast from '../components/ui/Toast';
 
@@ -581,6 +582,23 @@ describe('Film cut move and its settings (#28326)', () => {
     await act(async () => { fireEvent.click(allDraftsLink()); });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Discard' })); });
     await waitFor(() => expect(stored.finishing.shots).toEqual({ cabin: LATER }));
+  });
+
+  it('keeps the halves of a split zoom one move, and Undo puts both back (#28325)', async () => {
+    const push = { fit: 'crop', x: 50, y: 50, to: { x: 30, y: 50, zoom: 1.5 } };
+    const [pier, cabin] = splitFraming(push, 0.4);
+    await openShot({ shots: { pier: { framing: pier }, cabin: { framing: cabin } } });
+    await moveCut(2);
+    await waitFor(() => expect(stored.body).toContain('[[SHOT pier 2s'));
+    await settled();
+    const { shots } = stored.finishing;
+    for (const sec of [0, 1, 2]) expect(framingAt(shots.pier.framing, sec / 2).zoom).toBeCloseTo(framingAt(push, sec / 10).zoom, 5);
+    for (const sec of [2, 5, 10]) expect(framingAt(shots.cabin.framing, (sec - 2) / 8).zoom).toBeCloseTo(framingAt(push, sec / 10).zoom, 5);
+
+    await undo();
+    await waitFor(() => expect(stored.body).toBe(SCRIPT));
+    await settled();
+    expect(stored.finishing.shots).toEqual({ pier: { framing: pier }, cabin: { framing: cabin } });
   });
 
   it('moves a reversed clip before the cut with its end, and Undo takes it back', async () => {

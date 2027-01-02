@@ -1,6 +1,6 @@
 /** Identify the selected picture interval independently of its position on the Film clock. */
 import { filmDefaultTake } from '../filmScript.js';
-import { normalizeFrame, shotCrop } from '../filmFrame.js';
+import { normalizeCrop, normalizeFrame, shotCrop } from '../filmFrame.js';
 import { cleanShotFinishing } from '../shotFinishing.js';
 
 export function filmShotRange(scenes, startShotId, endShotId) {
@@ -39,7 +39,7 @@ export function filmCuePictureStale(source, scenes, finishing) {
   // Both sides' keys: a setting returned to its default is absent now but still recorded in the source.
   return current.length !== source.picture.length || current.some(({ crop, ...shot }, index) => {
     const { crop: priorCrop, ...prior } = source.picture[index] ?? {};
-    return crop?.aspect !== priorCrop?.aspect || crop?.x !== priorCrop?.x || crop?.y !== priorCrop?.y
+    return crop?.aspect !== priorCrop?.aspect || JSON.stringify(normalizeCrop(crop)) !== JSON.stringify(normalizeCrop(priorCrop))
       || Object.keys({ ...prior, ...shot }).some(key => prior[key] !== shot[key]);
   });
 }

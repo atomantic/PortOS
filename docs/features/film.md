@@ -114,6 +114,7 @@ A merged shot takes its settings from both sides, whichever shot you keep:
   text takes the other shot's.
 - Text that the earlier shot held past its own end is left out, and its glitches
   there stay at the cut.
+- A zoom or pan that goes on across the cut becomes one move.
 - Look, framing, mirror, sound, speed and reverse are the kept shot's. Its clip
   start moves so that its picture plays at the same film time. Where the clip
   has no more footage for that, the start stays at 0 and the message says how
@@ -203,6 +204,19 @@ tall source. Select **Fit** for a title that needs the full width, or
 **Project** to follow the film again. The setting belongs to the shot and
 follows it across takes. Borders already in a file are part of the picture.
 Use the original footage when available.
+
+**Zoom** goes from 100% to 300% and works for clips and stills. Above 100%
+you can place the window with both **Horizontal** and **Vertical**. When the
+take has fewer pixels than the frame needs, a line says **The picture is
+enlarged beyond its own size**. You can still use it.
+
+Select **Move during the shot** to push in, pull back or pan. The second
+column sets where the window is at the end of the shot, and the picture above
+shows that end while you change it. The move starts and stops softly and takes
+the whole shot, at any clip speed. **Swap start and end** turns it round.
+**Play** shows the move of a still. If you change the length of the shot, the
+move takes the new length. A split keeps each half moving as it did, and so
+does moving the cut between the two halves.
 
 For a phone cut, make a new version and choose **9:16**. A 1080p wide
 project switches to 1080×1920. Older portrait cuts keep their saved height.

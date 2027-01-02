@@ -8,7 +8,7 @@ import VideoTimelineEdgePicture from './VideoTimelineEdgePicture';
 function EdgePicture({ picture, clip, label, empty }) {
   const fps = sourceFps(clip);
   const sourceSec = picture?.sourceSec == null ? null : picture.sourceSec + (fps ? 0.5 / fps : 0);
-  return <VideoTimelineEdgePicture segment={picture?.segment} clip={clip} sourceSec={sourceSec} label={label} empty={empty} />;
+  return <VideoTimelineEdgePicture segment={picture?.segment} clip={clip} sourceSec={sourceSec} progress={picture?.progress} label={label} empty={empty} />;
 }
 
 function EdgeRow({ title, pairs, clipFor }) {

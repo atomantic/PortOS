@@ -146,7 +146,7 @@ export function FilmStagePanel({
                     scenes={scenes} shot={shot} take={take} src={src} playing={position.playing}
                     nextShot={nextShot} nextTake={nextTake} nextStartSec={nextStartSec}
                     videoRef={videoRef} stillRef={stillRef} clipVolume={clipVolume} clipStartSec={clipStartSec} speedFps={speedFps} reversed={reversed} mirrored={mirrored}
-                    onClipLength={onClipLength} sync={sync} setError={setError}
+                    onClipLength={onClipLength} sync={sync} setError={setError} clock={clock}
                   />
                 </figure>
                 <TransitionGlitch scenes={scenes} figureRef={figureRef} clock={clock} posters={edges.last} time={position.t} endSec={duration} fps={FILM_FPS} />

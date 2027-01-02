@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from '../lib/router/index.js';
+import { pictureCropStyle } from '../lib/videoFrame.js';
 import { awaitPageLoaded } from '../test/pageLoadBarrier';
 
 // Speed, reverse, mirror and the held last frame of a clip, through the real editor page.
@@ -147,6 +148,28 @@ describe('hold, reverse and mirror', () => {
     expect(screen.getByRole('checkbox', { name: /^Mirror/ })).not.toBeChecked();
     fireEvent.click(screen.getByRole('checkbox', { name: /^Reverse/ }));
     expect((await saved(3)).segments).toEqual(api.project.segments);
+  });
+
+  it('leaves a moving crop as it is, and the move takes the new length (#28325)', async () => {
+    const crop = { x: 20, y: 50, zoom: 1.2, to: { x: 70, y: 50, zoom: 2 } };
+    api.project.segments[2].crop = crop;
+    await open();
+    select(/^take-c \d/);
+    fireEvent.change(playhead(), { target: { value: '6.5' } });
+    const shows = (mirrored, progress) => expect(document.querySelector('video[src*="take-c"]').style.transform)
+      .toBe(pictureCropStyle(crop, mirrored, progress).transform);
+    shows(false, 0.25);
+    setField('Speed', 24);
+    shows(false, 0.5);
+    setField('Hold last frame (s)', 1);
+    shows(false, 0.25);
+    fireEvent.click(screen.getByRole('checkbox', { name: /^Mirror/ }));
+    shows(true, 0.25);
+    fireEvent.click(screen.getByRole('checkbox', { name: /^Reverse/ }));
+    // The picture plays backwards and the move does not.
+    shows(true, 0.25);
+    await waitFor(() => expect(api.save.mock.lastCall?.[1].segments[2]).toMatchObject({ speedFps: 24, holdSec: 1, mirror: true, reverse: true }));
+    expect(api.save.mock.lastCall[1].segments[2].crop).toEqual(crop);
   });
 
   it('offers a still the mirror only', async () => {

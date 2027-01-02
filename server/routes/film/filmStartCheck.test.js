@@ -189,6 +189,11 @@ describe.skipIf(!ffmpeg)('Film start check', () => {
     await onlyA('a.mp4', 'a.png');
     await finish(id, { A: { clipStartSec: 1, framing: { fit: 'crop', x: 20, y: 50 } } });
     await onlyA('a.mp4', 'a.png');
+    await finish(id, { A: { clipStartSec: 1, framing: { fit: 'crop', x: 20, y: 50, zoom: 1.5 } } });
+    await onlyA('a.mp4', 'a.png');
+    // Where a moving crop goes does not change the first picture.
+    await finish(id, { A: { clipStartSec: 1, framing: { fit: 'crop', x: 20, y: 50, zoom: 1.5, to: { x: 80, y: 50, zoom: 2 } } } });
+    expect((await traced(id)).decoded).toEqual([]);
     // Replaced on disk under the same name.
     await copyFile(join(PATHS.images, 'blue.png'), join(PATHS.images, 'a.png'));
     expect((await onlyA('a.mp4', 'a.png')).status).toBe('match');

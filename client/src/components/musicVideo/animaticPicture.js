@@ -3,6 +3,7 @@
  * overlays that repaint it on a cut (TransitionGlitch, WipeOverlay).
  */
 
+import { PICTURE_ZOOM } from '../../lib/videoFrame.js';
 import { SCENE_MIRROR_TRANSFORM } from './scene/SceneFrameFit.jsx';
 
 /**
@@ -13,18 +14,20 @@ import { SCENE_MIRROR_TRANSFORM } from './scene/SceneFrameFit.jsx';
 export function isMirroredPicture(el) {
   let flipped = false;
   for (let node = el; node; node = node.parentElement) {
-    if (node.style?.transform === SCENE_MIRROR_TRANSFORM) flipped = !flipped;
+    // A zoomed Film crop puts its enlargement beside the flip (pictureCropStyle).
+    if (node.style?.transform?.includes(SCENE_MIRROR_TRANSFORM)) flipped = !flipped;
   }
   return flipped;
 }
 
-/** Reproduce a picture's CSS fit, crop position and mirror when an effect repaints the frame. */
+/** Reproduce a picture's CSS fit, crop position, zoom and mirror when an effect repaints the frame. */
 export function drawFitted(ctx, el, width, height, style = getComputedStyle(el), mirrored = isMirroredPicture(el)) {
   const w = el.videoWidth || el.naturalWidth;
   const h = el.videoHeight || el.naturalHeight;
   if (!w || !h) return;
   const fit = style.objectFit;
-  const scale = fit === 'cover' ? Math.max(width / w, height / h) : fit === 'contain' ? Math.min(width / w, height / h) : null;
+  const zoom = Number(style[PICTURE_ZOOM] ?? style.getPropertyValue?.(PICTURE_ZOOM)) || 1;
+  const scale = fit === 'cover' ? zoom * Math.max(width / w, height / h) : fit === 'contain' ? Math.min(width / w, height / h) : null;
   const dw = scale ? w * scale : width;
   const dh = scale ? h * scale : height;
   const [x, y] = (style.objectPosition || '').split(' ').map(value => value.endsWith('%') ? parseFloat(value) / 100 : 0.5);

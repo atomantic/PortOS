@@ -4,6 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { ServerError } from '../../lib/errorHandler.js';
 import { pipeline } from 'node:stream/promises';
+import { isMovingCrop } from '../../lib/film/filmFrame.js';
 import { timelineFrameBoundaries } from '../../lib/video/videoTimelineSourceSpans.js';
 import { buildOtioTimeline } from '../../lib/video/otioExport.js';
 import { bt709TagFilter, findFfmpeg, findFfprobe, probeFrameCount, probeVideoDuration, runFfmpegProcess } from '../../lib/ffmpeg.js';
@@ -43,7 +44,8 @@ export function filmOtioPlan({ lanes, resolved, durations, markers, audioNames, 
     }
     const mediaFps = segment.fps || fps;
     // A held shot plays its take, then freezes the last frame: a gap of the held length follows the clip, with a marker.
-    const holdFrames = segment.holdSec > 0 ? Math.min(Math.round(segment.holdSec * fps), total - 1) : 0;
+    // A moving crop keeps moving over the held frame, so its file holds both.
+    const holdFrames = segment.holdSec > 0 && !isMovingCrop(segment.crop) ? Math.min(Math.round(segment.holdSec * fps), total - 1) : 0;
     const frames = total - holdFrames;
     const { target, baked } = source(segment, index, frames, 'video', segment.videoPath);
     const sourceStart = Math.round(segment.inSec * fps);
@@ -86,9 +88,9 @@ export function filmOtioPlan({ lanes, resolved, durations, markers, audioNames, 
  */
 async function bakeShot({ label, frames, segment }, output, { resolved: { canonW, canonH, fps }, bin, dir, signal }) {
   const [{ buildFfmpegArgs }, { encode }] = await Promise.all([import('../videoTimeline/local.js'), import('../musicVideo/otioPackage.js')]);
-  const { type, assetPath, videoPath, inSec, outSec, speedFps, reverse, mirror, crop } = segment;
+  const { type, assetPath, videoPath, inSec, outSec, speedFps, reverse, mirror, crop, holdSec = 0 } = segment;
   // A second of spare last frame, trimmed back to `frames`, absorbs rounding at any rate.
-  const picture = { type, assetPath, videoPath, inSec, outSec, speedFps, reverse, mirror, crop, duration: frames / fps + 1, holdSec: 1 };
+  const picture = { type, assetPath, videoPath, inSec, outSec, speedFps, reverse, mirror, crop, duration: frames / fps + 1, holdSec: holdSec + 1 };
   const { args } = buildFfmpegArgs({ segments: [picture], canonW, canonH, fps }, output,
     { pictureOnly: true, frameBounds: [0, frames], colorTagFilter: await bt709TagFilter() });
   // Its progress report shares stderr and would push a failure's cause (a full disk) out of the tail encode reads.

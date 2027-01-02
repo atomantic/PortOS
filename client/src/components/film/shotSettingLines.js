@@ -18,7 +18,7 @@ function part(key, value) {
   if (key === 'text') return `“${value}”`;
   if (key === 'subtitle') return `second line “${value}”`;
   if (key === 'style') return shotEffectLabel(value);
-  if (key === 'strength') return `strength ${percent(value)}`;
+  if (key === 'strength' || key === 'zoom') return `${key} ${percent(value)}`;
   if (key === 'count') return `${value} times`;
   if (key === 'design') return value.off ? 'title design off' : 'designed title';
   if (key === 'enabled') return value ? 'on' : 'switched off';
@@ -47,6 +47,10 @@ function lookText(look) {
   return [preset?.label ?? 'Custom', ...changed].join(', ');
 }
 
+const framingText = ({ to, part: stretch, ...start }) => (
+  [parts(start), to && `moving to ${parts(to)}`, stretch && 'as part of a longer move'].filter(Boolean).join(', ')
+);
+
 const orOff = (describe) => (value) => (value == null ? 'off' : describe(value));
 const onOff = (value) => (value ? 'on' : 'off');
 
@@ -57,7 +61,7 @@ const SETTINGS = {
   holdLastFrame: ['Hold last frame', onOff],
   mirror: ['Mirror', onOff],
   clipVolume: ['Clip sound', orOff(percent)],
-  framing: ['Shot framing', (value) => (value == null ? 'Project' : parts(value))],
+  framing: ['Shot framing', (value) => (value == null ? 'Project' : framingText(value))],
   filmLook: ['Look', (value) => (value == null ? 'same as the film' : lookText(value))],
   transitionIn: ['Effect in', orOff(shotEffectLabel)],
   transitionInPlacement: ['Effect in position', (value) => (value == null ? 'full picture' : parts(value))],

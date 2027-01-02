@@ -49,7 +49,7 @@ beforeEach(() => {
     const canvas = this;
     const target = {
       globalAlpha: 1, save() {}, restore() { target.globalAlpha = 1; },
-      drawImage: (from) => painted.push({ canvas, from, alpha: target.globalAlpha }),
+      drawImage: (from, ...box) => painted.push({ canvas, from, box, alpha: target.globalAlpha }),
       fillRect: () => painted.push({ canvas, fill: target.fillStyle, alpha: target.globalAlpha }),
       measureText: () => ({ width: 10 }), createLinearGradient: () => ({ addColorStop() {} }),
     };
@@ -217,6 +217,26 @@ it('dissolves from a clip into a still, with both pictures when the playhead jum
   seekTo(1.75);
   expect(halves()).toEqual([0.25, 0]);
   expect(screen.getByTestId('film-cut-incoming')).toHaveAttribute('src', '/data/images/plate.png');
+});
+
+it('rests a moving crop on the end of one clip and the start of the next in a dissolve (#28325)', () => {
+  const still = (name, extra) => ({ _key: name, type: 'still', assetKind: 'images', assetFile: `${name}.png`, durationSec: 2, ...extra });
+  const segments = [
+    still('a', { crop: { x: 50, y: 50, to: { x: 25, y: 50, zoom: 2 } }, cutEffect: { style: 'dissolve', enabled: true, overlapSec: 1 } }),
+    still('b', { crop: { x: 50, y: 50, zoom: 1.5, to: { x: 50, y: 50, zoom: 3 } } }),
+  ];
+  const { container } = render(<VideoTimelineWorkspace {...fixture(segments)} />);
+  seekTo(2.25);
+  expect(halves()).toEqual([0, 0.25]);
+  expect(drawnOn('film-cut-outgoing')).toHaveAttribute('src', '/data/images/a.png');
+  expect(painted.findLast(({ from }) => from?.src?.endsWith('/a.png')).box).toEqual([-80, -90, 640, 360]);
+  seekTo(1.75);
+  expect(halves()).toEqual([0.25, 0]);
+  expect(screen.getByTestId('film-cut-incoming').style.transform).toBe('scale(1.5)');
+  // The clip under it goes on with its own move.
+  const zoom = Number(container.querySelector('img[src="/data/images/a.png"]:not([aria-hidden])').style.transform.slice(6, -1));
+  expect(zoom).toBeGreaterThan(1.9);
+  expect(zoom).toBeLessThan(2);
 });
 
 it('lays the effects in the order of the export, with the text over the look', () => {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import fixture from '../../../server/lib/video/fixtures/timelineSourceEdits.json' with { type: 'json' };
+import { framingAt } from '../../../server/lib/film/filmFrame.js';
 import { MAX_SEGMENTS } from '../../../server/lib/video/videoTimelineConstraints.js';
 import { pictureAt } from './videoTimelineSource.js';
 import { insertSyncImpact, planSourceEdit, sameSourceEdit } from './videoTimelineSourceEdit.js';
@@ -109,6 +110,11 @@ describe('overwrite', () => {
     const edit = plan('overwrite', lane, 3);
     expect(edit.segments[0]).toMatchObject({ inSec: 0, outSec: 2, holdSec: 1, fadeInSec: 0.5, fadeOutSec: 0 });
     expect(timelineDuration(edit.segments)).toBeCloseTo(8, 9);
+    // A moving crop stops where it was, and the pictures at the cuts say how far into their clip they are.
+    const crop = { x: 50, y: 50, to: { x: 20, y: 50, zoom: 2 } };
+    const moved = plan('overwrite', [{ ...lane[0], crop }, lane[1]], 3);
+    expect(framingAt(moved.segments[0].crop, 1).zoom).toBeCloseTo(framingAt(crop, 0.75).zoom, 5);
+    expect(moved.edges.after[0].map((picture) => picture.progress)).toEqual([expect.closeTo(1, 1), expect.closeTo(0, 1)]);
     // At the start of the hold nothing is held any more.
     expect(plan('overwrite', lane, 2).segments[0].holdSec).toBeUndefined();
     expect(plan('overwrite', lane, 0).reason).toMatch(/end in the held last frame/);

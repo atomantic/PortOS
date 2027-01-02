@@ -25,6 +25,8 @@ const styleOf = (entry, field) => {
   return value === SHOT_TEXT_DEFAULTS[field] ? null : value;
 };
 
+const withoutPart = ({ part, ...framing }) => framing;
+
 const playsNoClip = ({ shot }) => (filmDefaultTake(shot)?.video ? null : 'no clip in the cut');
 const drawsNoStyle = ({ entry }) => {
   if (!entry.textEffect) return 'no text';
@@ -58,12 +60,14 @@ function inWords({ id, none, fields }, values) {
 /**
  * The settings of one shot that can be copied: each group with its `values` (null where the shot has none), the same `words`,
  * whether any is `set`, and `blocked`, why they cannot be copied. The text style is left out for a shot without text. A look
- * that equals the film's is copied as "same as the film", so the other shots follow the film when its look changes.
+ * that equals the film's is copied as "same as the film", so the other shots follow the film when its look changes. The move of
+ * a split half is copied as a move of its own, as the other shots have no other half that goes on with it.
  */
 export function copyableSettings(entry = {}, filmLook = null) {
   return SETTING_GROUPS.filter(({ id }) => id !== 'text' || entry.textEffect).map((group) => {
     const values = Object.fromEntries(group.fields.map((field) => [field, (group.read ?? stored)(entry, field)]));
     if (values.filmLook && filmLook && sameFilmLook(values.filmLook, filmLook)) values.filmLook = null;
+    if (values.framing) values.framing = withoutPart(values.framing);
     return {
       ...group, values, words: inWords(group, values), set: group.fields.some((field) => values[field] !== null),
       blocked: group.id === 'text' ? drawsNoStyle({ entry }) : null,

@@ -332,6 +332,8 @@ export default function VideoTimelineWorkspace({
                 nextSegment={nextSegment}
                 metaFor={metaFor}
                 videoRef={videoRef}
+                playheadRef={playheadRef}
+                t={t}
                 playing={playing}
                 onActiveMetadata={placeLoadedVideo}
               />

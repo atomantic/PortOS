@@ -23,6 +23,41 @@ function stage(nextTake = close, clipVolume = 0.35, nextShot = second) {
   return { ...view, ...props, active, cut };
 }
 
+describe('a moving crop on the Stage (#28325)', () => {
+  it('follows the film clock in playback and while parked, and holds its end under the next take', () => {
+    const frames = [];
+    vi.stubGlobal('requestAnimationFrame', (run) => frames.push(run));
+    vi.stubGlobal('cancelAnimationFrame', () => {});
+    let t = 0;
+    const clockOf = (playing) => ({ read: () => ({ t }), playing });
+    const moving = { ...first, crop: { x: 50, y: 50, to: { x: 50, y: 50, zoom: 2 } } };
+    const still = { name: 'Plate', src: '/plate.png', video: false };
+    const props = {
+      scenes: [moving, second], videoRef: createRef(), playing: false, nextShot: second, nextTake: close, nextStartSec: 0,
+      shot: moving, take: still, src: still.src, clipStartSec: 0, clipVolume: 0, sync: vi.fn(), setError: vi.fn(),
+    };
+    const { container, rerender } = render(<FilmStagePicture {...props} clock={clockOf(false)} />);
+    const picture = container.querySelector('img');
+    expect(picture.style.transform).toBe('');
+    t = 1;
+    rerender(<FilmStagePicture {...props} clock={clockOf(false)} />);
+    expect(picture.style.transform).toBe('scale(1.5)');
+    rerender(<FilmStagePicture {...props} playing clock={clockOf(true)} />);
+    t = 1.5;
+    frames.splice(0).forEach((run) => run(0));
+    expect(picture.style.transform).toBe('scale(1.84375)');
+    Object.defineProperties(picture, { complete: { value: true }, naturalWidth: { value: 1600 }, naturalHeight: { value: 900 } });
+    fireEvent.load(picture);
+    t = 2;
+    rerender(<FilmStagePicture {...props} playing clock={clockOf(true)} shot={second} take={close} src={close.src} nextShot={null} nextTake={null} />);
+    const held = container.querySelector('img');
+    expect(held).toBeVisible();
+    expect(held.style.transform).toBe('scale(2)');
+    expect(props.videoRef.current.style.transform).toBe('');
+    vi.unstubAllGlobals();
+  });
+});
+
 describe('Film stage cuts', () => {
   it('warms exactly one adjacent take while the transport is parked', () => {
     const props = {
