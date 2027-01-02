@@ -1,9 +1,9 @@
 // A script save can reach the server while its answer never reaches the page. These follow such a save, and the failures
 // that must stay failures, against a stand-in for the server's stored draft that refuses a stale base.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, waitFor } from '@testing-library/react';
-import { draft, editShot, openFilm, saveScript, saveScriptButton, settleFilm, slotsSaved } from '../test/filmPageMocks.jsx';
-import { getWritersRoomWork, saveWritersRoomDraft } from '../services/apiWritersRoom.js';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { draft, editShot, openFilm, pushWorkChanged, saveScript, saveScriptButton, settleFilm, slotsSaved } from '../test/filmPageMocks.jsx';
+import { getWritersRoomWork, saveWritersRoomDraft, snapshotWritersRoomDraft } from '../services/apiWritersRoom.js';
 import { saveWritersRoomFinishing } from '../services/apiFilm.js';
 import toast from '../components/ui/Toast';
 
@@ -16,8 +16,8 @@ const lost = () => Object.assign(new Error('Server unreachable'), { code: 'SERVE
 let stored;
 let revision;
 
-const current = () => structuredClone({ ...draft, activeDraftBody: stored.body, activeDraftVersionId: 'one',
-  drafts: [{ id: 'one', contentHash: stored.hash, finishing: stored.finishing }] });
+const current = () => structuredClone({ ...draft, activeDraftBody: stored.body, activeDraftVersionId: stored.id,
+  drafts: [{ id: stored.id, contentHash: stored.hash, finishing: stored.finishing }] });
 const store = (body, baseDraft) => {
   if (baseDraft.contentHash !== stored.hash) throw Object.assign(new Error('Changed elsewhere'), { status: 409, code: 'DRAFT_CONFLICT' });
   stored.body = body;
@@ -32,7 +32,7 @@ const loseNextAnswer = () => saveWritersRoomDraft.mockImplementationOnce(async (
 
 beforeEach(() => {
   revision = 0;
-  stored = { body: SCRIPT, hash: 'h0', finishing: { revision: 'f0', filmLook: null, shots: { pier: FADE } } };
+  stored = { id: 'one', body: SCRIPT, hash: 'h0',finishing: { revision: 'f0', filmLook: null, shots: { pier: FADE } } };
   getWritersRoomWork.mockImplementation(async () => current());
   saveWritersRoomDraft.mockImplementation(answer);
   saveWritersRoomFinishing.mockImplementation(async (_id, _draftId, { baseRevision, ...finishing }) => {
@@ -44,8 +44,33 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
-  for (const mock of [getWritersRoomWork, saveWritersRoomDraft, saveWritersRoomFinishing]) mock.mockReset();
+  for (const mock of [getWritersRoomWork, saveWritersRoomDraft, snapshotWritersRoomDraft, saveWritersRoomFinishing]) mock.mockReset();
 });
+
+/** Types a change, moves the saved script elsewhere and chooses to keep both, so the typed text goes to a new version. */
+const keepBoth = async (save) => {
+  await openFilm(undefined, '/film/example/script/pier');
+  fireEvent.change(editShot(), { target: { value: 'A boat sails.' } });
+  stored.body = SCRIPT.replace('A boat drifts.', 'A boat sinks.');
+  stored.hash = 'elsewhere';
+  await pushWorkChanged({ draftId: 'one', part: 'body' });
+  snapshotWritersRoomDraft.mockImplementation(async () => { stored.id = 'two'; return current(); });
+  saveWritersRoomDraft.mockImplementationOnce(save);
+  const compare = await screen.findByRole('button', { name: 'Compare' });
+  await waitFor(() => expect(compare).toBeEnabled());
+  await act(async () => { fireEvent.click(compare); });
+  await act(async () => { fireEvent.click(await screen.findByRole('button', { name: 'Keep both: save mine as a new version' })); });
+};
+/** Saves a further change and returns the base it was sent against. */
+const nextSave = async () => {
+  const sends = saveWritersRoomDraft.mock.calls.length;
+  fireEvent.change(editShot(), { target: { value: 'A boat turns.' } });
+  saveScript();
+  await waitFor(() => expect(stored.body).toContain('A boat turns.'));
+  await settled();
+  expect(saveWritersRoomDraft.mock.calls).toHaveLength(sends + 1);
+  return saveWritersRoomDraft.mock.calls.at(-1)[2].baseDraft;
+};
 
 const key = (init) => act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', metaKey: true, ...init })); });
 const settled = async () => { await slotsSaved(); await settleFilm(); };
@@ -93,5 +118,24 @@ describe('Film script save whose answer is lost (#28476)', () => {
     saveScript();
     await waitFor(() => expect(saveWritersRoomDraft.mock.calls).toHaveLength(sends + 1));
     expect(saveWritersRoomDraft.mock.calls.at(-1)[2].baseDraft).toEqual({ id: 'one', contentHash: 'h0' });
+  });
+
+  it('ends as saved when the new version that keeps both texts is stored', async () => {
+    vi.spyOn(toast, 'success');
+    await keepBoth(async (_id, body, { baseDraft }) => { store(body, baseDraft); throw lost(); });
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Saved as a new version'));
+    await settled();
+    expect(saveScriptButton()).not.toBeInTheDocument();
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(await nextSave()).toEqual({ id: 'two', contentHash: 'h1' });
+  });
+
+  it('stays a failure when the new version was not stored, and keeps the text it was copied with as the base', async () => {
+    await keepBoth(async () => { throw lost(); });
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Save failed: Server unreachable'));
+    await waitFor(() => expect(saveScriptButton()).toBeEnabled());
+    await settleFilm();
+    expect(stored.body).toContain('A boat sinks.');
+    expect(await nextSave()).toEqual({ id: 'two', contentHash: 'elsewhere' });
   });
 });
