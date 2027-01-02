@@ -345,6 +345,8 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/cos/activity/while-away',
   // Scheduled-task prompts, with the user's own edits (#26188).
   'GET /api/cos/schedule/task/:taskType/prompt',
+  // Live and held permission requests carry machine-local worktree paths, operations and checkpoints.
+  'GET /api/cos/permission-requests',
   // Runs host process, forge and runtime probes (#19495).
   'GET /api/commands/processes',
   'GET /api/apps/:id/issues',
