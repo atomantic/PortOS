@@ -160,17 +160,16 @@ describe.skipIf(process.platform === 'win32')('node scripts/setup.js', () => {
       export const rebuildTrusted = (dir, label) => { appendFileSync(process.env.SETUP_CALLS, 'rebuild ' + label + '\\n'); return true; };
     `);
     writeFileSync(join(root, 'server', 'lib', 'bufferedSpawn.js'), `
-      import { fileURLToPath } from 'url';
+      import { join } from 'node:path';
       export const prepareCliSpawn = (command, args) => ({
         command: process.execPath,
-        args: [fileURLToPath(new URL('../../fake-npm.js', import.meta.url)), ...args]
+        args: [join(import.meta.dirname, '../../fake-npm.js'), ...args]
       });
     `);
     writeFileSync(join(root, 'fake-npm.js'), `
       import { appendFileSync } from 'fs';
-      import { dirname, relative } from 'path';
-      import { fileURLToPath } from 'url';
-      const label = relative(dirname(fileURLToPath(import.meta.url)), process.cwd()) || 'root';
+      import { relative } from 'path';
+      const label = relative(import.meta.dirname, process.cwd()) || 'root';
       appendFileSync(process.env.SETUP_CALLS, 'npm ' + label + ' ' + process.argv.slice(2).join(' ') + '\\n');
     `);
     for (const name of STEP_SCRIPTS) {
