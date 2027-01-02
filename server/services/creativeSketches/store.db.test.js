@@ -5,7 +5,7 @@ import { checkHealth, close, ensureSchema, query } from '../../lib/db.js';
 import { requireDbOrSkip } from '../../lib/dbTestGate.js';
 import {
   claimNightlyDraft, decideSketch, deleteCommissionSketch, failInterruptedSketches, insertFinishedSketches, insertSketches, listEarlierSketches, listLatestRatings, listSeedHistory, listSketches, listSketchTasteEvidence, listSketchVerdicts, markExpiredDrafts, queueIdeaDraft, rateSketch,
-  readNewSketches, readSketch, requeueSketch, setSketchJob, settleSketch, takeMediaRating, updateRunningPrompt,
+  readNewSketches, readSketch, requeueSketch, setSketchCodePrompts, setSketchJob, settleSketch, takeMediaRating, updateRunningPrompt,
   getSketchStates, listRunSketchStates, listCommissionSketchOutputs,
 } from './store.js';
 
@@ -241,16 +241,27 @@ describe.runIf(runDb)('machine-local draft workbench', () => {
       expect(await readSketch(sketch.id)).toMatchObject({ status: 'parked', media_key: null });
     });
 
+    it('sends a failed tune back as running, which a restart settles, and keeps each try\'s prompts', async () => {
+      const [tune, text] = await insertSketches([image({ kind: 'synth', status: 'running' }), image({ kind: 'text', status: 'running' })]);
+      for (const { id } of [tune, text]) await settleSketch(id, { status: 'failed', failureReason: 'A note has a wrong length.' });
+      await expect(requeueSketch(text.id)).rejects.toMatchObject({ code: 'SKETCH_STATE' });
+      expect(await requeueSketch(tune.id)).toMatchObject({ status: 'running', failure_reason: null });
+      await setSketchCodePrompts(tune.id, [{ sentPrompt: 'Write it.', promptAdditions: [] }]);
+      expect((await readSketch(tune.id)).request).toMatchObject({ prompt: 'A piano on wet sand.', codePrompts: [{ sentPrompt: 'Write it.' }] });
+      await failInterruptedSketches();
+      expect((await readSketch(tune.id)).status).toBe('failed');
+    });
+
     it('sends a failed picture back once for another render and keeps what the first try ended with', async () => {
-      const [sketch, tune, minds] = await insertSketches([image(), image({ kind: 'synth', status: 'running' }), image({ source: 'mind', sourceId: null })]);
+      const [sketch, minds] = await insertSketches([image(), image({ source: 'mind', sourceId: null })]);
       await expect(requeueSketch(sketch.id)).rejects.toMatchObject({ status: 409, code: 'SKETCH_STATE' });
       await setSketchJob(sketch.id, 'job-1');
-      for (const { id } of [sketch, tune, minds]) await settleSketch(id, { status: 'failed', failureReason: 'The image model is not installed.' });
+      for (const { id } of [sketch, minds]) await settleSketch(id, { status: 'failed', failureReason: 'The image model is not installed.' });
       const presses = await Promise.allSettled([requeueSketch(sketch.id), requeueSketch(sketch.id)]);
       expect(presses.map(({ status, reason }) => reason?.code ?? status).sort()).toEqual(['SKETCH_STATE', 'fulfilled']);
       const firstTry = { failedAt: expect.any(String), failureReason: 'The image model is not installed.', jobId: 'job-1' };
       expect(await readSketch(sketch.id)).toMatchObject({ status: 'queued', job_id: null, failure_reason: null, request: { prompt: 'A piano on wet sand.', attempts: [firstTry] } });
-      for (const { id } of [tune, minds]) await expect(requeueSketch(id)).rejects.toMatchObject({ code: 'SKETCH_STATE' });
+      await expect(requeueSketch(minds.id)).rejects.toMatchObject({ code: 'SKETCH_STATE' });
 
       await failInterruptedSketches(); // A restart before the new render is in the queue.
       await requeueSketch(sketch.id);
