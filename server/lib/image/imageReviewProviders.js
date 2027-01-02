@@ -19,7 +19,7 @@ import { isVisionCapableCliProvider } from '../localModelHeuristics.js';
 // Codex on its subscription attaches the image with `codex exec -i` and runs the
 // one-shot in a read-only sandbox, so image text cannot reach a host-writing tool.
 export const isCodexVisionReviewer = (provider) => provider?.type === 'cli' && isCodexSubscriptionProvider(provider) && isAuthoringOneShotProvider(provider);
-// Claude Code and Grok Build open the staged image with their one read tool and nothing else (#15576).
+// Claude Code, Grok Build, and Antigravity CLI open the staged image under a read-only posture (#15576).
 const isReadToolVisionReviewer = (provider) => provider?.type === 'cli' && !isCodexProvider(provider)
   && isVisionCapableCliProvider(provider) && isAuthoringOneShotProvider(provider) && canReadImagesOneShot(provider);
 /**
