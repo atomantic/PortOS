@@ -73,7 +73,7 @@ export default function FilmStagePicture({
   const hold = playing && shown && shown.key !== current.key && shown.end === shot.startSec;
   if (hold) pictures.unshift(shown);
   if (nextShot && nextTake?.src && !nextTake.file) {
-    pictures.push({ key: `${nextShot.sceneId}:${nextTake.src}`, src: nextTake.src, video: nextTake.video });
+    pictures.push({ key: `${nextShot.sceneId}:${nextTake.src}`, src: nextTake.src, video: nextTake.video, next: nextShot.sceneId });
   }
 
   return pictures.map((picture) => {
@@ -97,7 +97,7 @@ export default function FilmStagePicture({
       <CaptionedVideo key={picture.key} src={picture.src} className={className} style={style}
         ref={active ? videoRef : null} aria-label={active ? current.name : undefined} aria-hidden={!active || undefined}
         playsInline preload="auto" muted={!active || !(clipVolume > 0)}
-        data-ready={active && shown?.key === current.key ? 'true' : undefined}
+        data-ready={active && shown?.key === current.key ? 'true' : undefined} data-next-shot={picture.next}
         onLoadedMetadata={(e) => {
           if (active) start(e.currentTarget);
           else if (picture !== shown && nextShot) {
