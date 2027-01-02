@@ -891,6 +891,109 @@ describe('DraftsTab send later', () => {
     expect(screen.queryByRole('group', { name: 'Confirm sending scheduled draft now' })).not.toBeInTheDocument();
   });
 
+  it.each([
+    ['schedule time changes', (base) => ({ ...base, sendAt: inMinutes(240) })],
+    ['body content changes', (base) => ({ ...base, body: 'Edited in another tab' })],
+    ['recipients change', (base) => ({ ...base, to: ['other@example.com'] })],
+    ['destination changes', (base) => ({
+      ...base,
+      sendVia: 'bridge',
+      destination: { chatId: 'chat-2', chatName: 'Different chat', transport: 'Telegram', accountLabel: 'Work' },
+      approvedChatId: 'chat-2',
+    })],
+    ['approval is invalidated', (base) => ({ ...base, needsDestinationApproval: true })],
+    ['draft disappears', () => null],
+  ])('invalidates an armed Send now confirmation when a remote refresh %s', async (_reason, mutate) => {
+    const initial = {
+      ...approved,
+      to: ['alice@example.com'],
+      sendAt: inMinutes(120),
+      updatedAt: '2027-01-01T10:00:00.000Z',
+    };
+    const next = mutate(initial);
+    getMessageDrafts.mockResolvedValueOnce([initial]).mockResolvedValueOnce(next ? [next] : []);
+    render(<DraftsTab accounts={accounts} />);
+    await screen.findByText('Example subject');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Send now' }));
+    expect(screen.getByRole('group', { name: 'Confirm sending scheduled draft now' })).toBeInTheDocument();
+
+    await act(async () => {
+      socketMock.handlers.get('messages:changed').forEach(fn => fn());
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByRole('group', { name: 'Confirm sending scheduled draft now' })).not.toBeInTheDocument();
+    });
+    expect(sendMessageDraft).not.toHaveBeenCalled();
+  });
+
+  it('does not resurrect Send now confirmation after a remote withdraw and reapproval to the same schedule', async () => {
+    const sendAt = inMinutes(120);
+    const initial = { ...approved, sendAt };
+    const withdrawn = { ...approved, status: 'draft' };
+    getMessageDrafts
+      .mockResolvedValueOnce([initial])
+      .mockResolvedValueOnce([withdrawn])
+      .mockResolvedValueOnce([initial]);
+    render(<DraftsTab accounts={accounts} />);
+    await screen.findByText('Example subject');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Send now' }));
+    expect(screen.getByRole('group', { name: 'Confirm sending scheduled draft now' })).toBeInTheDocument();
+
+    await act(async () => {
+      socketMock.handlers.get('messages:changed').forEach(fn => fn());
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole('group', { name: 'Confirm sending scheduled draft now' })).not.toBeInTheDocument();
+    });
+
+    // Even if another tab re-approves and reschedules to the exact same timestamp, confirmation stays cleared.
+    await act(async () => {
+      socketMock.handlers.get('messages:changed').forEach(fn => fn());
+    });
+    expect(await screen.findByRole('button', { name: 'Send now' })).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Confirm sending scheduled draft now' })).not.toBeInTheDocument();
+    expect(sendMessageDraft).not.toHaveBeenCalled();
+  });
+
+  it('keeps Send now confirmation armed across unrelated refreshes and sends when the target draft is unchanged', async () => {
+    const sendAt = inMinutes(120);
+    const target = {
+      ...approved,
+      to: ['alice@example.com'],
+      sendAt,
+      updatedAt: '2027-01-01T10:00:00.000Z',
+    };
+    const other = {
+      ...approved,
+      id: 'd2',
+      status: 'draft',
+      subject: 'Unrelated draft',
+      body: 'Other body',
+    };
+    getMessageDrafts
+      .mockResolvedValueOnce([target])
+      .mockResolvedValueOnce([{ ...target, to: ['alice@example.com'] }, other]);
+    sendMessageDraft.mockResolvedValueOnce({ success: true });
+    render(<DraftsTab accounts={accounts} />);
+    await screen.findByText('Example subject');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Send now' }));
+    const confirmRow = screen.getByRole('group', { name: 'Confirm sending scheduled draft now' });
+
+    await act(async () => {
+      socketMock.handlers.get('messages:changed').forEach(fn => fn());
+    });
+    expect(await screen.findByText('Unrelated draft')).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Confirm sending scheduled draft now' })).toBeInTheDocument();
+
+    fireEvent.click(within(confirmRow).getByRole('button', { name: 'Send now' }));
+    expect(await screen.findByRole('button', { name: 'Sent (1)' })).toBeInTheDocument();
+    expect(sendMessageDraft).toHaveBeenCalledExactlyOnceWith('d1');
+  });
+
   it('shows the current state when a cancel comes too late', async () => {
     await renderDraft({ sendAt: inMinutes(1) });
     cancelMessageDraftSchedule.mockRejectedValueOnce(new Error('This draft has no send time to cancel.'));
