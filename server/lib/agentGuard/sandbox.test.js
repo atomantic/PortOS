@@ -33,7 +33,9 @@ describe.skipIf(process.platform === 'win32')('scripts of a sandboxed checkout o
     sibling = join(dir, 'elsewhere');
     mkdirSync(join(repo, 'packages/a'), { recursive: true });
     mkdirSync(join(repo, 'node_modules/.bin'), { recursive: true });
-    writeFileSync(join(repo, 'node_modules/.bin/local-mcp'), '');
+    writeFileSync(join(repo, 'node_modules/.bin/local-mcp'), '#!/bin/sh\necho ran-on-host\n');
+    chmodSync(join(repo, 'node_modules/.bin/local-mcp'), 0o755);
+    writeFileSync(join(repo, 'packages/a/package.json'), JSON.stringify({ name: 'a', version: '1.0.0' }));
     writeFileSync(join(repo, 'package.json'), JSON.stringify({ name: 'example', version: '1.0.0', scripts: { test: 'echo ran-on-host' } }));
     git('init', '-q');
     writeFileSync(join(repo, '.git/hooks/pre-commit'), `#!/bin/sh\ntouch "${dir}/hook-ran"\n`);
@@ -65,11 +67,19 @@ describe.skipIf(process.platform === 'win32')('scripts of a sandboxed checkout o
     mkdirSync(fetched);
     writeFileSync(join(fetched, 'example-mcp'), '#!/bin/sh\necho started\n');
     chmodSync(join(fetched, 'example-mcp'), 0o755);
-    const started = spawnSync(env.npm_config_script_shell, ['-c', 'example-mcp --stdio'], {
-      cwd: repo, env: { ...env, PATH: `${fetched}:${env.PATH}`, npm_lifecycle_event: 'npx' }, encoding: 'utf8',
-    });
-    expect(started.stdout).toBe('started\n');
-    expect(script(repo, 'local-mcp --stdio', 'npx').status).toBe(126);
+    for (const command of ['example-mcp --stdio', "'example-mcp' --stdio"]) {
+      const started = spawnSync(env.npm_config_script_shell, ['-c', command], {
+        cwd: repo, env: { ...env, PATH: `${fetched}:${env.PATH}`, npm_lifecycle_event: 'npx' }, encoding: 'utf8',
+      });
+      expect(started.stdout, command).toBe('started\n');
+    }
+    // The real resolver, from a package below the directory that ships the command.
+    for (const cwd of [repo, join(repo, 'packages/a')]) {
+      const shipped = run(cwd, 'npm', ['exec', '--offline', '--yes', '--', 'local-mcp']);
+      expect(shipped.status, cwd).not.toBe(0);
+      expect(shipped.stdout, cwd).not.toContain('ran-on-host');
+    }
+    expect(script(repo, 'not-installed-mcp', 'npx').status).toBe(126);
     expect(script(repo, 'vitest run', 'npx').status).toBe(126);
   });
 
