@@ -131,7 +131,7 @@ describe('CreativeLibrary', () => {
     renderLibrary('casting', '/casting');
     fireEvent.click(await screen.findByRole('button', { name: 'Lock Example' }));
     await act(async () => socketEvents.get('catalog:primitive-changed')({ ingredientId: item.id }));
-    expect(screen.getByRole('img', { name: 'Example' })).toHaveAttribute('src', '/data/image-thumbnails/chosen.webp');
+    await waitFor(() => expect(screen.getByRole('img', { name: 'Example' })).toHaveAttribute('src', '/data/image-thumbnails/chosen.webp'));
     await act(async () => lock.resolve({ ...item, payload: { locked: true } }));
     expect(screen.getByRole('img', { name: 'Example' })).toHaveAttribute('src', '/data/image-thumbnails/chosen.webp');
     expect(screen.getByRole('button', { name: 'Unlock Example' })).toBeInTheDocument();
@@ -340,4 +340,36 @@ describe('CreativeLibrary sorting and tags', () => {
     await act(async () => socketEvents.get('catalog:primitive-changed')({ ingredientId: 'cat-chr-1' }));
     expect(await screen.findByText('No objects match this filter.')).toBeInTheDocument();
   });
+
+  it('answers a burst of change events with one list read and one card read', async () => {
+    renderLibrary('casting', '/casting');
+    await screen.findByRole('link', { name: 'Open Ada' });
+    listCatalogIngredients.mockClear();
+    getCatalogIngredientCards.mockReset().mockResolvedValue([]);
+    await act(async () => {
+      for (let i = 0; i < 50; i += 1) socketEvents.get('catalog:primitive-changed')({ ingredientId: 'cat-chr-1' });
+    });
+    await waitFor(() => expect(getCatalogIngredientCards).toHaveBeenCalled());
+    await waitFor(() => expect(listCatalogIngredients).toHaveBeenCalled());
+    await act(() => new Promise((resolve) => setTimeout(resolve, 400)));
+    expect(listCatalogIngredients).toHaveBeenCalledTimes(1);
+    expect(getCatalogIngredientCards).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps every loaded row when a change arrives, reading past one request', async () => {
+    const all = Array.from({ length: 250 }, (_, index) => ({ id: `obj-${index}`, type: 'object', name: `Thing ${index}`, payload: {} }));
+    listCatalogIngredients.mockImplementation(async ({ offset, limit }) => ({ items: all.slice(offset, offset + limit) }));
+    renderLibrary('objects', '/objects');
+    await screen.findByText('Thing 0');
+    for (const last of [95, 143, 191, 239, 249]) {
+      fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+      await screen.findByText(`Thing ${last}`);
+    }
+    listCatalogIngredients.mockClear();
+    await act(async () => socketEvents.get('catalog:primitive-changed')({ ingredientId: 'obj-249' }));
+    await waitFor(() => expect(listCatalogIngredients).toHaveBeenCalledTimes(2));
+    await act(async () => {});
+    expect(listCatalogIngredients.mock.calls.map(([query]) => [query.offset, query.limit])).toEqual([[0, 200], [200, 50]]);
+    expect(screen.getAllByText(/^Thing \d+$/)).toHaveLength(250);
+  }, 30000);
 });

@@ -853,7 +853,7 @@ function ingredientTextSearchSql(textParam, likeParam) {
 // Each order ends in `id`, so offset pages neither repeat nor skip a row.
 const LIST_ORDER_SQL = { created: 'created_at DESC, id', updated: 'updated_at DESC, id', name: 'lower(name), id' };
 
-export async function listIngredients({ sort = 'created', ids, type, tag, query: q,refKind = null, refId = null, unlinked = false, orphaned = false, scrapId = null, limit = 50, offset = 0, includeEmbedding = false, embeddingMissing = false, staleEmbeddingModel = null, skipDecorations = false, summary = false } = {}) {
+export async function listIngredients({ sort = 'created', ids, type, tag, query: q, refKind = null, refId = null, unlinked = false, orphaned = false, scrapId = null, limit = 50, offset = 0, includeEmbedding = false, embeddingMissing = false, staleEmbeddingModel = null, skipDecorations = false, summary = false } = {}) {
   const conditions = ['deleted = false', survivingIngredientPredicate('catalog_ingredients')];
   const params = [];
   let idx = 1;

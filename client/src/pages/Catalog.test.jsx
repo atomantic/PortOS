@@ -983,7 +983,7 @@ describe('Catalog sorting and bulk tags', () => {
     expect(screen.getByTestId('catalog-location')).toHaveTextContent('/catalog?sort=name');
   });
 
-  it('tags the selection in one call, then re-reads the list in place', async () => {
+  it('tags the selection in one call and applies the response without re-reading', async () => {
     tagCatalogIngredients.mockResolvedValue({
       updated: [{ id: 'i-2', tags: ['noir'] }], unchanged: 1, skipped: { readOnly: 1, full: 0, missing: 0 },
     });
@@ -998,7 +998,7 @@ describe('Catalog sorting and bulk tags', () => {
 
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Added "noir" to 1 item · 1 item needed no change · skipped 1 item that is read-only'));
     expect(tagCatalogIngredients).toHaveBeenCalledWith({ ids: ['i-1', 'i-2'], tag: 'noir', action: 'add' }, { silent: true });
-    await waitFor(() => expect(listCatalogIngredients.mock.calls.length).toBeGreaterThan(reads));
+    expect(listCatalogIngredients.mock.calls.length).toBe(reads);
 
     fireEvent.click(screen.getByRole('button', { name: 'Remove tag' }));
     expect(within(screen.getByRole('group', { name: 'Remove tag' })).getByRole('button', { name: 'noir' })).toBeInTheDocument();

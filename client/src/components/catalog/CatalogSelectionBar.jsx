@@ -44,7 +44,7 @@ export default function CatalogSelectionBar({ count, activePopover, onPopoverCha
   };
 
   // A click fires after the pointer's default focus change.
-  useClickOutside([remixTriggerRef, ownerTriggerRef, membershipTriggerRef, addTagTriggerRef, removeTagTriggerRef, popoverRef],popoverOpen, dismissPopover, { event: 'click' });
+  useClickOutside([remixTriggerRef, ownerTriggerRef, membershipTriggerRef, addTagTriggerRef, removeTagTriggerRef, popoverRef], popoverOpen, dismissPopover, { event: 'click' });
   useEscapeKey(popoverOpen, dismissPopover);
   const placeSeriesResource = useListResource(fetchPlaceSeries, { enabled: membershipMenuOpen });
   const placeTargets = {
