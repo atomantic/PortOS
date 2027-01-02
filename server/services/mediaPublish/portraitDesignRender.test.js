@@ -1,0 +1,67 @@
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { join } from 'node:path';
+import { mkdir, mkdtemp, rm, symlink } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import sharp from 'sharp';
+import { portraitDesignInputSchema, portraitGeometry, portraitPlanSchema, portraitBandSvg } from '../../lib/film/portraitDesign.js';
+
+const fixture = await mkdtemp(join(tmpdir(), 'portrait-proof-'));
+const images = join(fixture, 'images');
+vi.mock('../../lib/fileUtils.js', async original => ({ ...await original(), PATHS: { ...(await original()).PATHS, images } }));
+const { findFfmpeg, findFfprobe, runFfmpegProcess } = await import('../../lib/ffmpeg.js');
+const { portraitMediaFacts, renderPortraitPresentation, portraitFileStamp, assertPortraitMediaMatch } = await import('./portraitDesignRender.js');
+const bin = await findFfmpeg();
+const probe = await findFfprobe();
+const source = join(fixture, 'source.mp4');
+const band = { background: '#123456', accent: '#778899', foreground: '#FFFFFF', title: 'Sample <&>', subtitle: 'Text', motif: 'rings' };
+const plan = { top: band, bottom: band, rationale: 'A cohesive design.' };
+
+beforeAll(async () => { await mkdir(images); });
+afterAll(() => rm(fixture, { recursive: true, force: true }));
+
+it('only admits bounded declarative design and intentional artwork inputs', () => {
+  expect(portraitPlanSchema.safeParse(plan).success).toBe(true);
+  expect(portraitPlanSchema.safeParse({ ...plan, shell: 'invalid' }).success).toBe(false);
+  expect(portraitPlanSchema.safeParse({ ...plan, top: { ...band, background: 'url(https://example.test)' } }).success).toBe(false);
+  expect(portraitBandSvg(band, 555).toString()).toContain('Sample &lt;&amp;&gt;');
+  expect(portraitDesignInputSchema.safeParse({ brief:'Design', artwork:{top:'../outside.png',bottom:'b.png'} }).success).toBe(false);
+  expect(portraitDesignInputSchema.safeParse({ brief:'Design', artwork:{top:'a.png',bottom:'b.png'}, providerId:'cli',model:'model' }).success).toBe(false);
+  expect(portraitGeometry({width:1280,height:960})).toEqual({width:1080,height:1920,pictureWidth:1080,pictureHeight:810,top:555,bottom:555});
+  expect(portraitGeometry({width:1080,height:1920})).toBeNull();
+});
+
+describe.skipIf(!bin || !probe)('real FFmpeg portrait proof', () => {
+  beforeAll(async () => {
+    const created = await runFfmpegProcess({ bin, args:['-v','error','-f','lavfi','-i','color=red:size=320x240:rate=24:duration=1','-f','lavfi','-i','sine=frequency=440:sample_rate=48000:duration=1','-c:v','libx264','-pix_fmt','yuv420p','-c:a','aac','-n',source] });
+    expect(created.ok).toBe(true);
+  });
+  it('keeps all frames, source aspect and decoded audio from exact 4:3 master with distinct reviewed bands', async () => {
+    const directory = join(fixture, 'artwork'); await mkdir(directory);
+    await sharp({create:{width:1080,height:555,channels:3,background:'#0000ff'}}).png().toFile(join(images,'top.png'));
+    await sharp({create:{width:1080,height:555,channels:3,background:'#00ff00'}}).png().toFile(join(images,'bottom.png'));
+    const facts = await portraitMediaFacts(source);
+    const output = join(directory, 'output.mp4');
+    const result = await renderPortraitPresentation({ sourcePath:source, source:facts, artwork:{top:'top.png',bottom:'bottom.png'}, directory, output });
+    expect(result.facts).toMatchObject({ width:1080,height:1920,frames:24,fps:24,audio:facts.audio });
+    const frame = join(directory,'frame.png');
+    expect((await runFfmpegProcess({bin,args:['-v','error','-i',output,'-frames:v','1','-n',frame]})).ok).toBe(true);
+    const {data,info} = await sharp(frame).removeAlpha().raw().toBuffer({resolveWithObject:true});
+    const pixel = (x,y) => [...data.subarray((y*info.width+x)*info.channels,(y*info.width+x)*info.channels+3)];
+    expect(pixel(540,100)[2]).toBeGreaterThan(200);
+    expect(pixel(540,556)[0]).toBeGreaterThan(200); // exact odd-offset central picture
+    expect(pixel(540,1363)[0]).toBeGreaterThan(200);
+    expect(pixel(540,1800)[1]).toBeGreaterThan(200);
+  }, 60_000);
+  it('renders validated declarative bands, refuses a mismatching proof and symlink artwork', async () => {
+    const directory = join(fixture,'plan'); await mkdir(directory);
+    const facts = await portraitMediaFacts(source);
+    const output = join(directory,'output.mp4');
+    const result = await renderPortraitPresentation({sourcePath:source,source:facts,plan,directory,output});
+    expect(result.facts.frames).toBe(facts.frames);
+    expect(() => assertPortraitMediaMatch(facts,{...result.facts, frames:facts.frames-1},result.geometry)).toThrow(/did not preserve/);
+    await symlink(join(images,'top.png'),join(images,'symlink.png'));
+    await expect(portraitFileStamp(join(images,'symlink.png'),images)).rejects.toThrow(/regular file/);
+    const rejected = join(fixture,'reject'); await mkdir(rejected);
+    await expect(renderPortraitPresentation({sourcePath:source,source:facts,artwork:{top:'symlink.png',bottom:'bottom.png'},directory:rejected,output:join(rejected,'bad.mp4')})).rejects.toThrow(/regular file/);
+  }, 60_000);
+});

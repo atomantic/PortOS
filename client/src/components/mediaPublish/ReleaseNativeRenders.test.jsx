@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
 import ReleaseNativeRenders from './ReleaseNativeRenders.jsx';
 
-const api = vi.hoisted(() => ({ listReleaseNativeRenders: vi.fn(), attachReleaseNativeRender: vi.fn(), createReleaseNativeEdit: vi.fn() }));
+const api = vi.hoisted(() => ({ listReleaseNativeRenders: vi.fn(), attachReleaseNativeRender: vi.fn(), createReleaseNativeEdit: vi.fn(), getReleasePortraitDesign: vi.fn().mockResolvedValue(null), startReleasePortraitDesign: vi.fn() }));
 vi.mock('../../services/apiImageVideo.js', () => api);
 
 const project = { filmVersion: { canPublish: true, currentRenders: [{ renderHistoryId: 'master', filename: 'master.mp4', timelineId: 'horizontal', width: 1920, height: 1080 }] }, id: 'mp-example', renderHistoryId: 'master', source: { timelineId: 'horizontal', filename: 'master.mp4' }, renderMedia: { width: 1920, height: 1080, durationSec: 100 } };
@@ -17,6 +17,7 @@ describe('Release native renders', () => {
     const replaceProject = vi.fn();
     const view = render(<MemoryRouter><ReleaseNativeRenders project={project} replaceProject={replaceProject} /></MemoryRouter>);
     expect(api.createReleaseNativeEdit).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('Advanced · manual independent timeline edit'));
     fireEvent.click(screen.getByRole('button', { name: 'Create portrait edit' }));
     await waitFor(() => expect(replaceProject).toHaveBeenCalledWith(updated));
     view.rerender(<MemoryRouter><ReleaseNativeRenders project={updated} replaceProject={replaceProject} /></MemoryRouter>);
@@ -32,7 +33,7 @@ describe('Release native renders', () => {
     expect(api.listReleaseNativeRenders).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Find another native render' }));
     await screen.findByRole('option', { name: /Portrait edit/ });
-    fireEvent.change(screen.getByLabelText('Finished timeline render'), { target: { value: 'portrait' } });
+    fireEvent.change(screen.getByLabelText('Finished native render'), { target: { value: 'portrait' } });
     expect(screen.getByLabelText('Candidate native render')).toHaveAttribute('src', '/data/videos/portrait.mp4');
     expect(api.attachReleaseNativeRender).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Attach this exact render' }));
