@@ -14,6 +14,7 @@ import { basename, dirname, extname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { execFile } from './childProcess.js';
 import { mapWithConcurrency } from './mapWithConcurrency.js';
+import { createSemaphore } from './asyncSemaphore.js';
 import { isVitestRunner } from './runtimeEnv.js';
 
 export { syncDirectorySync, writeDurableExclusiveSync } from './fileDurability.js';
@@ -655,14 +656,21 @@ export async function listDirectoryByExtension(
   return entries.filter((v) => v != null);
 }
 
+export const DIR_SIZE_CONCURRENCY = 4;
+const DEFAULT_DIR_SIZE_TIMEOUT_MS = 60_000;
+const withDirSizePermit = createSemaphore(DIR_SIZE_CONCURRENCY);
+
 // Size in bytes of every file under `path`. Shells out to `du -sk` (or
 // PowerShell on Windows) — orders of magnitude faster than walking with
 // node's recursive readdir on large trees (hundreds of GB / 200k+ files).
-// Returns 0 + logs on failure (missing tool, permission denied, timeout) so
-// the Media Models endpoint stays responsive even on unusual systems instead
-// of throwing and 500ing the whole route. Counted/reporting callers can pass
-// `{ strict: true }` to reject instead, preserving failed-vs-legitimately-empty.
-export async function dirSize(path, { strict = false } = {}) {
+// Subprocess execution is gated behind a shared 4-permit semaphore so outer
+// Promise.all fan-outs cannot flood the host with dozens of concurrent `du`
+// processes. Returns 0 + logs on failure (missing tool, permission denied,
+// timeout) so the Media Models endpoint stays responsive even on unusual
+// systems instead of throwing and 500ing the whole route. Counted/reporting
+// callers can pass `{ strict: true }` to reject instead, preserving
+// failed-vs-legitimately-empty.
+export async function dirSize(path, { strict = false, timeoutMs = DEFAULT_DIR_SIZE_TIMEOUT_MS } = {}) {
   if (strict) {
     const present = await stat(path).then(
       () => true,
@@ -678,10 +686,10 @@ export async function dirSize(path, { strict = false } = {}) {
   if (isWindows()) {
     // Pass the path via an env var so a literal apostrophe in the path can't
     // close the PowerShell string and inject commands.
-    const result = await execFileAsync('powershell', [
+    const result = await withDirSizePermit(() => execFileAsync('powershell', [
       '-NoProfile', '-Command',
       '(Get-ChildItem -Recurse -File $Env:DIRSIZE_TARGET | Measure-Object -Property Length -Sum).Sum',
-    ], { encoding: 'utf8', timeout: 60_000, env: { ...withoutServerSecretsEnv(), DIRSIZE_TARGET: path } }).catch((err) => ({ error: err }));
+    ], { encoding: 'utf8', timeout: timeoutMs, env: { ...withoutServerSecretsEnv(), DIRSIZE_TARGET: path } })).catch((err) => ({ error: err }));
     if (result.error) {
       if (strict) throw result.error;
       console.log(`⚠️ dirSize(${path}) failed: ${result.error.message}`);
@@ -695,7 +703,7 @@ export async function dirSize(path, { strict = false } = {}) {
     }
     return bytes;
   }
-  const result = await execFileAsync('du', ['-sk', path], { encoding: 'utf8', timeout: 60_000 }).catch((err) => ({ error: err }));
+  const result = await withDirSizePermit(() => execFileAsync('du', ['-sk', path], { encoding: 'utf8', timeout: timeoutMs })).catch((err) => ({ error: err }));
   if (result.error) {
     if (strict) throw result.error;
     console.log(`⚠️ dirSize(${path}) failed: ${result.error.message}`);

@@ -250,7 +250,104 @@ describe('fileUtils', () => {
 
       await expect(dirSize('/example/empty', { strict: true })).resolves.toBe(0);
       expect(execFileMock).toHaveBeenCalledWith('powershell', expect.any(Array), expect.objectContaining({
+        timeout: 60_000,
         env: expect.objectContaining({ DIRSIZE_TARGET: '/example/empty' }),
+      }), expect.any(Function));
+      execFileMock.mockReset();
+    });
+
+    it('passes custom timeoutMs to du and defaults to 60000ms', async () => {
+      restorePlatform = pinPlatform('linux');
+      fsPromises.stat.mockResolvedValue({ isDirectory: () => true });
+      execFileMock.mockImplementation((_command, args, _options, callback) => {
+        callback(null, { stdout: `2\t${args[1]}\n`, stderr: '' });
+      });
+
+      await expect(dirSize('/example/default-timeout', { strict: true })).resolves.toBe(2048);
+      expect(execFileMock).toHaveBeenLastCalledWith('du', ['-sk', '/example/default-timeout'], expect.objectContaining({
+        timeout: 60_000,
+      }), expect.any(Function));
+
+      await expect(dirSize('/example/custom-timeout', { strict: true, timeoutMs: 30_000 })).resolves.toBe(2048);
+      expect(execFileMock).toHaveBeenLastCalledWith('du', ['-sk', '/example/custom-timeout'], expect.objectContaining({
+        timeout: 30_000,
+      }), expect.any(Function));
+      execFileMock.mockReset();
+    });
+
+    it('caps 24 concurrent dirSize calls at 4 simultaneous du subprocesses and releases permits on failure', async () => {
+      restorePlatform = pinPlatform('linux');
+      fsPromises.stat.mockResolvedValue({ isDirectory: () => true });
+
+      let active = 0;
+      let peak = 0;
+      const pending = [];
+      execFileMock.mockImplementation((_command, args, _options, callback) => {
+        active += 1;
+        peak = Math.max(peak, active);
+        const target = args[1];
+        pending.push(() => {
+          active -= 1;
+          if (target.endsWith('/dir-2') || target.endsWith('/dir-7')) {
+            callback(new Error(`du failed for ${target}`));
+            return;
+          }
+          callback(null, { stdout: `3\t${target}\n`, stderr: '' });
+        });
+      });
+
+      const paths = Array.from({ length: 24 }, (_, i) => `/example/dir-${i}`);
+      const scans = paths.map((p) => dirSize(p, { strict: true }));
+
+      let completed = 0;
+      while (completed < paths.length) {
+        await vi.waitFor(() => expect(pending.length).toBeGreaterThan(0));
+        expect(active).toBeLessThanOrEqual(4);
+        const next = pending.shift();
+        next();
+        completed += 1;
+      }
+
+      const settled = await Promise.allSettled(scans);
+      expect(peak).toBe(4);
+      expect(active).toBe(0);
+      expect(settled.filter((r) => r.status === 'rejected')).toHaveLength(2);
+      expect(settled.filter((r) => r.status === 'fulfilled').every((r) => r.value === 3072)).toBe(true);
+      execFileMock.mockReset();
+    });
+
+    it('caps concurrent Windows PowerShell dirSize subprocesses at 4', async () => {
+      restorePlatform = pinPlatform('win32');
+      fsPromises.stat.mockResolvedValue({ isDirectory: () => true });
+
+      let active = 0;
+      let peak = 0;
+      const pending = [];
+      execFileMock.mockImplementation((_command, _args, _options, callback) => {
+        active += 1;
+        peak = Math.max(peak, active);
+        pending.push(() => {
+          active -= 1;
+          callback(null, { stdout: '4096\r\n', stderr: '' });
+        });
+      });
+
+      const paths = Array.from({ length: 12 }, (_, i) => `C:\\models\\dir-${i}`);
+      const scans = paths.map((p) => dirSize(p, { strict: true, timeoutMs: 15_000 }));
+
+      let completed = 0;
+      while (completed < paths.length) {
+        await vi.waitFor(() => expect(pending.length).toBeGreaterThan(0));
+        expect(active).toBeLessThanOrEqual(4);
+        pending.shift()();
+        completed += 1;
+      }
+
+      const results = await Promise.all(scans);
+      expect(peak).toBe(4);
+      expect(results).toEqual(Array(12).fill(4096));
+      expect(execFileMock).toHaveBeenCalledWith('powershell', expect.any(Array), expect.objectContaining({
+        timeout: 15_000,
       }), expect.any(Function));
       execFileMock.mockReset();
     });
