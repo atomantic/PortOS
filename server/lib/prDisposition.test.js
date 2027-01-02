@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PORTOS_APP_ID } from './appIdentity.js';
-import { PR_COMPLETIONS, PR_CREATION, prClaimWasVerified, resolveAppPrCompletion, resolvePrCompletion, resolvePrCreation, prHeldForOperator, resolveAutoApprovePR, resolveAdminMerge } from './prDisposition.js';
+import { PR_COMPLETIONS, PR_CREATION, prClaimWasVerified, resolveAppPrCompletion, resolveEffectiveTaskPrCompletion, resolvePrCompletion, resolvePrCreation, prHeldForOperator, resolveAutoApprovePR, resolveAdminMerge } from './prDisposition.js';
 
 describe('resolvePrCompletion', () => {
   it('prefers an explicit valid disposition', () => {
@@ -142,5 +142,33 @@ describe.each([
   it('lets an explicit task choice win over the app, including string forms', () => {
     expect(resolve({ [key]: false }, { [key]: true })).toBe(true);
     expect(resolve({ [key]: true }, { [key]: 'false' })).toBe(false);
+  });
+});
+
+describe('collaborator default and resolveEffectiveTaskPrCompletion ceiling', () => {
+  it('defaults collaborator and upstream apps to leave-open when defaultPrCompletion is unset', () => {
+    expect(resolveAppPrCompletion({ id: 'shared-repo', contributionMode: 'collaborator' })).toBe(PR_COMPLETIONS.LEAVE_OPEN);
+    expect(resolveAppPrCompletion({ id: 'fork-repo', contributionMode: 'upstream' })).toBe(PR_COMPLETIONS.LEAVE_OPEN);
+    expect(resolveAppPrCompletion({ id: 'shared-repo', contributionMode: 'collaborator', defaultPrCompletion: PR_COMPLETIONS.REVIEW_THEN_MERGE }))
+      .toBe(PR_COMPLETIONS.REVIEW_THEN_MERGE);
+  });
+
+  it('caps a global merging claim policy to the app non-merging default unless overridden per app', () => {
+    const leaveOpenApp = { id: 'shared', contributionMode: 'origin', defaultPrCompletion: PR_COMPLETIONS.LEAVE_OPEN };
+    const draftApp = { id: 'draft-app', contributionMode: 'origin', defaultPrCompletion: PR_COMPLETIONS.DRAFT };
+    const collaboratorApp = { id: 'collab', contributionMode: 'collaborator' };
+
+    expect(resolveEffectiveTaskPrCompletion(leaveOpenApp, { taskPrCompletion: PR_COMPLETIONS.MERGE_ON_GREEN })).toBe(PR_COMPLETIONS.LEAVE_OPEN);
+    expect(resolveEffectiveTaskPrCompletion(draftApp, { taskPrCompletion: PR_COMPLETIONS.MERGE_ON_GREEN })).toBe(PR_COMPLETIONS.DRAFT);
+    expect(resolveEffectiveTaskPrCompletion(collaboratorApp, { taskPrCompletion: PR_COMPLETIONS.MERGE_ON_GREEN })).toBe(PR_COMPLETIONS.LEAVE_OPEN);
+    expect(resolveEffectiveTaskPrCompletion(leaveOpenApp, { taskPrCompletion: PR_COMPLETIONS.DRAFT })).toBe(PR_COMPLETIONS.DRAFT);
+
+    // Explicit per-app task override or per-run choice still wins.
+    expect(resolveEffectiveTaskPrCompletion(leaveOpenApp, { taskPrCompletion: PR_COMPLETIONS.MERGE_ON_GREEN, explicitOverride: true }))
+      .toBe(PR_COMPLETIONS.MERGE_ON_GREEN);
+    // An ordinary merging app still inherits a global merging task policy.
+    expect(resolveEffectiveTaskPrCompletion({ id: 'own', contributionMode: 'origin', defaultPrCompletion: PR_COMPLETIONS.REVIEW_THEN_MERGE }, {
+      taskPrCompletion: PR_COMPLETIONS.MERGE_ON_GREEN,
+    })).toBe(PR_COMPLETIONS.MERGE_ON_GREEN);
   });
 });

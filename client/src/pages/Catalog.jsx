@@ -51,6 +51,7 @@ import CatalogCreateForm from '../components/catalog/CatalogCreateForm';
 import CatalogSelectionBar from '../components/catalog/CatalogSelectionBar';
 import CatalogDeletedView from '../components/catalog/CatalogDeletedView';
 import { CATALOG_RESTORED_EVENT, showCatalogDeletedToast } from '../components/catalog/catalogRestore';
+import { showCatalogDeleteError } from '../components/catalog/catalogDeleteError';
 import { CatalogTypesTab } from '../components/settings/CatalogTypesTab';
 import { catalogReferenceRole } from '../lib/catalogTypes';
 import { CATALOG_NAV_TABS } from '../lib/creativeLibraries';
@@ -456,7 +457,7 @@ export default function Catalog() {
     const ok = await deleteCatalogIngredient(it.id, { silent: true })
       .then(() => true)
       .catch((err) => {
-        toast.error(err?.message || 'Delete failed');
+        showCatalogDeleteError(err);
         // The ingredient still exists — restore it to the selection.
         if (wasSelected) {
           setSelectedIds((prev) => (prev.has(it.id) ? prev : new Set(prev).add(it.id)));

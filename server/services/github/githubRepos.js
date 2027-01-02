@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { PATHS, safeJSONParse, createCachedStore } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { createMutex } from '../../lib/asyncMutex.js';
+import { createSemaphore } from '../../lib/asyncSemaphore.js';
 import { createSingleFlight } from '../../lib/singleFlight.js';
 import { execGh, DEFAULT_EXEC_GH_TIMEOUT_MS, ghReadQueueStatus, ghQuotaError } from './ghCli.js';
 import { getGitHubAuthStatus, getPinnedGitHubAuth } from './ghHealth.js';
@@ -28,28 +29,6 @@ function createKeyedMutex() {
       entry.pending -= 1;
       if (entry.pending === 0 && locks.get(key) === entry) {
         locks.delete(key);
-      }
-    }
-  };
-}
-
-function createSemaphore(limit) {
-  let active = 0;
-  const waiters = [];
-  return async function withPermit(fn) {
-    if (active < limit) {
-      active += 1;
-    } else {
-      await new Promise((resolve) => { waiters.push(resolve); });
-    }
-    try {
-      return await fn();
-    } finally {
-      const next = waiters.shift();
-      if (next) {
-        next();
-      } else {
-        active -= 1;
       }
     }
   };

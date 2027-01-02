@@ -12,8 +12,13 @@ vi.mock('node:fs', () => ({
   existsSync: vi.fn(),
 }));
 
+vi.mock('node:fs/promises', () => ({
+  access: vi.fn(),
+}));
+
 vi.mock('../../videoGen/history.js', () => ({
   getHistoryItem: vi.fn(),
+  readHistoryById: vi.fn(),
   mutateVideoHistory: vi.fn(async (mutator) => mutator([])),
   HISTORY_UNCHANGED: Symbol('unchanged'),
 }));
@@ -28,9 +33,10 @@ vi.mock('../projects/projects.js', () => ({
 }));
 
 import { existsSync } from 'node:fs';
-import { getHistoryItem, mutateVideoHistory } from '../../videoGen/history.js';
+import { access } from 'node:fs/promises';
+import { getHistoryItem, readHistoryById, mutateVideoHistory } from '../../videoGen/history.js';
 import { fileOwnedMediaBestEffort } from '../../mediaCollectionRules.js';
-import { associateAdoptedFinal, resolveRenderVideoFile } from './finalRenderFile.js';
+import { associateAdoptedFinal, resolveRenderVideoFile, resolveRenderVideoFiles } from './finalRenderFile.js';
 
 describe('finalRenderFile helper', () => {
   beforeEach(() => {
@@ -72,6 +78,42 @@ describe('finalRenderFile helper', () => {
       existsSync.mockReturnValueOnce(true);
       const res = await resolveRenderVideoFile('r1');
       expect(res).toEqual({ entry, path: '/mock/videos/render-1.mp4' });
+    });
+  });
+
+  describe('resolveRenderVideoFiles', () => {
+    it('returns an empty Map without reading history when given no valid ids', async () => {
+      const res = await resolveRenderVideoFiles([null, '', undefined]);
+      expect(res.size).toBe(0);
+      expect(readHistoryById).not.toHaveBeenCalled();
+      expect(access).not.toHaveBeenCalled();
+    });
+
+    it('reads history once, deduplicates ids, and verifies files via async access', async () => {
+      const e1 = { id: 'r1', filename: 'render-1.mp4' };
+      const e2 = { id: 'r2', filename: 'missing.mp4' };
+      const e3 = { id: 'r3', filename: '../outside.mp4' };
+      readHistoryById.mockResolvedValueOnce(new Map([['r1', e1], ['r2', e2], ['r3', e3]]));
+      access.mockImplementation(async (p) => {
+        if (p === '/mock/videos/render-1.mp4') return undefined;
+        throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+      });
+
+      const res = await resolveRenderVideoFiles(['r1', 'r1', 'r2', 'r3', 'unknown']);
+      expect(readHistoryById).toHaveBeenCalledTimes(1);
+      expect(access).toHaveBeenCalledTimes(2);
+      expect(res.get('r1')).toEqual({ entry: e1, path: '/mock/videos/render-1.mp4' });
+      expect(res.get('r2')).toBeNull();
+      expect(res.get('r3')).toBeNull();
+      expect(res.get('unknown')).toBeNull();
+    });
+
+    it('reuses a caller-supplied historyById map without calling readHistoryById', async () => {
+      const e1 = { id: 'r1', filename: 'render-1.mp4' };
+      access.mockResolvedValueOnce(undefined);
+      const res = await resolveRenderVideoFiles(['r1'], { historyById: new Map([['r1', e1]]) });
+      expect(readHistoryById).not.toHaveBeenCalled();
+      expect(res.get('r1')).toEqual({ entry: e1, path: '/mock/videos/render-1.mp4' });
     });
   });
 

@@ -50,6 +50,7 @@ const readPercent = (frame) => (Number.isFinite(frame.progress) ? frame.progress
 export default function useMusicVideoPublishKit({ project, replaceProject, reloadProject = getMusicVideoProject } = {}) {
   const projectId = project?.id || null;
   const renderHistoryId = project?.renderHistoryId;
+  const binding = project?.filmVersion ? { headers: { 'x-portos-release-render': renderHistoryId } } : {};
   // Framing and cropping reshape a 16:9 final only; other shapes keep just the vertical length.
   const landscape = musicVideoAspect(project) === '16:9';
   const canCrop = !!renderHistoryId && landscape;
@@ -112,7 +113,7 @@ export default function useMusicVideoPublishKit({ project, replaceProject, reloa
 
   const job = useSseJobSlot({
     startRequest: ({ crop: draft, loudnessPreset, vertical }) => buildMusicVideoPublishKit(projectId, {
-      silent: true,
+      silent: true, ...binding,
       ...(loudnessPreset === undefined ? {} : { loudnessPreset }),
       ...(draft ? { crop: { ...draft.preview, position: draft.position } } : {}),
       ...(vertical ? { vertical } : {}),
@@ -142,7 +143,7 @@ export default function useMusicVideoPublishKit({ project, replaceProject, reloa
   });
 
   const dcpJob = useSseJobSlot({
-    startRequest: input => buildMusicVideoDcp(projectId, input, { silent: true }),
+    startRequest: input => buildMusicVideoDcp(projectId, input, { silent: true, ...binding }),
     eventsUrl: musicVideoDcpEventsUrl,
     cancelRequest: cancelMusicVideoDcp,
     onComplete: (_frame, id) => reload(id),
@@ -181,7 +182,7 @@ export default function useMusicVideoPublishKit({ project, replaceProject, reloa
 
   const draftCopy = (body, onEdited) => {
     setDrafting(true);
-    return draftMusicVideoPublishCopy(projectId, body, { silent: true })
+    return draftMusicVideoPublishCopy(projectId, body, { silent: true, ...binding })
       .then(apply)
       .catch((err) => {
         if (err.code === 'PUBLISH_COPY_EDITED' && onEdited) onEdited();
@@ -192,14 +193,14 @@ export default function useMusicVideoPublishKit({ project, replaceProject, reloa
   };
   const saveCopy = (patch) => {
     setSaving(true);
-    return updateMusicVideoPublishCopy(projectId, patch)
+    return updateMusicVideoPublishCopy(projectId, patch, ...project?.filmVersion ? [binding] : [])
       .then(apply)
       .catch(() => null)
       .finally(() => setSaving(false));
   };
   const composeThumbnail = (body) => {
     setComposingThumbnail(true);
-    return composeMusicVideoYoutubeThumbnail(projectId, body)
+    return composeMusicVideoYoutubeThumbnail(projectId, body, ...project?.filmVersion ? [binding] : [])
       .then(apply)
       .catch(() => null)
       .finally(() => setComposingThumbnail(false));
@@ -207,30 +208,30 @@ export default function useMusicVideoPublishKit({ project, replaceProject, reloa
   // In flight from the click until the job is queued; after that the record's `pending` reports progress.
   const paintThumbnail = (body) => {
     setPaintingThumbnail(true);
-    return paintMusicVideoYoutubeThumbnail(projectId, body)
+    return paintMusicVideoYoutubeThumbnail(projectId, body, ...project?.filmVersion ? [binding] : [])
       .then(apply)
       .catch(() => null)
       .finally(() => setPaintingThumbnail(false));
   };
-  const addThumbnailTest = () => addMusicVideoThumbnailTest(projectId).then(apply).catch(() => null);
-  const removeThumbnailTest = (filename) => removeMusicVideoThumbnailTest(projectId, filename).then(apply).catch(() => null);
+  const addThumbnailTest = () => addMusicVideoThumbnailTest(projectId, ...project?.filmVersion ? [binding] : []).then(apply).catch(() => null);
+  const removeThumbnailTest = (filename) => removeMusicVideoThumbnailTest(projectId, filename, ...project?.filmVersion ? [binding] : []).then(apply).catch(() => null);
   const clearThumbnail = () => {
     setComposingThumbnail(true);
-    return clearMusicVideoYoutubeThumbnail(projectId)
+    return clearMusicVideoYoutubeThumbnail(projectId, ...project?.filmVersion ? [binding] : [])
       .then(apply)
       .catch(() => null)
       .finally(() => setComposingThumbnail(false));
   };
   const composeCover = (body) => {
     setComposing(true);
-    return composeMusicVideoCoverArt(projectId, body)
+    return composeMusicVideoCoverArt(projectId, body, ...project?.filmVersion ? [binding] : [])
       .then(apply)
       .catch(() => null)
       .finally(() => setComposing(false));
   };
   const designCover = (body) => {
     setDesigning(true);
-    return designMusicVideoCoverArt(projectId, body)
+    return designMusicVideoCoverArt(projectId, body, ...project?.filmVersion ? [binding] : [])
       .then(apply)
       .catch(() => null)
       .finally(() => setDesigning(false));
@@ -238,7 +239,7 @@ export default function useMusicVideoPublishKit({ project, replaceProject, reloa
   // The Lettering controls: the song's design set directly (no AI call), the cover re-set in it.
   const saveCoverDesign = (design) => {
     setSavingLettering(true);
-    return saveMusicVideoCoverDesign(projectId, design)
+    return saveMusicVideoCoverDesign(projectId, design, ...project?.filmVersion ? [binding] : [])
       .then(apply)
       .catch(() => null)
       .finally(() => setSavingLettering(false));
@@ -247,7 +248,7 @@ export default function useMusicVideoPublishKit({ project, replaceProject, reloa
   // drafts one first); after that the record's `pending` reports progress.
   const generateCover = (body) => {
     setRequestingImage(true);
-    return generateMusicVideoCoverArt(projectId, body)
+    return generateMusicVideoCoverArt(projectId, body, ...project?.filmVersion ? [binding] : [])
       .then(apply)
       .catch(() => null)
       .finally(() => setRequestingImage(false));
@@ -256,7 +257,7 @@ export default function useMusicVideoPublishKit({ project, replaceProject, reloa
   // The API request uses its default error toast; catch only settles this button action.
   const captureFrame = (atSec, sceneId = null) => {
     setCapturingFrame(true);
-    return captureMusicVideoPublishFrame(projectId, atSec, sceneId).then(apply).catch(() => null).finally(() => setCapturingFrame(false));
+    return captureMusicVideoPublishFrame(projectId, atSec, sceneId, ...project?.filmVersion ? [binding] : []).then(apply).catch(() => null).finally(() => setCapturingFrame(false));
   };
 
   const setVerticalMode = (mode) => {

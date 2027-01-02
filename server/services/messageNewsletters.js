@@ -17,7 +17,8 @@ import { approveDraft, createDraft, updateDraft } from './messageDrafts.js';
 import { sendDraft } from './messageSender.js';
 import { getCachedMessages, removeMessagesFromCache, updateCachedMessages } from './messageSync.js';
 import {
-  claimUnsubscribe, isStillSending, listUnsubscribeRecords, mayRequest, releaseUnsubscribe, updateUnsubscribe,
+  claimUnsubscribe, dismissUnsubscribeRecords, isStillSending, listUnsubscribeRecords,
+  mayRequest, releaseUnsubscribe, updateUnsubscribe,
 } from './messageUnsubscribeRecords.js';
 import { emitToOperatorsOn } from './socketIo.js';
 
@@ -60,6 +61,7 @@ function presentList(accountId, key, messages, record) {
   return {
     accountId,
     key,
+    groupedBy: key.startsWith('list:') ? 'list-id' : 'sender',
     name: latest ? listName(latest) : record.name,
     sender: latest?.from?.email ?? null,
     messageIds: messages.map(message => message.id),
@@ -70,6 +72,17 @@ function presentList(accountId, key, messages, record) {
     request: record ?? null,
     stillSending: isStillSending(record, latestMs),
     canRequest: mayRequest(record, latestMs),
+  };
+}
+
+function presentNewsletterMessage(message) {
+  return {
+    id: message.id,
+    subject: message.subject ?? '',
+    date: message.date ?? null,
+    from: message.from ? { name: message.from.name ?? '', email: message.from.email ?? '' } : null,
+    // Detach the short preview so V8 cannot retain the full body behind it.
+    preview: typeof message.bodyText === 'string' ? message.bodyText.slice(0, 100).split('').join('') : '',
   };
 }
 
@@ -249,4 +262,26 @@ export async function clearNewsletterMail({ accountId, listKey, messageIds, acti
   const result = { action, movedIds: moved, failed: targets.length - moved.length, skipped: requested.size - targets.length };
   console.log(`📧 Newsletter ${action} for account ${accountId}: ${moved.length} moved, ${result.failed} failed, ${result.skipped} skipped`);
   return result;
+}
+
+/** Read-only preview of cached messages in one newsletter group. Never contacts Gmail or any sender. */
+export async function listNewsletterMessages({ accountId, listKey }) {
+  await requireGmailAccount(accountId);
+  const messages = groupByList(await getCachedMessages(accountId)).get(listKey) ?? [];
+  return { messages: messages.map(presentNewsletterMessage) };
+}
+
+/** Dismiss one or more exact cleared unsubscribe records after verifying account and active-list state. */
+export async function dismissNewsletterRecord(input) {
+  const isBatch = Array.isArray(input.records);
+  const targets = isBatch ? input.records : [input];
+  const accountIds = [...new Set(targets.map(target => target.accountId))];
+  const activeKeys = new Set();
+  for (const id of accountIds) {
+    await requireGmailAccount(id);
+    for (const key of groupByList(await getCachedMessages(id)).keys()) {
+      activeKeys.add(`${id}:${key}`);
+    }
+  }
+  return dismissUnsubscribeRecords(targets, { activeKeys, strict: !isBatch });
 }

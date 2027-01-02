@@ -382,6 +382,89 @@ async function copyExportAssetGroups(bucket, { jobIds, imageFiles, videoFiles, i
   });
 }
 
+async function prepareExportContext(bucketId, { kind, subscription = null, loadDomain } = {}) {
+  const bucket = await getBucket(bucketId);
+  await ensureBucketLayout(bucket);
+  const domain = loadDomain ? await loadDomain(bucket) : {};
+
+  const [source, sourceBio, senderInstanceId, producedByVersion] = await Promise.all([
+    resolveSourceName(bucket),
+    resolveSourceBio(bucket),
+    getInstanceId().catch(() => null),
+    getProducedByVersion(),
+  ]);
+
+  // Pre-build manifest id so we can stamp it onto every record's origin.
+  const manifestStub = buildManifest({
+    kind,
+    senderInstanceId,
+    source,
+    sourceBio,
+    producedByVersion,
+    portosSchemaVersions: PORTOS_SCHEMA_VERSIONS,
+    subscription,
+    collection: domain.linkedCollection ?? null,
+    bucketId: bucket.id,
+    bucketName: bucket.name,
+    recordIds: [],
+    assetRefs: [],
+  });
+
+  return {
+    bucket,
+    source,
+    sourceBio,
+    senderInstanceId,
+    manifestStub,
+    manifestId: manifestStub.id,
+    domain,
+  };
+}
+
+async function finalizeExport(ctx, { recordIds, assetRefs, reviewRefs, outlineRefs, isLive }) {
+  const { bucket, senderInstanceId, manifestStub, manifestId } = ctx;
+  const manifest = {
+    ...manifestStub,
+    recordIds,
+    assetRefs,
+    ...(reviewRefs !== undefined ? { reviewRefs } : {}),
+    ...(outlineRefs !== undefined ? { outlineRefs } : {}),
+  };
+  if (isLive && !(await isLive())) return null;
+  const filename = await writeManifest(bucket.path, manifest);
+  await pruneAfterExport(bucket, senderInstanceId);
+  return { manifestId, filename, recordCount: recordIds.length, assetCount: assetRefs.length };
+}
+
+function assembleExportAssetGroups(records, linkedCollection, { includeDirectVideos = true } = {}) {
+  const jobIds = new Set();
+  const imageFiles = new Set();
+  const videoFiles = new Set();
+  const imageRefFiles = new Set();
+
+  for (const rec of records) {
+    if (!rec) continue;
+    const refs = collectAssetReferences(rec);
+    for (const j of refs.jobIds) jobIds.add(j);
+    for (const f of refs.directImageFilenames) imageFiles.add(f);
+    if (includeDirectVideos) {
+      for (const f of refs.directVideoFilenames) videoFiles.add(f);
+    }
+    for (const f of refs.directImageRefFilenames) imageRefFiles.add(f);
+  }
+
+  if (linkedCollection) {
+    const collAssets = collectCollectionAssets(linkedCollection);
+    for (const j of collAssets.jobIds) jobIds.add(j);
+    for (const a of collAssets.assetFilenames) {
+      if (a.kind === 'video') videoFiles.add(a.ref);
+      else imageFiles.add(a.ref);
+    }
+  }
+
+  return { jobIds, imageFiles, videoFiles, imageRefFiles };
+}
+
 /**
  * Export a full series (with its issues + linked universe + every asset).
  *
@@ -397,54 +480,36 @@ async function copyExportAssetGroups(bucket, { jobIds, imageFiles, videoFiles, i
  * already-copied records/blobs are left for blob GC.
  */
 export async function exportSeries(seriesId, bucketId, opts = {}) {
-  const bucket = await getBucket(bucketId);
-  await ensureBucketLayout(bucket);
-  const series = await getSeries(seriesId);
-  const issues = await listIssuesForSeries(seriesId, { includeDeleted: false });
-  let universe = null;
-  let linkedCollection = null;
-  if (series.universeId) {
-    universe = await getUniverse(series.universeId).catch(() => null);
-    if (universe) linkedCollection = await findCollectionByUniverseId(universe.id);
-  }
-  // Per-series fallback so a universeless series still ships with its
-  // auto-filed cover renders via the seriesId-stamped collection. Gate on
-  // `series.universeId` being absent — a series that has been linked to a
-  // universe must always export under the universe-collection contract,
-  // even if a stale seriesId-stamped collection survives from before the
-  // link (orphaned mid-flight by `unlinkCollectionsForUniverse` recovery, or
-  // a legacy bucket from an earlier universeless state).
-  if (!linkedCollection && !series.universeId) {
-    linkedCollection = await findCollectionBySeriesId(series.id);
-  }
-
-  const [source, sourceBio, senderInstanceId, producedByVersion] = await Promise.all([
-    resolveSourceName(bucket),
-    resolveSourceBio(bucket),
-    getInstanceId().catch(() => null),
-    getProducedByVersion(),
-  ]);
-
-  // Pre-build manifest id so we can stamp it onto every record's origin.
-  const manifestStub = buildManifest({
+  const ctx = await prepareExportContext(bucketId, {
     kind: 'series',
-    senderInstanceId,
-    source, sourceBio,
-    producedByVersion,
-    portosSchemaVersions: PORTOS_SCHEMA_VERSIONS,
     subscription: opts.subscription || null,
-    collection: linkedCollection,
-    bucketId: bucket.id,
-    bucketName: bucket.name,
-    recordIds: [],
-    assetRefs: [],
+    loadDomain: async () => {
+      const series = await getSeries(seriesId);
+      const issues = await listIssuesForSeries(seriesId, { includeDeleted: false });
+      let universe = null;
+      let linkedCollection = null;
+      if (series.universeId) {
+        universe = await getUniverse(series.universeId).catch(() => null);
+        if (universe) linkedCollection = await findCollectionByUniverseId(universe.id);
+      }
+      // Per-series fallback so a universeless series still ships with its
+      // auto-filed cover renders via the seriesId-stamped collection. Gate on
+      // `series.universeId` being absent — a series that has been linked to a
+      // universe must always export under the universe-collection contract,
+      // even if a stale seriesId-stamped collection survives from before the
+      // link (orphaned mid-flight by `unlinkCollectionsForUniverse` recovery, or
+      // a legacy bucket from an earlier universeless state).
+      if (!linkedCollection && !series.universeId) {
+        linkedCollection = await findCollectionBySeriesId(series.id);
+      }
+      return { series, issues, universe, linkedCollection };
+    },
   });
-  const manifestId = manifestStub.id;
+  const { bucket, domain: { series, issues, universe, linkedCollection } } = ctx;
 
   // Write records.
   const recordIds = [series.id];
-  const stampedSeries = stampOrigin(series, { bucket, source, sourceBio, manifestId });
-  await writeRecord(bucket.path, 'series', series.id, stampedSeries);
+  await writeRecord(bucket.path, 'series', series.id, stampOrigin(series, ctx));
 
   // Bundle the manuscript-review sibling doc (the "Finish the draft" comment
   // set) so it travels with the series. It's keyed by seriesId — not a record
@@ -472,111 +537,46 @@ export async function exportSeries(seriesId, bucketId, opts = {}) {
 
   for (const issue of issues) {
     recordIds.push(issue.id);
-    const stamped = stampOrigin(issue, { bucket, source, sourceBio, manifestId });
-    await writeRecord(bucket.path, 'issues', issue.id, stamped);
+    await writeRecord(bucket.path, 'issues', issue.id, stampOrigin(issue, ctx));
   }
 
   if (universe) {
     recordIds.push(universe.id);
-    const stampedUni = stampOrigin(universe, { bucket, source, sourceBio, manifestId });
-    await writeRecord(bucket.path, 'universes', universe.id, stampedUni);
+    await writeRecord(bucket.path, 'universes', universe.id, stampOrigin(universe, ctx));
   }
 
   // Gather asset refs across every record, plus the universe's linked
   // collection items (if any) so universe-render output ships alongside
-  // the series.
-  const allJobIds = new Set();
-  const allImageFiles = new Set();
-  const allVideoFiles = new Set();
-  const allImageRefFiles = new Set();
-  for (const rec of [series, ...issues, universe].filter(Boolean)) {
-    const refs = collectAssetReferences(rec);
-    refs.jobIds.forEach((j) => allJobIds.add(j));
-    refs.directImageFilenames.forEach((f) => allImageFiles.add(f));
-    refs.directVideoFilenames.forEach((f) => allVideoFiles.add(f));
-    refs.directImageRefFilenames.forEach((f) => allImageRefFiles.add(f));
-  }
-  if (linkedCollection) {
-    const collAssets = collectCollectionAssets(linkedCollection);
-    collAssets.jobIds.forEach((j) => allJobIds.add(j));
-    for (const a of collAssets.assetFilenames) {
-      if (a.kind === 'video') allVideoFiles.add(a.ref); else allImageFiles.add(a.ref);
-    }
-  }
+  // the series. Copy media-job records + their assets with bounded
+  // concurrency, preserving group order.
+  const assetGroups = assembleExportAssetGroups([series, ...issues, universe], linkedCollection, { includeDirectVideos: true });
+  const assetRefs = await copyExportAssetGroups(bucket, assetGroups);
 
-  // Copy media-job records + their assets with bounded concurrency, preserving group order.
-  const assetRefs = await copyExportAssetGroups(bucket, {
-    jobIds: allJobIds,
-    imageFiles: allImageFiles,
-    videoFiles: allVideoFiles,
-    imageRefFiles: allImageRefFiles,
-  });
-
-  const manifest = { ...manifestStub, recordIds, assetRefs, reviewRefs, outlineRefs };
-  if (opts.isLive && !(await opts.isLive())) return null;
-  const filename = await writeManifest(bucket.path, manifest);
-  await pruneAfterExport(bucket, senderInstanceId);
-  return { manifestId, filename, recordCount: recordIds.length, assetCount: assetRefs.length };
+  return finalizeExport(ctx, { recordIds, assetRefs, reviewRefs, outlineRefs, isLive: opts.isLive });
 }
 
 /** Export a universe on its own (no series attached). See exportSeries for opts. */
 export async function exportUniverse(universeId, bucketId, opts = {}) {
-  const bucket = await getBucket(bucketId);
-  await ensureBucketLayout(bucket);
-  const universe = await getUniverse(universeId);
-  const linkedCollection = await findCollectionByUniverseId(universe.id);
-
-  const [source, sourceBio, senderInstanceId, producedByVersion] = await Promise.all([
-    resolveSourceName(bucket),
-    resolveSourceBio(bucket),
-    getInstanceId().catch(() => null),
-    getProducedByVersion(),
-  ]);
-
-  const manifestStub = buildManifest({
+  const ctx = await prepareExportContext(bucketId, {
     kind: 'universe',
-    senderInstanceId,
-    source, sourceBio,
-    producedByVersion,
-    portosSchemaVersions: PORTOS_SCHEMA_VERSIONS,
     subscription: opts.subscription || null,
-    collection: linkedCollection,
-    bucketId: bucket.id,
-    bucketName: bucket.name,
-    recordIds: [],
-    assetRefs: [],
+    loadDomain: async () => {
+      const universe = await getUniverse(universeId);
+      const linkedCollection = await findCollectionByUniverseId(universe.id);
+      return { universe, linkedCollection };
+    },
   });
-  const manifestId = manifestStub.id;
+  const { bucket, domain: { universe, linkedCollection } } = ctx;
 
-  const stamped = stampOrigin(universe, { bucket, source, sourceBio, manifestId });
-  await writeRecord(bucket.path, 'universes', universe.id, stamped);
+  await writeRecord(bucket.path, 'universes', universe.id, stampOrigin(universe, ctx));
 
   // Combine universe-record asset refs with the linked collection's assets
   // so a single export pass pulls everything the universe needs.
-  const universeRefs = collectAssetReferences(universe);
-  const collectionAssets = collectCollectionAssets(linkedCollection);
-  const allJobIds = new Set([...universeRefs.jobIds, ...collectionAssets.jobIds]);
-  const allImageFiles = new Set([
-    ...universeRefs.directImageFilenames,
-    ...collectionAssets.assetFilenames.filter((a) => a.kind === 'image').map((a) => a.ref),
-  ]);
-  const allVideoFiles = new Set(
-    collectionAssets.assetFilenames.filter((a) => a.kind === 'video').map((a) => a.ref),
-  );
-  const allImageRefFiles = new Set(universeRefs.directImageRefFilenames);
+  // Keep includeDirectVideos false to preserve existing universe export behavior.
+  const assetGroups = assembleExportAssetGroups([universe], linkedCollection, { includeDirectVideos: false });
+  const assetRefs = await copyExportAssetGroups(bucket, assetGroups);
 
-  const assetRefs = await copyExportAssetGroups(bucket, {
-    jobIds: allJobIds,
-    imageFiles: allImageFiles,
-    videoFiles: allVideoFiles,
-    imageRefFiles: allImageRefFiles,
-  });
-
-  const manifest = { ...manifestStub, recordIds: [universe.id], assetRefs };
-  if (opts.isLive && !(await opts.isLive())) return null;
-  const filename = await writeManifest(bucket.path, manifest);
-  await pruneAfterExport(bucket, senderInstanceId);
-  return { manifestId, filename, recordCount: 1, assetCount: assetRefs.length };
+  return finalizeExport(ctx, { recordIds: [universe.id], assetRefs, isLive: opts.isLive });
 }
 
 /**
@@ -586,27 +586,8 @@ export async function exportUniverse(universeId, bucketId, opts = {}) {
  * but without re-render metadata — recipient sees the file with no params.
  */
 export async function exportMedia(items, bucketId) {
-  const bucket = await getBucket(bucketId);
-  await ensureBucketLayout(bucket);
-  const [source, sourceBio, senderInstanceId, producedByVersion] = await Promise.all([
-    resolveSourceName(bucket),
-    resolveSourceBio(bucket),
-    getInstanceId().catch(() => null),
-    getProducedByVersion(),
-  ]);
-
-  const manifestStub = buildManifest({
-    kind: 'media',
-    senderInstanceId,
-    source, sourceBio,
-    producedByVersion,
-    portosSchemaVersions: PORTOS_SCHEMA_VERSIONS,
-    bucketId: bucket.id,
-    bucketName: bucket.name,
-    recordIds: [],
-    assetRefs: [],
-  });
-  const manifestId = manifestStub.id;
+  const ctx = await prepareExportContext(bucketId, { kind: 'media' });
+  const { bucket } = ctx;
 
   // Pre-resolve each item to a job (or null) so we know what to parallelize
   // and what record ids to collect for the manifest.
@@ -628,23 +609,25 @@ export async function exportMedia(items, bucketId) {
     return results.flat();
   });
 
-  const manifest = { ...manifestStub, recordIds, assetRefs };
-  const filename = await writeManifest(bucket.path, manifest);
-  await pruneAfterExport(bucket, senderInstanceId);
-  return { manifestId, filename, recordCount: recordIds.length, assetCount: assetRefs.length };
+  return finalizeExport(ctx, { recordIds, assetRefs });
+}
+
+const BATCH_EXPORTERS = Object.freeze({
+  series: exportSeries,
+  universe: exportUniverse,
+});
+
+async function exportBatchByIds(kind, ids, bucketId) {
+  if (!Array.isArray(ids) || ids.length === 0) throw new Error(`exportByKind: ids required for ${kind}`);
+  const exporter = BATCH_EXPORTERS[kind];
+  const results = await mapWithConcurrency(ids, BATCH_EXPORT_CONCURRENCY, (id) => exporter(id, bucketId));
+  return { exports: results };
 }
 
 /** Dispatch by kind. */
 export async function exportByKind({ kind, ids, items, bucketId }) {
-  if (kind === 'series') {
-    if (!Array.isArray(ids) || ids.length === 0) throw new Error('exportByKind: ids required for series');
-    const results = await mapWithConcurrency(ids, BATCH_EXPORT_CONCURRENCY, (id) => exportSeries(id, bucketId));
-    return { exports: results };
-  }
-  if (kind === 'universe') {
-    if (!Array.isArray(ids) || ids.length === 0) throw new Error('exportByKind: ids required for universe');
-    const results = await mapWithConcurrency(ids, BATCH_EXPORT_CONCURRENCY, (id) => exportUniverse(id, bucketId));
-    return { exports: results };
+  if (Object.hasOwn(BATCH_EXPORTERS, kind)) {
+    return exportBatchByIds(kind, ids, bucketId);
   }
   if (kind === 'media') {
     if (!Array.isArray(items) || items.length === 0) throw new Error('exportByKind: items required for media');

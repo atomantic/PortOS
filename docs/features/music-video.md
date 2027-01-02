@@ -101,10 +101,21 @@ a soundtrack, select its library track separately. This keeps the movie mix
 intact. Drafting, building assets, and recording links are separate actions.
 Review the prepared post on each platform before publishing.
 
-A saved Film or Timeline release stays with its render. After an edit, render
-again for a fresh release. The earlier release keeps its own copy and links.
-Deleting the timeline does not remove a saved release while its MP4 is still in
-Media History.
+A Film has one active release, with current native landscape and portrait
+formats. Under **Native Film renders**, prepare an alternate full-film edit from
+the saved Film, review shot framing, and render it in the timeline. Alternate
+formats keep the full shot sequence, timing, soundtrack, and finishing; change
+the Film itself for a different cut. Attach the finished current render once,
+then choose the exact video for each destination. YouTube Shorts supports a
+square or vertical file of eligible length; Reels and TikTok require a native
+vertical rendition here. No format is cropped or padded by the posting step.
+
+A saved Film edit makes all earlier renditions stale; render the revision and
+explicitly update the active release. A newly rendered portrait can start the
+current release while its landscape export is still unavailable. Earlier
+publication links and draft metadata remain visible, but obsolete output files
+are not permanent versions. Standalone timeline releases keep their selected
+render and publishing history.
 Music Video's **Publish** step uses the same manager and keeps the project's
 existing kit. Tools that need the original shot sequence, including editable
 cut export and festival variant editing, stay in the source project.
@@ -125,7 +136,7 @@ at its release aspect ratio. Musical ranking and cut boundaries are unchanged.
 
 Open **X campaign planner** on Music Video Publish or a film/timeline release in Media Publish. Prepare four independent drafts: Release (the selected native master), Visual craft (a process breakdown), Proof / receipt (actual production evidence), and Discussion (a focused conversation). The release starter uses the saved X hook, or the project title if no hook exists; other drafts begin blank. Choose saved Making-Of images or local gallery files, explicitly reuse the saved X story or written making-of notes, then arrange up to four images and describe each with alt text. The first-image preview lets you check whether the lead is legible at a smaller feed size; X may crop differently.
 
-Select an enabled X account and save each draft to its existing X draft list. The planner does not publish, render, schedule, or spend credits. Unsaved text and selections are scratch work in the open planner; continue saved drafts from **X → Drafts**, where the existing review and manual compose handoff apply. Download/attach the approved media and copy the saved alt text manually in X. A stale music-video final cannot start a native release draft; the film/timeline release keeps its chosen render. No publishing-kit files or existing release copy are replaced.
+Select an enabled X account and save each draft to its existing X draft list. The planner does not publish, render, schedule, or spend credits. Unsaved text and selections are scratch work in the open planner; continue saved drafts from **X → Drafts**, where the existing review and manual compose handoff apply. Download/attach the approved media and copy the saved alt text manually in X. A stale music-video final cannot start a native release draft. A Film release is tied to the latest saved Film revision: if the Film changes, render it and deliberately update the active release. Earlier copies and receipts remain in read-only history. Standalone timeline releases keep their chosen render. No publishing-kit files or existing release copy are replaced.
 
 ## Order of work
 
@@ -140,7 +151,7 @@ The project's steps are listed in this order. Each one says when it is done.
    attached Mixamo or CC3 humanoid avatars when available, with capsule figures
    for characters without a supported avatar.
 6. **Shots.** Make a still for each shot, then the clips.
-7. **Final render.** Join the shots with the song. A successful rerender replaces older final copies. Shot rerenders keep earlier clips and stills. Rebuilding the publish kit replaces the previous kit files. It starts from the vertical layout, length, frame text, crop position and loudness of the last build, and a header you did not edit follows the project title.
+7. **Final render.** Join the shots with the song. A successful rerender replaces older final copies. Shot rerenders keep source footage, generated takes and stills. After a successful replacement, composed shot-cache files and unused locally generated code-render movies are retired; prior code and film-look settings stay editable and can be rendered again. Current, shared, saved-cut and in-flight references are protected. Rebuilding the publish kit replaces the previous kit files. It starts from the vertical layout, length, frame text, crop position and loudness of the last build, and a header you did not edit follows the project title.
 8. **Publish.** Build the files and text for each platform.
 
 A step is done when its work is done, not when you approve it. A finished final

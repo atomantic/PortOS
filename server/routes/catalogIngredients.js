@@ -4,7 +4,8 @@ import { getCatalogIdentityAccess } from '../services/catalogDB/identityAccess.j
 import { Router } from '../lib/http/index.js';
 import * as catalogDB from '../services/catalog/catalogDB.js';
 import { catalogEvents } from '../services/catalog/catalogEvents.js';
-import { resolveRefs } from '../services/catalog/catalogRefResolver.js';
+import { describeCatalogRefs } from '../services/catalog/catalogRefResolver.js';
+import { listStoredIdUsages } from '../services/catalogDB/storedIdUsages.js';
 import { projectToCanon } from '../services/catalog/catalogCanonProjection.js';
 import { withTransaction } from '../lib/db.js';
 import { changedMusicVideoDescriptionOverLimit, MUSIC_VIDEO_SUBJECT_DESCRIPTION_MAX } from '../lib/musicVideo/musicVideoSubjectLimits.js';
@@ -332,13 +333,29 @@ router.post('/ingredients/:id/revisions/:revisionId/restore', asyncHandler(async
   });
 }));
 
+const HOLDER_WORDS = Object.freeze({
+  'creative-director': 'production', 'music-video': 'video', 'production-film': 'film',
+  'creative-commission': 'commission', 'world-project': 'world',
+});
+const NAMED_HOLDERS = 3;
+
+// Every live record a delete would leave pointing at nothing: link rows (ownership
+// alone does not count) and the bare ids storyboards, commissions and worlds keep.
+async function listDeleteHolders(id) {
+  const [refs, held] = await Promise.all([catalogDB.listRefsForIngredient(id), listStoredIdUsages([id])]);
+  const linked = await describeCatalogRefs(refs.filter((ref) => !(ref.refKind === 'universe' && ref.role === 'owner')));
+  return [...new Map([...linked.filter((ref) => ref.resolved), ...held.get(id)]
+    .map(({ refKind, refId, refName }) => [`${refKind}:${refId}`, { refKind, refId, refName }])).values()];
+}
+
 router.delete('/ingredients/:id', asyncHandler(async (req, res) => {
-  const refs = await catalogDB.listRefsForIngredient(req.params.id);
-  const targets = await resolveRefs(refs);
-  // Resolution describes targets only. Keep the association's role for the
-  // ownership exemption rather than discarding it with the bounded projection.
-  if (refs.some((ref, index) => targets[index]?.resolved && !(ref.refKind === 'universe' && ref.role === 'owner'))) {
-    throw new ServerError('Remove this primitive from its containers before deleting it. Ownership and media can be kept.', { status: 409, code: 'CATALOG_PRIMITIVE_IN_USE' });
+  const holders = await listDeleteHolders(req.params.id);
+  if (holders.length) {
+    const named = holders.slice(0, NAMED_HOLDERS);
+    const names = named.map(({ refKind, refName }) => `${HOLDER_WORDS[refKind] || refKind} "${refName}"`).join(', ');
+    const more = holders.length > named.length ? ` and ${holders.length - named.length} more` : '';
+    throw new ServerError(`Used by ${names}${more}. Remove it there before deleting. Ownership and media can be kept.`,
+      { status: 409, code: 'CATALOG_PRIMITIVE_IN_USE', context: { holders: named } });
   }
   await catalogDB.deleteIngredient(req.params.id);
   res.status(204).end();

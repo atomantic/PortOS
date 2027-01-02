@@ -108,7 +108,7 @@ function scrubIdentity(value, { subjects, props }) {
   for (const [terms, stand] of [[subjects, 'the subject'], [props, 'the set']]) {
     for (const term of terms) {
       if (term.length < 3) continue;
-      out = out.replace(new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), stand);
+      out = out.replace(new RegExp(RegExp.escape(term), 'gi'), stand);
     }
   }
   return out;

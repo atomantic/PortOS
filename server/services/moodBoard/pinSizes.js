@@ -8,10 +8,13 @@
 
 import { stat } from 'node:fs/promises';
 import { assetBasename } from '../../lib/localImageFilename.js';
+import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { safeUnder } from '../../lib/pathContainment.js';
 import { PATHS } from '../../lib/paths.js';
 import { readImageSize } from '../../lib/reactorStartingFrame.js';
 import { boardItemLocalImage, imageUrlToAppAsset } from './logic.js';
+
+export const PICTURE_SIZE_CONCURRENCY = 8;
 
 const POSTER_PREFIX = '/data/video-thumbnails/';
 const VIDEO_PREFIX = 'video:';
@@ -46,10 +49,10 @@ export async function pictureSize(path) {
 }
 
 export async function withPinSizes(board) {
-  const items = await Promise.all((board.items ?? []).map(async (item) => {
+  const items = await mapWithConcurrency(board.items ?? [], PICTURE_SIZE_CONCURRENCY, async (item) => {
     const path = pinPicturePath(item);
     const size = path && await pictureSize(path);
     return size ? { ...item, width: size.width, height: size.height } : item;
-  }));
+  });
   return { ...board, items };
 }

@@ -122,6 +122,40 @@ describe.skipIf(!ready)('catalog stories', () => {
     expect(d.project.concept.subjects[0]).not.toHaveProperty('castForm');
   });
 
+  it('ranks duplicate exact-name suggestions newest-first at equal rank and within the video universe', async () => {
+    const olderUnowned = `cat-chr-${key}-dup-old`;
+    const newerUnowned = `cat-chr-${key}-dup-new`;
+    const olderOwned = `cat-chr-${key}-own-old`;
+    const newerOwned = `cat-chr-${key}-own-new`;
+    const dupName = `Example Dup ${key}`;
+    const ownName = `Example Own ${key}`;
+    await query(
+      `INSERT INTO catalog_ingredients (id, type, name, payload, created_at) VALUES
+        ($1, 'character', $5, '{}'::jsonb, NOW() - interval '2 hours'),
+        ($2, 'character', $5, '{}'::jsonb, NOW() - interval '1 hour'),
+        ($3, 'character', $6, '{}'::jsonb, NOW() - interval '2 hours'),
+        ($4, 'character', $6, '{}'::jsonb, NOW() - interval '1 hour')`,
+      [olderUnowned, newerUnowned, olderOwned, newerOwned, dupName, ownName],
+    );
+    await query(
+      `INSERT INTO catalog_ingredient_refs (ingredient_id, ref_kind, ref_id, role) VALUES
+        ($1, 'universe', $3, 'owner'), ($2, 'universe', $3, 'owner')`,
+      [olderOwned, newerOwned, ids.universe],
+    );
+    try {
+      const d = videoDeps([
+        { id: 'mvc-dup', kind: 'character', name: dupName },
+        { id: 'mvc-own', kind: 'character', name: ownName },
+      ]);
+      const { subjects } = await listVideoSubjectLinks(ids.video, { type: 'character' }, d);
+      expect(subjects.find((s) => s.id === 'mvc-dup').suggestion?.ingredientId).toBe(newerUnowned);
+      expect(subjects.find((s) => s.id === 'mvc-own').suggestion?.ingredientId).toBe(newerOwned);
+    } finally {
+      await query('DELETE FROM catalog_ingredient_refs WHERE ingredient_id = ANY($1)', [[olderUnowned, newerUnowned, olderOwned, newerOwned]]);
+      await query('DELETE FROM catalog_ingredients WHERE id = ANY($1)', [[olderUnowned, newerUnowned, olderOwned, newerOwned]]);
+    }
+  });
+
   // Uniquely catches a linked subject keeping its stale description with no way to take the catalog's.
   it('shows the linked age\'s catalog description and can take it, refusing one that would not fit', async () => {
     const d = videoDeps([

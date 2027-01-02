@@ -175,6 +175,7 @@ describe('persisted sprite events in the rendered page', () => {
     listSpriteRecords.mockResolvedValueOnce([{ id: 'example-sprite', kind: 'character', name: 'Example' }]);
     render(<MemoryRouter initialEntries={['/sprites']}><Routes><Route path="/sprites" element={<Page />} /></Routes></MemoryRouter>);
     await act(async () => {});
+    expect(listSpriteRecords).toHaveBeenLastCalledWith({ silent: true, view: 'summary' });
     expect(screen.getByRole('button', { name: 'New Sprite' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Create your first sprite' })).not.toBeInTheDocument();
   });

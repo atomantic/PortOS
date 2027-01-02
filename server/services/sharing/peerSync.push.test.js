@@ -2,9 +2,10 @@ import { tmp, acceptsPush, enableMusicVideoPeer, installPeerSyncHooks } from './
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { PATHS } from '../../lib/fileUtils.js';
+import { PATHS, atomicWrite } from '../../lib/fileUtils.js';
 import {
   subscribePeer,
+  unsubscribePeer,
   pushRecordToPeer,
   retryPendingPushesForPeer,
   forcePushRecord,
@@ -14,9 +15,14 @@ import {
   installPeerSyncListener,
   uninstallPeerSyncListener,
 } from './peerSync.js';
-import { findPeerSubscription } from './peerSubscriptions.js';
-import { __resetPushFailureLogForTests } from './peerSyncPush.js';
-import { DEBOUNCE_MS } from './peerSyncShared.js';
+import { findPeerSubscription, subscribePeersBatch } from './peerSubscriptions.js';
+import {
+  __resetPushFailureLogForTests,
+  isPushRetryDue,
+  withPushDeliveryFlushBatch,
+  flushPushDeliveryEvidence,
+} from './peerSyncPush.js';
+import { DEBOUNCE_MS, ERR_SCHEMA_VERSION_AHEAD } from './peerSyncShared.js';
 import { getPeers } from '../instances.js';
 import { getInstanceId } from '../instanceIdentity.js';
 import { getUniverse, listUniverses } from '../universeBuilder.js';
@@ -153,6 +159,323 @@ describe('peerSync', () => {
     it('returns {walked: 0, pushed: 0} for invalid peerId', async () => {
       expect(await retryPendingPushesForPeer('')).toEqual({ walked: 0, pushed: 0 });
       expect(await retryPendingPushesForPeer(null)).toEqual({ walked: 0, pushed: 0 });
+    });
+
+    it('bounds concurrent retry pushes and coalesces delivery evidence into one state write', async () => {
+      const ids = Array.from({ length: 12 }, (_, i) => `u-retry-${i + 1}`);
+      vi.mocked(getUniverse).mockImplementation(async (id) => ({ id, name: id }));
+      await subscribePeersBatch(ids.map((recordId) => ({ peerId: 'peer-a', recordKind: 'universe', recordId })));
+
+      const subFile = join(tmp, 'sharing', 'peer_subscriptions.json');
+      vi.mocked(atomicWrite).mockClear();
+
+      let inFlight = 0;
+      let maxInFlight = 0;
+      const waveGates = [];
+
+      vi.mocked(peerFetch).mockImplementation(async () => {
+        inFlight += 1;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        if (waveGates.length < 6) {
+          await new Promise((resolve) => {
+            waveGates.push(resolve);
+            if (waveGates.length === 6) {
+              while (waveGates.length > 0) waveGates.shift()();
+            }
+          });
+        }
+        inFlight -= 1;
+        return { ok: true, json: async () => ({ missingAssets: [] }) };
+      });
+
+      const result = await retryPendingPushesForPeer('peer-a');
+      expect(result).toEqual({ walked: 12, pushed: 12 });
+      expect(maxInFlight).toBe(6);
+
+      // All 12 delivery-evidence updates flush in ONE single atomic write.
+      const subWrites = vi.mocked(atomicWrite).mock.calls.filter(([path]) => path === subFile);
+      expect(subWrites).toHaveLength(1);
+      for (const id of ids) {
+        const sub = await findPeerSubscription('peer-a', 'universe', id);
+        expect(sub.lastPushedAt).toBeTruthy();
+        expect(sub.lastPushedHash).toBeTruthy();
+        expect(sub.lastConfirmedPushedAt).toBeGreaterThan(0);
+      }
+    });
+
+    it('retains retry-due state when one concurrent push fails with a retryable error while siblings succeed', async () => {
+      const ids = ['u-ok-1', 'u-fail', 'u-ok-2', 'u-ok-3'];
+      vi.mocked(getUniverse).mockImplementation(async (id) => ({ id, name: id }));
+      await subscribePeersBatch(ids.map((recordId) => ({ peerId: 'peer-a', recordKind: 'universe', recordId })));
+
+      vi.mocked(peerFetch).mockImplementation(async (_url, opts) => {
+        const body = JSON.parse(opts.body);
+        if (body.record.id === 'u-fail') {
+          throw new Error('ECONNRESET');
+        }
+        return { ok: true, json: async () => ({ missingAssets: [] }) };
+      });
+
+      const result = await retryPendingPushesForPeer('peer-a');
+      expect(result).toEqual({ walked: 4, pushed: 3 });
+      expect(isPushRetryDue('peer-a')).toBe(true);
+    });
+
+    it('revalidates membership and generation before starting a waiting retry push (gated 7-record regression)', async () => {
+      const ids = Array.from({ length: 7 }, (_, i) => `u-wait-${i + 1}`);
+      vi.mocked(getUniverse).mockImplementation(async (id) => ({ id, name: id }));
+      await subscribePeersBatch(ids.map((recordId) => ({ peerId: 'peer-a', recordKind: 'universe', recordId })));
+
+      const pushedIds = [];
+      const heldReleases = [];
+      vi.mocked(peerFetch).mockImplementation(async (_url, opts) => {
+        const body = JSON.parse(opts.body);
+        pushedIds.push(body.record.id);
+        await new Promise((resolve) => { heldReleases.push(resolve); });
+        return { ok: true, json: async () => ({ missingAssets: [] }) };
+      });
+
+      const retryPromise = retryPendingPushesForPeer('peer-a');
+
+      // Hold the first 6 pushes while the 7th waits in the worker pool.
+      await vi.waitFor(() => {
+        expect(heldReleases).toHaveLength(6);
+      });
+      expect(pushedIds).not.toContain('u-wait-7');
+
+      // Unsubscribe and recreate the 7th subscription (new generation) without
+      // an initial push; the waiting retry worker holds the old generation and
+      // must skip it.
+      const originalSub7 = await findPeerSubscription('peer-a', 'universe', 'u-wait-7');
+      await unsubscribePeer(originalSub7.id);
+      const recreatedSub7 = await subscribePeer(
+        { peerId: 'peer-a', recordKind: 'universe', recordId: 'u-wait-7' },
+        { adoptedFromReverse: true },
+      );
+      expect(recreatedSub7.generation).not.toBe(originalSub7.generation);
+
+      while (heldReleases.length > 0) heldReleases.shift()();
+
+      const result = await retryPromise;
+      expect(result.pushed).toBe(6);
+      expect(pushedIds).toHaveLength(6);
+      expect(pushedIds).not.toContain('u-wait-7');
+      const finalSub7 = await findPeerSubscription('peer-a', 'universe', 'u-wait-7');
+      expect(finalSub7.generation).toBe(recreatedSub7.generation);
+      expect(finalSub7.lastPushedHash).toBeNull();
+      expect(finalSub7.lastConfirmedPushedAt).toBeNull();
+    });
+  });
+
+  describe('withPushDeliveryFlushBatch safety invariants', () => {
+    const schemaRefusal409 = () => {
+      const res = {
+        ok: false,
+        status: 409,
+        json: async () => ({
+          code: ERR_SCHEMA_VERSION_AHEAD,
+          context: {
+            details: {
+              ahead: [{ category: 'universe', local: 2, peer: 1 }],
+              behind: [],
+              receiverPortosVersion: '1.0.0',
+              receiverSchemaVersions: { universe: 1 },
+            },
+          },
+        }),
+      };
+      res.clone = () => res;
+      return res;
+    };
+
+    it('does not apply buffered delivery evidence to a replacement subscription created after unsubscribe', async () => {
+      vi.mocked(getUniverse).mockResolvedValue({ id: 'u-gen', name: 'Gen 1' });
+      vi.mocked(peerFetch).mockResolvedValue({ ok: true, json: async () => ({ missingAssets: [] }) });
+
+      const sub1 = await subscribePeer(
+        { peerId: 'peer-a', recordKind: 'universe', recordId: 'u-gen' },
+        { adoptedFromReverse: true },
+      );
+      let sub2 = null;
+
+      await withPushDeliveryFlushBatch(async () => {
+        const res = await pushRecordToPeer(sub1);
+        expect(res.pushed).toBe(true);
+        // Unsubscribe the pushed row and recreate the same (peer, kind, record)
+        // without an initial push before the flush batch exits.
+        await unsubscribePeer(sub1.id);
+        sub2 = await subscribePeer(
+          { peerId: 'peer-a', recordKind: 'universe', recordId: 'u-gen' },
+          { adoptedFromReverse: true },
+        );
+        expect(sub2.id).toBe(sub1.id);
+        expect(sub2.generation).not.toBe(sub1.generation);
+      });
+
+      const persisted = await findPeerSubscription('peer-a', 'universe', 'u-gen');
+      expect(persisted.generation).toBe(sub2.generation);
+      expect(persisted.lastPushedAt).toBeNull();
+      expect(persisted.lastPushedHash).toBeNull();
+      expect(persisted.lastConfirmedPushedAt).toBeNull();
+    });
+
+    it('does not let a legacy row with null generation match a UUID replacement row at batch flush', async () => {
+      vi.mocked(getUniverse).mockResolvedValue({ id: 'u-legacy-gen', name: 'Legacy Gen' });
+      vi.mocked(peerFetch).mockResolvedValue({ ok: true, json: async () => ({ missingAssets: [] }) });
+
+      const subId = 'peer-universe-u-legacy-gen-peer-a';
+      await mkdir(join(PATHS.data, 'sharing'), { recursive: true });
+      // Legacy row persisted without `generation` or `createdAt` (accepted by the strict reader).
+      await writeFile(
+        join(PATHS.data, 'sharing', 'peer_subscriptions.json'),
+        JSON.stringify({
+          subscriptions: [{
+            id: subId,
+            peerId: 'peer-a',
+            recordKind: 'universe',
+            recordId: 'u-legacy-gen',
+            lastPushedAt: null,
+            lastPushedHash: null,
+            lastConfirmedPushedAt: null,
+          }],
+        }),
+      );
+
+      const legacySub = await findPeerSubscription('peer-a', 'universe', 'u-legacy-gen');
+      expect(legacySub.generation).toBeUndefined();
+      expect(legacySub.createdAt).toBeUndefined();
+
+      let replacementSub = null;
+      await withPushDeliveryFlushBatch(async () => {
+        const res = await pushRecordToPeer(legacySub);
+        expect(res.pushed).toBe(true);
+        await unsubscribePeer(legacySub.id);
+        replacementSub = await subscribePeer(
+          { peerId: 'peer-a', recordKind: 'universe', recordId: 'u-legacy-gen' },
+          { adoptedFromReverse: true },
+        );
+        expect(replacementSub.id).toBe(subId);
+        expect(typeof replacementSub.generation).toBe('string');
+        expect(replacementSub.generation.length).toBeGreaterThan(0);
+      });
+
+      const persisted = await findPeerSubscription('peer-a', 'universe', 'u-legacy-gen');
+      expect(persisted.generation).toBe(replacementSub.generation);
+      expect(persisted.lastPushedAt).toBeNull();
+      expect(persisted.lastPushedHash).toBeNull();
+      expect(persisted.lastConfirmedPushedAt).toBeNull();
+    });
+
+    it('preserves a later schema 409 refusal when an earlier push succeeded in the same flush batch', async () => {
+      vi.mocked(getUniverse).mockResolvedValue({ id: 'u-order-1', name: 'Rev 1' });
+      const sub = await subscribePeer(
+        { peerId: 'peer-a', recordKind: 'universe', recordId: 'u-order-1' },
+        { adoptedFromReverse: true },
+      );
+
+      let firstHash = null;
+      await withPushDeliveryFlushBatch(async () => {
+        vi.mocked(peerFetch).mockResolvedValueOnce({ ok: true, json: async () => ({ missingAssets: [] }) });
+        const first = await pushRecordToPeer(sub);
+        expect(first.pushed).toBe(true);
+        firstHash = first.hash;
+
+        // Revise the record and push again — receiver now rejects with schema 409.
+        vi.mocked(getUniverse).mockResolvedValue({ id: 'u-order-1', name: 'Rev 2' });
+        vi.mocked(peerFetch).mockResolvedValueOnce(schemaRefusal409());
+        const second = await pushRecordToPeer(sub);
+        expect(second).toMatchObject({ pushed: false, blockedBySchema: true });
+
+        // Confirm blockedBySchema is already persisted inside the batch.
+        const midBatch = await findPeerSubscription('peer-a', 'universe', 'u-order-1');
+        expect(midBatch.blockedBySchema).toMatchObject({
+          peerPortosVersion: '1.0.0',
+          ahead: [{ category: 'universe', local: 2, peer: 1 }],
+        });
+        expect(midBatch.lastPushedHash).toBe(firstHash);
+      });
+
+      // After the flush batch exits, the newer schema block must still be retained.
+      const afterBatch = await findPeerSubscription('peer-a', 'universe', 'u-order-1');
+      expect(afterBatch.blockedBySchema).toMatchObject({
+        peerPortosVersion: '1.0.0',
+        ahead: [{ category: 'universe', local: 2, peer: 1 }],
+      });
+      expect(afterBatch.lastPushedHash).toBe(firstHash);
+      expect(afterBatch.lastConfirmedPushedAt).toBeGreaterThan(0);
+    });
+
+    it('clears an earlier schema 409 refusal when a later push succeeds in the same flush batch', async () => {
+      vi.mocked(getUniverse).mockResolvedValue({ id: 'u-order-2', name: 'Rev 1' });
+      const sub = await subscribePeer(
+        { peerId: 'peer-a', recordKind: 'universe', recordId: 'u-order-2' },
+        { adoptedFromReverse: true },
+      );
+
+      let secondHash = null;
+      await withPushDeliveryFlushBatch(async () => {
+        vi.mocked(peerFetch).mockResolvedValueOnce(schemaRefusal409());
+        const first = await pushRecordToPeer(sub);
+        expect(first).toMatchObject({ pushed: false, blockedBySchema: true });
+
+        const midBatch = await findPeerSubscription('peer-a', 'universe', 'u-order-2');
+        expect(midBatch.blockedBySchema).toBeTruthy();
+
+        // Peer upgrades; a subsequent push (bypassing cooldown) succeeds.
+        vi.mocked(peerFetch).mockResolvedValueOnce({ ok: true, json: async () => ({ missingAssets: [] }) });
+        const second = await pushRecordToPeer(sub, { bypassSchemaCooldown: true });
+        expect(second.pushed).toBe(true);
+        secondHash = second.hash;
+      });
+
+      // After the flush batch exits, the earlier block is cleared and delivery evidence is saved.
+      const afterBatch = await findPeerSubscription('peer-a', 'universe', 'u-order-2');
+      expect(afterBatch.blockedBySchema).toBeUndefined();
+      expect(afterBatch.lastPushedHash).toBe(secondHash);
+      expect(afterBatch.lastConfirmedPushedAt).toBeGreaterThan(0);
+    });
+
+    it('does not overwrite fresher retry suppression when replaying a failed delivery flush', async () => {
+      vi.mocked(getUniverse).mockResolvedValue({ id: 'u-replay', name: 'Version 1' });
+      const sub = await subscribePeer(
+        { peerId: 'peer-a', recordKind: 'universe', recordId: 'u-replay' },
+        { adoptedFromReverse: true },
+      );
+      const subFile = join(tmp, 'sharing', 'peer_subscriptions.json');
+
+      // Buffer Version 1 inside a flush batch, then fail the terminal atomicWrite
+      // so the flush restores Version 1's evidence for replay.
+      const realAtomicWrite = atomicWrite.getMockImplementation();
+      let failOnce = true;
+      vi.mocked(atomicWrite).mockImplementation(async (path, data) => {
+        if (failOnce && path === subFile) {
+          failOnce = false;
+          throw new Error('transient disk full');
+        }
+        return realAtomicWrite(path, data);
+      });
+
+      let hashV1 = null;
+      await expect(withPushDeliveryFlushBatch(async () => {
+        vi.mocked(peerFetch).mockResolvedValueOnce({ ok: true, json: async () => ({ missingAssets: [] }) });
+        const res1 = await pushRecordToPeer(sub);
+        expect(res1.pushed).toBe(true);
+        hashV1 = res1.hash;
+      })).rejects.toThrow('transient disk full');
+
+      // Restore normal writes; Version 2 now succeeds directly outside any batch.
+      vi.mocked(atomicWrite).mockImplementation(realAtomicWrite);
+      vi.mocked(getUniverse).mockResolvedValue({ id: 'u-replay', name: 'Version 2' });
+      vi.mocked(peerFetch).mockResolvedValueOnce({ ok: true, json: async () => ({ missingAssets: [] }) });
+      const res2 = await pushRecordToPeer(sub);
+      expect(res2.pushed).toBe(true);
+      expect(res2.hash).not.toBe(hashV1);
+
+      // Replaying any pending flush must keep Version 2's fresher retry suppression.
+      await flushPushDeliveryEvidence();
+      const persisted = await findPeerSubscription('peer-a', 'universe', 'u-replay');
+      expect(persisted.lastPushedHash).toBe(res2.hash);
+      expect(persisted.lastConfirmedPushedAt).toBeGreaterThan(0);
     });
   });
 

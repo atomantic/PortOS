@@ -16,7 +16,10 @@ import { request } from './apiCore.js';
 // caller suppress request()'s auto-toast with `{ silent: true }` when it owns
 // its own error UI.
 
-export const listSpriteRecords = (options = {}) => request('/sprites', options);
+export const listSpriteRecords = ({ view, ...options } = {}) => request(
+  `/sprites${view ? `?view=${encodeURIComponent(view)}` : ''}`,
+  options,
+);
 export const getSpriteRecord = (id, options = {}) => request(`/sprites/${encodeURIComponent(id)}`, options);
 
 // Characters with a locked main reference — the pool to seed a new main from

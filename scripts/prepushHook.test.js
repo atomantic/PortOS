@@ -75,9 +75,8 @@ describe('.githooks/pre-push in a real repository', () => {
     // Minimal pregate stub that records its checkout and inherited Git variables and honors PREGATE_STUB_EXIT.
     writeFileSync(join(primary, 'scripts', 'pregate.js'), [
       "import { appendFileSync } from 'node:fs';",
-      "import { dirname, join } from 'node:path';",
-      "import { fileURLToPath } from 'node:url';",
-      "const root = join(dirname(fileURLToPath(import.meta.url)), '..');",
+      "import { join } from 'node:path';",
+      "const root = join(import.meta.dirname, '..');",
       "if (process.env.PREGATE_LOG) appendFileSync(process.env.PREGATE_LOG, JSON.stringify({ root, git: Object.keys(process.env).filter(name => /^GIT_(DIR|INDEX_FILE|SSH_COMMAND|ASKPASS|CONFIG_PARAMETERS)$/.test(name)).sort() }));",
       "process.exit(Number(process.env.PREGATE_STUB_EXIT || '0'));",
     ].join('\n'));

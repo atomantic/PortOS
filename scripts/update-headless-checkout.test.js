@@ -155,10 +155,10 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('headless updater checkout and dependenc
     copyFileSync(join(REPO_ROOT, 'scripts', 'lib', 'workspaceDependencies.js'), join(repo, 'scripts', 'lib', 'workspaceDependencies.js'));
     writeFileSync(join(repo, 'scripts', 'trusted-rebuilds.js'), 'export const rebuildTrusted = () => true;\n');
     writeFileSync(join(repo, 'server', 'lib', 'bufferedSpawn.js'), `
-      import { fileURLToPath } from 'node:url';
+      import { join } from 'node:path';
       export const prepareCliSpawn = (command, args) => ({
         command: process.execPath,
-        args: [fileURLToPath(new URL('../../fake-npm.js', import.meta.url)), ...args]
+        args: [join(import.meta.dirname, '../../fake-npm.js'), ...args]
       });
     `);
     writeFileSync(join(repo, 'fake-npm.js'), `

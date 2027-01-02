@@ -562,7 +562,9 @@ describe('static-mount fallback', () => {
         const chunks = [];
         res.on('data', chunk => chunks.push(chunk));
         res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks).toString() }));
-        res.on('aborted', () => reject(new Error('response aborted')));
+        res.on('close', () => {
+          if (!res.complete) reject(new Error('response aborted'));
+        });
         res.on('error', reject);
       }).on('error', reject);
     });

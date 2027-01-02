@@ -14,6 +14,13 @@ export const invalidateProviders = () => {
   pending = null;
   expiresAt = 0;
 };
+
+/** Returns the cached provider list when still fresh, else null (never triggers a fetch). */
+export const peekCachedProviders = () => (
+  snapshot && Date.now() < expiresAt && Array.isArray(snapshot.providers)
+    ? snapshot.providers
+    : null
+);
 let listenersInstalled = false;
 const listenForProviderChanges = () => {
   if (listenersInstalled) return;

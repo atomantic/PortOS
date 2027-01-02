@@ -18,7 +18,7 @@ import Modal from '../ui/Modal';
 import { CATALOG_REDESIGN_FIELDS } from '../../../../server/lib/catalog/catalogRedesign.js';
 
 const roleLabel = (role = '') => ({ owner: 'Owning universe', 'canon-character': 'Character canon', 'canon-place': 'Environment canon',
-  'canon-object': 'Object canon', cast: 'Cast', set: 'Set', prop: 'Prop', reference: 'Reference', mentioned: 'Mentioned' }[role] || role.replaceAll('-', ' '));
+  'canon-object': 'Object canon', panel: 'Panel', seed: 'Seed entry', subject: 'Subject', concept: 'Concept', cast: 'Cast', set: 'Set', prop: 'Prop', reference: 'Reference', mentioned: 'Mentioned' }[role] || role.replaceAll('-', ' '));
 
 // `seed` = { candidates, forms, ready, error, load } — the source's
 // reference images a fork can start from. `redesign` = { fields, clear } — a
@@ -183,7 +183,7 @@ export default function CatalogUniversePanel({ ingredient, context, onContextCha
           label={`${ref.refName || ref.refId} · ${roleLabel(ref.role)}`} resolved={ref.resolved} reason={ref.reason}
           url={ref.resolved === false ? null : threadRefUrl(ref.refKind, ref.refId, { workKind: ref.refContext })} showKind
           onRemove={!readOnly && !busy && !unsaved && !ref.derived && !ref.retained && ref.role !== 'retained-owner' ? () => removeUse(ref) : null} />)}
-        {refs.some((ref) => ref.derived) && <span className="text-gray-500">Story mentions are inferred; FableLoom and voice links use exact canon IDs.</span>}
+        {refs.some((ref) => ref.derived && !ref.stored) &&<span className="text-gray-500">Story mentions are inferred; FableLoom and voice links use exact canon IDs.</span>}
         </div>
       </details>
       {usageError && <p role="alert" className="text-xs text-port-error">Detailed usage could not be loaded. <button type="button" onClick={() => setUsageRetry((value) => value + 1)} className="underline">Retry usage</button></p>}

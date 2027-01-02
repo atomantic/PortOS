@@ -1,5 +1,6 @@
 import MediaImage from '../components/MediaImage';
 import ConfirmButtonPair from '../components/ui/ConfirmButtonPair';
+import FilmRenderCleanup from '../components/film/FilmRenderCleanup.jsx';
 import useConfirmDelete from '../hooks/useConfirmDelete';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from '../lib/router/index.js';
@@ -243,6 +244,7 @@ export default function VideoTimeline() {
                       </button>
                     )}
                   </div>
+                  {project.managed && !project.independent && project.filmChapterId === null && <FilmRenderCleanup projectId={project.id} />}
                   {project.filmWorkId && <Link className="text-xs text-port-accent" to={`/film/${encodeURIComponent(project.filmWorkId)}`}>{project.independent ? 'Film editing copy' : 'Open Film'}</Link>}
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-port-text-muted">
                     <span className="flex items-center gap-1"><Film className="w-3 h-3" />{plural(blockCount, 'clip')}</span>

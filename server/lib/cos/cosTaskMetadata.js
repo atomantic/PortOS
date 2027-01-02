@@ -191,7 +191,7 @@ const UNIVERSE_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 const isBibleUniverseId = (value) =>
   value === 'all' || (typeof value === 'string' && UNIVERSE_ID_PATTERN.test(value));
 
-export const ISSUE_AUTHOR_FILTERS = ['self', 'collaborators', 'owner', 'any'];
+export const ISSUE_AUTHOR_FILTERS = ['self', 'self-or-assigned', 'collaborators', 'owner', 'any'];
 export const REPO_SYNC_VERIFY_MODES = ['always', 'when-changed', 'never'];
 export const DEFAULT_REPO_SYNC_VERIFY_MODE = 'when-changed';
 const MAX_ISSUE_MIN_AGE_MINUTES = 1440;

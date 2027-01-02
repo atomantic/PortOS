@@ -4,6 +4,7 @@ import { AlertCircle, Check, ChevronRight, GitBranch, Play, Scale, Unlock } from
 import ListLoadError from '../../ui/ListLoadError';
 import ProvenanceChip from '../../ui/ProvenanceChip';
 import { INSIGHT_ICONS, INSIGHT_PRIORITY_STYLES, insightProvenance, formatBranchSummary } from '../ActionableInsightsBanner';
+import PermissionRequests from '../PermissionRequests';
 import useInsightActions from '../useInsightActions';
 import DashboardPanel, { PanelEmpty } from './DashboardPanel';
 
@@ -24,27 +25,75 @@ function RecordRow({ children }) {
  * tab's banner shows only the top one. Approvals, unblocks and per-app
  * reconciles act in place; other insights open the surface that resolves them.
  */
-export default function DecisionsPanel({ insights, insightsFailed, onRetryInsights, onTaskUnblocked, onRefresh }) {
+export default function DecisionsPanel({
+  insights,
+  insightsFailed,
+  onRetryInsights,
+  onTaskUnblocked,
+  onRefresh,
+  permissionRequests = [],
+  permissionRequestsLoaded = false,
+  permissionRequestsError = null,
+  permissionNow,
+  onPermissionSettled,
+  onRetryPermissions,
+}) {
   const navigate = useNavigate();
   const [expanded, setExpanded] = useState({});
   const { isApproving, isUnblocking, reconcileButton, recoverButton, approveTask, runReconcile, runRecovery, unblockTask } = useInsightActions({ onTaskUnblocked, onRefresh });
+  const now = permissionNow ?? Date.now();
+  const livePermissions = Array.isArray(permissionRequests)
+    ? permissionRequests.filter(request => request.live && Date.parse(request.expiresAt) > now)
+    : [];
   const decisions = Array.isArray(insights) ? insights.filter(insight => !QUEUE_ECHO_TYPES.has(insight.type)) : null;
-  const urgent = decisions?.some(insight => insight.priority === 'critical' || insight.priority === 'high');
+  const permissionsLoaded = Boolean(permissionRequestsLoaded);
+  const permissionsFailed = Boolean(permissionRequestsError);
+  const permissionError = typeof permissionRequestsError === 'string'
+    ? { message: permissionRequestsError }
+    : permissionRequestsError;
+  const insightsLoading = decisions === null && !insightsFailed;
+  const insightsErrored = decisions === null && Boolean(insightsFailed);
+  const permissionsLoading = !permissionsLoaded && !permissionsFailed;
+  const bothSucceeded = decisions !== null && !insightsFailed && permissionsLoaded && !permissionsFailed;
+  const openCount = (decisions?.length ?? 0) + livePermissions.length;
+  const urgent = livePermissions.length > 0 || decisions?.some(insight => insight.priority === 'critical' || insight.priority === 'high');
 
   return (
     <DashboardPanel
       id="decisions"
       title="Decisions"
       icon={Scale}
-      meta={decisions ? `${decisions.length} open` : undefined}
+      meta={bothSucceeded || openCount > 0 ? `${openCount} open` : undefined}
       state={urgent ? 'warn' : 'idle'}
       tone={urgent ? 'warning' : 'accent'}
       bodyClassName="p-2"
     >
-      {decisions === null && (insightsFailed
-        ? <ListLoadError what="decisions" onRetry={onRetryInsights} className="m-1" />
-        : <PanelEmpty>Checking what needs you…</PanelEmpty>)}
-      {decisions?.length === 0 && (
+      {livePermissions.length > 0 && (
+        <div className={decisions?.length > 0 || permissionsFailed || insightsErrored ? 'mb-2' : undefined}>
+          <PermissionRequests
+            requests={livePermissions}
+            now={now}
+            onRefresh={onPermissionSettled || onRefresh}
+            compact
+            embedded
+          />
+        </div>
+      )}
+      {permissionsFailed && (
+        <ListLoadError
+          what="permission requests"
+          error={permissionError}
+          onRetry={onRetryPermissions || onPermissionSettled || onRefresh}
+          className="m-1"
+        />
+      )}
+      {insightsErrored && (
+        <ListLoadError what="decisions" onRetry={onRetryInsights} className="m-1" />
+      )}
+      {livePermissions.length === 0 && !permissionsFailed && !insightsErrored && (insightsLoading || (decisions?.length === 0 && permissionsLoading)) && (
+        <PanelEmpty>Checking what needs you…</PanelEmpty>
+      )}
+      {bothSucceeded && decisions.length === 0 && livePermissions.length === 0 && (
         <div className="flex items-center justify-between gap-3 px-3 py-4">
           <p className="text-sm text-port-text-muted">Nothing is waiting on you.</p>
           {(onRefresh || onRetryInsights) && (

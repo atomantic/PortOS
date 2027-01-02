@@ -102,14 +102,6 @@ export async function buildVolumePdf(seriesId, seasonId, opts = {}) {
     );
   }
 
-  // Parallel disk reads; embed one image at a time so only one decoded image
-  // is in memory at once. A failed read for one image must not fail the whole download.
-  const loaded = await Promise.all(targets.map(({ filename, kind }) =>
-    readImageFromMedia(filename, READ_OPTS)
-      .then((bytes) => ({ filename, kind, bytes }))
-      .catch((err) => ({ filename, kind, err })),
-  ));
-
   // Loaded here, not at module top: only an export pays for the PDF writer (#16558).
   const { createPdf, rgb } = await import('../../lib/pdfWriter.js');
   const { createWinAnsiTextPreparation } = await import('../../lib/pdfStandardFonts.js');
@@ -121,14 +113,18 @@ export async function buildVolumePdf(seriesId, seasonId, opts = {}) {
   pdf.setProducer('PortOS');
   pdf.setCreator('PortOS pipeline');
 
+  // Read and embed one image at a time so each raw buffer becomes eligible for
+  // GC right after embedding and large exports don't saturate the libuv pool.
+  // A failed read or embed for one image must not fail the whole download.
   let pageCount = 0;
-  for (const entry of loaded) {
-    if (entry.err) {
-      console.error(`❌ volumePdf — skipped "${entry.filename}": ${entry.err.message || entry.err}`);
-      continue;
-    }
-    const img = await embedImageBytes(pdf, entry.bytes, entry.filename, EMBED_OPTS).catch((err) => {
-      console.error(`❌ volumePdf — embed failed "${entry.filename}": ${err.message || err}`);
+  for (const { filename } of targets) {
+    const bytes = await readImageFromMedia(filename, READ_OPTS).catch((err) => {
+      console.error(`❌ volumePdf — skipped "${filename}": ${err.message || err}`);
+      return null;
+    });
+    if (!bytes) continue;
+    const img = await embedImageBytes(pdf, bytes, filename, EMBED_OPTS).catch((err) => {
+      console.error(`❌ volumePdf — embed failed "${filename}": ${err.message || err}`);
       return null;
     });
     if (!img) continue;

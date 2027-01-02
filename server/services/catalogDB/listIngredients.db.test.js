@@ -287,7 +287,8 @@ describe.skipIf(!ready)('listIngredients identity read views (#12989)', () => {
     for (const item of items) expect(item).toMatchObject({ thumbnailKey: null, usage: {}, sharedIdentity: null });
   });
 
-  it('hydrates requested aliases and identity fences in three queries independent of batch size', async () => {
+  // Three for the page, plus one per table that keeps a bare catalog id.
+  it('hydrates requested aliases and identity fences in six queries independent of batch size', async () => {
     const expected = new Map([
       [id('op-source'), { canonicalId: id('op-survivor'), reason: 'CATALOG_IDENTITY_RETAINED' }],
       [id('op-survivor'), { canonicalId: id('op-survivor'), reason: 'CATALOG_IDENTITY_FOREIGN' }],
@@ -296,7 +297,7 @@ describe.skipIf(!ready)('listIngredients identity read views (#12989)', () => {
     const requested = [...expected.keys()];
     query.mockClear();
     const cards = await getIngredientCards(requested);
-    expect(query).toHaveBeenCalledTimes(3);
+    expect(query).toHaveBeenCalledTimes(6);
     expect(cards.map(card => card.id)).toEqual(requested);
     await expect(setIngredientLock(id('op-source'), true)).rejects.toMatchObject({ code: 'CATALOG_IDENTITY_RETAINED' });
     await expect(setIngredientLock(id('op-survivor'), true)).rejects.toMatchObject({ code: 'CATALOG_IDENTITY_FOREIGN' });
@@ -306,7 +307,7 @@ describe.skipIf(!ready)('listIngredients identity read views (#12989)', () => {
     }
     query.mockClear();
     const full = await getIngredientCards(Array.from({ length: 50 }, (_, index) => requested[index % requested.length]));
-    expect(query).toHaveBeenCalledTimes(3);
+    expect(query).toHaveBeenCalledTimes(6);
     expect(full).toHaveLength(50);
   });
 

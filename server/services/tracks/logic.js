@@ -292,13 +292,28 @@ export function summarizeTrack(raw) {
   if (!isStr(raw.id) || !raw.id) return null;
   const title = trimTo(raw.title, TITLE_MAX);
   if (!title) return null;
+  const audioFilename = trimTo(raw.audioFilename, AUDIO_FILENAME_MAX);
+  const matches = Array.isArray(raw.renders)
+    ? raw.renders.filter(take => take?.audioFilename === audioFilename)
+    : [raw.activeTake].filter(take => take?.audioFilename === audioFilename);
+  // Match the actual selected audio, never the date of an unrelated newest take.
+  const take = trackAudioFilename(audioFilename) && matches.length === 1 ? matches[0] : null;
+  const created = take && isStr(take.createdAt) && Number.isFinite(Date.parse(take.createdAt)) ? take.createdAt : '';
+  const takeTitle = trimTo(take?.title, TITLE_MAX);
+  const sunoSongId = take?.source === 'suno' ? normalizeSunoSongId(take.sunoSongId) : null;
+  const updatedAt = isStr(raw.updatedAt) && Number.isFinite(Date.parse(raw.updatedAt)) ? raw.updatedAt : '';
   return {
     id: raw.id,
     title,
     artist: trimTo(raw.artist, ARTIST_NAME_MAX),
     durationSec: sanitizeDuration(raw.durationSec, raw.engine),
-    audioFilename: trimTo(raw.audioFilename, AUDIO_FILENAME_MAX),
+    audioFilename,
     createdAt: isStr(raw.createdAt) ? raw.createdAt : '',
+    ...(updatedAt ? { updatedAt } : {}),
+    ...(take && (created || takeTitle || sunoSongId) ? { activeTake: {
+      audioFilename, ...(created ? { createdAt: created } : {}), ...(takeTitle ? { title: takeTitle } : {}),
+      ...(sunoSongId ? { source: 'suno', sunoSongId } : {}),
+    } } : {}),
   };
 }
 
@@ -320,9 +335,10 @@ export function trackSearchRow(raw) {
 export function dawTrackSummary(raw) {
   const summary = summarizeTrack(raw);
   if (!summary) return null;
+  const { activeTake: _activeTake, ...pickerFields } = summary;
   const codeLanguage = isStr(raw.codeLanguage) && CODE_LANGUAGE_RE.test(raw.codeLanguage) ? raw.codeLanguage : '';
   return {
-    ...summary,
+    ...pickerFields,
     engine: trimTo(raw.engine, ENGINE_MAX),
     updatedAt: isStr(raw.updatedAt) && raw.updatedAt ? raw.updatedAt : summary.createdAt,
     renderCount: Number.isInteger(raw.renderCount) && raw.renderCount >= 0 ? raw.renderCount : 0,

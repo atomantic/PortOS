@@ -14,9 +14,9 @@ import { persist } from './persistence.js';
 import { recomputeQueuePositions } from './sse.js';
 import { wakeWorker } from './scheduler.js';
 
-export const RUN_NEXT_NOT_FOUND = 'NOT_FOUND';
-export const RUN_NEXT_NOT_QUEUED = 'JOB_NOT_QUEUED';
-export const RUN_NEXT_ORDERED = 'JOB_IN_ORDERED_SEQUENCE';
+const RUN_NEXT_NOT_FOUND = 'NOT_FOUND';
+const RUN_NEXT_NOT_QUEUED = 'JOB_NOT_QUEUED';
+const RUN_NEXT_ORDERED = 'JOB_IN_ORDERED_SEQUENCE';
 
 // A scheduled sketch set renders with nobody waiting for it.
 const isSketch = (job) => Boolean(job.params?.creativeSketch);
@@ -37,7 +37,7 @@ export function placeInLine(job) {
 
 // A Director shot conditioned on the previous shot's frame belongs to an
 // ordered sequence: its place in line is part of the production plan.
-export function orderedSequenceReason(job) {
+function orderedSequenceReason(job) {
   if (job.params?.continuityAudit?.previousAssetId) {
     return 'This render continues from the previous shot, so its place in the sequence is fixed';
   }

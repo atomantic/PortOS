@@ -1,6 +1,6 @@
 /**
  * Film "Start from previous shot" (#24998) through the public route, against a real ffmpeg: the frame filed
- * for a shot is the last frame the cut shows of the previous shot's default video take.
+ * for a shot is the last picture the cut shows of the previous shot's default take.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
@@ -116,12 +116,12 @@ describe.skipIf(!ffmpeg)('Film handoff frame', () => {
     const first = await handoff(workId, 'A1');
     expect(first.status).toBe(409);
     expect(first.body.error).toMatch(/first shot/);
-    const stillOnly = await handoff(workId, 'A3');
-    expect(stillOnly.status).toBe(409);
-    expect(stillOnly.body.error).toMatch(/Shot A2 has no video take/);
+    const lost = await handoff(workId, 'A3');
+    expect(lost.status).toBe(409);
+    expect(lost.body.error).toMatch(/two\.png is not in the gallery/);
     const rejected = await handoff(workId, 'A5');
     expect(rejected.status).toBe(409);
-    expect(rejected.body.error).toMatch(/Shot A4 has no video take/);
+    expect(rejected.body.error).toMatch(/Shot A4 has no usable take/);
     expect((await handoff(workId, 'Z9')).status).toBe(404);
   });
 });
@@ -239,6 +239,23 @@ describe('Joining Film shots by their frames (#27770)', () => {
       finishing: draft.finishing?.shots?.[shotId] ?? null,
     };
   }
+
+  it('starts from the still the cut plays, not a clip listed after it (#28478)', async () => {
+    // J1 plays open.png; the clip after it is never on screen.
+    const script = JOINS.replace('[[TAKE close.png | Still]]', '[[TAKE walk.mp4 | Clip]]');
+    const res = await handoff(await film(script), 'J2');
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(res.body).toEqual({ filename: 'open.png', fromShotId: 'J1' });
+  });
+
+  it.skipIf(!ffmpeg)('starts from a flipped copy of a mirrored previous still', async () => {
+    const still = join(PATHS.images, 'behind.png');
+    await runFfmpegProcess({ bin: ffmpeg, args: ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc=size=320x180:rate=1:duration=1', '-frames:v', '1', still] });
+    const res = await handoff(await film(JOINS.replace('open.png', 'behind.png'), { J1: { mirror: true } }), 'J2');
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(res.body.filename).toBe('handoff-behind-png-0-flip.png');
+    expect(filtersOf(res.body.filename)).toBe('hflip');
+  });
 
   it('files the next shot\'s still after the shot\'s takes and ends the clip on it, in one save', async () => {
     const workId = await film();

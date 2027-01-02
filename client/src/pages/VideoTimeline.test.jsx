@@ -11,6 +11,8 @@ vi.mock('../services/apiImageVideo.js', () => ({
   earlierTimelineExports: vi.fn(async () => ({ total: 1, limit: 25, bytes: 2048, items: [
     { id: 'master', name: 'Retained release', at: '2026-01-01T12:00:00Z', bytes: 2048, missingTimeline: true, reasons: ['Media release'] },
   ] })),
+  earlierFilmRenderStorage: vi.fn(async () => ({ preview: 'verified', rows: [{ id: 'old', filename: 'obsolete.mp4', bytes: 1024 }, { id: 'latest', filename: 'current.mp4', reason: 'Latest render for this format', bytes: 2048 }] })),
+  retireEarlierFilmRenders: vi.fn(async () => ({ ok: true })),
   timelineStorage: vi.fn(async () => ({ preview: 'verified', rows: [{ id: 'old', filename: 'movie.mp4', bytes: 1024 }, { id: 'saved', filename: 'release.mp4', reason: 'Saved release', bytes: 2048 }] })),
   deleteTimelineProject: vi.fn(),
 }));
@@ -24,7 +26,7 @@ vi.mock('../components/settings/MediaSettingsDrawer', () => ({
 }));
 
 import VideoTimeline from './VideoTimeline.jsx';
-import { listTimelineProjects, listVideoHistory, getVideoHistoryByIds, deleteTimelineProject } from '../services/apiImageVideo.js';
+import { listTimelineProjects, listVideoHistory, getVideoHistoryByIds, deleteTimelineProject, retireEarlierFilmRenders } from '../services/apiImageVideo.js';
 
 describe('VideoTimeline page', () => {
   beforeEach(() => {
@@ -132,6 +134,21 @@ describe('VideoTimeline page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Earlier exports' }));
     expect(await screen.findByRole('link', { name: 'Retained release' })).toHaveAttribute('href', '/media/history?preview=video%3Amaster');
     expect(screen.getByText(/No timeline ·/)).toHaveTextContent('Media release');
+  });
+
+  it('previews superseded Film masters and retires only with the reviewed token, without deleting the timeline', async () => {
+    listTimelineProjects.mockResolvedValueOnce([{ id: 'film-cut', name: 'Story', filmWorkId: 'film', managed: true, filmChapterId: null }]);
+    render(<MemoryRouter><VideoTimeline /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole('button', { name: 'Show Film cuts' }));
+    fireEvent.click(screen.getByText('Review earlier Film renders'));
+    expect(await screen.findByText(/obsolete.mp4.*Can move to Trash/)).toBeVisible();
+    expect(screen.getByText(/current.mp4.*Latest render for this format/)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: /Review cleanup/ }));
+    expect(retireEarlierFilmRenders).not.toHaveBeenCalled();
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Move to Trash' })));
+    expect(retireEarlierFilmRenders).toHaveBeenCalledExactlyOnceWith('film-cut', 'verified');
+    expect(deleteTimelineProject).not.toHaveBeenCalled();
+    expect(screen.getByRole('link', { name: 'Open Story' })).toBeInTheDocument();
   });
 
   it('deletes a project only after confirmation', async () => {

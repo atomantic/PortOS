@@ -64,6 +64,8 @@ const DB_REF_TABLES = Object.freeze({
   work: { table: 'writers_room_works', titleExpr: 'title', liveClause: 'deleted = FALSE', contextExpr: 'kind' },
   fableloom: { table: 'fableloom_stories', titleExpr: 'name', liveClause: 'deleted = FALSE' },
   storyboard: { table: 'storyboards', titleExpr: 'name', liveClause: 'deleted = FALSE' },
+  'creative-commission': { table: 'creative_commissions', titleExpr: "NULLIF(name, '')", liveClause: 'deleted = FALSE' },
+  'world-project': { table: 'world_projects', titleExpr: 'name', liveClause: 'deleted = FALSE' },
   'mood-board': { table: 'mood_boards', titleExpr: 'name', liveClause: 'deleted = FALSE' },
   track: { table: 'tracks', titleExpr: 'title', liveClause: 'deleted = FALSE' },
   'creative.sketch': { table: 'creative_sketches', idExpr: 'id::text', titleExpr: 'title', liveClause: "status <> 'deleted'" },

@@ -1,3 +1,4 @@
+// test-memo: never — opt-in runtime test downloads a public Worlds commit over the network.
 import assert from 'node:assert/strict';
 import { it } from 'vitest';
 import { tmpdir } from 'node:os';

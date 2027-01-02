@@ -232,10 +232,12 @@ describe('Film clips batch', () => {
 
   it('prefers the exact canonical history id and refuses ambiguous filenames and conflicting Film origins', async () => {
     const { workId, snapshot } = await screenplay({ script: SCRIPT.replace('The lamp turns.', '[[TAKE canonical.mp4 | Canonical]]\n[[TAKE ambiguous.mp4 | Ambiguous]]\n[[TAKE foreign.mp4 | Foreign]]\n[[TAKE mismatch.mp4 | Mismatch]]\nThe lamp turns.') });
-    const foreign = { workId, draftId: snapshot.draftVersionId, shotId: 'A2', historyId: 'foreign', filename: 'foreign.mp4', prompt: 'Unrelated secret' };
+    const foreign = { workId: 'other-work', draftId: snapshot.draftVersionId, shotId: 'A1', historyId: 'foreign', filename: 'foreign.mp4', prompt: 'Unrelated secret' };
+    // Rendered for another shot of this film, then listed on A1 (a split, or Use in shot).
+    const sibling = { ...foreign, workId, shotId: 'A2', historyId: 'canonical', filename: 'canonical.mp4', prompt: 'Correct original', sentPrompt: 'Correct original, sent' };
     await writeFile(join(PATHS.data, 'video-history.json'), JSON.stringify([
       { id: 'wrong', filename: 'canonical.mp4', modelId: 'grok', prompt: 'Wrong duplicate' },
-      { id: 'canonical', filename: 'canonical.mp4', modelId: 'grok', prompt: 'Correct original' },
+      { id: 'canonical', filename: 'canonical.mp4', modelId: 'grok', prompt: 'Correct original', filmClipProvenance: sibling },
       { id: 'alias1', filename: 'ambiguous.mp4', modelId: 'grok', prompt: 'Wrong one' },
       { id: 'alias2', filename: 'ambiguous.mp4', modelId: 'grok', prompt: 'Wrong two' },
       { id: 'foreign', filename: 'foreign.mp4', modelId: 'grok', prompt: 'Wrong origin', filmClipProvenance: foreign },
@@ -243,11 +245,11 @@ describe('Film clips batch', () => {
       { id: 'mismatch-alias', filename: 'mismatch.mp4', modelId: 'grok', prompt: 'Wrong fallback' },
     ]));
     const endpoint = source => `/api/writers-room/works/${workId}/film/shots/A1/clip-provenance?source=${source}`;
-    expect((await request(app).get(endpoint('canonical.mp4'))).body).toMatchObject({ model: 'grok', prompt: 'Correct original' });
+    expect((await request(app).get(endpoint('canonical.mp4'))).body).toMatchObject({ model: 'grok', prompt: 'Correct original', sentPrompt: 'Correct original, sent' });
     for (const file of ['ambiguous.mp4', 'foreign.mp4', 'mismatch.mp4']) {
       expect((await request(app).get(endpoint(file))).body).toMatchObject({ model: null, prompt: null, sentPrompt: null, retry: null });
     }
-    state.jobs = [videoJob('canonical', 'completed', workId, snapshot, 'A2', { result: { filename: 'canonical.mp4' } })];
+    state.jobs = [videoJob('canonical', 'completed', 'other-work', snapshot, 'A1',{ result: { filename: 'canonical.mp4' } })];
     expect((await request(app).get(endpoint('canonical.mp4'))).body).toMatchObject({ model: null, prompt: null, sentPrompt: null, retry: null });
   });
 

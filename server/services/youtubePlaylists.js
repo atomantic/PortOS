@@ -144,7 +144,7 @@ function buildPlaylistVideosExtractionScript() {
 }
 
 // Where the user can sign in to YouTube on this tab.
-const signInPath = (page) => liveTabPath(page.id, { site: PLAYLISTS_URL });
+const signInPath = (page) => liveTabPath(page.id, { site: PLAYLISTS_URL, control: true });
 
 async function loadPage(url) {
   let page = await findOrOpenPage(url).catch(() => null);

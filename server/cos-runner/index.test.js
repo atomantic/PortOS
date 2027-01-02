@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EventEmitter } from 'node:events';
 import { request as httpRequest } from 'node:http';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { io as connect } from '../lib/realtime/nodeClient.js';
 import { createCosRunner, shouldStartUnderPm2 } from './index.js';
 import { ChildProcess } from '../lib/childProcess.js';
@@ -192,7 +191,7 @@ describe('cos-runner factory and direct-invocation gate', () => {
 
   it('recognizes PM2 fork-mode execution via pm_exec_path and ignores other scripts', () => {
     const runnerUrl = new URL('./index.js', import.meta.url).href;
-    const runnerPath = fileURLToPath(runnerUrl);
+    const runnerPath = join(import.meta.dirname, 'index.js');
     expect(shouldStartUnderPm2(runnerUrl, { pm_exec_path: runnerPath })).toBe(true);
     expect(shouldStartUnderPm2(runnerUrl, { pm_exec_path: '/example/other.js' })).toBe(false);
     expect(shouldStartUnderPm2(runnerUrl, {})).toBe(false);

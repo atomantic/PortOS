@@ -295,7 +295,7 @@ const { aiToolkit, spawnerReady } = await bootstrapServices({
 app.use((req, res, next) => {
   res.set('Access-Control-Allow-Origin', req.headers.origin || '*');
   res.set('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
-  res.set('Access-Control-Allow-Headers', 'Content-Type,Authorization');
+  res.set('Access-Control-Allow-Headers', 'Content-Type,Authorization,X-PortOS-Release-Render,X-PortOS-Release-Id');
   res.set('Access-Control-Allow-Credentials', 'true');
   res.set('Vary', 'Origin');
   if (req.method === 'OPTIONS') return res.sendStatus(204);
