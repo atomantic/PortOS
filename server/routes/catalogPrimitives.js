@@ -1,6 +1,7 @@
 import { Router } from '../lib/http/index.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
+import { emptyQuerySchema } from '../lib/queryValidation.js';
 import { catalogMetaHumanBuildSchema, catalogMetaHumanBuildRunSchema, catalogMetaHumanBuildCompleteSchema } from '../lib/catalog/catalogMetaHumanBuildValidation.js';
 import { catalogMetaHumanCheckSchema } from '../lib/blenderCheckValidation.js';
 import { abortSignalFromResponse } from '../lib/requestAbort.js';
@@ -30,6 +31,11 @@ router.post('/media/maps/compose', asyncHandler(async (req, res) => {
 router.post('/media/maps', asyncHandler(async (req, res) => {
   const body = validateRequest(catalogSurfaceMapSchema, req.body);
   res.json(await (await surfaceMaps()).generateCatalogSurfaceMap(req.params.id, body));
+}));
+router.get('/media/maps/local-depth', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  if (!await getIngredient(req.params.id)) throw new ServerError('Ingredient not found', { status: 404 });
+  res.json((await surfaceMaps()).listLocalDepthRuns(req.params.id));
 }));
 router.post('/media/maps/existing', asyncHandler(async (req, res) => {
   const body = validateRequest(catalogExistingSurfaceMapSchema, req.body);

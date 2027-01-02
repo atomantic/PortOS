@@ -62,7 +62,7 @@ export const SIMPLE_BRIDGES = [
   { emitter: importerEvents, event: 'progress', channel: 'importer:progress' },
   { emitter: catalogEvents, event: 'progress', channel: 'catalog:extract:progress' },
   { emitter: catalogEvents, event: 'primitive-changed', channel: 'catalog:primitive-changed' },
-  // Local depth estimation completed or failed for a catalog record's image.
+  // Local depth estimation started, completed or failed for a catalog record's image.
   { emitter: catalogEvents, event: 'local-depth', channel: 'catalog:local-depth' },
   // An Environments photoreal (Blender) render started, finished or failed.
   { emitter: catalogEvents, event: 'photoreal', channel: 'catalog:photoreal' },
