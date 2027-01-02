@@ -2,14 +2,32 @@
  * The ownership inputs a branch-reconcile pass hands `reconcile`: the merge
  * queue's branches, the live owner ids and the trusted claim registry (#21499).
  */
+import { githubCiCheckpoint } from '../lib/agent/agentOutcome.js';
+import { PORTOS_APP_ID } from '../lib/appIdentity.js';
+import { TASK_BLOCKED_WAIT_CATEGORY } from '../lib/taskBlockCategories.js';
 import { getActiveAgentIds } from './agent/agentState.js';
 import { readClaimOwnershipAgents } from './cos/cosClaimOwnership.js';
 import { buildActiveOwnerIds } from './branchRetirementDecision.js';
 
 /**
- * The branches queued for the merge queue (#12258), which
- * reconcile counts as owned. Undefined when nothing is queued (no hint), null
- * when the app record is unreadable (reconcile then holds every branch).
+ * The branches of this app's claims that wait for GitHub CI (githubCiWait.js).
+ * No live run owns them, but their task resumes and lands them. A wait that
+ * ended in a hold for the user does not count.
+ */
+async function readGithubWaitBranches(app) {
+  const { getAllTasks } = await import('./cos/cosTaskViews.js');
+  const { user, cos } = await getAllTasks();
+  return [...user.tasks, ...cos.tasks].filter(({ status, metadata }) => metadata?.githubCiWait
+    && [app.id, app.name].includes(metadata.app || PORTOS_APP_ID)
+    && (status === 'blocked' ? metadata.blockedCategory === TASK_BLOCKED_WAIT_CATEGORY : status !== 'completed'))
+    .flatMap(({ metadata }) => githubCiCheckpoint(metadata.taskOutcome?.recovery)?.targets.map(target => target.branch) ?? []);
+}
+
+/**
+ * The branches queued for the merge queue (#12258) and those that wait for
+ * GitHub CI, which reconcile counts as owned. Undefined when there are none (no
+ * hint), null when the app record or the task list is unreadable (reconcile
+ * then holds every branch).
  * `nudge` first wakes the exact local successor of each saved receipt:
  * conflict recovery may have persisted a new owner. `rereadApp` (implied by
  * `nudge`) reads the queue from a fresh app record rather than the one passed.
@@ -20,9 +38,11 @@ import { buildActiveOwnerIds } from './branchRetirementDecision.js';
  */
 export async function readPendingMergeBranches(app, { nudge = false, rereadApp = nudge } = {}) {
   if (!app) return null;
+  const waiting = await readGithubWaitBranches(app).catch(() => null);
+  if (!waiting) return null;
   const mergeQueue = await import('./mergeQueue.js');
   const { readPendingMergePrs } = mergeQueue;
-  if (!readPendingMergePrs(app)?.length) return undefined;
+  if (!readPendingMergePrs(app)?.length) return waiting.length ? new Set(waiting) : undefined;
   const nudged = nudge
     ? await mergeQueue.nudgeLocalPendingMergePrs(app.id).catch(() => ({ ok: false, reason: 'pending-merge-nudge-unavailable' }))
     : { ok: true };
@@ -31,7 +51,7 @@ export async function readPendingMergeBranches(app, { nudge = false, rereadApp =
     const { emitLog } = await import('./cos/cosEvents.js');
     emitLog('warn', `branch-reconcile pending merge held for ${app.name}: ${nudged?.reason || 'unavailable'}`, { appId: app.id });
   }
-  return current ? new Set(readPendingMergePrs(current).map(entry => entry?.prBranch).filter(Boolean)) : null;
+  return current ? new Set([...readPendingMergePrs(current).map(entry => entry?.prBranch).filter(Boolean), ...waiting]) : null;
 }
 
 /**
